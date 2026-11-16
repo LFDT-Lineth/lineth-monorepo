@@ -253,8 +253,7 @@ describe("Lineth Rollup contract", () => {
         linethRollup,
         receipt!,
         "LineaRollupBaseInitialized",
-        // genesisShnarf is DEPRECATED and always EMPTY_HASH under the blob-spanning dataRollingHash model.
-        [ethers.zeroPadBytes(ethers.toUtf8Bytes("9.0"), 8), expectedAsTuple, HASH_ZERO],
+        [ethers.zeroPadBytes(ethers.toUtf8Bytes("9.0"), 8), expectedAsTuple],
         initLogIndex,
       );
 

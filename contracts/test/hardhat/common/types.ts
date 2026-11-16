@@ -72,6 +72,9 @@ export type Eip1559Transaction = {
   s: bigint;
 };
 
+/** The gateway's forced transaction struct: access lists are not supported and are always encoded empty. */
+export type ForcedTransaction = Omit<Eip1559Transaction, "accessList">;
+
 export type AccessList = {
   contractAddress: string;
   storageKeys: string[];

@@ -13,6 +13,7 @@ import { EfficientLeftRightKeccak } from "../libraries/EfficientLeftRightKeccak.
 import { IAcceptForcedTransactions } from "./forcedTransactions/interfaces/IAcceptForcedTransactions.sol";
 import { IGenericErrors } from "../interfaces/IGenericErrors.sol";
 import { IAddressFilter } from "./forcedTransactions/interfaces/IAddressFilter.sol";
+import { ErrorUtils } from "../libraries/ErrorUtils.sol";
 
 /**
  * @title Contract to manage cross-chain messaging on L1, L2 data submission, and rollup proof verification.
@@ -161,21 +162,14 @@ abstract contract LinethRollupBase is
    * @param _initializationData The initial data used for contract initialization.
    */
   function __LinethRollup_init(BaseInitializationData calldata _initializationData) internal virtual onlyInitializing {
-    if (_initializationData.defaultVerifier == address(0)) {
-      revert ZeroAddressNotAllowed();
-    }
-
-    if (_initializationData.addressFilter == address(0)) {
-      revert ZeroAddressNotAllowed();
-    }
+    ErrorUtils.revertIfZeroAddress(_initializationData.defaultVerifier);
+    ErrorUtils.revertIfZeroAddress(_initializationData.addressFilter);
 
     __PauseManager_init(_initializationData.pauseTypeRoles, _initializationData.unpauseTypeRoles);
 
     __MessageService_init(_initializationData.rateLimitPeriodInSeconds, _initializationData.rateLimitAmountInWei);
 
-    if (_initializationData.defaultAdmin == address(0)) {
-      revert ZeroAddressNotAllowed();
-    }
+    ErrorUtils.revertIfZeroAddress(_initializationData.defaultAdmin);
 
     /**
      * @dev DEFAULT_ADMIN_ROLE is set for the security council explicitly,
@@ -187,7 +181,7 @@ abstract contract LinethRollupBase is
 
     verifiers[0] = _initializationData.defaultVerifier;
 
-    require(_initializationData.initialBlockHash != EMPTY_HASH, IGenericErrors.ZeroHashNotAllowed());
+    ErrorUtils.revertIfZeroHash(_initializationData.initialBlockHash);
     currentL2BlockNumber = _initializationData.initialL2BlockNumber;
     blockHashes[_initializationData.initialL2BlockNumber] = _initializationData.initialBlockHash;
 
@@ -220,14 +214,14 @@ abstract contract LinethRollupBase is
 
     // Seed the initial allowed verifier keys.
     for (uint256 i; i < _initializationData.verifierKeys.length; i++) {
-      require(_initializationData.verifierKeys[i] != EMPTY_HASH, IGenericErrors.ZeroHashNotAllowed());
+      ErrorUtils.revertIfZeroHash(_initializationData.verifierKeys[i]);
       verifierKeys[_initializationData.verifierKeys[i]] = true;
     }
     if (_initializationData.verifierKeys.length > 0) {
       emit VerifierKeysSet(_initializationData.verifierKeys);
     }
 
-    emit LineaRollupBaseInitialized(bytes8(bytes(CONTRACT_VERSION())), _initializationData, EMPTY_HASH);
+    emit LineaRollupBaseInitialized(bytes8(bytes(CONTRACT_VERSION())), _initializationData);
   }
 
   /**
@@ -244,7 +238,7 @@ abstract contract LinethRollupBase is
    */
   function _migrateLegacyShnarf() internal {
     bytes32 migratedDataRollingHash = currentFinalizedShnarf_DEPRECATED;
-    require(migratedDataRollingHash != EMPTY_HASH, IGenericErrors.ZeroHashNotAllowed());
+    ErrorUtils.revertIfZeroHash(migratedDataRollingHash);
 
     currentDataRollingHash = migratedDataRollingHash;
     _dataRollingHashExists[migratedDataRollingHash] = DATA_ROLLING_HASH_EXISTS_DEFAULT_VALUE;
@@ -321,8 +315,8 @@ abstract contract LinethRollupBase is
     unchecked {
       require(_rlpEncodedSignedTransaction.length > 0, IGenericErrors.ZeroLengthNotAllowed());
       require(_blockNumberDeadline > 0, IGenericErrors.ZeroValueNotAllowed());
-      require(_from != address(0), IGenericErrors.ZeroAddressNotAllowed());
-      require(_forcedTransactionRollingHash != EMPTY_HASH, IGenericErrors.ZeroHashNotAllowed());
+      ErrorUtils.revertIfZeroAddress(_from);
+      ErrorUtils.revertIfZeroHash(_forcedTransactionRollingHash);
 
       uint256 forcedTransactionNumber = nextForcedTransactionNumber++;
 
@@ -351,9 +345,7 @@ abstract contract LinethRollupBase is
    * @param _proofType The proof type being set/updated.
    */
   function setVerifierAddress(address _newVerifierAddress, uint256 _proofType) external onlyRole(VERIFIER_SETTER_ROLE) {
-    if (_newVerifierAddress == address(0)) {
-      revert ZeroAddressNotAllowed();
-    }
+    ErrorUtils.revertIfZeroAddress(_newVerifierAddress);
 
     emit VerifierAddressChanged(_newVerifierAddress, _proofType, msg.sender, verifiers[_proofType]);
 
@@ -379,7 +371,7 @@ abstract contract LinethRollupBase is
   function setVerifierKeys(bytes32[] calldata _verifierKeys) external onlyRole(SET_VERIFIER_KEY_ROLE) {
     require(_verifierKeys.length > 0, VerifierKeysEmpty());
     for (uint256 i; i < _verifierKeys.length; i++) {
-      require(_verifierKeys[i] != EMPTY_HASH, IGenericErrors.ZeroHashNotAllowed());
+      ErrorUtils.revertIfZeroHash(_verifierKeys[i]);
       require(!verifierKeys[_verifierKeys[i]], VerifierKeyAlreadySet(_verifierKeys[i]));
       verifierKeys[_verifierKeys[i]] = true;
     }
@@ -406,7 +398,7 @@ abstract contract LinethRollupBase is
    * @param _addressFilter The address filter value.
    */
   function setAddressFilter(address _addressFilter) external onlyRole(SET_ADDRESS_FILTER_ROLE) {
-    require(_addressFilter != address(0), IGenericErrors.ZeroAddressNotAllowed());
+    ErrorUtils.revertIfZeroAddress(_addressFilter);
     address oldAddressFilter = address(addressFilter);
 
     if (_addressFilter != oldAddressFilter) {
@@ -470,8 +462,8 @@ abstract contract LinethRollupBase is
    *   migration, binding the legacy parent state root in the proof rather than a parent block hash.
    * @dev Every round after the migration must supply the non-zero parent block hash anchored by the previous
    *   finalization, and every finalization (including the migration round) must anchor a non-zero final block hash.
-   * @dev Validation order is deliberate: calldata-only checks (L1 rolling hash pairing and monotonicity, filtered
-   *   addresses) run first, then the caller-supplied last finalized tuple is authenticated against
+   * @dev Validation order is deliberate: calldata-only checks (L1 rolling hash pairing and monotonicity, forced
+   *   transaction number monotonicity, filtered addresses) run first, then the caller-supplied last finalized tuple is authenticated against
    *   `currentFinalizedState`, and only then are the remaining storage reads performed.
    * @param _finalizationData The full finalization data.
    * @param _lastFinalizedBlock The last finalized block number.
@@ -486,6 +478,19 @@ abstract contract LinethRollupBase is
       _finalizationData.l1RollingHashMessageNumber,
       _finalizationData.l1RollingHash,
       _finalizationData.lastFinalizedL1RollingHashMessageNumber
+    );
+
+    /// @dev The final forced transaction number may stay equal to the last finalized one (no forced transaction
+    ///   processed in this range) or advance, but it may never go backwards. The guest program already enforces
+    ///   this; the explicit on-chain check is an additional safeguard for finalization paths that do not rely on a
+    ///   zk proof (e.g. signed attestations). `lastFinalizedForcedTransactionNumber` is authenticated against
+    ///   `currentFinalizedState` below.
+    require(
+      _finalizationData.finalForcedTransactionNumber >= _finalizationData.lastFinalizedForcedTransactionNumber,
+      ForcedTransactionNumberDecreasing(
+        _finalizationData.finalForcedTransactionNumber,
+        _finalizationData.lastFinalizedForcedTransactionNumber
+      )
     );
 
     _validateFilteredAddresses(_finalizationData.filteredAddresses);

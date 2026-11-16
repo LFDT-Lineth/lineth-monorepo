@@ -161,6 +161,24 @@ describe("Lineth Rollup contract: Finalization", () => {
         ]);
       });
 
+      it("Should revert if the final forced transaction number is lower than the last finalized one", async () => {
+        const finalizationData = await generateFinalizationData({
+          l1RollingHashMessageNumber: 0n,
+          l1RollingHash: HASH_ZERO,
+          lastFinalizedForcedTransactionNumber: 2n,
+          finalForcedTransactionNumber: 0n,
+        });
+
+        const finalizeCall = linethRollup
+          .connect(operator)
+          .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData);
+
+        await expectRevertWithCustomError(linethRollup, finalizeCall, "ForcedTransactionNumberDecreasing", [
+          finalizationData.finalForcedTransactionNumber,
+          finalizationData.lastFinalizedForcedTransactionNumber,
+        ]);
+      });
+
       it("Should revert if timestamps are not in sequence", async () => {
         const { finalIndex } = await submitCalldataBeforeFinalization(linethRollup.connect(operator), {
           startIndex: 0,

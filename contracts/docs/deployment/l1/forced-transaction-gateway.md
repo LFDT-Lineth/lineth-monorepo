@@ -18,7 +18,7 @@ Parameters that should be filled either in .env or passed as CLI arguments:
 | L1_SECURITY_COUNCIL | registry\|env | address | L1 Security Council address (default admin). Read from registry on stable networks; env var used as fallback. |
 | FORCED_TRANSACTION_GATEWAY_L2_CHAIN_ID | true | uint256 | Destination L2 chain ID |
 | FORCED_TRANSACTION_GATEWAY_L2_BLOCK_BUFFER | true | uint256 | L2 block buffer for forced transaction inclusion |
-| FORCED_TRANSACTION_GATEWAY_MIN_GAS_LIMIT | true | uint256 | Minimum gas limit for forced transactions (must not exceed the maximum; raise ahead of L2 forks that increase account-creation gas) |
+| FORCED_TRANSACTION_GATEWAY_MIN_GAS_LIMIT | true | uint256 | Flat minimum gas limit for forced transactions. Must cover the worst-case intrinsic gas of an accepted transaction (base cost, contract creation and calldata of up to the maximum input length; access lists are not supported), must not exceed the maximum, and should be raised ahead of L2 forks that increase intrinsic or account-creation gas |
 | FORCED_TRANSACTION_GATEWAY_MAX_GAS_LIMIT | true | uint256 | Maximum gas limit for forced transactions |
 | FORCED_TRANSACTION_GATEWAY_MAX_INPUT_LENGTH_BUFFER | true | uint256 | Maximum input length buffer |
 | FORCED_TRANSACTION_ADDRESS_FILTER | registry\|env | address | AddressFilter contract address. Read from registry if present; env var used as fallback. |

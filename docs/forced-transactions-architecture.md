@@ -267,7 +267,7 @@ User constructs:
 
 PHASE 3: VALIDATION (in Gateway)
 ─────────────────────────────────────────────────────────────────────────────
-  ┌─ Gas limit checks (21000 <= gasLimit <= MAX_GAS_LIMIT)
+  ┌─ Gas limit checks (MIN_GAS_LIMIT <= gasLimit <= MAX_GAS_LIMIT)
   ├─ Calldata length check (input.length <= MAX_INPUT_LENGTH_LIMIT)
   ├─ Fee parameter checks (maxFeePerGas, maxPriorityFeePerGas > 0)
   ├─ Fee ordering check (maxPriorityFeePerGas <= maxFeePerGas)
@@ -492,6 +492,20 @@ if (
 }
 ```
 
+### Forced Transaction Number Monotonicity (from LinethRollup)
+
+The final forced transaction number may stay equal to the last finalized one (no forced transaction processed in the range) or advance, but it may never go backwards. The guest program enforces the same; the on-chain check is an explicit safeguard for finalization paths that do not rely on a zk proof.
+
+```solidity
+require(
+    _finalizationData.finalForcedTransactionNumber >= _finalizationData.lastFinalizedForcedTransactionNumber,
+    ForcedTransactionNumberDecreasing(
+        _finalizationData.finalForcedTransactionNumber,
+        _finalizationData.lastFinalizedForcedTransactionNumber
+    )
+);
+```
+
 ### The Censorship Resistance Check (from LinethRollup)
 
 ```solidity
@@ -690,7 +704,7 @@ The system maintains a list of filtered addresses that cannot participate in for
 
 | Check | Error | Purpose |
 |-------|-------|---------|
-| `gasLimit < 21000` | `GasLimitTooLow` | Minimum viable gas |
+| `gasLimit < MIN_GAS_LIMIT` | `GasLimitTooLow` | Flat floor set at deployment to cover worst-case intrinsic gas (base cost, contract creation, calldata up to `MAX_INPUT_LENGTH_LIMIT`), so an accepted transaction is always includable |
 | `gasLimit > MAX_GAS_LIMIT` | `MaxGasLimitExceeded` | Prevent DoS |
 | `input.length > MAX_INPUT_LENGTH_LIMIT` | `CalldataInputLengthLimitExceeded` | Prevent DoS |
 | `maxPriorityFeePerGas == 0` | `GasFeeParametersContainZero` | Valid EIP-1559 |
@@ -746,12 +760,13 @@ struct Eip1559Transaction {
     address to;
     uint256 value;
     bytes input;
-    AccessList[] accessList;
     uint8 yParity;
     uint256 r;
     uint256 s;
 }
 ```
+
+Access lists are not supported. The gateway always RLP encodes the transaction with an empty access list, so the transaction must be signed over an empty access list; a signature over a non-empty one recovers a different signer.
 
 ### Finalized State Hash Computation
 

@@ -190,6 +190,22 @@
       "inputs": [
         {
           "internalType": "uint256",
+          "name": "forcedTransactionNumber",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "lastFinalizedForcedTransactionNumber",
+          "type": "uint256"
+        }
+      ],
+      "name": "ForcedTransactionNumberDecreasing",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
           "name": "expected",
           "type": "uint256"
         },
@@ -999,12 +1015,6 @@
           "internalType": "struct ILinethRollupBase.BaseInitializationData",
           "name": "initializationData",
           "type": "tuple"
-        },
-        {
-          "indexed": false,
-          "internalType": "bytes32",
-          "name": "genesisShnarf",
-          "type": "bytes32"
         }
       ],
       "name": "LineaRollupBaseInitialized",

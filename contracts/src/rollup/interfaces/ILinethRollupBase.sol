@@ -185,14 +185,8 @@ interface ILinethRollupBase {
    * @notice Emitted when the LinethRollupBase contract is initialized.
    * @param initialContractVersion The initial contract version.
    * @param initializationData The initialization data.
-   * @param genesisShnarf DEPRECATED, always EMPTY_HASH. Retained for ABI stability; fresh networks
-   *   have no genesis shnarf/commitment concept.
    */
-  event LineaRollupBaseInitialized(
-    bytes8 indexed initialContractVersion,
-    BaseInitializationData initializationData,
-    bytes32 genesisShnarf
-  );
+  event LineaRollupBaseInitialized(bytes8 indexed initialContractVersion, BaseInitializationData initializationData);
 
   /**
    * @dev Thrown when finalizationData.l1RollingHash does not exist on L1 (Feedback loop).
@@ -236,6 +230,17 @@ interface ILinethRollupBase {
    * @param lastFinalizedMessageNumber The L1 rolling hash message number at the last finalization.
    */
   error L1RollingHashMessageNumberDecreasing(uint256 messageNumber, uint256 lastFinalizedMessageNumber);
+
+  /**
+   * @dev Thrown when the final forced transaction number is lower than the last finalized one.
+   *   Equal is allowed (no forced transaction was processed in the finalized range).
+   * @param forcedTransactionNumber The final forced transaction number submitted for finalization.
+   * @param lastFinalizedForcedTransactionNumber The forced transaction number at the last finalization.
+   */
+  error ForcedTransactionNumberDecreasing(
+    uint256 forcedTransactionNumber,
+    uint256 lastFinalizedForcedTransactionNumber
+  );
 
   /**
    * @dev Thrown when a final dataRollingHash being finalized was not anchored by a prior submission.

@@ -566,23 +566,6 @@
               "type": "bytes"
             },
             {
-              "components": [
-                {
-                  "internalType": "address",
-                  "name": "contractAddress",
-                  "type": "address"
-                },
-                {
-                  "internalType": "bytes32[]",
-                  "name": "storageKeys",
-                  "type": "bytes32[]"
-                }
-              ],
-              "internalType": "struct IForcedTransactionGateway.AccessList[]",
-              "name": "accessList",
-              "type": "tuple[]"
-            },
-            {
               "internalType": "uint8",
               "name": "yParity",
               "type": "uint8"

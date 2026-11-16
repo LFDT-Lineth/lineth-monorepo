@@ -39,7 +39,7 @@ import {
 } from "../../common/constants";
 import {
   buildAccessErrorMessage,
-  buildEip1559Transaction,
+  buildForcedTransaction,
   calculateLastFinalizedState,
   expectEvent,
   expectRevertWithCustomError,
@@ -332,7 +332,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
 
   describe("Adding forced transactions", () => {
     it("Should fail if the forced transaction fee is zero", async () => {
-      const forcedTransaction = buildEip1559Transaction(l2SendMessageTransaction.result);
+      const forcedTransaction = buildForcedTransaction(l2SendMessageTransaction.result);
 
       await setForcedTransactionFee(linethRollup, FORCED_TRANSACTION_FEE, securityCouncil);
 
@@ -345,7 +345,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
     });
 
     it("Should fail if the forced transaction fee is less than the required fee", async () => {
-      const forcedTransaction = buildEip1559Transaction(l2SendMessageTransaction.result);
+      const forcedTransaction = buildForcedTransaction(l2SendMessageTransaction.result);
 
       await setForcedTransactionFee(linethRollup, FORCED_TRANSACTION_FEE, securityCouncil);
 
@@ -360,7 +360,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
     });
 
     it("Should fail if the forced transaction fee is more than the required fee", async () => {
-      const forcedTransaction = buildEip1559Transaction(l2SendMessageTransaction.result);
+      const forcedTransaction = buildForcedTransaction(l2SendMessageTransaction.result);
 
       await setForcedTransactionFee(linethRollup, FORCED_TRANSACTION_FEE, securityCouncil);
 
@@ -376,14 +376,14 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
 
     it("Should fail if the gas limit is too high", async () => {
       const sendCall = forcedTransactionGateway.submitForcedTransaction(
-        buildEip1559Transaction(transactionWithLargeCalldata.result),
+        buildForcedTransaction(transactionWithLargeCalldata.result),
         defaultFinalizedState,
       );
       await expectRevertWithCustomError(forcedTransactionGateway, sendCall, "MaxGasLimitExceeded");
     });
 
     it("Should fail if the gas limit is too low", async () => {
-      const forcedTransaction = buildEip1559Transaction(transactionWithLargeCalldata.result);
+      const forcedTransaction = buildForcedTransaction(transactionWithLargeCalldata.result);
       forcedTransaction.gasLimit = 20999n;
 
       const sendCall = forcedTransactionGateway.submitForcedTransaction(forcedTransaction, defaultFinalizedState);
@@ -413,7 +413,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
 
       // A gas limit between the default MIN_GAS_LIMIT (21_000) and the new higher minimum (50_000)
       // succeeds against the default gateway but must now revert against the reconfigured one.
-      const forcedTransaction = buildEip1559Transaction(l2SendMessageTransaction.result);
+      const forcedTransaction = buildForcedTransaction(l2SendMessageTransaction.result);
       forcedTransaction.gasLimit = MIN_FORCED_TRANSACTION_GAS_LIMIT + 1_000n;
 
       const sendCall = forcedTransactionGatewayWithHigherMinGasLimit.submitForcedTransaction(
@@ -424,7 +424,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
     });
 
     it("Should fail if the calldata input is too long", async () => {
-      const forcedTransaction = buildEip1559Transaction(l2SendMessageTransaction.result);
+      const forcedTransaction = buildForcedTransaction(l2SendMessageTransaction.result);
       forcedTransaction.input = generateRandomBytes(Number(MAX_INPUT_LENGTH_LIMIT) + 1);
       await expectRevertWithCustomError(
         forcedTransactionGateway,
@@ -434,7 +434,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
     });
 
     it("Should fail if the maxPriorityFeePerGas is zero", async () => {
-      const forcedTransaction = buildEip1559Transaction(l2SendMessageTransaction.result);
+      const forcedTransaction = buildForcedTransaction(l2SendMessageTransaction.result);
       forcedTransaction.maxPriorityFeePerGas = 0n;
       await expectRevertWithCustomError(
         forcedTransactionGateway,
@@ -445,7 +445,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
     });
 
     it("Should fail if the maxFeePerGas is zero", async () => {
-      const forcedTransaction = buildEip1559Transaction(l2SendMessageTransaction.result);
+      const forcedTransaction = buildForcedTransaction(l2SendMessageTransaction.result);
       forcedTransaction.maxFeePerGas = 0n;
       await expectRevertWithCustomError(
         forcedTransactionGateway,
@@ -456,7 +456,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
     });
 
     it("Should fail if maxPriorityFeePerGas > maxFeePerGas", async () => {
-      const forcedTransaction = buildEip1559Transaction(l2SendMessageTransaction.result);
+      const forcedTransaction = buildForcedTransaction(l2SendMessageTransaction.result);
       forcedTransaction.maxPriorityFeePerGas = 2n;
       forcedTransaction.maxFeePerGas = 1n;
       await expectRevertWithCustomError(
@@ -468,7 +468,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
     });
 
     it("Should fail if YParity > 1", async () => {
-      const forcedTransaction = buildEip1559Transaction(l2SendMessageTransaction.result);
+      const forcedTransaction = buildForcedTransaction(l2SendMessageTransaction.result);
       forcedTransaction.yParity = 2n;
       await expectRevertWithCustomError(
         forcedTransactionGateway,
@@ -479,7 +479,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
     });
 
     it("Should fail if the To address is a precompile address", async () => {
-      const forcedTransaction = buildEip1559Transaction(l2SendMessageTransaction.result);
+      const forcedTransaction = buildForcedTransaction(l2SendMessageTransaction.result);
       for (let i = 0; i < PRECOMPILES_ADDRESSES.length; i++) {
         forcedTransaction.to = ethers.getAddress(PRECOMPILES_ADDRESSES[i]);
         await expectRevertWithCustomError(
@@ -492,7 +492,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
     });
 
     it("Should fail if the last finalized state hash does not match", async () => {
-      const forcedTransaction = buildEip1559Transaction(l2SendMessageTransaction.result);
+      const forcedTransaction = buildForcedTransaction(l2SendMessageTransaction.result);
 
       const defaultFinalizedStateHash = calculateLastFinalizedState(
         defaultFinalizedState.messageNumber,
@@ -573,7 +573,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
     });
 
     it("Should set lastSubmissionBlock after a forced transaction submission", async () => {
-      const forcedTransaction = buildEip1559Transaction(l2SendMessageTransaction.result);
+      const forcedTransaction = buildForcedTransaction(l2SendMessageTransaction.result);
 
       const tx = await forcedTransactionGateway.submitForcedTransaction(forcedTransaction, defaultFinalizedState);
 
@@ -582,7 +582,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
     });
 
     it("Should prevent two forced transactions in the same L1 block", async () => {
-      const forcedTransaction = buildEip1559Transaction(l2SendMessageTransaction.result);
+      const forcedTransaction = buildForcedTransaction(l2SendMessageTransaction.result);
 
       // Disable automine to batch transactions in the same block
       await ethers.provider.send("evm_setAutomine", [false]);
@@ -614,7 +614,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
 
     it("Should fail if the second transaction is expected on the same block", async () => {
       const tx = await forcedTransactionGateway.submitForcedTransaction(
-        buildEip1559Transaction(l2SendMessageTransaction.result),
+        buildForcedTransaction(l2SendMessageTransaction.result),
         defaultFinalizedState,
       );
 
@@ -644,7 +644,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
       );
 
       await forcedTransactionGateway.submitForcedTransaction(
-        buildEip1559Transaction(l2SendMessageTransaction.result),
+        buildForcedTransaction(l2SendMessageTransaction.result),
         defaultFinalizedState,
       );
 
@@ -664,7 +664,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
     });
 
     it("Should fail if the signer address is zero", async () => {
-      const forcedTransaction = buildEip1559Transaction(l2SendMessageTransaction.result);
+      const forcedTransaction = buildForcedTransaction(l2SendMessageTransaction.result);
       // Force the signer address to be zero when performing the ecrecover calculation.
       forcedTransaction.r = 0n;
       forcedTransaction.s = 0n;
@@ -677,28 +677,41 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
 
     it("Should submit the forced transaction with no calldata", async () => {
       await forcedTransactionGateway.submitForcedTransaction(
-        buildEip1559Transaction(transactionWithoutCalldata.result),
+        buildForcedTransaction(transactionWithoutCalldata.result),
         defaultFinalizedState,
       );
     });
 
-    it("Should submit the forced transaction with calldata and access list", async () => {
-      await forcedTransactionGateway.submitForcedTransaction(
-        buildEip1559Transaction(transactionWithCalldataAndAccessList.result),
+    it("Should always encode an empty access list, so a signature over an access list recovers another signer", async () => {
+      // The source transaction was signed over a non-empty access list. The gateway does not support access
+      // lists and encodes an empty one, so the recovered signer is not the original sender.
+      expect(transactionWithCalldataAndAccessList.result.accessList.length).to.be.greaterThan(0);
+
+      const tx = await forcedTransactionGateway.submitForcedTransaction(
+        buildForcedTransaction(transactionWithCalldataAndAccessList.result),
         defaultFinalizedState,
       );
+
+      const [forcedTransactionAdded] = await decodeForcedTransactionAdded(tx, linethRollup);
+      expect(forcedTransactionAdded.args.from).to.not.equal(
+        ethers.getAddress(transactionWithCalldataAndAccessList.result.from),
+      );
+
+      const storedTransaction = ethers.Transaction.from(forcedTransactionAdded.args.rlpEncodedSignedTransaction);
+      expect(storedTransaction.accessList).to.deep.equal([]);
+      expect(storedTransaction.from).to.equal(forcedTransactionAdded.args.from);
     });
 
     it("Should submit the forced transaction with calldata", async () => {
       await forcedTransactionGateway.submitForcedTransaction(
-        buildEip1559Transaction(transactionWithCalldata.result),
+        buildForcedTransaction(transactionWithCalldata.result),
         defaultFinalizedState,
       );
     });
 
     it("Should submit the forced L2 SendMessage transaction with calldata", async () => {
       await forcedTransactionGateway.submitForcedTransaction(
-        buildEip1559Transaction(l2SendMessageTransaction.result),
+        buildForcedTransaction(l2SendMessageTransaction.result),
         defaultFinalizedState,
       );
     });
@@ -715,7 +728,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
 
       const expectedRollingHashWithPreviousZeroValueRollingHash = await getForcedTransactionRollingHash(
         linethRollup,
-        buildEip1559Transaction(l2SendMessageTransaction.result),
+        buildForcedTransaction(l2SendMessageTransaction.result),
         blockNumberDeadline,
         l2SendMessageTransaction?.result?.from,
         BigInt(l2SendMessageTransaction.result.chainId),
@@ -732,7 +745,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
       await expectEvent(
         linethRollup,
         forcedTransactionGateway.submitForcedTransaction(
-          buildEip1559Transaction(l2SendMessageTransaction.result),
+          buildForcedTransaction(l2SendMessageTransaction.result),
           defaultFinalizedState,
         ),
         "ForcedTransactionAdded",
@@ -791,7 +804,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
 
         const expectedRollingHashWithPreviousZeroValueRollingHash = await getForcedTransactionRollingHash(
           linethRollup,
-          buildEip1559Transaction(l2SendMessageTransaction.result),
+          buildForcedTransaction(l2SendMessageTransaction.result),
           blockNumberDeadline,
           l2SendMessageTransaction?.result?.from,
           BigInt(l2SendMessageTransaction.result.chainId),
@@ -808,7 +821,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
         await expectEvent(
           linethRollup,
           forcedTransactionGatewayWithCustomBlockTime.submitForcedTransaction(
-            buildEip1559Transaction(l2SendMessageTransaction.result),
+            buildForcedTransaction(l2SendMessageTransaction.result),
             defaultFinalizedState,
           ),
           "ForcedTransactionAdded",
@@ -851,7 +864,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
         // Submit first forced transaction
         await networkTime.setNextBlockTimestamp(firstTimestamp);
         const tx1 = await customGateway.submitForcedTransaction(
-          buildEip1559Transaction(l2SendMessageTransaction.result),
+          buildForcedTransaction(l2SendMessageTransaction.result),
           defaultFinalizedState,
         );
         const events1 = await decodeForcedTransactionAdded(tx1, linethRollup);
@@ -861,7 +874,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
         // so the gateway adjusts it to firstDeadline + BLOCK_NUMBER_DEADLINE_BUFFER
         await networkTime.setNextBlockTimestamp(firstTimestamp + 1n);
         const tx2 = await customGateway.submitForcedTransaction(
-          buildEip1559Transaction(l2SendMessageTransaction.result),
+          buildForcedTransaction(l2SendMessageTransaction.result),
           defaultFinalizedState,
         );
         const events2 = await decodeForcedTransactionAdded(tx2, linethRollup);
@@ -874,7 +887,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
         // Submit first forced transaction
         await networkTime.setNextBlockTimestamp(firstTimestamp);
         const tx1 = await customGateway.submitForcedTransaction(
-          buildEip1559Transaction(l2SendMessageTransaction.result),
+          buildForcedTransaction(l2SendMessageTransaction.result),
           defaultFinalizedState,
         );
         const events1 = await decodeForcedTransactionAdded(tx1, linethRollup);
@@ -883,7 +896,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
         // Second tx: computed deadline == firstDeadline → adjusted to firstDeadline + BUFFER
         await networkTime.setNextBlockTimestamp(firstTimestamp + 1n);
         const tx2 = await customGateway.submitForcedTransaction(
-          buildEip1559Transaction(l2SendMessageTransaction.result),
+          buildForcedTransaction(l2SendMessageTransaction.result),
           defaultFinalizedState,
         );
         const events2 = await decodeForcedTransactionAdded(tx2, linethRollup);
@@ -897,7 +910,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
         // so the gateway adjusts it to secondDeadline + BLOCK_NUMBER_DEADLINE_BUFFER
         await networkTime.setNextBlockTimestamp(firstTimestamp + 2n);
         const tx3 = await customGateway.submitForcedTransaction(
-          buildEip1559Transaction(l2SendMessageTransaction.result),
+          buildForcedTransaction(l2SendMessageTransaction.result),
           defaultFinalizedState,
         );
         const events3 = await decodeForcedTransactionAdded(tx3, linethRollup);
@@ -919,7 +932,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
 
       const expectedRollingHashWithPreviousZeroValueRollingHash = await getForcedTransactionRollingHash(
         linethRollup,
-        buildEip1559Transaction(l2SendMessageTransaction.result),
+        buildForcedTransaction(l2SendMessageTransaction.result),
         blockNumberDeadline,
         l2SendMessageTransaction?.result?.from,
         BigInt(l2SendMessageTransaction.result.chainId),
@@ -936,7 +949,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
       await expectEvent(
         linethRollup,
         forcedTransactionGateway.submitForcedTransaction(
-          buildEip1559Transaction(l2SendMessageTransaction.result),
+          buildForcedTransaction(l2SendMessageTransaction.result),
           defaultFinalizedState,
         ),
         "ForcedTransactionAdded",
@@ -948,7 +961,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
       expect(await linethRollup.nextForcedTransactionNumber()).equal(1);
 
       await forcedTransactionGateway.submitForcedTransaction(
-        buildEip1559Transaction(l2SendMessageTransaction.result),
+        buildForcedTransaction(l2SendMessageTransaction.result),
         defaultFinalizedState,
       );
 
@@ -959,7 +972,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
       expect(await linethRollup.forcedTransactionL2BlockNumbers(1)).equal(0);
 
       await forcedTransactionGateway.submitForcedTransaction(
-        buildEip1559Transaction(l2SendMessageTransaction.result),
+        buildForcedTransaction(l2SendMessageTransaction.result),
         defaultFinalizedState,
       );
 
@@ -972,7 +985,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
       await addressFilter.connect(securityCouncil).setFilteredStatus([l2SendMessageTransaction.result.to], true);
 
       const asyncCall = forcedTransactionGateway.submitForcedTransaction(
-        buildEip1559Transaction(l2SendMessageTransaction.result),
+        buildForcedTransaction(l2SendMessageTransaction.result),
         defaultFinalizedState,
       );
 
@@ -985,7 +998,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
       await addressFilter.connect(securityCouncil).setFilteredStatus([l2SendMessageTransaction.result.from], true);
 
       const asyncCall = forcedTransactionGateway.submitForcedTransaction(
-        buildEip1559Transaction(l2SendMessageTransaction.result),
+        buildForcedTransaction(l2SendMessageTransaction.result),
         defaultFinalizedState,
       );
 
@@ -1000,7 +1013,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
       await forcedTransactionGateway.connect(securityCouncil).toggleUseAddressFilter(false);
 
       await forcedTransactionGateway.submitForcedTransaction(
-        buildEip1559Transaction(l2SendMessageTransaction.result),
+        buildForcedTransaction(l2SendMessageTransaction.result),
         defaultFinalizedState,
       );
 
@@ -1015,7 +1028,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
       await forcedTransactionGateway.connect(securityCouncil).toggleUseAddressFilter(false);
 
       await forcedTransactionGateway.submitForcedTransaction(
-        buildEip1559Transaction(l2SendMessageTransaction.result),
+        buildForcedTransaction(l2SendMessageTransaction.result),
         defaultFinalizedState,
       );
 
@@ -1031,14 +1044,14 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
       );
       const expectedForcedTxRollingHash = await getForcedTransactionRollingHash(
         linethRollup,
-        buildEip1559Transaction(l2SendMessageTransaction.result),
+        buildForcedTransaction(l2SendMessageTransaction.result),
         blockNumberDeadline,
         l2SendMessageTransaction?.result?.from,
         BigInt(l2SendMessageTransaction.result.chainId),
       );
 
       await forcedTransactionGateway.submitForcedTransaction(
-        buildEip1559Transaction(l2SendMessageTransaction.result),
+        buildForcedTransaction(l2SendMessageTransaction.result),
         defaultFinalizedState,
       );
 

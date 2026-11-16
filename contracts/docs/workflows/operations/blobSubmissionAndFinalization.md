@@ -1,6 +1,6 @@
 # Blob Submission & Finalization
 
-This document outlines the core data-availability and finalization flows involved in LinethRollup's lifecycle under the blob-spanning `dataRollingHash` model (`CONTRACT_VERSION()` returns `"9.0"`; see [lineth-rollup.md](../../deployment/l1/lineth-rollup.md) for the `"10.0"` cutover reinitializer).
+This document outlines the core data-availability and finalization flows involved in LinethRollup's lifecycle under the blob-spanning `dataRollingHash` model (`CONTRACT_VERSION()` returns `"9.0"`; see [lineth-rollup.md](../../deployment/l1/lineth-rollup.md) for the `reinitializeLineaRollupV10` cutover reinitializer, which moves live proxies from ABI `"8.0"` to `"9.0"`; the `10` is the OpenZeppelin initializer version).
 
 ---
 
@@ -38,6 +38,7 @@ This flow finalizes 1 or more DA submissions by verifying correct L2 execution p
 2. `LinethRollup` contract:
    - Validates guest-program `verifierKeys` against the on-chain allowlist.
    - Validates the messaging rolling hash feedback loop (L1 → L2 → L1) preventing manipulation or censorship, and that no forced transaction due within the finalized range is missing.
+   - Monotonicity: a non-zero `l1RollingHashMessageNumber` must not be lower than `lastFinalizedL1RollingHashMessageNumber` (`L1RollingHashMessageNumberDecreasing` otherwise), and `finalForcedTransactionNumber` must not be lower than `lastFinalizedForcedTransactionNumber` (`ForcedTransactionNumberDecreasing` otherwise). Equal is allowed in both cases. The guest program enforces the same; the on-chain checks are an explicit safeguard for finalization paths that do not rely on a zk proof.
    - Execution-rooting continuity:
      - If `blockHashes[lastFinalized]` is empty → **one-time migration path**: requires `parentBlockHash == EMPTY_HASH` (no parent block hash exists yet to soft-check against).
      - Else → **block-hash path**: requires the caller-declared `parentBlockHash` to match the on-chain `blockHashes[lastFinalized]`. All rounds after migration rely on the block hash.

@@ -1,10 +1,10 @@
 import { SignerWithAddress } from "@nomicfoundation/hardhat-ethers/signers";
 import { time as networkTime } from "@nomicfoundation/hardhat-network-helpers";
 import { LinethRollup } from "contracts/typechain-types";
-import { AccessListish, ethers, Signature, Transaction } from "ethers";
+import { ethers, Signature, Transaction } from "ethers";
 
 import { THREE_DAYS_IN_SECONDS } from "../../common/constants";
-import { Eip1559Transaction } from "../../common/types";
+import { ForcedTransaction } from "../../common/types";
 
 const _getExpectedL2BlockNumberForForcedTx = (params: {
   blockTimestamp: bigint;
@@ -76,8 +76,11 @@ const _computeForcedTransactionRollingHash = (
   );
 };
 
-/** Computes keccak256 of the signed type-2 transaction envelope, matching the contract's stored RLP payload. */
-const hashSignedEip1559LikeSolidity = (tx: Eip1559Transaction, chainId: bigint): string => {
+/**
+ * Computes keccak256 of the signed type-2 transaction envelope, matching the contract's stored RLP payload.
+ * The gateway does not support access lists, so the access list is always empty.
+ */
+const hashSignedEip1559LikeSolidity = (tx: ForcedTransaction, chainId: bigint): string => {
   const signedTx = Transaction.from({
     type: 2,
     chainId,
@@ -88,7 +91,7 @@ const hashSignedEip1559LikeSolidity = (tx: Eip1559Transaction, chainId: bigint):
     to: tx.to === ethers.ZeroAddress ? null : tx.to,
     value: tx.value,
     data: tx.input,
-    accessList: tx.accessList.map((a) => [a.contractAddress, a.storageKeys]) as AccessListish,
+    accessList: [],
     signature: Signature.from({
       r: ethers.toBeHex(tx.r, 32),
       s: ethers.toBeHex(tx.s, 32),
@@ -101,7 +104,7 @@ const hashSignedEip1559LikeSolidity = (tx: Eip1559Transaction, chainId: bigint):
 
 export const getForcedTransactionRollingHash = async (
   linethRollup: LinethRollup,
-  eip1559Tx: Eip1559Transaction,
+  eip1559Tx: ForcedTransaction,
   expectedBlockNumber: bigint,
   from: string,
   chainId: bigint,

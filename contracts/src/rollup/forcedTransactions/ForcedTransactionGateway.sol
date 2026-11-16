@@ -5,6 +5,7 @@ import { IAcceptForcedTransactions } from "./interfaces/IAcceptForcedTransaction
 import { IForcedTransactionGateway } from "./interfaces/IForcedTransactionGateway.sol";
 import { IAddressFilter } from "./interfaces/IAddressFilter.sol";
 import { FinalizedStateHashing } from "../../libraries/FinalizedStateHashing.sol";
+import { ErrorUtils } from "../../libraries/ErrorUtils.sol";
 import { AccessControl } from "@openzeppelin/contracts/access/AccessControl.sol";
 
 import { LibRLP } from "solady/src/utils/LibRLP.sol";
@@ -20,6 +21,11 @@ contract ForcedTransactionGateway is AccessControl, IForcedTransactionGateway {
   using FinalizedStateHashing for *;
 
   /// @notice Contains the minimum gas allowed for a forced transaction.
+  /// @dev A flat floor set at deployment. It must cover the worst-case intrinsic gas of an accepted transaction:
+  ///   the base transaction cost, contract creation, and calldata of up to `MAX_INPUT_LENGTH_LIMIT` bytes. Access
+  ///   lists are not supported (the encoded access list is always empty), so they add no intrinsic gas. A floor
+  ///   below that worst case lets an accepted transaction be un-includable on L2, which would block finalization
+  ///   at its deadline.
   /// @dev Configurable at deployment so it can be raised for future L2 gas cost increases.
   ///   TODO(Glamsterdam): raise by ~189k gas ahead of that fork.
   uint256 public immutable MIN_GAS_LIMIT;
@@ -68,15 +74,15 @@ contract ForcedTransactionGateway is AccessControl, IForcedTransactionGateway {
     uint256 _l2BlockDurationSeconds,
     uint256 _blockNumberDeadlineBuffer
   ) {
-    require(_rollup != address(0), IGenericErrors.ZeroAddressNotAllowed());
+    ErrorUtils.revertIfZeroAddress(_rollup);
     require(_destinationChainId != 0, IGenericErrors.ZeroValueNotAllowed());
     require(_l2BlockBuffer != 0, IGenericErrors.ZeroValueNotAllowed());
     require(_minGasLimit != 0, IGenericErrors.ZeroValueNotAllowed());
     require(_maxGasLimit != 0, IGenericErrors.ZeroValueNotAllowed());
     require(_minGasLimit <= _maxGasLimit, MinGasLimitExceedsMaxGasLimit(_minGasLimit, _maxGasLimit));
     require(_maxInputLengthBuffer != 0, IGenericErrors.ZeroValueNotAllowed());
-    require(_defaultAdmin != address(0), IGenericErrors.ZeroAddressNotAllowed());
-    require(_addressFilter != address(0), IGenericErrors.ZeroAddressNotAllowed());
+    ErrorUtils.revertIfZeroAddress(_defaultAdmin);
+    ErrorUtils.revertIfZeroAddress(_addressFilter);
     require(_l2BlockDurationSeconds != 0, IGenericErrors.ZeroValueNotAllowed());
     require(_blockNumberDeadlineBuffer != 0, IGenericErrors.ZeroValueNotAllowed());
 
@@ -95,6 +101,8 @@ contract ForcedTransactionGateway is AccessControl, IForcedTransactionGateway {
 
   /**
    * @notice Function to submit forced transactions.
+   * @dev Access lists are not supported: the transaction is always RLP encoded (and must be signed) with an
+   *   empty access list.
    * @param _forcedTransaction The fields required for the transaction excluding chainId.
    * @param _lastFinalizedState The last finalized state validated to use the timestamp in block number calculation.
    */
@@ -164,7 +172,9 @@ contract ForcedTransactionGateway is AccessControl, IForcedTransactionGateway {
     }
     transactionFieldList = LibRLP.p(transactionFieldList, _forcedTransaction.value);
     transactionFieldList = LibRLP.p(transactionFieldList, _forcedTransaction.input);
-    transactionFieldList = LibRLP.p(transactionFieldList, _buildAccessList(_forcedTransaction.accessList));
+    /// @dev Access lists are not supported; the access list field is always the empty list.
+    LibRLP.List memory emptyAccessList;
+    transactionFieldList = LibRLP.p(transactionFieldList, emptyAccessList);
 
     bytes32 hashedPayload = keccak256(abi.encodePacked(hex"02", LibRLP.encode(transactionFieldList)));
 
@@ -234,29 +244,5 @@ contract ForcedTransactionGateway is AccessControl, IForcedTransactionGateway {
     require(useAddressFilter != _useAddressFilter, AddressFilterAlreadySet(_useAddressFilter));
     useAddressFilter = _useAddressFilter;
     emit AddressFilterSet(_useAddressFilter);
-  }
-
-  /**
-   * @notice Function to convert the transaction access list to a LibRLP.List.
-   * @param _accessList The transaction access list to convert.
-   * @return list The List object.
-   */
-  function _buildAccessList(AccessList[] memory _accessList) internal pure returns (LibRLP.List memory list) {
-    unchecked {
-      for (uint256 i; i < _accessList.length; ++i) {
-        LibRLP.List memory keys;
-        bytes32[] memory ks = _accessList[i].storageKeys;
-        for (uint256 j; j < ks.length; ++j) {
-          bytes memory b = new bytes(32);
-          assembly {
-            mstore(add(b, 0x20), mload(add(ks, add(0x20, shl(5, j)))))
-          }
-          keys = LibRLP.p(keys, b);
-        }
-        LibRLP.List memory acct = LibRLP.p(_accessList[i].contractAddress);
-        acct = LibRLP.p(acct, keys);
-        list = LibRLP.p(list, acct);
-      }
-    }
   }
 }
