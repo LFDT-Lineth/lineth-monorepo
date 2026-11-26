@@ -1,3 +1,4 @@
+export * from "./artifact-deployments";
 export * from "./before";
 export * from "./blob";
 export * from "./deploy";

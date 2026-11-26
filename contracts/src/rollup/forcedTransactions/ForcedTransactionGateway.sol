@@ -21,11 +21,15 @@ contract ForcedTransactionGateway is AccessControl, IForcedTransactionGateway {
   using FinalizedStateHashing for *;
 
   /// @notice Contains the minimum gas allowed for a forced transaction.
-  /// @dev A flat floor set at deployment. It must cover the worst-case intrinsic gas of an accepted transaction:
-  ///   the base transaction cost, contract creation, and calldata of up to `MAX_INPUT_LENGTH_LIMIT` bytes. Access
-  ///   lists are not supported (the encoded access list is always empty), so they add no intrinsic gas. A floor
-  ///   below that worst case lets an accepted transaction be un-includable on L2, which would block finalization
-  ///   at its deadline.
+  /// @dev A flat floor set at deployment; execution gas is bounded separately by `MAX_GAS_LIMIT`. The contract does
+  ///   not compute intrinsic gas per transaction, so the deployer must size the floor to the worst-case intrinsic gas
+  ///   of any transaction the gateway accepts, because a transaction accepted with a gas limit below its intrinsic
+  ///   gas cannot be included on L2.
+  /// @dev With L = `MAX_INPUT_LENGTH_LIMIT` and every input byte non-zero, the worst case is the larger of:
+  ///   - contract creation (`to == address(0)`): 21000 + 32000 + 16 * L + 2 * ceil(L / 32);
+  ///   - the EIP-7623 calldata floor: 21000 + 40 * L.
+  ///   Example for L = 1000: max(69064, 61000) = 69064, deployed as 70000.
+  ///   Access lists are not supported (the encoded access list is always empty), so they add no intrinsic gas.
   /// @dev Configurable at deployment so it can be raised for future L2 gas cost increases.
   ///   TODO(Glamsterdam): raise by ~189k gas ahead of that fork.
   uint256 public immutable MIN_GAS_LIMIT;

@@ -3,7 +3,7 @@ import { type Abi, type Address, type Client, type Transport, type Chain, type A
 import {
   BridgedTokenAbi,
   DummyContractAbi,
-  ForcedTransactionGatewayAbi,
+  ForcedTransactionGatewayMimcAbi,
   L2MessageServiceV1Abi,
   LinethRollupV8Abi,
   LineaSequencerUptimeFeedAbi,
@@ -37,4 +37,7 @@ export const getLineaSequencerUpTimeFeedContract = createContractGetter(LineaSeq
 export const getOpcodeTesterContract = createContractGetter(OpcodeTesterAbi);
 export const getTestContract = createContractGetter(TestContractAbi);
 export const getBridgedTokenContract = createContractGetter(BridgedTokenAbi);
-export const getForcedTransactionGatewayContract = createContractGetter(ForcedTransactionGatewayAbi);
+// The e2e stack deploys the V8 contracts (deploy-lineth-rollup-v8), whose gateway is the legacy Mimc-linked build:
+// its transaction struct carries an access list. Switch to ForcedTransactionGatewayAbi (10-field struct, no access
+// list) together with the stack's move to LinethRollup V9.
+export const getForcedTransactionGatewayContract = createContractGetter(ForcedTransactionGatewayMimcAbi);

@@ -43,7 +43,10 @@ export const setNextExpectedL2BlockNumberForForcedTx = async (
   return expectedBlockNumber;
 };
 
-export const decodeForcedTransactionAdded = async (tx: ethers.ContractTransactionResponse, contract: LinethRollup) => {
+export const decodeForcedTransactionAdded = async (
+  tx: ethers.ContractTransactionResponse,
+  contract: Pick<ethers.BaseContract, "interface">,
+) => {
   const receipt = await tx.wait();
   if (!receipt) return [];
 

@@ -4,6 +4,7 @@ pragma solidity ^0.8.33;
 import { LinethRollupBase } from "./LinethRollupBase.sol";
 import { ILivenessRecovery } from "./interfaces/ILivenessRecovery.sol";
 import { FinalizedStateHashing } from "../libraries/FinalizedStateHashing.sol";
+import { ErrorUtils } from "../libraries/ErrorUtils.sol";
 /**
  * @title Contract to manage liveness recovery.
  * @author Consensys Incorporated
@@ -21,7 +22,7 @@ abstract contract LivenessRecovery is LinethRollupBase, ILivenessRecovery {
    * @param _livenessRecoveryOperator The initial computed genesis shnarf.
    */
   function __LivenessRecovery_init(address _livenessRecoveryOperator) internal virtual onlyInitializing {
-    require(_livenessRecoveryOperator != address(0), ZeroAddressNotAllowed());
+    ErrorUtils.revertIfZeroAddress(_livenessRecoveryOperator);
     livenessRecoveryOperator = _livenessRecoveryOperator;
     emit LivenessRecoveryOperatorAddressSet(msg.sender, _livenessRecoveryOperator);
   }

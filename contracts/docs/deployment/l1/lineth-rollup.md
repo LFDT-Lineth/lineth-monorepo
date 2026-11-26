@@ -78,6 +78,8 @@ Deploys a new LinethRollup implementation and generates encoded `upgradeAndCall`
 
 > Note: the currently-deployed contract on `main` is `CONTRACT_VERSION() == "8.0"`. OpenZeppelin's `reinitializer(10)` only requires the proxy's initializer version to be below 10, so an in-place upgrade calls `reinitializeLineaRollupV10` directly and the initializer version jumps to 10. The ABI version moves from `"8.0"` to `"9.0"`; there is no ABI version `"10.0"`.
 
+> Note: the upgrade does not replace the ForcedTransactionGateway. A gateway deployed for LinethRollup 8.0 keeps working but uses the legacy ABI; see [Gateway versions and the LinethRollup 8.0 -> 9.0 upgrade](./forced-transaction-gateway.md#gateway-versions-and-the-linethrollup-80---90-upgrade) for the cutover.
+
 | Parameter name | Required | Input value | Description |
 |---|---|---|---|
 | \**DEPLOYER_PRIVATE_KEY* | true | key | Network-specific private key |

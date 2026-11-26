@@ -167,6 +167,7 @@ Verifier deployments require chain-configuration inputs in addition to the contr
 | Contract | Doc | Tags |
 |----------|-----|------|
 | PlonkVerifier | [verifier.md](l1/verifier.md) | `PlonkVerifier` |
+| PlonkVerifier (RISC-V) | [verifier.md](l1/verifier.md#risc-v-verifiers) | `PlonkVerifierRiscV` |
 | LinethRollup | [lineth-rollup.md](l1/lineth-rollup.md) | `LinethRollup`, `LinethRollupWithReinitialization`, `LinethRollupV10WithReinitialization` |
 | Validium | [validium.md](l1/validium.md) | `Validium`, `ValidiumV3WithReinitialization` |
 | Timelock | [timelock.md](l1/timelock.md) | `Timelock` |

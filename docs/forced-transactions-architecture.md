@@ -704,7 +704,7 @@ The system maintains a list of filtered addresses that cannot participate in for
 
 | Check | Error | Purpose |
 |-------|-------|---------|
-| `gasLimit < MIN_GAS_LIMIT` | `GasLimitTooLow` | Flat floor set at deployment to cover worst-case intrinsic gas (base cost, contract creation, calldata up to `MAX_INPUT_LENGTH_LIMIT`), so an accepted transaction is always includable |
+| `gasLimit < MIN_GAS_LIMIT` | `GasLimitTooLow` | Flat floor set at deployment to cover the worst-case intrinsic gas of an accepted transaction, since a gas limit below a transaction's intrinsic gas makes it un-includable on L2. With `L = MAX_INPUT_LENGTH_LIMIT`: `max(21000 + 32000 + 16 * L + 2 * ceil(L / 32), 21000 + 40 * L)` (contract creation vs the EIP-7623 calldata floor); 70,000 on the local stack for `L = 1000`. See `contracts/docs/deployment/l1/forced-transaction-gateway.md` |
 | `gasLimit > MAX_GAS_LIMIT` | `MaxGasLimitExceeded` | Prevent DoS |
 | `input.length > MAX_INPUT_LENGTH_LIMIT` | `CalldataInputLengthLimitExceeded` | Prevent DoS |
 | `maxPriorityFeePerGas == 0` | `GasFeeParametersContainZero` | Valid EIP-1559 |

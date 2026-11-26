@@ -6,6 +6,12 @@
  * data (falling back to genesis defaults on fresh deployments) and supports two
  * modes for providing the L2 EIP-1559 transaction.
  *
+ * Both gateway versions are supported and detected on-chain:
+ *   - V9 gateway (LinethRollup 9.0+): 10-field transaction struct, gas floor read from MIN_GAS_LIMIT().
+ *   - Legacy gateway (LinethRollup 8.0, the default local stack): 11-field struct carrying an (empty) access
+ *     list, gas floor fixed at 21000.
+ * In both cases the L2 transaction must be signed over an empty access list.
+ *
  * ──────────────────────────────────────────────────────────────────────────────
  * REQUIRED ENVIRONMENT VARIABLES
  * ──────────────────────────────────────────────────────────────────────────────
@@ -28,13 +34,17 @@
  *                         gasLimit (or gas), to, value, input (or data),
  *                         yParity (or v), r, s
  *                         Access lists are not supported by the gateway: the transaction
- *                         must be signed over an empty access list.
+ *                         must be signed over an empty access list. If the file has a
+ *                         "from" field it is checked against the recovered signer.
  *
  * ──────────────────────────────────────────────────────────────────────────────
  * MODE B — FROM PARAMS  (omit TX_DATA_FILE, set the vars below)
  * ──────────────────────────────────────────────────────────────────────────────
  *   TX_TO                               Destination address on L2
- *   TX_GAS_LIMIT                        Gas limit (min 21000, max per gateway config)
+ *   TX_GAS_LIMIT                        Gas limit, between the gateway's MIN_GAS_LIMIT and MAX_GAS_LIMIT.
+ *                                       The minimum is set per deployment on V9 gateways (70000 on the
+ *                                       local stack) and is 21000 on legacy gateways; the script reads both
+ *                                       bounds from the gateway and fails early if the limit is outside them.
  *   TX_MAX_FEE_PER_GAS                  Max fee per gas (must be > 0)
  *   TX_MAX_PRIORITY_FEE_PER_GAS         Max priority fee per gas (must be <= max fee)
  *   TX_NONCE                            L2 nonce for the signer
@@ -51,7 +61,7 @@
  *   FORCED_TRANSACTION_GATEWAY_ADDRESS=0x0165878A594ca255338adfa4d48449f69242Eb8F \
  *   LINETH_ROLLUP_ADDRESS=0xDc64a140Aa3E981100a9becA4E685f962f0cF6C9 \
  *   TX_TO=0x70997970C51812dc3A010C7d01b50e0d17dc79C8 \
- *   TX_GAS_LIMIT=21000 \
+ *   TX_GAS_LIMIT=70000 \
  *   TX_MAX_FEE_PER_GAS=1000000000 \
  *   TX_MAX_PRIORITY_FEE_PER_GAS=100000000 \
  *   TX_NONCE=0 \
@@ -74,8 +84,16 @@ import path from "path";
 import { getRequiredEnvVar } from "../../../common/helpers/environment";
 import { abi as LinethRollupV8Abi } from "../../../local-deployments-artifacts/dynamic-artifacts/LinethRollupV8.json";
 import { abi as ForcedTransactionGatewayAbi } from "../../../local-deployments-artifacts/static-artifacts/ForcedTransactionGateway.json";
+import { abi as LegacyForcedTransactionGatewayAbi } from "../../../local-deployments-artifacts/static-artifacts/ForcedTransactionGatewayMimc.json";
 
 dotenv.config();
+
+// The rollup functions and events used here (currentFinalizedState, currentL2BlockNumber, rollingHashes,
+// forcedTransactionRollingHashes, getRequiredForcedTransactionFields, FinalizedStateUpdated, ForcedTransactionAdded)
+// are identical in LinethRollup 8.0 and 9.0, so the V8 ABI serves both. Only the gateway ABI differs by version.
+
+// The gas floor hardcoded in the legacy (LinethRollup 8.0) ForcedTransactionGateway.
+const LEGACY_GATEWAY_MIN_GAS_LIMIT = 21000n;
 
 // Default finalized state used on fresh deployments (genesis).
 // This timestamp is specific to the local dev stack. Real-world deployments
@@ -110,6 +128,97 @@ type Eip1559TransactionStruct = {
   r: bigint;
   s: bigint;
 };
+
+type GatewayInfo = {
+  gateway: ethers.Contract;
+  isLegacy: boolean;
+  minGasLimit: bigint;
+  maxGasLimit: bigint;
+  maxInputLength: bigint;
+};
+
+/**
+ * Detects which ForcedTransactionGateway version is deployed and reads its limits.
+ * Only the V9 gateway exposes MIN_GAS_LIMIT(); the legacy gateway reverts on that selector.
+ */
+async function resolveGateway(gatewayAddress: string, l1Wallet: ethers.Wallet): Promise<GatewayInfo> {
+  if ((await l1Wallet.provider!.getCode(gatewayAddress)) === "0x") {
+    throw new Error(`No contract deployed at FORCED_TRANSACTION_GATEWAY_ADDRESS=${gatewayAddress}.`);
+  }
+
+  const v9Gateway = new ethers.Contract(gatewayAddress, ForcedTransactionGatewayAbi, l1Wallet);
+
+  let minGasLimit: bigint;
+  let isLegacy = false;
+  try {
+    minGasLimit = await v9Gateway.MIN_GAS_LIMIT();
+  } catch (error) {
+    if (!ethers.isCallException(error)) {
+      throw error;
+    }
+    isLegacy = true;
+    minGasLimit = LEGACY_GATEWAY_MIN_GAS_LIMIT;
+  }
+
+  const gateway = isLegacy
+    ? new ethers.Contract(gatewayAddress, LegacyForcedTransactionGatewayAbi, l1Wallet)
+    : v9Gateway;
+  const [maxGasLimit, maxInputLength]: [bigint, bigint] = await Promise.all([
+    gateway.MAX_GAS_LIMIT(),
+    gateway.MAX_INPUT_LENGTH_LIMIT(),
+  ]);
+
+  return { gateway, isLegacy, minGasLimit, maxGasLimit, maxInputLength };
+}
+
+/**
+ * Fails early, with the gateway's actual limits, instead of letting the submission revert on-chain.
+ */
+function assertWithinGatewayLimits(tx: Eip1559TransactionStruct, info: GatewayInfo) {
+  if (tx.gasLimit < info.minGasLimit || tx.gasLimit > info.maxGasLimit) {
+    throw new Error(
+      `gasLimit ${tx.gasLimit} is outside the gateway limits (MIN_GAS_LIMIT=${info.minGasLimit}, MAX_GAS_LIMIT=${info.maxGasLimit}).`,
+    );
+  }
+
+  const inputLength = BigInt(ethers.dataLength(tx.input));
+  if (inputLength > info.maxInputLength) {
+    throw new Error(`Input length ${inputLength} exceeds the gateway MAX_INPUT_LENGTH_LIMIT=${info.maxInputLength}.`);
+  }
+}
+
+/**
+ * Recovers the L2 signer exactly as the gateway does: over the transaction encoded with an empty access list.
+ */
+function recoverSigner(tx: Eip1559TransactionStruct, chainId: bigint): string {
+  let from: string | null;
+  try {
+    from = ethers.Transaction.from({
+      type: 2,
+      chainId,
+      nonce: Number(tx.nonce),
+      maxPriorityFeePerGas: tx.maxPriorityFeePerGas,
+      maxFeePerGas: tx.maxFeePerGas,
+      gasLimit: tx.gasLimit,
+      to: tx.to === ethers.ZeroAddress ? null : tx.to,
+      value: tx.value,
+      data: tx.input,
+      accessList: [],
+      signature: ethers.Signature.from({
+        r: ethers.toBeHex(tx.r, 32),
+        s: ethers.toBeHex(tx.s, 32),
+        yParity: tx.yParity as 0 | 1,
+      }),
+    }).from;
+  } catch (error) {
+    throw new Error(`The transaction signature (r, s, yParity) is not a valid signature: ${(error as Error).message}`);
+  }
+
+  if (!from) {
+    throw new Error("Failed to recover the L2 signer from the transaction signature.");
+  }
+  return from;
+}
 
 /**
  * Computes the finalized state hash identical to
@@ -220,19 +329,22 @@ async function resolveLastFinalizedState(
  * Builds an Eip1559TransactionStruct from a JSON file.
  * Expects the file to contain a signed EIP-1559 transaction object.
  */
-function buildTransactionFromFile(filePath: string): Eip1559TransactionStruct {
+function buildTransactionFromFile(filePath: string, chainId: bigint): Eip1559TransactionStruct {
   const absolutePath = path.resolve(filePath);
   console.log(`Reading transaction data from: ${absolutePath}`);
 
   const raw = JSON.parse(fs.readFileSync(absolutePath, "utf-8"));
 
-  if (Array.isArray(raw.accessList) && raw.accessList.length > 0) {
+  // Anything other than an absent or empty access list is rejected: the gateway always encodes an empty one,
+  // so a signature made over any other value recovers an unrelated signer.
+  const hasEmptyAccessList = raw.accessList == null || (Array.isArray(raw.accessList) && raw.accessList.length === 0);
+  if (!hasEmptyAccessList) {
     throw new Error(
       "Access lists are not supported by the ForcedTransactionGateway. Sign the transaction over an empty access list.",
     );
   }
 
-  return {
+  const transaction: Eip1559TransactionStruct = {
     nonce: BigInt(raw.nonce),
     maxPriorityFeePerGas: BigInt(raw.maxPriorityFeePerGas),
     maxFeePerGas: BigInt(raw.maxFeePerGas),
@@ -244,6 +356,20 @@ function buildTransactionFromFile(filePath: string): Eip1559TransactionStruct {
     r: BigInt(raw.r),
     s: BigInt(raw.s),
   };
+
+  // The gateway cannot tell a wrongly-signed transaction from a valid one: it would take the fee and store the
+  // transaction under whatever address the signature recovers to. Catch that here when the file names its sender.
+  if (raw.from != null) {
+    const recovered = recoverSigner(transaction, chainId);
+    if (recovered !== ethers.getAddress(raw.from)) {
+      throw new Error(
+        `The signature recovers to ${recovered}, not the file's "from" ${raw.from}. Check that the transaction was ` +
+          `signed for chainId=${chainId} over an empty access list.`,
+      );
+    }
+  }
+
+  return transaction;
 }
 
 /**
@@ -314,7 +440,11 @@ async function main() {
 
   // --- Contract Instances ---
   const rollup = new ethers.Contract(rollupAddress, LinethRollupV8Abi, l1Wallet);
-  const gateway = new ethers.Contract(gatewayAddress, ForcedTransactionGatewayAbi, l1Wallet);
+  const gatewayInfo = await resolveGateway(gatewayAddress, l1Wallet);
+  const { gateway } = gatewayInfo;
+  console.log(
+    `Gateway — version=${gatewayInfo.isLegacy ? "legacy (LinethRollup 8.0)" : "V9"}, minGasLimit=${gatewayInfo.minGasLimit}, maxGasLimit=${gatewayInfo.maxGasLimit}, maxInputLength=${gatewayInfo.maxInputLength}`,
+  );
 
   // --- Resolve Last Finalized State ---
   console.log("\n--- Resolving last finalized state ---");
@@ -326,11 +456,11 @@ async function main() {
   // --- Build EIP-1559 Transaction ---
   console.log("\n--- Building EIP-1559 transaction ---");
   let forcedTransaction: Eip1559TransactionStruct;
+  const destinationChainId: bigint = await gateway.DESTINATION_CHAIN_ID();
 
   if (txDataFile) {
-    forcedTransaction = buildTransactionFromFile(txDataFile);
+    forcedTransaction = buildTransactionFromFile(txDataFile, destinationChainId);
   } else {
-    const destinationChainId: bigint = await gateway.DESTINATION_CHAIN_ID();
     const l2Wallet = new ethers.Wallet(l2PrivateKey);
     console.log(`Building from params — destinationChainId=${destinationChainId}, l2Signer=${l2Wallet.address}`);
 
@@ -340,6 +470,9 @@ async function main() {
   console.log(
     `Transaction struct — nonce=${forcedTransaction.nonce}, to=${forcedTransaction.to}, value=${forcedTransaction.value}, gasLimit=${forcedTransaction.gasLimit}, maxFeePerGas=${forcedTransaction.maxFeePerGas}, maxPriorityFeePerGas=${forcedTransaction.maxPriorityFeePerGas}, inputLength=${forcedTransaction.input.length}, yParity=${forcedTransaction.yParity}`,
   );
+
+  assertWithinGatewayLimits(forcedTransaction, gatewayInfo);
+  console.log(`Recovered L2 signer: ${recoverSigner(forcedTransaction, destinationChainId)}`);
 
   // --- Read Fee & Submit ---
   console.log("\n--- Submitting forced transaction ---");
@@ -363,7 +496,10 @@ async function main() {
     `forcedTransactionFee=${feeAmount}, l1MaxFeePerGas=${l1GasOverrides.maxFeePerGas}, l1MaxPriorityFeePerGas=${l1GasOverrides.maxPriorityFeePerGas}, l1GasPrice=${l1GasPrice}, gasPrice=${l1GasOverrides.gasPrice}`,
   );
 
-  const tx = await gateway.submitForcedTransaction(forcedTransaction, lastFinalizedState, {
+  // The legacy gateway's struct carries the access list, which must be empty to match the signature.
+  const gatewayTransaction = gatewayInfo.isLegacy ? { ...forcedTransaction, accessList: [] } : forcedTransaction;
+
+  const tx = await gateway.submitForcedTransaction(gatewayTransaction, lastFinalizedState, {
     value: feeAmount,
     ...l1GasOverrides,
   });
