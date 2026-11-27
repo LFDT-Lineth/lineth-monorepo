@@ -20,16 +20,10 @@ ZIG_FETCH_FLAGS ?=
 # The system of the recursive verifier: verifier-ray's devmode system, a Go-generated source the
 # build imports.
 VERIFIER_RAY_DIR := $(MAKEFILE_DIR)../../verifier-ray
-DEVMODE_SYSTEM := $(VERIFIER_RAY_DIR)/testdata/generated/devmode_system.zig
-DEVMODE_SYSTEM_INPUTS := $(filter-out %_test.go,$(wildcard $(VERIFIER_RAY_DIR)/codegen/*.go $(VERIFIER_RAY_DIR)/codegen/generate-devmode-system/*.go)) \
-	$(VERIFIER_RAY_DIR)/go.mod $(VERIFIER_RAY_DIR)/go.sum
-
-$(DEVMODE_SYSTEM): $(DEVMODE_SYSTEM_INPUTS)
+# Always refresh via verifier-ray; the generator skips rewriting unchanged files
+# so Zig builds stay cached, while Go's build cache tracks all transitive inputs.
+devmode-system:
 	$(MAKE) -C $(VERIFIER_RAY_DIR) generate-devmode-system ZIG="$(ZIG)"
-
-# Generates the devmode system when it is missing or older than its generator, the `codegen`
-# package the generator calls or verifier-ray's `go.mod` and `go.sum`.
-devmode-system: $(DEVMODE_SYSTEM)
 
 fetch: devmode-system
 	$(ZIG) build $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) --fetch=all
