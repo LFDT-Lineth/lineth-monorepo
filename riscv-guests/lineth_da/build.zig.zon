@@ -2,7 +2,7 @@
     .name = .lineth_da,
     .version = "0.0.0",
     .fingerprint = 0xbe4e7bdc63102eff,
-    .minimum_zig_version = "0.16.0",
+    .minimum_zig_version = "0.17.1",
     .dependencies = .{
         // Shared build helpers (pinned toolchain, the common freestanding rv64im guest target, the
         // native test wiring).

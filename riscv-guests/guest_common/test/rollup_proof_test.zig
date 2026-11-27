@@ -54,10 +54,10 @@ fn withEmptyLists(pi: rollup_proof.RollupPublicInput) rollup_proof.RollupPublicI
 }
 
 fn expectPublicInputsEqual(want: rollup_proof.RollupPublicInput, got: rollup_proof.RollupPublicInput) !void {
-    inline for (std.meta.fields(rollup_proof.RollupPublicInput)) |field| {
-        const want_field = @field(want, field.name);
-        const got_field = @field(got, field.name);
-        switch (@typeInfo(field.type)) {
+    inline for (comptime std.meta.fieldNames(rollup_proof.RollupPublicInput), comptime std.meta.fieldTypes(rollup_proof.RollupPublicInput)) |field_name, field_type| {
+        const want_field = @field(want, field_name);
+        const got_field = @field(got, field_name);
+        switch (@typeInfo(field_type)) {
             .@"struct" => {
                 try std.testing.expectEqual(want_field.items.len, got_field.items.len);
                 for (want_field.items, got_field.items) |w, g| {
@@ -148,12 +148,12 @@ test "hashPublicInputs commits to every field of the public inputs" {
     const alloc = std.testing.allocator;
     const hash = try rollup_proof.hashPublicInputs(alloc, samplePublicInputs());
 
-    inline for (std.meta.fields(rollup_proof.RollupPublicInput)) |field| {
+    inline for (comptime std.meta.fieldNames(rollup_proof.RollupPublicInput), comptime std.meta.fieldTypes(rollup_proof.RollupPublicInput)) |field_name, field_type| {
         var changed = samplePublicInputs();
-        switch (@typeInfo(field.type)) {
-            .int => @field(changed, field.name) += 1,
-            .array => @field(changed, field.name)[0] ^= 1,
-            .@"struct" => @field(changed, field.name).items = @field(changed, field.name).items[1..],
+        switch (@typeInfo(field_type)) {
+            .int => @field(changed, field_name) += 1,
+            .array => @field(changed, field_name)[0] ^= 1,
+            .@"struct" => @field(changed, field_name).items = @field(changed, field_name).items[1..],
             else => @compileError("unhandled public-input field type"),
         }
         const changed_hash = try rollup_proof.hashPublicInputs(alloc, changed);

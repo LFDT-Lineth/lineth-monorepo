@@ -24,7 +24,7 @@ Within a guest, `src/` holds **only the production code that ships in the rv64im
 
 ## Required Toolchain
 
-- Zig `0.16.0`. Recorded in `.zigversion` and enforced by `build_common` (`requireZigVersion`).
+- Zig `0.17.1`. Recorded in `.zigversion` and enforced by `build_common` (`requireZigVersion`).
 - Go, for converting compiled ELFs into the JSON input consumed by the ZKC interpreter.
 - `zkc` on `PATH`, for a guest's `exec` / `debug` / fixture targets.
 - `curl`, `tar`, `mktemp` and `sha256sum` (or `shasum`), for fetching the EF zkevm fixtures.

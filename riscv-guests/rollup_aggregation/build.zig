@@ -21,7 +21,7 @@ pub fn build(b: *std.Build) void {
 /// Every `-D` option of this package, read once.
 const Options = struct {
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     crypto: common.CryptoOptions,
     host_tools: bool,
     host_target: std.Build.ResolvedTarget,
@@ -29,8 +29,8 @@ const Options = struct {
     fn parse(b: *std.Build) Options {
         // All guests target the same freestanding rv64im profile.
         const target = common.standardGuestTarget(b);
-        // Keep `-Doptimize` exposed to dependency consumers and default to ReleaseSmall.
-        const optimize = b.option(std.builtin.OptimizeMode, "optimize", "Optimization mode (default: ReleaseSmall)") orelse .ReleaseSmall;
+        // Keep `-Doptimize` exposed to dependency consumers and default to `small`.
+        const optimize = b.option(std.lang.Optimize, "optimize", "Optimization mode (default: small)") orelse .small;
         const host_tools = b.option(bool, "host-tools", "Build native test and helper targets") orelse false;
         return .{
             .target = target,
@@ -52,7 +52,7 @@ const Deps = struct {
     package: []const Import,
 
     /// `host_tools` also builds the test-side modules `lineth_recursion` exposes to its consumers.
-    fn init(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_tools: bool) Deps {
+    fn init(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, host_tools: bool) Deps {
         const guest_common = b.dependency("guest_common", .{ .target = target, .optimize = optimize });
         const lineth_recursion = b.dependency("lineth_recursion", .{ .target = target, .optimize = optimize, .@"host-tools" = host_tools });
         // The same instance `guest_common` imports, so one compilation holds the module once.
@@ -95,14 +95,14 @@ const Host = struct {
     native: common.NativeOptions,
 
     fn init(b: *std.Build, target: std.Build.ResolvedTarget) Host {
-        const deps = Deps.init(b, target, .Debug, true);
-        const package = common.createPackageModule(b, target, .Debug, deps.package);
+        const deps = Deps.init(b, target, .debug, true);
+        const package = common.createPackageModule(b, target, .debug, deps.package);
         const devmode_prover = deps.lineth_recursion.module("devmode_prover");
-        const rollup = b.dependency("rollup", .{ .target = target, .optimize = .Debug, .@"host-tools" = true });
+        const rollup = b.dependency("rollup", .{ .target = target, .optimize = .debug, .@"host-tools" = true });
         const scenario = b.createModule(.{
             .root_source_file = b.path("test/support/scenario.zig"),
             .target = target,
-            .optimize = .Debug,
+            .optimize = .debug,
             .imports = &.{
                 .{ .name = "rollup_aggregation", .module = package },
                 .{ .name = "core_serde", .module = deps.core_serde },
@@ -114,7 +114,7 @@ const Host = struct {
             // `std.testing` binary against.
             .native = .{
                 .target = target,
-                .optimize = .Debug,
+                .optimize = .debug,
                 .imports = b.allocator.dupe(Import, &.{
                     .{ .name = "rollup_aggregation", .module = package },
                     .{ .name = "core_serde", .module = deps.core_serde },
@@ -148,6 +148,6 @@ fn addFixtureStep(b: *std.Build, host: Host, crypto: common.HostCrypto) void {
     const gen_fixture: *Compile = tools.get("gen_fixture").?;
     crypto.link(gen_fixture);
     const run = b.addRunArtifact(gen_fixture);
-    if (b.args) |args| run.addArgs(args);
+    run.addPassthruArgs();
     b.step("gen-fixture", "Write a sample RollupAggregationInput and its expected output to the paths after `--`").dependOn(&run.step);
 }

@@ -8,9 +8,9 @@ pub fn build(b: *std.Build) void {
     const target = common.standardGuestTarget(b);
 
     // Use b.option directly (not standardOptimizeOption) so `-Doptimize=` stays exposed while
-    // defaulting to ReleaseSmall (standardOptimizeOption with preferred_optimize_mode defaults to
-    // Debug unless `-Drelease` is passed).
-    const optimize = b.option(std.builtin.OptimizeMode, "optimize", "Optimization mode (default: ReleaseSmall)") orelse .ReleaseSmall;
+    // defaulting to `small` (standardOptimizeOption with preferred_optimize_mode defaults to
+    // `debug` unless `--release` is passed).
+    const optimize = b.option(std.lang.Optimize, "optimize", "Optimization mode (default: small)") orelse .small;
 
     const path = b.option([]const u8, "path", "Source path under src/, without .zig") orelse @panic("'-Dpath=<path>' is required");
 
@@ -44,5 +44,6 @@ pub fn build(b: *std.Build) void {
 
     // Link the statically-linked rv64im ELF with the shared entry stub (start.s, which calls `main`)
     // + rv64im memory layout + GC from build_common. The test programs export `main`.
+    common.clearFreestandingNativeLinkage(b, root_mod);
     common.installGuestElf(b, root_mod, exe_name);
 }

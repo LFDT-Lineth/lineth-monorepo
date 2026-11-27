@@ -37,9 +37,9 @@ pub fn build(b: *std.Build) void {
     const target = common.standardGuestTarget(b);
     // Use b.option directly (not standardOptimizeOption) so the `-Doptimize` enum option stays
     // exposed — consumers set it through `b.dependency(..., .{ .optimize = ... })` — while still
-    // defaulting to ReleaseSmall. (standardOptimizeOption with preferred_optimize_mode would swap
+    // defaulting to `small`. (standardOptimizeOption with preferred_optimize_mode would swap
     // `-Doptimize` for `-Drelease`, breaking the dependency pass-through.)
-    const optimize = b.option(std.builtin.OptimizeMode, "optimize", "Optimization mode (default: ReleaseSmall)") orelse .ReleaseSmall;
+    const optimize = b.option(std.lang.Optimize, "optimize", "Optimization mode (default: small)") orelse .small;
     const zkvm_provide = b.option(bool, "zkvm-provide", "Expose the zkvm_provide, guest_crypto and secp256k1_std modules (fetches zesu, builds Constantine)") orelse false;
     const crypto = common.CryptoOptions.parseIfSet(b);
 
@@ -70,15 +70,15 @@ pub fn build(b: *std.Build) void {
 
 /// The `zkvm_provide`, `guest_crypto` and `secp256k1_std` modules for `target`. The freestanding
 /// guest target links the rv64 Constantine archive and exports the guest-only `zkvm_*` symbols;
-/// every other target links the host archive and libc. The archive that `zkvm_provide` links is also
-/// published as the named lazy path `zkvm_provide_archive`, for a consumer that compiles the
-/// provider to an object and links the archive itself. The modules exist from the first configure
-/// pass on; the lazy dependencies are wired in once fetched, after which the build reruns.
+/// every other target links libc and leaves the host archive, published as the named lazy path
+/// `zkvm_provide_archive`, to the consumer, which compiles the provider to an object and links
+/// the archive with it. The modules exist from the first configure pass on; the lazy dependencies
+/// are wired in once fetched, after which the build reruns.
 fn addCryptoProviders(
     b: *std.Build,
     accelerators: *std.Build.Module,
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     crypto: common.CryptoOptions,
 ) void {
     const is_guest = target.result.os.tag == .freestanding;
@@ -139,7 +139,7 @@ fn addCryptoProviders(
     // The archives and the headers exist once Constantine is fetched.
     const archive = constantine.builder.named_lazy_paths.get(archive_name) orelse return;
     const include = constantine.builder.named_lazy_paths.get("include") orelse return;
-    provide.addObjectFile(archive);
+    if (is_guest) provide.addObjectFile(archive);
     b.addNamedLazyPath("zkvm_provide_archive", archive);
 
     // The calls into the archive are typed by Constantine's own headers, for `target`. The module is
@@ -150,7 +150,7 @@ fn addCryptoProviders(
             "#include <constantine/protocols/ethereum_evm_precompiles.h>\n#include <constantine/protocols/ethereum_eip4844_kzg.h>\n",
         ),
         .target = target,
-        .optimize = .Debug,
+        .optimize = .debug,
     });
     translated.addIncludePath(include);
     const constantine_c = translated.createModule();
@@ -164,7 +164,7 @@ fn zesuBackendImpl(
     zesu: *std.Build.Dependency,
     comptime name: []const u8,
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
 ) *std.Build.Module {
     return b.createModule(.{
         .root_source_file = zesu.path("src/crypto/backends/" ++ name ++ ".zig"),

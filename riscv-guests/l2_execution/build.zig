@@ -24,7 +24,7 @@ pub fn build(b: *std.Build) void {
 /// Every `-D` option of this package, read once.
 const Options = struct {
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     crypto: common.CryptoOptions,
     /// Directory holding the EF zkevm fixtures; its `blockchain_tests/` is the corpus.
     zkevm_fixtures: ?std.Build.LazyPath,
@@ -33,8 +33,8 @@ const Options = struct {
     fn parse(b: *std.Build) Options {
         // All guests target the same freestanding rv64im profile.
         const target = common.standardGuestTarget(b);
-        // Keep `-Doptimize` exposed to dependency consumers and default to ReleaseSmall.
-        const optimize = b.option(std.builtin.OptimizeMode, "optimize", "Optimization mode (default: ReleaseSmall)") orelse .ReleaseSmall;
+        // Keep `-Doptimize` exposed to dependency consumers and default to `small`.
+        const optimize = b.option(std.lang.Optimize, "optimize", "Optimization mode (default: small)") orelse .small;
         const zkevm_fixtures = b.option(std.Build.LazyPath, "zkevm-fixtures", "Directory holding the EF zkevm fixtures; enables the corpus suites and reference steps");
         const host_tools = b.option(bool, "host-tools", "Build native test and helper targets") orelse false;
         return .{
@@ -82,13 +82,7 @@ const Host = struct {
 
     /// Null until the Constantine archive exists: it is fetched on demand and the build reruns once it is.
     fn init(b: *std.Build, options: Options) ?Host {
-        // Host artifacts never build at ReleaseSmall: zig 0.16 -Oz miscompiles zesu's value-semantics
-        // hot paths on aarch64 hosts (stack slots of by-value hash-map captures and `self` receivers
-        // are recycled while still live), giving SIGSEGVs and wrong results across the EF zkevm
-        // suite. Debug/ReleaseSafe/ReleaseFast pass; ReleaseSafe is the optimized mode CI runs. The
-        // rv64im guest keeps `optimize` (ReleaseSmall) for the prover toolchain.
-        const optimize: std.builtin.OptimizeMode =
-            if (options.optimize == .ReleaseSmall) .ReleaseSafe else options.optimize;
+        const optimize = options.optimize;
         // Baseline CPU, not the build host's: `l2_execution_runner` ships in the prover-ray image,
         // so host-specific extensions (e.g. AVX-512 on the build machine) would SIGILL on older
         // or emulated (Rosetta) x86_64 hosts.
@@ -136,7 +130,7 @@ const Host = struct {
 fn supportModule(
     b: *std.Build,
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     deps: Deps,
     package: *std.Build.Module,
     zlob: *std.Build.Dependency,
@@ -192,7 +186,7 @@ fn addRunnerSteps(b: *std.Build, tools: Tools) void {
 /// A named step running `exe` with the arguments after `--`.
 fn addRunStep(b: *std.Build, exe: *Compile, name: []const u8, description: []const u8) void {
     const run = b.addRunArtifact(exe);
-    if (b.args) |extra| run.addArgs(extra);
+    run.addPassthruArgs();
     b.step(name, description).dependOn(&run.step);
 }
 
@@ -259,18 +253,18 @@ fn addReferenceSteps(b: *std.Build, tools: Tools, options: Options) void {
     // `l2_execution.runL2Execution`; that one comparison exercises the delegated execution seam
     // end to end. Extra arguments after `--`, e.g. `-- --fork Amsterdam --limit 300`.
     const extended = b.addRunArtifact(tools.get("extended_vanilla_runner").?);
-    extended.addDirectoryArg(corpus);
-    if (b.args) |extra| extended.addArgs(extra);
+    extended.addDirectoryArg2(corpus, .{});
+    extended.addPassthruArgs();
     extended_step.dependOn(&extended.step);
 
     // The corpus through the installed guest ELF under zkc (needs zkc and go on PATH).
     const zkc = b.addRunArtifact(tools.get("zkc_reference_runner").?);
-    zkc.addDirectoryArg(corpus);
+    zkc.addDirectoryArg2(corpus, .{});
     zkc.addArg("--install-prefix");
-    zkc.addArg(b.install_prefix);
+    zkc.addDirectoryArg2(b.graph.path(.install_prefix, ""), .{});
     zkc.addArg("--makefile");
-    zkc.addFileArg(b.path("../../arithmetization/src/test/Makefile"));
-    if (b.args) |extra| zkc.addArgs(extra);
+    zkc.addFileArg2(b.path("../../arithmetization/src/test/Makefile"), .{});
+    zkc.addPassthruArgs();
     zkc.step.dependOn(b.getInstallStep());
     zkc_step.dependOn(&zkc.step);
 }
@@ -287,7 +281,7 @@ const Deps = struct {
     fn init(
         b: *std.Build,
         target: std.Build.ResolvedTarget,
-        optimize: std.builtin.OptimizeMode,
+        optimize: std.lang.Optimize,
         zesu_dep: *std.Build.Dependency,
         accelerators: *std.Build.Dependency,
     ) Deps {

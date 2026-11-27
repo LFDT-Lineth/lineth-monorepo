@@ -1,6 +1,6 @@
 # Word-wise memcpy / memmove / memset for the rv64im guests.
 #
-# Why: guests are built ReleaseSmall, where Zig's compiler_rt exports byte-at-a-time mem*
+# Why: guests are built in `small` mode, where Zig's compiler_rt exports byte-at-a-time mem*
 # (memcpySmall & co., ~6 instructions per byte). Guest cost is executed instructions, and these
 # loops were up to ~40% of l2-execution and >50% of some Constantine precompiles. compiler_rt's
 # mem* are weak, so these strong definitions replace them at link time.

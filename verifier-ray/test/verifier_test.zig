@@ -229,7 +229,7 @@ test "verify rejects proof with wrong round count" {
 
 // Robustness: a sub-verifier reading a transcript cell whose (round, index) ref
 // (trusted, from the compiled System) points past the PROOF's actual rounds/cells
-// slice must return CellRefOutOfRange, not read out of bounds. In R5 ReleaseSmall
+// slice must return CellRefOutOfRange, not read out of bounds. In R5 `small`
 // builds bounds checks are off, so an unbounded proof-driven index would be an OOB
 // read; Context.cell() must guard it. Exercised directly on the logderiv
 // sub-verifier (the same Context.cell path vanishing's cell_value uses).

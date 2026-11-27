@@ -12,9 +12,9 @@ pub fn build(b: *std.Build) void {
     const target = common.standardGuestTarget(b);
     // Use b.option directly (not standardOptimizeOption) so the `-Doptimize` enum option stays
     // exposed — consumers set it through `b.dependency(..., .{ .optimize = ... })` — while still
-    // defaulting to ReleaseSmall. (standardOptimizeOption with preferred_optimize_mode would swap
+    // defaulting to `small`. (standardOptimizeOption with preferred_optimize_mode would swap
     // `-Doptimize` for `-Drelease`, breaking the dependency pass-through.)
-    const optimize = b.option(std.builtin.OptimizeMode, "optimize", "Optimization mode (default: ReleaseSmall)") orelse .ReleaseSmall;
+    const optimize = b.option(std.lang.Optimize, "optimize", "Optimization mode (default: small)") orelse .small;
 
     const shared = Shared.init(b, target, optimize);
     const guest_common = b.addModule("guest_common", .{
@@ -34,12 +34,12 @@ pub fn build(b: *std.Build) void {
     // Like every other `b.addTest` artifact in this tree, these run on the native host: a
     // freestanding riscv64 target has no OS to run a `std.testing` binary against.
     const native_target = b.resolveTargetQuery(.{});
-    const native_shared = Shared.init(b, native_target, .Debug);
-    const guest_common_native_mod = common.createPackageModule(b, native_target, .Debug, &.{ native_shared.ssz, native_shared.accelerators });
+    const native_shared = Shared.init(b, native_target, .debug);
+    const guest_common_native_mod = common.createPackageModule(b, native_target, .debug, &.{ native_shared.ssz, native_shared.accelerators });
     const core_serde_native_mod = b.createModule(.{
         .root_source_file = b.path("src/core_serde.zig"),
         .target = native_target,
-        .optimize = .Debug,
+        .optimize = .debug,
         .imports = &.{ .{ .name = "guest_common", .module = guest_common_native_mod }, native_shared.accelerators },
     });
 
@@ -65,7 +65,7 @@ const Shared = struct {
     ssz: std.Build.Module.Import,
     accelerators: std.Build.Module.Import,
 
-    fn init(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) Shared {
+    fn init(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) Shared {
         const ssz = b.dependency("ssz", .{ .target = target, .optimize = optimize });
         const accelerators = b.dependency("lineth_accelerators", .{ .target = target, .optimize = optimize });
         return .{

@@ -119,7 +119,7 @@ func newPcsTemplateData(index int, system PcsSystem, opts PcsZigOptions) pcsTemp
 		opts.ConstName = fmt.Sprintf("pcs_system_%d", index)
 	}
 	// The verifier narrows these into u8/u16 fields, and the R5 build is
-	// ReleaseSmall, where `@intCast` safety checks are compiled out. Panic with
+	// `small`, where `@intCast` safety checks are compiled out. Panic with
 	// the offending value here rather than emitting a literal the verifier
 	// cannot represent. `pcs.reconstruct` carries the matching comptime guards
 	// for the counts this emitter does not own (columns.len, max_entries).

@@ -4,7 +4,8 @@ SHELL := /bin/bash
 
 RISCV_SYSTEM ?= testdata/generated/riscv_system.zig
 ZIG_OUT ?= zig-out
-ZIG_BUILD = zig build \
+ZIG ?= zig
+ZIG_BUILD = $(ZIG) build \
 	--prefix "$(abspath $(ZIG_OUT))" \
 	-Driscv-system="$(abspath $(RISCV_SYSTEM))"
 
@@ -40,7 +41,7 @@ help:
 		'  ci                    Run fmt, release build, tests, and native/zkc smoke checks' \
 		'  fmt                   Run Zig and Go formatting checks' \
 		'  build                 Build verifier-ray natively' \
-		'  build-release         Build verifier-ray natively with ReleaseSmall and stripped symbols' \
+		'  build-release         Build verifier-ray natively in small mode with stripped symbols' \
 		'  build-r5              Build verifier-ray for the Lineth R5 zkVM target' \
 		'  run                   Run verifier-ray natively against testdata/riscv_proof_image.bin' \
 		'  run-passing           Alias for run' \
@@ -68,7 +69,7 @@ help:
 fmt: fmt-zig fmt-go
 
 fmt-zig:
-	zig fmt --check build.zig src test testdata/generated
+	$(ZIG) fmt --check build.zig src test testdata/generated
 
 fmt-go:
 	@if [[ -n "$$(gofmt -l .)" ]]; then \

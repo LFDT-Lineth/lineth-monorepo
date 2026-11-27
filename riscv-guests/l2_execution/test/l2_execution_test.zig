@@ -57,11 +57,11 @@ fn sampleChainConfig() l2_execution_ssz.ChainConfig {
 
 test "chainConfigHash commits to every system contract except beacon roots and history storage" {
     const baseline = api.chainConfigHashFn(sampleChainConfig(), 7);
-    inline for (std.meta.fields(l2_execution_ssz.SystemContracts)) |field| {
+    inline for (comptime std.meta.fieldNames(l2_execution_ssz.SystemContracts)) |field_name| {
         var tampered = sampleChainConfig();
-        @field(tampered.system_contracts, field.name) = repeat(20, 0x00);
+        @field(tampered.system_contracts, field_name) = repeat(20, 0x00);
         const got = api.chainConfigHashFn(tampered, 7);
-        const hashed = !std.mem.eql(u8, field.name, "beacon_roots") and !std.mem.eql(u8, field.name, "history_storage");
+        const hashed = !std.mem.eql(u8, field_name, "beacon_roots") and !std.mem.eql(u8, field_name, "history_storage");
         try testing.expectEqual(hashed, !std.mem.eql(u8, &baseline, &got));
     }
 }
