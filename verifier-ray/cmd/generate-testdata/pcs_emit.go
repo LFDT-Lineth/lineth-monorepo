@@ -7,11 +7,11 @@ import (
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/fri"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
-	"github.com/consensys/linea-monorepo/verifier-ray/codegen"
+	zigcodegen "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/targets/zig"
 )
 
 // Emits the runtime PCS opening fixture for verify.zig. The compile-time
-// `pcs.System` is emitted separately by `codegen.WritePcsSystemZig`.
+// `pcs.System` is emitted separately by `zigcodegen.WritePcsSystemZig`.
 
 // pcsOpeningZigLiteral renders `verifier.PcsOpening{ .proof = ... }`.
 //
@@ -174,9 +174,9 @@ func elemArrayLiteral(values []field.Element) string {
 
 // writePcsSystemZig emits the compile-time PCS system for a scenario and
 // returns the const name.
-func writePcsSystemZig(out *bytes.Buffer, prefix string, sys *codegen.PcsSystem) string {
+func writePcsSystemZig(out *bytes.Buffer, prefix string, sys *zigcodegen.PcsSystem) string {
 	constPrefix := prefix + "_pcs_"
-	_ = codegen.WritePcsSystemZigWithOptions(out, 0, *sys, codegen.PcsZigOptions{
+	_ = zigcodegen.WritePcsSystemZigWithOptions(out, 0, *sys, zigcodegen.PcsZigOptions{
 		PcsImport:   "pcs",
 		FriImport:   "fri",
 		FieldImport: "field",

@@ -1,6 +1,6 @@
 SHELL := /bin/bash
 
-.PHONY: FORCE ci help fmt fmt-zig fmt-go build build-zig build-release build-r5 run run-passing run-failing run-failing-expected test test-zig test-go generate-testdata generate-devmode-system verify-testdata zkc-build zkc-verify zkc-verify-passing zkc-verify-failing zkc-verify-failing-expected zkc-trace profile-zkc-case clean
+.PHONY: FORCE ci help fmt fmt-zig fmt-go build build-zig build-release build-r5 run run-passing run-failing run-failing-expected test test-zig test-go generate-testdata devmode-system verify-testdata zkc-build zkc-verify zkc-verify-passing zkc-verify-failing zkc-verify-failing-expected zkc-trace profile-zkc-case clean
 
 ZIG_OUT ?= zig-out
 ZIG_BUILD = zig build --prefix "$(abspath $(ZIG_OUT))"
@@ -49,7 +49,7 @@ help:
 		'  run-failing-expected  Run native invalid input and require it to fail' \
 		'  test                  Run Zig tests and Go tests' \
 		'  test-zig              Run Zig tests (generates missing devmode system / fixture image)' \
-		'  test-go               Run Go tests (codegen, abicheck)' \
+		'  test-go               Run Go tests (abicheck, cmd/...)' \
 		'  generate-testdata     Generate testdata for Zig tests' \
 		'  verify-testdata       Verify generated testdata is up to date with git (for CI)' \
 		'  zkc-build             Build the R5 ELF and generate the zkc JSON input' \
@@ -119,14 +119,14 @@ test-zig: $(DEVMODE_SYSTEM) $(FIXTURE_PROOF_IMAGE)
 	$(ZIG_BUILD) test
 	$(ZIG_BUILD) -Dverifier-profiling=true test-profiling
 
-# codegen, abicheck and cmd/generate-testdata.
+# abicheck, cmd/devmode-proof and cmd/generate-testdata.
 test-go:
 	go test ./...
 
 # cmd/generate-testdata writes verify.zig and the fixture proof image.
 generate-testdata:
 	go run ./cmd/generate-testdata
-	$(MAKE) generate-devmode-system
+	$(MAKE) devmode-system
 
 # The image belongs to the committed verify.zig (image_case_index and that
 # case's system), so it is rebuilt whenever verify.zig or its generator
@@ -135,15 +135,15 @@ generate-testdata:
 $(FIXTURE_PROOF_IMAGE): testdata/generated/verify.zig $(wildcard cmd/generate-testdata/*.go)
 	go run ./cmd/generate-testdata -image-only
 
-generate-devmode-system:
-	cd codegen/generate-devmode-system && go run .
+devmode-system:
+	cd cmd/devmode-proof && go run .
 
 # Always invoke Go (whose build cache tracks all transitive sources); the
 # generator only rewrites files whose bytes changed so Zig stays cached.
 FORCE:
 
 $(DEVMODE_SYSTEM) $(DEVMODE_PROOF_IMAGE) &: FORCE
-	$(MAKE) generate-devmode-system
+	$(MAKE) devmode-system
 
 verify-testdata: generate-testdata
 	git diff --exit-code -- testdata/generated/verify.zig
