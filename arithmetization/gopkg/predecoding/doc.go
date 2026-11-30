@@ -60,6 +60,62 @@
 // the zero words that fill gaps in the executable span, is decoded as
 // `COMPUTE_INVALID`. Predecode does not return an error for it.
 //
+// # How the pre-decoding is done
+//
+// All of this happens in `Predecode`:
+//
+//  1. Find the code region. Scan executable blobs emitted by
+//     `Load` (allocated `SHF_ALLOC` sections inside `PT_LOAD`, with
+//     `SHF_EXECINSTR`), and compute the span `[base, end)` with `base` aligned down
+//     and `end` up to a 4-byte boundary. Non-loadable exec sections are excluded so
+//     pre-decoding matches `blobs_data` / `read_instruction_from_blobs`.
+//  2. OOM guard. The tables are *dense* (one record per 4-byte slot in the
+//     span), so an implausibly large / non-contiguous span is rejected. The cap is
+//     `DefaultMaxDecodedRecords` (16,000,000), overridable with
+//     `WithMaxDecodedRecords`. The command maps `ELF2JSON_MAX_DECODED_RECORDS`
+//     to that option.
+//  3. Flatten to a byte image. Copy each executable blob into a zero-filled
+//     buffer so it can be indexed contiguously (gaps read as zero).
+//  4. Decode each word. Read the little-endian 32-bit instruction and extract
+//     fields with shifts/masks. `classifyInstruction` in `decode.go` derives the
+//     instruction type (`instructionTypeFromOpcode`), applies the semantic
+//     `decode*Semantic` map, folds writeback promotion and rd=`x0` no-ops
+//     (`checkNoOp`) into a single unified `compute_op`, and `unifiedOperands`
+//     packs the operands.
+//  5. Bit-pack each record into the `decoded` stream (see below).
+//  6. Return a DecodedProgram containing InstructionBase and the packed Decoded
+//     bytes. EncodeInputs excludes final-byte padding from the logical bit length;
+//     elf_to_json serializes that bit array as extended hexadecimal, potentially
+//     including a partial-byte suffix, for the decoded JSON key.
+//
+// # Bit-packing (the subtle part)
+//
+// ZkC deserializes `pub input` records by packing each field at its exact bit
+// width, *not* rounded up to bytes. The predecoder cannot use a
+// byte-aligned hex; it must emit a tightly packed bit stream.
+//
+// `bitWriter.writeBits(val, width)` appends the low `width` bits of `val`,
+// most-significant bit first, into a continuous big-endian bit stream. Records are
+// concatenated with no per-record alignment, and the final byte is zero-padded
+// in its low bits. EncodeInputs wraps the buffer with bit.NewArray using
+// bit.BigEndian and the exact record bit length, excluding that padding from
+// the ZkC input.
+//
+// The field widths come from the semantic types in
+// `arithmetization/src/main/common/type.zkc`, so each `decoded` record is the sum
+// of its field widths:
+//
+//	Table     Field widths (bits)                         Record size
+//	decoded   compute_op 8, imm 64, rs1 5, rs2 5, rd 5   87 bits
+//
+// Operand fields not used by a given instruction format are written as zero (e.g.
+// `rs2 = 0` for I-type, `rd = 0` for S/B-type); see `unifiedOperands` in `decode.go`.
+//
+// Important: if you change a field's type or width in `common/inputs.zkc`,
+// update the matching `writeBits` calls here (and vice versa). A width or order
+// mismatch silently misaligns the whole stream and the interpreter reads
+// garbage.
+//
 // # Predecoding semantics
 //
 // The semantic operation, its writeback (`*_WB`) variant,
@@ -195,62 +251,6 @@
 //   - any Custom-1 precompile (`KECCAK`, `POSEIDON2`) — memory side effects
 //
 // This folding lives in `checkNoOp` in `decode.go` (see `decode_test.go`).
-//
-// # How the pre-decoding is done
-//
-// All of this happens in `Predecode`:
-//
-//  1. Find the code region. Scan executable blobs emitted by
-//     `Load` (allocated `SHF_ALLOC` sections inside `PT_LOAD`, with
-//     `SHF_EXECINSTR`), and compute the span `[base, end)` with `base` aligned down
-//     and `end` up to a 4-byte boundary. Non-loadable exec sections are excluded so
-//     pre-decoding matches `blobs_data` / `read_instruction_from_blobs`.
-//  2. OOM guard. The tables are *dense* (one record per 4-byte slot in the
-//     span), so an implausibly large / non-contiguous span is rejected. The cap is
-//     `DefaultMaxDecodedRecords` (16,000,000), overridable with
-//     `WithMaxDecodedRecords`. The command maps `ELF2JSON_MAX_DECODED_RECORDS`
-//     to that option.
-//  3. Flatten to a byte image. Copy each executable blob into a zero-filled
-//     buffer so it can be indexed contiguously (gaps read as zero).
-//  4. Decode each word. Read the little-endian 32-bit instruction and extract
-//     fields with shifts/masks. `classifyInstruction` in `decode.go` derives the
-//     instruction type (`instructionTypeFromOpcode`), applies the semantic
-//     `decode*Semantic` map, folds writeback promotion and rd=`x0` no-ops
-//     (`checkNoOp`) into a single unified `compute_op`, and `unifiedOperands`
-//     packs the operands.
-//  5. Bit-pack each record into the `decoded` stream (see below).
-//  6. Return a DecodedProgram containing InstructionBase and the packed Decoded
-//     bytes. EncodeInputs excludes final-byte padding from the logical bit length;
-//     elf_to_json serializes that bit array as extended hexadecimal, potentially
-//     including a partial-byte suffix, for the decoded JSON key.
-//
-// # Bit-packing (the subtle part)
-//
-// ZkC deserializes `pub input` records by packing each field at its exact bit
-// width, *not* rounded up to bytes. The predecoder cannot use a
-// byte-aligned hex; it must emit a tightly packed bit stream.
-//
-// `bitWriter.writeBits(val, width)` appends the low `width` bits of `val`,
-// most-significant bit first, into a continuous big-endian bit stream. Records are
-// concatenated with no per-record alignment, and the final byte is zero-padded
-// in its low bits. EncodeInputs wraps the buffer with bit.NewArray using
-// bit.BigEndian and the exact record bit length, excluding that padding from
-// the ZkC input.
-//
-// The field widths come from the semantic types in
-// `arithmetization/src/main/common/type.zkc`, so each `decoded` record is the sum
-// of its field widths:
-//
-//	Table     Field widths (bits)                         Record size
-//	decoded   compute_op 8, imm 64, rs1 5, rs2 5, rd 5   87 bits
-//
-// Operand fields not used by a given instruction format are written as zero (e.g.
-// `rs2 = 0` for I-type, `rd = 0` for S/B-type); see `unifiedOperands` in `decode.go`.
-//
-// Important: if you change a field's type or width in `common/inputs.zkc`,
-// update the matching `writeBits` calls here (and vice versa). A width or order
-// mismatch silently misaligns the whole stream and the interpreter reads
-// garbage.
 //
 // # Proof boundary
 //
