@@ -440,12 +440,6 @@ func build(
 		if kind != Leaf {
 			leaf[c] = m.InputScalar()
 		}
-		proof := v.Allocate(m)
-		if c == 0 {
-			numProofCells = len(proof)
-		} else if len(proof) != numProofCells {
-			return nil, fmt.Errorf("node: the verifier allocates %d cells for a child, then %d", numProofCells, len(proof))
-		}
 		key := verifier.Key{Root: constKey}
 		if kind != Leaf {
 			key.Root = m.Select(leaf[c], constKey, vk)
@@ -454,8 +448,14 @@ func build(
 				key.Heights[k] = m.Select(leaf[c], leafH[k], nodeH[k])
 			}
 		}
-		if values[c], err = v.Define(m, key, proof); err != nil {
+		before := m.NumInputs()
+		if values[c], err = v.Define(m, key); err != nil {
 			return nil, fmt.Errorf("node: %w", err)
+		}
+		if n := m.NumInputs() - before; c == 0 {
+			numProofCells = n
+		} else if n != numProofCells {
+			return nil, fmt.Errorf("node: the verifier allocates %d cells for a child, then %d", numProofCells, n)
 		}
 		if len(values[c]) != len(child) {
 			return nil, fmt.Errorf("node: the verifier yields %d public inputs, want %d", len(values[c]), len(child))

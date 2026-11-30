@@ -6,9 +6,9 @@
 //
 // A Verifier is used in two phases:
 //
-//   - Building the program (once): Allocate allocates the input cells that
-//     hold a child proof, and Define adds the instructions that verify it and
-//     returns its public inputs as cells the program builds on.
+//   - Building the program (once): Define allocates the input cells that
+//     hold a child proof, adds the instructions that verify it and returns
+//     its public inputs as cells the program builds on.
 //   - Proving (per child proof): the host calls Assign to turn the child
 //     proof into the values of those input cells; Program.Execute computes
 //     the full witness from them, and Program.Prove proves it.
@@ -92,28 +92,25 @@ func LogHeights(sys *wiop.System) []int {
 	return res
 }
 
-// ProofCells are the addresses of the input cells that hold one child proof,
-// in the order the verifier allocates them.
-type ProofCells []int
-
 // Verifier verifies, inside a program, the proofs of the systems of one
 // shape.
 type Verifier interface {
-	// Allocate allocates on m the input cells of one whole child proof: its
-	// public inputs, round commitments, opened values and Merkle paths.
-	Allocate(m *recursion.Machine) ProofCells
-
-	// Define adds to m the child's wiop verifier, in machine instructions,
-	// on proof, under key: it replays the transcript to derive the coins,
-	// runs the verifier actions and checks the PCS openings. The transcript
-	// must absorb the key and the public inputs: a program may take the key
-	// from its prover (the node programs' key box). It returns the proof's
-	// public inputs as cells, in the child system's order.
-	Define(m *recursion.Machine, key Key, proof ProofCells) ([]int, error)
+	// Define allocates on m the input cells of one whole child proof (its
+	// public inputs, round commitments, opened values and Merkle paths), no
+	// other input and the same ones at every call, and adds the child's wiop
+	// verifier on them, in machine instructions, under key: it replays the
+	// transcript to derive the coins, runs the verifier actions and checks
+	// the PCS openings. The transcript is the one the child's prover ran,
+	// which does not absorb the key (#4510): a program that takes the key
+	// from its prover must fix it by other means, as the node programs do
+	// with their key box, which the root pins. It returns the proof's public
+	// inputs as cells, in the child system's order.
+	Define(m *recursion.Machine, key Key) ([]int, error)
 
 	// Assign, for the host, turns a proof of sys and its public inputs into
-	// the values of the cells of Allocate. It only lays the proof out; the
-	// proof is verified by Define, inside the program, under sys's key.
+	// the values of the cells Define allocates, in their order. It only lays
+	// the proof out; the proof is verified by Define, inside the program,
+	// under sys's key.
 	Assign(sys *wiop.System, proof wiop.Proof, pub wiop.PublicInput) ([]recursion.Cell, error)
 }
 
