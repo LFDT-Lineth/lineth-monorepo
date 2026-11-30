@@ -3,12 +3,14 @@
 //! through the `lineth_zkvm_kzg_verify_blob_batch` accelerator of the zkvm providers, which owns the
 //! KZG context.
 
-const accelerators = @import("zkvm_accelerators");
+const accelerators = @import("zkvm_calls");
 const blob_payload = @import("blob_payload.zig");
 
 pub const blob_len = blob_payload.blob_len;
 pub const commitment_len = accelerators.commitment_len;
 pub const proof_len = accelerators.proof_len;
+pub const Commitment = accelerators.KzgCommitment;
+pub const Proof = accelerators.KzgProof;
 
 /// `0x01 ‖ sha256(commitment)[1..]`.
 pub fn versionedHash(commitment: *const [commitment_len]u8) [32]u8 {
@@ -24,8 +26,8 @@ pub fn versionedHash(commitment: *const [commitment_len]u8) [32]u8 {
 /// proof do not verify.
 pub fn verifyBatch(
     blobs: []const [blob_len]u8,
-    commitments: []const [commitment_len]u8,
-    proofs: []const [proof_len]u8,
+    commitments: []const Commitment,
+    proofs: []const Proof,
 ) bool {
     return accelerators.kzgVerifyBlobBatch(blobs, commitments, proofs);
 }

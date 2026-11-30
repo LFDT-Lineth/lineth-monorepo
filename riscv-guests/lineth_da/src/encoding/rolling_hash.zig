@@ -3,7 +3,7 @@
 
 const std = @import("std");
 
-const accelerators = @import("zkvm_accelerators");
+const accelerators = @import("zkvm_calls");
 
 pub const Hash = [32]u8;
 

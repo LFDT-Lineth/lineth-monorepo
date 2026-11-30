@@ -2,7 +2,7 @@
 
 Data-availability building blocks for the RISC-V guests, packaged as the `lineth_da` Zig module. `src/root.zig` is the package module, one namespace per source file; guests consume the package as a path dependency.
 
-The `zstd_decoder` namespace decompresses frames, the `encoding` namespace holds the byte formats of the DA stream, and the `decompress` namespace verifies a stream against the chunks that carry it. `encoding` and `decompress` hash and verify blob proofs through the `zkvm_accelerators` module of `lineth_accelerators`, and `encoding` recovers transaction senders through zesu. A guest that uses `encoding` or `decompress` links the `zkvm_*` crypto providers of `lineth_accelerators` (`-Dzkvm-provide=true`), which supply sha256, keccak256, secp256k1 recovery and the verification of KZG blob proofs.
+The `zstd_decoder` namespace decompresses frames, the `encoding` namespace holds the byte formats of the DA stream, and the `decompress` namespace verifies a stream against the chunks that carry it. `encoding` and `decompress` hash and verify blob proofs through the `zkvm_calls` module of `lineth_zkvm_abi`, and `encoding` recovers transaction senders through zesu. A guest that uses `encoding` or `decompress` links the `zkvm_*` crypto providers of `lineth_accelerators` (`-Dzkvm-provide=true`), which supply sha256, keccak256, secp256k1 recovery and the verification of KZG blob proofs.
 
 ## `zstd_decoder`
 
@@ -105,12 +105,12 @@ defer stream.freeSealed(allocator, sealed);
 
 ### Builds
 
-`make host-lib` builds `zig-out/lib/liblineth_da.so` (`.dylib` on macOS) and installs `zig-out/include/lineth_da.h`: ReleaseSafe, stripped, for the machine that builds it, with a baseline CPU model, so the library does not depend on the CPU features of the machine, and on Linux glibc 2.39. libzstd is compiled with hidden visibility, and on Linux lld applies the version script `host/lineth_da.map`, which exports the `lineth_da_*` functions and nothing else. The Constantine archive is built by the host's Nim and clang, so a Linux library needs the glibc of the machine that built it: the release builds on Ubuntu 24.04.
+`make host-lib` builds `zig-out/lib/liblineth_da.so` (`.dylib` on macOS) and installs `zig-out/include/lineth_da.h`: ReleaseSafe, stripped, for the machine that builds it, with a baseline CPU model, so the library does not depend on the CPU features of the machine, and on Linux glibc 2.39. libzstd is compiled with hidden visibility, and on Linux lld applies the version script `host/lineth_da.map`, which exports the `lineth_da_*` functions and nothing else; Zig links a Mach-O library without an export list, so the dylib also exports the `zkvm_*` providers and the Nim runtime symbols of the Constantine archive. The Constantine archive is built by the host's Nim and clang, so a Linux library needs the glibc of the machine that built it: the release builds on Ubuntu 24.04.
 
 | Make target | Result |
 | --- | --- |
 | `host-lib` | the library and the header |
-| `host-lib-check` | on Linux, fails unless `nm -D` lists `lineth_da_*` symbols alone and the newest `GLIBC_x.y` of `objdump -T` is at most 2.39; elsewhere skipped |
+| `host-lib-check` | on Linux, fails unless `nm -D` lists `lineth_da_*` symbols alone and the newest `GLIBC_x.y` of `objdump -T` is at most 2.39; on macOS, fails when `nm -gU` lists libzstd symbols; elsewhere skipped |
 | `host-lib-asset RELEASE_VERSION=<semver> RELEASE_DIR=<dir>` | builds the library and writes it as `lineth_da_v<version>_<os>_<arch>.<so\|dylib>` into `RELEASE_DIR`, where `<os>_<arch>` is `linux_x86_64`, `linux_arm64` or `darwin_arm64` |
 | `host-lib-bundle RELEASE_VERSION=<semver> RELEASE_DIR=<dir> [LICENSE_DIR=<dir>]` | fails unless the libraries of the three platforms are in `RELEASE_DIR`, and writes `lineth-da-libs-v<version>.zip` with them, the dictionaries of `dictionaries/` and the licenses |
 

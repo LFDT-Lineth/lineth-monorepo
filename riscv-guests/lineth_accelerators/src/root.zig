@@ -5,32 +5,27 @@
 // than `lib.keccak.zkvm_keccak256`.
 
 const lineth_std = @import("std.zig");
-const zkvm_types = @import("zkvm_types.zig");
 const keccak = @import("keccak.zig");
 const poseidon2 = @import("poseidon2.zig");
 const io = @import("io.zig");
+const conformance = @import("conformance.zig");
 
-// ── zkVM standard runtime (include/zkvm_std.h) ──────────────────────────────
+pub const conforms = conformance.conforms;
+
 pub const zkvm_exit = lineth_std.zkvm_exit;
 pub const panic = lineth_std.panic;
 
-// ── Shared accelerator types (include/zkvm_accelerators.h) ──────────────────
-pub const zkvm_status = zkvm_types.zkvm_status;
-pub const zkvm_bytes_16 = zkvm_types.zkvm_bytes_16;
-pub const zkvm_bytes_32 = zkvm_types.zkvm_bytes_32;
-pub const zkvm_bytes_48 = zkvm_types.zkvm_bytes_48;
-pub const zkvm_bytes_64 = zkvm_types.zkvm_bytes_64;
-pub const zkvm_bytes_96 = zkvm_types.zkvm_bytes_96;
-pub const zkvm_bytes_128 = zkvm_types.zkvm_bytes_128;
-pub const zkvm_bytes_192 = zkvm_types.zkvm_bytes_192;
-
-// ── Keccak accelerator (include/zkvm_accelerators.h) ────────────────────────
-pub const zkvm_keccak256_hash = keccak.zkvm_keccak256_hash;
 pub const zkvm_keccak256 = keccak.zkvm_keccak256;
 
-// ── io accelerator (zkvm-standards io-interface, include/zkvm_io.h) ──────────
 pub const read_input = io.read_input;
 pub const write_output = io.write_output;
 
-// ── Poseidon2 accelerator (include/lineth_accelerators.h) ───────────────────
 pub const lineth_zkvm_poseidon2_permutation = poseidon2.lineth_zkvm_poseidon2_permutation;
+
+comptime {
+    conforms("zkvm_keccak256", zkvm_keccak256);
+    conforms("lineth_zkvm_poseidon2_permutation", lineth_zkvm_poseidon2_permutation);
+    conforms("read_input", read_input);
+    conforms("write_output", write_output);
+    conforms("zkvm_exit", zkvm_exit);
+}
