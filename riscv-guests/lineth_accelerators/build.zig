@@ -137,6 +137,7 @@ fn addCryptoProviders(
         ),
         .target = target,
         .optimize = .Debug,
+        .link_libc = is_guest == false,
     });
     translated.addIncludePath(include);
     const constantine_c = translated.createModule();

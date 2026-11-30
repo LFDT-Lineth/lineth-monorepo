@@ -24,6 +24,8 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("include/zkvm_abi.h"),
         .target = target,
         .optimize = .Debug,
+        // The interface uses the compiler's own headers only.
+        .link_libc = false,
     });
     const standards = b.dependency("zkvm_standards", .{});
     translated.addIncludePath(standards.path("standards/c-interface-accelerators"));

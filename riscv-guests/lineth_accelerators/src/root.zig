@@ -4,6 +4,7 @@
 // re-exported flat here, so consumers call e.g. `lib.zkvm_keccak256` rather
 // than `lib.keccak.zkvm_keccak256`.
 
+const abi = @import("zkvm_abi");
 const lineth_std = @import("std.zig");
 const keccak = @import("keccak.zig");
 const poseidon2 = @import("poseidon2.zig");
@@ -14,6 +15,12 @@ pub const conforms = conformance.conforms;
 
 pub const zkvm_exit = lineth_std.zkvm_exit;
 pub const panic = lineth_std.panic;
+
+// The argument and result types of the wrappers.
+pub const zkvm_status = abi.zkvm_status;
+pub const ZKVM_EOK = abi.ZKVM_EOK;
+pub const zkvm_bytes_64 = abi.zkvm_bytes_64;
+pub const zkvm_keccak256_hash = abi.zkvm_keccak256_hash;
 
 pub const zkvm_keccak256 = keccak.zkvm_keccak256;
 
