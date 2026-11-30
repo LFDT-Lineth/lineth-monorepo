@@ -3,6 +3,7 @@
 package backend
 
 import (
+	"os"
 	"os/exec"
 	"testing"
 
@@ -74,7 +75,7 @@ func TestBenchDevPartial_Parallel(t *testing.T) {
 		g, err := c.loadGuest(id)
 		require.NoError(t, err)
 		var rec benchBlock
-		rec.Result = benchDevPartial(t, c, g, devPartialJob(id).Payload, 0, workers, &rec, func() {})
+		rec.Result = benchDevPartial(t, c, g, devPartialJob(id).Payload, 0, workers, &rec, func() {}, benchRunOpts{})
 		return rec
 	}
 	seq, par := run(1), run(4)
@@ -103,16 +104,82 @@ func TestBenchDevPartial_PCS(t *testing.T) {
 	id := writeGuest(t, dir, minimal_elf.OutputAndLogELF(hash, framed))
 	c, err := New(Config{Mode: ProverModeDevPartial, GuestsDir: dir, ShardSize: devPartialShardSize})
 	require.NoError(t, err)
-	c = benchPCSCore(t, c)
+	c = benchPCSCore(t, c, benchShardOpts{pcs: true})
 	g, err := c.loadGuest(id)
 	require.NoError(t, err)
 
 	var rec benchBlock
-	rec.Result = benchDevPartial(t, c, g, devPartialJob(id).Payload, 0, 1, &rec, func() {})
+	rec.Result = benchDevPartial(t, c, g, devPartialJob(id).Payload, 0, 1, &rec, func() {}, benchRunOpts{})
 	require.Equal(t, benchPass, rec.Result)
 	assert.True(t, rec.PCS, "the record should say the shards were proved with the PCS")
 	assert.Len(t, rec.ShardsStats, 2, "devPartialShardSize splits the guest into 2 shards")
+	for _, s := range rec.ShardsStats {
+		assert.Positive(t, s.ProofBytes, "shard %d: the proof size should be recorded", s.Index)
+	}
 	assert.Contains(t, renderBenchReport("Machine: test", []benchBlock{rec}), "PCS on")
+}
+
+// TestBenchDevPartial_Actions checks that with BENCH_ACTIONS each shard proof
+// is recorded step by step, by compiler pass, with the unhooked proof of shard
+// 0 for the overhead, and that the report renders the pass table.
+func TestBenchDevPartial_Actions(t *testing.T) {
+	hash, framed := referenceFrame(t)
+	dir := t.TempDir()
+	id := writeGuest(t, dir, minimal_elf.OutputAndLogELF(hash, framed))
+	c, err := New(Config{Mode: ProverModeDevPartial, GuestsDir: dir, ShardSize: devPartialShardSize})
+	require.NoError(t, err)
+	c = benchPCSCore(t, c, benchShardOpts{pcs: true})
+	g, err := c.loadGuest(id)
+	require.NoError(t, err)
+
+	var rec benchBlock
+	opts := benchRunOpts{actions: &benchRecorder{}}
+	rec.Result = benchDevPartial(t, c, g, devPartialJob(id).Payload, 0, 1, &rec, func() {}, opts)
+	require.Equal(t, benchPass, rec.Result)
+	require.NotEmpty(t, rec.ShardsStats)
+	passes := map[string]bool{}
+	for _, a := range rec.ShardsStats[0].Actions {
+		passes[a.Pass] = true
+	}
+	for _, p := range []string{"assign", "trace-assign", "pcs-commit", "quotient", "pcs-open", "capture"} {
+		assert.True(t, passes[p], "the steps of a shard proof should include %s, got %v", p, passes)
+	}
+	assert.NotNil(t, rec.ShardsStats[0].Unhooked, "shard 0 should also be proved without the hook")
+	assert.Positive(t, rec.ShardsStats[0].Check.Sec, "the check is the proof and its verification")
+	report := renderBenchReport("Machine: test", []benchBlock{rec})
+	assert.Contains(t, report, "by compiler pass")
+	assert.Contains(t, report, "| pcs-open |")
+}
+
+// TestBenchDevPartial_BareRecursion checks a block run with the bare merger
+// on a small guest: the shards are proved size-oblivious, merged by bare
+// leaf and internal programs in the Reducer, the root passes the root checks
+// and the devmode public inputs, and every merge is recorded. Heavy (it
+// builds recursion programs of the R5 verifier): REAL_GUEST_TESTS only.
+func TestBenchDevPartial_BareRecursion(t *testing.T) {
+	if os.Getenv("REAL_GUEST_TESTS") == "" {
+		t.Skip("set REAL_GUEST_TESTS=1 to run the real guest tests (heavy: builds the recursion programs)")
+	}
+	hash, framed := referenceFrame(t)
+	dir := t.TempDir()
+	id := writeGuest(t, dir, minimal_elf.OutputAndLogELF(hash, framed))
+	c, err := New(Config{Mode: ProverModeDevPartial, GuestsDir: dir, ShardSize: devPartialShardSize})
+	require.NoError(t, err)
+	c = benchPCSCore(t, c, benchShardOpts{pcs: true, oblivious: true, stripVK: true})
+	g, err := c.loadGuest(id)
+	require.NoError(t, err)
+
+	rec := benchBlock{Recursion: "bare", MergesInFlight: 1}
+	t.Setenv(benchLeafArityEnv, "2")
+	t.Setenv(benchInternalArityEnv, "2")
+	merger := benchBuildBareMerger(t, c, &rec)
+	c.merger = merger
+	rec.Result = benchDevPartial(t, c, g, devPartialJob(id).Payload, 0, 2, &rec, func() {}, benchRunOpts{})
+	rec.Merges = merger.mergeRuns()
+	require.Equal(t, benchPass, rec.Result)
+	require.NotEmpty(t, rec.Merges)
+	assert.Equal(t, "root", rec.Merges[len(rec.Merges)-1].Kind, "the last merge should be the root merge")
+	assert.Contains(t, renderBenchReport("Machine: test", []benchBlock{rec}), "## Recursion")
 }
 
 // TestBenchShardWorkers checks the number of shards in progress at once: the
