@@ -1,5 +1,5 @@
-github.com/LFDT-Lineth/lineth-monorepo/arithmetization v0.0.0-20261110120652-88fe45db48d1 h1:xlN5Y42sexs9PNgykO8Ypmqllyz9Md+zvxku+dHJREI=
-github.com/LFDT-Lineth/lineth-monorepo/arithmetization v0.0.0-20261110120652-88fe45db48d1/go.mod h1:kyQb5+owsiLYDemRS1bc5SpjHSupIcqKQaNfzjQIHh0=
+github.com/LFDT-Lineth/lineth-monorepo/arithmetization v0.0.0-20261126172310-87bcbd16106b h1:zRypx+Hm88BJ4GY/iIKM5ubSRmyLDZk2ftfwLyszY+c=
+github.com/LFDT-Lineth/lineth-monorepo/arithmetization v0.0.0-20261126172310-87bcbd16106b/go.mod h1:m2fkTqSDGoSkXnc4ovNLOtYnzjCb9MxfJjSVcVKx4ME=
 github.com/LFDT-Lineth/zkc v1.2.37 h1:W0mbO7Yqwf7v+F+HdM8mcEWwupAppd1KtwuVxbr5fxk=
 github.com/LFDT-Lineth/zkc v1.2.37/go.mod h1:VbcIr1KkeSaKe/ax+ZYIOly0Pcs6azyek5xaYkJzP0A=
 github.com/bits-and-blooms/bitset v1.25.0 h1:0Ro0qF4abCkM6SqWPVj29sFhAbMPAZpaDD7xhJ10beM=
@@ -34,6 +34,8 @@ github.com/x448/float16 v0.8.4 h1:qLwI1I70+NjRFUR3zs1JPUCgaCXSh3SW62uAKT1mSBM=
 github.com/x448/float16 v0.8.4/go.mod h1:14CWIYCyZA/cWjXOioeEpHeN/83MdbZDRQHoFcYsOfg=
 go.yaml.in/yaml/v3 v3.0.5 h1:N6y/pJk8buWs9NY5ERU2HSMfm+IuD/OtfdAnq6kESPw=
 go.yaml.in/yaml/v3 v3.0.5/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLsABggaTM2ZpNIGuKg=
+golang.org/x/arch v0.28.0 h1:wVwVdqsTuUbJvhYVCspQYwZXHNYeLSoZnmHD+ggddpQ=
+golang.org/x/arch v0.28.0/go.mod h1:0X+GdSIP+kL5wPmpK7sdkEVTt2XoYP0cSjQSbZBwOi8=
 golang.org/x/crypto v0.57.0 h1:3ZVCjf8Ggz7zneR/EHRVx68Ctf+2pmIMP2UFhh9cC6M=
 golang.org/x/crypto v0.57.0/go.mod h1:Fdz0i5U6CoizGwLda9DttjSk6qlZo25zYNtR+ycvuZA=
 golang.org/x/sync v0.24.0 h1:iqiDrGoDgyuvAKrhLQthUEzU/R378N78gXbBjxed7oA=

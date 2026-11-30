@@ -3,7 +3,7 @@ module github.com/LFDT-Lineth/lineth-monorepo/prover-ray
 go 1.27.4
 
 require (
-	github.com/LFDT-Lineth/lineth-monorepo/arithmetization v0.0.0-20261110120652-88fe45db48d1
+	github.com/LFDT-Lineth/lineth-monorepo/arithmetization v0.0.0-20261126172310-87bcbd16106b
 	github.com/LFDT-Lineth/zkc v1.2.37
 	github.com/consensys/gnark v0.16.5-0.20261104230419-d5262f734b5b
 	github.com/consensys/gnark-crypto v0.22.1-0.20261125162630-5e64eb0e9152
