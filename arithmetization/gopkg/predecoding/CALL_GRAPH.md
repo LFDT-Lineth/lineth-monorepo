@@ -21,9 +21,10 @@ per four-byte word of that image.
 op, `unifiedOperands` the immediate and the registers, and `writeBits` packs
 them.
 
-The box groups the `mapping.go` functions called from here; their own calls are
-in the second diagram. Not drawn: the options (`WithMaxDecodedRecords`,
-`WithIncludeExecutable`, `WithSectionsWriter`) and the helpers called by
+The boxes group the `mapping.go` and `utils.go` functions called from here. The
+calls of the `mapping.go` ones are in the second diagram. Not drawn: the
+options (`WithMaxDecodedRecords`, `WithIncludeExecutable`,
+`WithSectionsWriter`) and the helpers called by
 `executableImage`, `decodeITypeSemantic` and the `assemble...` functions.
 
 ```mermaid
@@ -34,6 +35,10 @@ flowchart TD
     Load
     NewData
     encodeInputs
+  end
+
+  subgraph utils.go
+    applyOptions
     BitArrayFromBytes
   end
 
@@ -76,9 +81,10 @@ flowchart TD
   unifiedOperands --> assembleJTypeImm
   unifiedOperands --> assembleUTypeImm
 
-  class Load,NewData,encodeInputs,BitArrayFromBytes done
+  class Load,NewData,encodeInputs done
+  class applyOptions,BitArrayFromBytes done
   class PrepareInputs,prepareInputs,DPEncode,encodeInstructionBase,encodeDecodedRows done
-  class Predecode,applyOptions,predecode,executableImage,decodeImage done
+  class Predecode,predecode,executableImage,decodeImage done
   class decodeInstruction,extractFields,instructionTypeFromOpcode,classifyInstruction,unifiedOperands,writeBits done
   class decodeITypeSemantic,decodeRTypeSemantic,decodeSTypeSemantic,decodeBTypeSemantic,decodeJTypeSemantic,decodeUTypeSemantic,checkNoOp done
   class assembleITypeImm,assembleSTypeImm,assembleBTypeImm,assembleJTypeImm,assembleUTypeImm done

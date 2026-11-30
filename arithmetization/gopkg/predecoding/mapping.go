@@ -549,9 +549,3 @@ func validateBlobsRanges(blobs []Blob) error {
 	}
 	return nil
 }
-
-// BitArrayFromBytes constructs a bit array directly from a slice of zero or
-// more bytes, such that every bit of every byte is included in the final array.
-func BitArrayFromBytes(bytes ...byte) bit.Array {
-	return bit.NewArray(bytes, uint(len(bytes)*8), bit.BigEndian)
-}

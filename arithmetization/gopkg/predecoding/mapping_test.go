@@ -684,32 +684,6 @@ func TestNewData(t *testing.T) {
 }
 
 // ------------------------------------------------------------
-// BitArrayFromBytes
-// ------------------------------------------------------------
-
-// TestBitArrayFromBytes checks that the array holds eight bits per byte, and
-// that its bytes are the input bytes.
-func TestBitArrayFromBytes(t *testing.T) {
-	tests := []struct {
-		name  string
-		input []byte
-	}{
-		{name: "no bytes", input: nil},
-		{name: "one byte", input: []byte{0xa5}},
-		{name: "two bytes", input: []byte{0x12, 0x34}},
-	}
-	for _, tt := range tests {
-		got := BitArrayFromBytes(tt.input...)
-		if want := uint(len(tt.input) * 8); got.Len() != want {
-			t.Fatalf("%s: Len() = %d, want %d", tt.name, got.Len(), want)
-		}
-		if !bytes.Equal(got.Bytes(), tt.input) {
-			t.Fatalf("%s: Bytes() = %x, want %x", tt.name, got.Bytes(), tt.input)
-		}
-	}
-}
-
-// ------------------------------------------------------------
 // encodeInputs
 // ------------------------------------------------------------
 
