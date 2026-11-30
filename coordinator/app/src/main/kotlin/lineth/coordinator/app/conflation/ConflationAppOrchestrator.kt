@@ -222,18 +222,20 @@ class ConflationAppOrchestrator(
       if (riscvCutoverCrossed) {
         val resumePoint = resumePointProvider.getResumePoint(lastFinalizedBlock, lastFinalizedBlockTimestamp).get()
         log.info("rollup stage resume point: {}", resumePoint)
-        return@let { SafeFuture.completedFuture(resumePoint) }
-      }
-      {
-        ConflationAppHelper.awaitRiscvCutoverFinalized(
-          vertx = vertx,
-          pollingInterval = rollupConfig.pollingInterval,
-          riscvCutoverTimestamp = riscvCutoverTimestamp,
-          latestL1FinalizedBlock = { lastProvenBlockNumberProvider.getLatestL1FinalizedBlock().toULong() },
-          l2EthClient = l2EthClient,
-        ).thenCompose { finalized ->
-          log.info("L1 finalized every pre-RISC-V block: lastFinalizedBlock={}", finalized.number)
-          resumePointProvider.getResumePoint(finalized.number, finalized.headerSummary.timestamp)
+        val resolved: () -> SafeFuture<RollupResumePoint> = { SafeFuture.completedFuture(resumePoint) }
+        resolved
+      } else {
+        {
+          ConflationAppHelper.awaitRiscvCutoverFinalized(
+            vertx = vertx,
+            pollingInterval = rollupConfig.pollingInterval,
+            riscvCutoverTimestamp = riscvCutoverTimestamp,
+            latestL1FinalizedBlock = { lastProvenBlockNumberProvider.getLatestL1FinalizedBlock().toULong() },
+            l2EthClient = l2EthClient,
+          ).thenCompose { finalized ->
+            log.info("L1 finalized every pre-RISC-V block: lastFinalizedBlock={}", finalized.number)
+            resumePointProvider.getResumePoint(finalized.number, finalized.headerSummary.timestamp)
+          }
         }
       }
     }
