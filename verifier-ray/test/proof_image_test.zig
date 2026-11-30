@@ -247,9 +247,10 @@ test "a Go-encoded honest proof image verifies against its compiled system" {
 // below covers the failing side on a real transcript replay and the
 // codegen-emitted manifest offsets: it loads a FRESH private mapping of the
 // honest image (fixture bytes on disk stay pristine), tampers one transcript
-// cell of the real proof, and requires verification to fail. The pinning of a
-// Zero-elided column's claim (ElidedZeroClaimNonZero) is covered by
-// pcs_test.zig: no fixture case elides a column.
+// cell of the real proof, and requires verification to fail. The pinning of
+// elided columns' claims (ElidedZeroClaimNonZero / AliasClaimMismatch) is
+// covered end to end by verifier_test.zig on the ColumnElision fixture (this
+// case elides none).
 
 test "proof image: a Present->Zero manifest flip is rejected on the real proof" {
     const input = loadFixtureImage() catch |err| switch (err) {

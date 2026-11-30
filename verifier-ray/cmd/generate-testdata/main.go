@@ -606,6 +606,18 @@ func buildCompiledFixtureCases() ([]fixtureCase, []codegen.CompiledSystem, error
 			return nil, nil, err
 		}
 	}
+
+	// End-to-end column elision: exercises Present, Zero and Alias manifest
+	// codes, pinned elided claims, multi-shift alias routing and FRI over the
+	// reduced layout.
+	{
+		tc, compiled, err := buildColumnElisionCase()
+		if err != nil {
+			return nil, nil, err
+		}
+		cases = append(cases, tc)
+		systems = append(systems, compiled)
+	}
 	return cases, systems, nil
 }
 

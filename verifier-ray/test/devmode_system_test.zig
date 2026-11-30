@@ -6,8 +6,8 @@
 //! `codegen/generate-devmode-system` as a standard `verifier-ray` system
 //! (`testdata/generated/devmode_system.zig`). These tests verify that
 //! `verifier.verify` accepts honest devmode proofs and rejects mutated
-//! statements/cells using the exact same Zig verifier code as the production
-//! RISC-V system.
+//! statements/cells using the exact same Zig verifier code as production
+//! systems.
 
 const std = @import("std");
 const verifier_ray = @import("verifier_ray");

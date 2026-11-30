@@ -723,16 +723,14 @@ verifier-ray/wiop design questions, not serialization ones:
   `MAP_FIXED` fails at `0x08800000`, `0x30000000` and `0x100000000` but succeeds
   at `0x400000000`, so the fixture image is relocated there.
 
-  verifier-ray's `abicheck` writes
-  `verifier-ray/testdata/proof_image.bin` (856 B) and fails if it goes stale;
-  `verifier-ray/test/proof_image_test.zig` maps it and casts it to a real
-  `verifier.Proof` — mmap, cast, read, with no Zig-side parsing — then asserts
-  every variant: both `Scalar` discriminants, both `Vector` discriminants, both
-  a present and an absent round commitment, a null and a present `?RowPair`, an
-  empty round, and `merkle.Branch`'s reordered fields. (It used to also assert a
-  jagged `entry_claims` with an empty inner slice; that field is gone, and the
-  values it exercised are exercised instead by the ordinary round-cell
-  assertions the same test already makes.)
+  verifier-ray's `cmd/generate-testdata` writes
+  `verifier-ray/testdata/fixture_proof_image.bin` (an honest proof of
+  `verify.zig`'s `image_case_index`); `verifier-ray/test/proof_image_test.zig`
+  mmaps, relocates and validates it, casts it to a real `verifier.VerifyInput`
+  — no Zig-side parsing — and runs `verifier.verify` against the compiled
+  system. `verifier-ray/codegen/generate-devmode-system` and
+  `verifier-ray/test/devmode_system_test.zig` do the same for the devmode
+  proof image (`verifier-ray/testdata/devmode_proof_image.bin`).
 
   This is the only place a byte written by Go is interpreted by the actual Zig
   type. Everything else is indirect: the pins assert Zig's layout, prover-ray
