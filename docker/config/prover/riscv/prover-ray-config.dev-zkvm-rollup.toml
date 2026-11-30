@@ -1,0 +1,14 @@
+# dev-zkvm for execution and rollup: the rollup guest verifies the execution
+# devmode proofs and computes the DA outputs from the blobs, so the coordinator
+# must use the native DA codec. Both guests are staged by start-env-with-riscv.
+version = "riscv-local"
+log_level = 4
+guests_dir = "/opt/lineth/prover-ray/guests"
+
+[execution]
+prover_mode = "dev-zkvm"
+requests_root_dir = "/data/prover/riscv/execution"
+
+[rollup]
+prover_mode = "dev-zkvm"
+requests_root_dir = "/data/prover/riscv/rollup"

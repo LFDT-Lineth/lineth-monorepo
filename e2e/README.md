@@ -84,4 +84,16 @@ make -C prover-ray docker-build IMAGE_TAG=local
 LINEA_PROVER_RAY_TAG=local RISCV_PROVER_MODE=dev-zkvm make start-env-with-riscv
 ```
 
+`RISCV_PROVER_MODE=dev-zkvm-rollup` also runs the rollup guest, and the coordinator then uses the native DA codec.
+The Docker guest build cannot build the rollup guest, so build both guests first and pass their folder:
+
+```bash
+make -C verifier-ray generate-devmode-system # the rollup guest compiles this generated file
+make -C riscv-guests release-asset GUEST=l2-execution RELEASE_VERSION=0.0.0-dev RELEASE_DIR=$PWD/tmp/guests
+make -C riscv-guests release-asset GUEST=rollup RELEASE_VERSION=0.0.0-dev RELEASE_DIR=$PWD/tmp/guests
+LINEA_PROVER_RAY_TAG=local RISCV_PROVER_MODE=dev-zkvm-rollup RISCV_GUEST_ARTIFACTS=$PWD/tmp/guests make start-env-with-riscv
+```
+
+On Apple Silicon, build prover-ray natively and add `LINEA_PROVER_RAY_PLATFORM=linux/arm64`.
+
 CI runs this suite on pushes to `main` only, in dev-zkvm with prover-ray and the guest built from the commit.
