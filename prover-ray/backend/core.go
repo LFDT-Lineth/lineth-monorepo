@@ -431,16 +431,16 @@ func executedPublicInputs(hash []byte) wiop.PublicInput {
 // layout of the gnark Solidity verifier. The other proofs are read by the
 // guests, so they are the image of a wiop devmode proof, for the guest base.
 func devmodeProof(t ProofType, pub wiop.PublicInput) ([]byte, error) {
-	sys, err := devmode.NewSystem()
-	if err != nil {
-		return nil, fmt.Errorf("building the devmode system: %w", err)
-	}
 	if t == ProofTypeRollupAggregation {
-		proof, err := devmode.GnarkProve(sys, pub)
+		proof, err := devmode.GnarkProve(pub)
 		if err != nil {
 			return nil, err
 		}
 		return devmode.GnarkEncode(proof)
+	}
+	sys, err := devmode.NewSystem()
+	if err != nil {
+		return nil, fmt.Errorf("building the devmode system: %w", err)
 	}
 	proof, pub, err := devmode.Prove(sys, pub)
 	if err != nil {
