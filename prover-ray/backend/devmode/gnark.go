@@ -6,7 +6,6 @@ import (
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/risc5"
 	"github.com/consensys/gnark-crypto/ecc"
 	"github.com/consensys/gnark/backend/plonk"
 	plonkbn254 "github.com/consensys/gnark/backend/plonk/bn254"
@@ -40,16 +39,21 @@ func GnarkSetup() (constraint.ConstraintSystem, plonk.ProvingKey, plonk.Verifyin
 }
 
 // GnarkProve proves [GnarkCircuit] with PLONK over BN254 for the devmode public
-// inputs pub of a proof over sys, under the keys of [GnarkSetup].
-func GnarkProve(sys *wiop.System, pub wiop.PublicInput) (plonk.Proof, error) {
+// inputs pub, under the keys of [GnarkSetup].
+func GnarkProve(pub wiop.PublicInput) (plonk.Proof, error) {
 	if len(pub) != NumPublicInputs {
 		return nil, fmt.Errorf("devmode: GnarkProve: got %d public inputs, want %d", len(pub), NumPublicInputs)
+	}
+	for i, x := range pub {
+		if !x.IsBase() {
+			return nil, fmt.Errorf("devmode: GnarkProve: public input %d must be a base-field element", i)
+		}
 	}
 	ccs, pk, _, err := GnarkSetup()
 	if err != nil {
 		return nil, err
 	}
-	w, err := frontend.NewWitness(NewGnarkAssignment(sys, pub), ecc.BN254.ScalarField())
+	w, err := frontend.NewWitness(NewGnarkAssignment(pub), ecc.BN254.ScalarField())
 	if err != nil {
 		return nil, fmt.Errorf("devmode: gnark witness: %w", err)
 	}
@@ -97,11 +101,17 @@ func (c *GnarkCircuit) Define(api frontend.API) error {
 }
 
 // NewGnarkAssignment returns the full assignment of [GnarkCircuit] for the
-// devmode public inputs pub of a proof over sys. The cells are located by
-// their wiop tags.
-func NewGnarkAssignment(sys *wiop.System, pub wiop.PublicInput) *GnarkCircuit {
-	out := risc5.GetGuestPublicOutputs(sys, pub)
-	vk := risc5.GetProgramVK(sys, pub)
+// devmode public inputs pub, in the devmode layout: the guest-output cells,
+// then the program-VK cells.
+func NewGnarkAssignment(pub wiop.PublicInput) *GnarkCircuit {
+	out := make([]field.Element, NumGuestOutputCells)
+	for i := range out {
+		out[i] = pub[i].AsBase()
+	}
+	vk := make([]field.Element, NumProgramVKCells)
+	for i := range vk {
+		vk[i] = pub[NumGuestOutputCells+i].AsBase()
+	}
 
 	a := &GnarkCircuit{
 		GuestOutput: PackGuestOutput(out),

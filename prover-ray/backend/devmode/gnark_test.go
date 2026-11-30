@@ -79,10 +79,10 @@ func TestGnarkCircuit_PLONKProve(t *testing.T) {
 	ccs, pk, vk, err := devmode.GnarkSetup()
 	require.NoError(t, err)
 
-	proof, err := devmode.GnarkProve(sys, pub)
+	proof, err := devmode.GnarkProve(pub)
 	require.NoError(t, err)
 
-	public, err := frontend.NewWitness(devmode.NewGnarkAssignment(sys, pub), modulus, frontend.PublicOnly())
+	public, err := frontend.NewWitness(devmode.NewGnarkAssignment(pub), modulus, frontend.PublicOnly())
 	require.NoError(t, err)
 	t.Logf("constraints=%d", ccs.GetNbConstraints())
 	require.NoError(t, plonk.Verify(proof, vk, public), "PLONK proof must verify")
@@ -112,7 +112,7 @@ func TestGnarkCircuit_PLONKProve(t *testing.T) {
 	}
 
 	// A wrong packed value cannot be proven.
-	bad := devmode.NewGnarkAssignment(sys, pub)
+	bad := devmode.NewGnarkAssignment(pub)
 	bad.GuestOutputCells[0] = 0
 	badW, err := frontend.NewWitness(bad, modulus)
 	require.NoError(t, err)
