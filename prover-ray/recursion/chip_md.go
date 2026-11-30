@@ -62,12 +62,15 @@ func p2Input(state, block Cell) [P2Width]field.Element {
 }
 
 // execMD computes the digest, and records the compressions for the P2 core.
-func (m *Machine) execMD(d mdInst, r *Run) {
+func (m *Machine) execMD(i int, r *Run) {
+	d := m.mds[i]
+	r.mdComp = firstComp(r.mdComp, len(m.mds))
+	r.mdComp[i] = len(r.comps)
 	st := r.values[d.init]
 	for _, b := range d.blocks {
 		blk := r.values[b]
 		r.p2 = append(r.p2, p2Input(st, blk))
-		st = compressCell(st, blk)
+		st = r.compress(st, blk)
 	}
 	r.values[d.out.addr] = st
 }
@@ -142,11 +145,12 @@ func (c mdChip) trace(cs *cols, r *Run) error {
 	starts := rowStarts(len(mds), func(i int) int { return len(mds[i].blocks) })
 	cs.forEachStarts(starts, func(start, stop int) {
 		for i := start; i < stop; i++ {
+			first := firstOf(r.mdComp, i)
 			st := r.values[mds[i].init]
 			for k, b := range mds[i].blocks {
 				row := starts[i] + k
 				blk := r.values[b]
-				next := compressCell(st, blk)
+				next := r.digest(r.compIndex(first, k), st, blk)
 				cst.setCell(row, st)
 				cb.setCell(row, blk)
 				cd.setCell(row, next)

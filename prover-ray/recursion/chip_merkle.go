@@ -168,7 +168,8 @@ type pathRow struct {
 }
 
 // walk runs a path from its leaf: the rows, and the running hash it ends with.
-func (p pathInst) walk(r *Run) []pathRow {
+// Its k-th compression is compress(k, left, right).
+func (p pathInst) walk(r *Run, compress func(k int, left, right Cell) Cell) []pathRow {
 	cur := r.values[p.leaf]
 	index := r.values[p.index][0].Uint64()
 	x := field.One()
@@ -186,7 +187,7 @@ func (p pathInst) walk(r *Run) []pathRow {
 		if bit == 1 {
 			left, right = op, cur
 		}
-		out := compressCell(left, right)
+		out := compress(k, left, right)
 		rows[k] = pathRow{cur: cur, op: op, out: out, b: bit, idx: index, x: x}
 		cur = out
 		if !st.inj {
@@ -199,7 +200,8 @@ func (p pathInst) walk(r *Run) []pathRow {
 // execPath records the path's compressions for the P2 core and computes its
 // [x⁻¹, b0] cell. It fails if the index does not fit the path's depth or the
 // path does not reach the root, which no trace could prove.
-func (m *Machine) execPath(p pathInst, r *Run) error {
+func (m *Machine) execPath(i int, r *Run) error {
+	p := m.paths[i]
 	depth := 0
 	for _, st := range p.steps {
 		if !st.inj {
@@ -210,7 +212,9 @@ func (m *Machine) execPath(p pathInst, r *Run) error {
 	if index>>depth != 0 {
 		return fmt.Errorf("MerklePath: index %d does not fit a path of depth %d", index, depth)
 	}
-	rows := p.walk(r)
+	r.pathComp = firstComp(r.pathComp, len(m.paths))
+	r.pathComp[i] = len(r.comps)
+	rows := p.walk(r, func(_ int, left, right Cell) Cell { return r.compress(left, right) })
 	for _, row := range rows {
 		left, right := row.cur, row.op
 		if row.b == 1 {
@@ -345,7 +349,9 @@ func (c merkleChip) trace(cs *cols, r *Run) error {
 		for i := start; i < stop; i++ {
 			p := paths[i]
 			b0 := r.values[p.index][0].Uint64() & 1
-			for k, pr := range p.walk(r) {
+			first := firstOf(r.pathComp, i)
+			digest := func(k int, left, right Cell) Cell { return r.digest(r.compIndex(first, k), left, right) }
+			for k, pr := range p.walk(r, digest) {
 				row := starts[i] + k
 				st := p.steps[k]
 				f[row].SetOne()
