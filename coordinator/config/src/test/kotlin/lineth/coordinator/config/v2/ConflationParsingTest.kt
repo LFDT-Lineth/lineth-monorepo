@@ -14,7 +14,6 @@ import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
-import java.nio.file.Path
 import java.util.stream.Stream
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -221,7 +220,6 @@ class ConflationParsingTest {
       [conflation.rollup]
       genesis-data-rolling-hash = "0x${"11".repeat(32)}"
       da-codec = "fake-v1"
-      dictionary-path = "/data/dictionary.bin"
       polling-interval = "PT2S"
       max-conflations-to-feed-per-tick = 50
       blob-deadline = "PT10M"
@@ -240,7 +238,6 @@ class ConflationParsingTest {
       ConflationConfig.Rollup(
         genesisDataRollingHash = ByteArray(32) { 0x11 },
         daCodec = "fake-v1",
-        dictionaryPath = Path.of("/data/dictionary.bin"),
         pollingInterval = 2.seconds,
         maxConflationsToFeedPerTick = 50u,
         blobDeadline = 10.minutes,

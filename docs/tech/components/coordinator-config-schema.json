@@ -512,16 +512,6 @@
         "deprecated": false,
         "replacement": null
       },
-      "conflation.rollup.dictionary-path": {
-        "type": "Path?",
-        "section": false,
-        "required": false,
-        "default": null,
-        "description": "Compression dictionary for the DA codec. Omit for codecs that do not use one.",
-        "example": "/opt/consensys/linea/coordinator/dictionary.bin",
-        "deprecated": false,
-        "replacement": null
-      },
       "conflation.rollup.gas-limit": {
         "type": "ULong?",
         "section": false,

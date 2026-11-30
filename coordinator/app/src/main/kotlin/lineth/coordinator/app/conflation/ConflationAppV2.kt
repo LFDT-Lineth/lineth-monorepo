@@ -2,7 +2,6 @@ package lineth.coordinator.app.conflation
 
 import io.vertx.core.Vertx
 import linea.LongRunningService
-import linea.da.DaCodecVersion
 import linea.da.RollupResumePoint
 import linea.domain.Batch
 import linea.domain.Block
@@ -39,6 +38,8 @@ import lineth.coordinator.blockcreation.TargetCheckpointPauseController
 import lineth.coordinator.clients.prover.ProverClientFactory
 import lineth.coordinator.config.v2.CoordinatorConfig
 import lineth.coordinator.config.v2.RiscvProverConfig
+import lineth.da.DaCodecVersion
+import lineth.da.ZigDaFactory
 import lineth.encoding.BlockRLPEncoder
 import lineth.persistence.BatchesRepository
 import lineth.persistence.ForcedTransactionsDao
@@ -49,7 +50,6 @@ import net.consensys.linea.metrics.MetricsFacade
 import net.consensys.linea.traces.TracesCountersV5
 import org.apache.logging.log4j.LogManager
 import tech.pegasys.teku.infrastructure.async.SafeFuture
-import java.nio.file.Path
 import java.util.concurrent.Callable
 import java.util.concurrent.CompletableFuture
 import kotlin.time.Duration
@@ -196,9 +196,11 @@ class ConflationAppV2(
       l2BlocksFetcher = EthApiL2BlocksFetcher(l2EthClient),
       daCompressorFactory = when (daCodecVersion) {
         DaCodecVersion.FAKE -> FakeDaCompressorFactory()
+        DaCodecVersion.V1 -> ZigDaFactory.bundled
       },
       daStreamFactory = when (daCodecVersion) {
         DaCodecVersion.FAKE -> FakeDaStreamFactory()
+        DaCodecVersion.V1 -> ZigDaFactory.bundled
       },
       blobTriggers = ConflationAppHelper.rollupBlobTriggers(rollupConfig),
       rollupTriggers = ConflationAppHelper.rollupTriggers(rollupConfig),
@@ -206,7 +208,7 @@ class ConflationAppV2(
       config = RollupProofGeneratingCoordinator.Config(
         pollingInterval = rollupConfig.pollingInterval,
         daCodecVersion = daCodecVersion,
-        dictionaryPath = rollupConfig.dictionaryPath ?: Path.of(""),
+        chainId = chainId,
         blobDeadline = rollupConfig.blobDeadline,
         rollupDeadline = rollupConfig.deadline,
         maxConflationsToFeedPerTick = rollupConfig.maxConflationsToFeedPerTick.toInt(),

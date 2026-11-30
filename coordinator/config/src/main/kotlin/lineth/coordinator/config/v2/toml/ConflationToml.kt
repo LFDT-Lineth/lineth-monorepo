@@ -226,11 +226,6 @@ data class ConflationToml(
     val genesisDataRollingHash: ByteArray,
     @param:ConfigDoc(description = "DA stream codec version.", default = "fake-v1")
     val daCodec: String = "fake-v1",
-    @param:ConfigDoc(
-      description = "Compression dictionary for the DA codec. Omit for codecs that do not use one.",
-      example = "/opt/consensys/linea/coordinator/dictionary.bin",
-    )
-    val dictionaryPath: Path? = null,
     @param:ConfigDoc(description = "Interval between rollup stage ticks.", default = "PT1S")
     val pollingInterval: Duration = 1.seconds,
     @param:ConfigDoc(
@@ -286,7 +281,6 @@ data class ConflationToml(
       ConflationConfig.Rollup(
         genesisDataRollingHash = genesisDataRollingHash,
         daCodec = daCodec,
-        dictionaryPath = dictionaryPath,
         pollingInterval = pollingInterval,
         maxConflationsToFeedPerTick = maxConflationsToFeedPerTick,
         blobDeadline = blobDeadline,

@@ -40,7 +40,6 @@ data class ConflationConfig(
   data class Rollup(
     val genesisDataRollingHash: ByteArray,
     val daCodec: String = "fake-v1",
-    val dictionaryPath: Path? = null,
     val pollingInterval: Duration = 1.seconds,
     val maxConflationsToFeedPerTick: UInt = 100u,
     val blobDeadline: Duration? = null,
@@ -72,7 +71,7 @@ data class ConflationConfig(
 
     private fun fields(): List<Any?> =
       listOf(
-        daCodec, dictionaryPath, pollingInterval, maxConflationsToFeedPerTick, blobDeadline, blobTargetEndBlocks,
+        daCodec, pollingInterval, maxConflationsToFeedPerTick, blobDeadline, blobTargetEndBlocks,
         conflationsLimit, targetEndBlocks, deadline, dataLimit, gasLimit, txCountLimit,
       )
   }
