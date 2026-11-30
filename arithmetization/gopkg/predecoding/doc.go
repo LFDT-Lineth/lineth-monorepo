@@ -19,14 +19,39 @@
 //	mapped, err := predecoding.EncodeInputs(program, jobInput)
 //	maps.Copy(mapped, decoded.EncodeInputs())
 //
-// # ELF mapping and R5 inputs
+// # Files
 //
-// Load reads allocated, file-backed sections contained in PT_LOAD segments.
-// Each section becomes a Blob at its ELF virtual address. SHT_NOBITS sections,
-// such as .bss, are omitted because R5 memory is initialized to zero. Blob data
-// is copied, so the returned Program remains valid after the reader is closed.
+// The package has one file per step:
 //
-// EncodeInputs returns raw bytes for these public inputs:
+//   - mapping.go: Load and NewData turn the ELF and the guest input data into
+//     memory blobs;
+//   - decode.go: Predecode turns the executable blobs into the decoded
+//     instruction rows;
+//   - encode.go: EncodeInputs and DecodedProgram.EncodeInputs turn the blobs
+//     and the rows into the interpreter inputs;
+//   - predecode.go: PrepareInputs runs the three steps in one call;
+//   - utils.go: the options and BitArrayFromBytes, shared by the files above.
+//
+// CALL_GRAPH.md shows the calls between them.
+//
+// # Mapping
+//
+// Load, in `mapping.go`, reads allocated, file-backed sections contained in
+// PT_LOAD segments. Each section becomes a Blob at its ELF virtual address.
+// SHT_NOBITS sections, such as .bss, are omitted because R5 memory is
+// initialized to zero. Blob data is copied, so the returned Program remains
+// valid after the reader is closed.
+//
+// NewData, also in `mapping.go`, turns the guest input data into blobs.
+// WithLengthPrefix implements the length-prefixed ABI used by some Lineth
+// guests: an eight-byte little-endian payload length followed by the payload.
+// The interpreter itself does not impose this framing. Empty payloads produce
+// only the length blob.
+//
+// # Inputs
+//
+// EncodeInputs, in `encode.go`, merges the program blobs with any additional
+// blobs and returns raw bytes for these public inputs:
 //
 //   - entry_point_and_blobs_count: a big-endian u32 entry point and u32 blob count;
 //   - blobs_offset_and_size: one big-endian u32 address and u32 size pair per
@@ -35,18 +60,16 @@
 //   - blobs_executable: optional; one bit per blob, MSB first and in the same
 //     order, set when the blob holds executable code.
 //
-// NewData with WithLengthPrefix implements the length-prefixed ABI used by some
-// Lineth guests: an eight-byte little-endian payload length followed by the
-// payload. The interpreter itself does not impose this framing. Empty payloads
-// produce only the length blob.
+// DecodedProgram.EncodeInputs, also in `encode.go`, adds instruction_base and
+// decoded, described under "How the pre-decoding is done".
 //
 // WithIncludeExecutable adds the blobs_executable input. Its bit for a blob is
 // set when the blob comes from an ELF section flagged SHF_EXECINSTR. Only the
 // separate predecoding proof reads it, to know which blobs hold the
 // instructions it checks against the decoded table. Executable bytes are
 // always present in blobs_data; the option controls only this input.
-// WithSectionsWriter writes the legacy diagnostic table of indexes,
-// addresses, sizes, executable flags, and section names.
+// WithSectionsWriter writes the legacy diagnostic table of indexes, addresses,
+// sizes, executable flags, and section names.
 //
 // # Supported instruction set
 //
@@ -66,7 +89,7 @@
 //
 // # How the pre-decoding is done
 //
-// All of this happens in `Predecode`:
+// Predecode, in `decode.go`, does this:
 //
 //  1. Find the code region. Scan executable blobs emitted by
 //     `Load` (allocated `SHF_ALLOC` sections inside `PT_LOAD`, with
@@ -88,9 +111,12 @@
 //     packs the operands.
 //  5. Bit-pack each record into the `decoded` stream (see below).
 //  6. Return a DecodedProgram containing InstructionBase and the packed Decoded
-//     bytes. EncodeInputs excludes final-byte padding from the logical bit length;
-//     elf_to_json serializes that bit array as extended hexadecimal, potentially
-//     including a partial-byte suffix, for the decoded JSON key.
+//     bytes.
+//
+// DecodedProgram.EncodeInputs, in `encode.go`, then excludes the final-byte
+// padding from the logical bit length. elf_to_json serializes that bit array
+// as extended hexadecimal, potentially including a partial-byte suffix, for
+// the decoded JSON key.
 //
 // # Bit-packing (the subtle part)
 //
@@ -98,12 +124,12 @@
 // width, *not* rounded up to bytes. The predecoder cannot use a
 // byte-aligned hex; it must emit a tightly packed bit stream.
 //
-// `bitWriter.writeBits(val, width)` appends the low `width` bits of `val`,
-// most-significant bit first, into a continuous big-endian bit stream. Records are
-// concatenated with no per-record alignment, and the final byte is zero-padded
-// in its low bits. EncodeInputs wraps the buffer with bit.NewArray using
-// bit.BigEndian and the exact record bit length, excluding that padding from
-// the ZkC input.
+// `bitWriter.writeBits(val, width)`, in `decode.go`, appends the low `width`
+// bits of `val`, most-significant bit first, into a continuous big-endian bit
+// stream. Records are concatenated with no per-record alignment, and the final
+// byte is zero-padded in its low bits. DecodedProgram.EncodeInputs, in
+// `encode.go`, wraps the buffer with bit.NewArray using bit.BigEndian and the
+// exact record bit length, excluding that padding from the ZkC input.
 //
 // The field widths come from the semantic types in
 // `arithmetization/src/main/common/type.zkc`, so each `decoded` record is the sum
@@ -116,9 +142,9 @@
 // `rs2 = 0` for I-type, `rd = 0` for S/B-type); see `unifiedOperands` in `decode.go`.
 //
 // Important: if you change a field's type or width in `common/inputs.zkc`,
-// update the matching `writeBits` calls here (and vice versa). A width or order
-// mismatch silently misaligns the whole stream and the interpreter reads
-// garbage.
+// update the matching `writeBits` calls in `decodeInstruction` (and vice
+// versa). A width or order mismatch silently misaligns the whole stream and the
+// interpreter reads garbage.
 //
 // # Predecoding semantics
 //
