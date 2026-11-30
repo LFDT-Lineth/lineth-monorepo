@@ -1,14 +1,10 @@
 package predecoding
 
 import (
-	"bytes"
 	"encoding/binary"
 	"fmt"
-	"maps"
 	"math"
 	"sort"
-
-	"github.com/LFDT-Lineth/zkc/pkg/util/collection/bit"
 )
 
 const (
@@ -29,10 +25,6 @@ const (
 	// BitsPerRowOfModuleDecoded determines the number of bits for a single row of the
 	// module "decoded" in the RISC-V interpreter.
 	BitsPerRowOfModuleDecoded uint = 87
-	// InstructionBaseInput contains the lowest aligned executable address.
-	InstructionBaseInput = "instruction_base"
-	// DecodedInput contains the densely packed predecoded instruction rows.
-	DecodedInput = "decoded"
 )
 
 const (
@@ -636,78 +628,10 @@ func (w *bitWriter) writeBits(val uint64, width int) {
 	}
 }
 
-// PrepareInputs maps and predecodes a guest ELF and adds input data using the
-// length-prefixed guest convention. Call [Load], [Predecode] and [EncodeInputs]
-// separately for guests expecting raw input or when reusing the same ELF.
-func PrepareInputs(
-	elfBytes []byte,
-	inputData []byte,
-	options ...Option,
-) (map[string]bit.Array, error) {
-	return prepareInputs(elfBytes, inputData, DefaultInputOrigin, options...)
-}
-
-// prepareInputs is PrepareInputs with the address where the length-prefixed
-// input data is mapped.
-func prepareInputs(
-	elfBytes []byte,
-	inputData []byte,
-	inputOrigin uint64,
-	options ...Option,
-) (map[string]bit.Array, error) {
-	cfg, err := applyOptions(options)
-	if err != nil {
-		return nil, err
-	}
-	program, err := Load(bytes.NewReader(elfBytes))
-	if err != nil {
-		return nil, err
-	}
-	decoded, err := predecode(program, cfg.maxDecodedRecords)
-	if err != nil {
-		return nil, err
-	}
-	inputBlobs, err := NewData(
-		inputOrigin,
-		inputData,
-		WithLengthPrefix(),
-	)
-	if err != nil {
-		return nil, err
-	}
-	inputs, err := encodeInputs(program, inputBlobs, cfg)
-	if err != nil {
-		return nil, err
-	}
-	maps.Copy(inputs, decoded.EncodeInputs())
-	return inputs, nil
-}
-
 // DecodedProgram is the cached predecoded contribution to the R5 inputs.
 type DecodedProgram struct {
 	InstructionBase uint64
 	Decoded         []byte
-}
-
-// EncodeInputs returns fresh raw input bytes suitable for ZkC input loading.
-func (program DecodedProgram) EncodeInputs() map[string]bit.Array {
-	return map[string]bit.Array{
-		InstructionBaseInput: encodeInstructionBase(program.InstructionBase),
-		DecodedInput:         encodeDecodedRows(program.Decoded),
-	}
-}
-
-// encodeInstructionBase encodes the instruction base as a big-endian u32.
-func encodeInstructionBase(base uint64) bit.Array {
-	return BitArrayFromBytes(binary.BigEndian.AppendUint32(nil, uint32(base))...)
-}
-
-// encodeDecodedRows copies the decoded rows into a bit array. Each row is a
-// fixed number of bits, so the padding bits of the final byte are discarded.
-func encodeDecodedRows(decoded []byte) bit.Array {
-	rows := append([]byte(nil), decoded...)
-	nbits := ((uint(len(rows)) * 8) / BitsPerRowOfModuleDecoded) * BitsPerRowOfModuleDecoded
-	return bit.NewArray(rows, nbits, bit.BigEndian)
 }
 
 // Predecode creates one packed instruction row for every four-byte word in the

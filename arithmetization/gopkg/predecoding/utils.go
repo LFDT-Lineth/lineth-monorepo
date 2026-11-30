@@ -7,8 +7,8 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/bit"
 )
 
-// This file holds what decode.go and mapping.go share: the options and the
-// bit-array helper.
+// This file holds what the other files of the package share: the options and
+// the bit-array helper.
 
 type config struct {
 	maxDecodedRecords uint64
