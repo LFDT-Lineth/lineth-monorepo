@@ -47,6 +47,22 @@
 // the bitmap. WithSectionsWriter writes the legacy diagnostic table of indexes,
 // addresses, sizes, executable flags, and section names.
 //
+// # Supported instruction set
+//
+// The predecoder supports RV64IM:
+//
+//   - RV64I, the 64-bit base integer instruction set, including the word
+//     (`*W`) variants. ECALL and EBREAK are the only SYSTEM instructions.
+//   - M, integer multiplication and division.
+//   - FENCE (RV64I) and FENCE.I (Zifencei) are accepted and decoded as `NO_OP`,
+//     as is every other word with the MISC-MEM opcode.
+//   - KECCAK and POSEIDON2 on the custom-1 opcode (see below). They are
+//     decoded, but the interpreter does not execute them for now.
+//
+// No other extension is supported: a word outside the list above, including 
+// the zero words that fill gaps in the executable span, is decoded as 
+// `COMPUTE_INVALID`. Predecode does not return an error for it.
+//
 // # Predecoding semantics
 //
 // The semantic operation, its writeback (`*_WB`) variant,
@@ -56,8 +72,8 @@
 // sign-extended to 64 bits into `imm` at predecoding time.
 //
 // For S-type the 12-bit store immediate is reassembled
-// (`imm[11] :: imm[10:5] :: imm[4:0]`) and sign-extended to 64 bits at decode
-// time, so the interpreter uses `imm` directly.
+// (`imm[11] :: imm[10:5] :: imm[4:0]`) and sign-extended to 64 bits at
+// predecoding time, so the interpreter uses `imm` directly.
 //
 // For B-type the 13-bit branch offset is reassembled
 // (`imm[12] :: imm[11] :: imm[10:5] :: imm[4:1] :: 0`) and sign-extended to 64
