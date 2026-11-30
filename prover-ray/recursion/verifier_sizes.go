@@ -5,6 +5,7 @@ import (
 	"math/bits"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 )
 
@@ -19,16 +20,18 @@ type dynSize struct {
 	mod     *wiop.Module
 	log, n  int // the cells of ℓ and n
 	minLog  int // the log of the module's MinRuntimeSize
-	inputID int // the index of ℓ's input in Verifier.inputs
+	inputID int // the index of ℓ's input in Verifier.inputs, -1 if ℓ is not an input
 }
 
 // allocSizes allocates the input of every dynamic module's size, in module
 // order, and derives its size cell.
 //
-// With VerifierOptions.Heights, a sized module's size is data too: its log is
-// the given cell, not an input, and it is not absorbed in the transcript (the
-// prover of a sized module absorbs no size). Its lower bound is the module's
-// MinRuntimeSize, from which its openings have one shape.
+// With VerifierOptions.Heights, a sized module's size is a cell too: its log
+// is the caller's cell, not an input, and is not absorbed in the transcript.
+// It goes through the same tables as a dynamic module's, from its
+// MinRuntimeSize, from which its openings have one shape: the bound a
+// dynamic module has, and that pcs.ObliviousOpening checks on the verifier's
+// own system only.
 func (v *Verifier) allocSizes() {
 	mins := v.sys.MinRuntimeSizes()
 	sized := 0
@@ -38,7 +41,7 @@ func (v *Verifier) allocSizes() {
 				minLog := bits.TrailingZeros(uint(mod.MinRuntimeSize()))
 				d := &dynSize{mod: mod, log: v.opts.Heights[sized], minLog: minLog, inputID: -1}
 				d.n = v.sizeConstFrom(d, minLog, "size", func(n int) field.Element { return field.NewElement(uint64(n)) })
-				v.data[mod] = d
+				v.heights[mod] = d
 			}
 			sized++
 			continue
@@ -48,7 +51,6 @@ func (v *Verifier) allocSizes() {
 		v.inputs = append(v.inputs, verifierInput{module: mod, pub: -1})
 		d.n = v.sizeConstFrom(d, minLog, "size", func(n int) field.Element { return field.NewElement(uint64(n)) })
 		v.sizes[k] = d
-		v.data[mod] = d
 		v.sizeOrder = append(v.sizeOrder, k)
 	}
 }
@@ -62,16 +64,28 @@ func (v *Verifier) size(mod *wiop.Module) int {
 	return v.scalarInt(mod.Size())
 }
 
-// dyn returns the size of a module whose size is data (a dynamic module, or a
-// sized one with VerifierOptions.Heights), nil for a module of constant size.
+// logSize returns the cell of a module's log size ℓ, of its size padded to a
+// power of two: the input of a dynamic module, a constant for a sized one.
+func (v *Verifier) logSize(mod *wiop.Module) int {
+	if d := v.dyn(mod); d != nil {
+		return d.log
+	}
+	return v.scalarInt(bits.Len(uint(utils.NextPowerOfTwo(mod.Size()) - 1)))
+}
+
+// dyn returns the size of a module whose size is a cell: a dynamic module,
+// or a sized one with VerifierOptions.Heights. It returns nil for a module of
+// constant size.
 func (v *Verifier) dyn(mod *wiop.Module) *dynSize {
-	if d, ok := v.data[mod]; ok {
-		return d
+	if !mod.IsDynamic() {
+		return v.heights[mod]
 	}
-	if mod.IsDynamic() {
-		panic(fmt.Sprintf("recursion: dynamic module %q has no size input", mod.Context.Path()))
+	for _, k := range v.sizeOrder {
+		if d := v.sizes[k]; d.mod == mod {
+			return d
+		}
 	}
-	return nil
+	panic(fmt.Sprintf("recursion: dynamic module %q has no size input", mod.Context.Path()))
 }
 
 // sizeConstAtLeast returns the cell of f(n), n the module's size, for a

@@ -17,16 +17,22 @@
 // verification key of a program, [Program.Key]) serves every merge of a role
 // whatever the depth of the tree. The root program is the internal program
 // plus the root checks: every bus product is one, the key box is the internal
-// program's key and the shared randomness seed is the digest of the
+// program's and the shared randomness seed is the digest of the
 // contributions. Each program knows the child key, the key a child's proof is
 // verified under, of each child it accepts:
 //
 //	program   child          child key               known as
 //	leaf      shard proof    shard system's key      a constant
 //	internal  leaf node      leaf program's key      a constant
-//	internal  internal node  internal program's key  the key box
+//	internal  internal node  internal program's key  an input, named by the key box
 //	root      leaf node      leaf program's key      a constant
 //	root      internal node  internal program's key  a constant
+//
+// A key is a setup commitment: the Merkle root of the setup columns, which
+// does not hold the heights of the chips as values, while the leaf and
+// internal programs differ in them. A node child is therefore verified under
+// its program's key and the log heights of its program's chips, which follow
+// the route the key follows.
 //
 // Neither key is the guest program VK (risc5.ProgramVKPI), a public input of
 // a shard proof naming the guest binary the zkVM ran: it is propagated like
@@ -36,30 +42,33 @@
 // Every child key is a constant of the program, compiled after the child's,
 // but one: the internal program verifying a node of itself, whose child key
 // is its own program key, which it cannot hold as a constant since the key
-// commits to the program. The key box, [KeyPI], exists for that one case. The
-// internal program takes the key as an input, publishes it as a claim it
-// cannot check, and demands that every node child carries the same box, so
-// the value propagates unchanged to the root, which pins it once to the
-// internal program's key. A bogus key used anywhere in the tree would be the
-// box the root sees. A leaf node's box is empty: a leaf has no node child.
+// commits to the program. The key box, [KeyPI], exists for that one case: it
+// holds the digest of a key and heights, not the key itself. The internal
+// program takes the key and the heights as inputs, publishes their digest as
+// its key box, a claim it cannot check, and demands that every node child
+// carries the same box, so the value propagates unchanged to the root, which
+// pins it once to the internal program's ([Program.KeyBox]). A bogus key or
+// height used anywhere in the tree would be in the box the root sees. A leaf
+// node's box is empty: a leaf has no node child.
 //
 // A program has [Arity] slots, each with an active flag, one verifier and the
 // cells of one child's proof, so that one program serves every merge of 1 to
 // [Arity] children. An inactive slot holds a copy of the first child, whose
 // proof the verifier checks as any other, so that the verifier needs no gate;
 // its values are left out of the node's. The internal and root programs use a
-// slot's verifier for both kinds of child and select the child key with a
-// per-child leaf flag. The leaf and internal programs must then have the same
-// chips and columns; they are compiled size-oblivious, so that their heights
-// may differ (see package recursion/verifier, and issue #4405 for a
-// leaf program much larger than the internal one).
+// slot's verifier for both kinds of child and select the child key and
+// heights with a per-child leaf flag. The leaf and internal programs must then
+// have the same chips and columns, which [NewInternal] checks; they are
+// compiled size-oblivious, so that their heights may differ (see package
+// recursion/verifier, and issue #4405 for a leaf program much larger than the
+// internal one).
 //
 // A program verifies each child's proof with the in-machine verifier (package
 // recursion/verifier) under the child key and folds the public inputs
 // the verifier yields, so a child's values enter the node only through its
 // verified proof. The caller chooses the verifier with a verifier.Constructor:
-// verifier.New in production, which fails until the wiop verifier is written
-// in the machine's instructions, and verifiertest.NewMock in tests.
+// verifier.New in production, the wiop verifier in the machine's
+// instructions, and verifiertest.NewMock in tests.
 //
 // No program bounds how many times a child appears under a node, nor the
 // depth of the tree: see issue #4491.
@@ -68,7 +77,6 @@ package node
 import (
 	"errors"
 	"fmt"
-	"math/bits"
 	"slices"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/poseidon2"
@@ -85,9 +93,9 @@ import (
 const Arity = 6
 
 // KeyPI is the tag of the key box of a node proof, its last [NumKey] base
-// public inputs KeyPI_0 … KeyPI_7: the program key the node accepts its node
-// children under (see the package doc). Zero for a leaf node, the internal
-// program's key otherwise.
+// public inputs KeyPI_0 … KeyPI_7: the digest of the program key and chip
+// heights the node accepts its node children under (see the package doc).
+// Zero for a leaf node, the internal program's box otherwise.
 const KeyPI wiop.PublicInputTag = "NodeVerificationKey"
 
 // NumKey is the number of limbs of the key box: a [field.Octuplet].
@@ -156,8 +164,9 @@ func (l Layout) WithKey() Layout {
 	return n
 }
 
-// KeyOf returns the key box of a node proof: its last [NumKey] public inputs.
-func KeyOf(pub wiop.PublicInput) (field.Octuplet, error) {
+// KeyBoxOf returns the key box of a node proof: its last [NumKey] public
+// inputs.
+func KeyBoxOf(pub wiop.PublicInput) (field.Octuplet, error) {
 	var key field.Octuplet
 	if len(pub) < NumKey {
 		return key, fmt.Errorf("node: %d public inputs, no key box", len(pub))
@@ -231,67 +240,47 @@ type Program struct {
 	// childSys is the system of the children verified under the constant
 	// child key: the shard system for a leaf program, the leaf program's
 	// for the others, whose node children are proofs of nodeSys, verified
-	// under the key box instead: the internal program's system.
+	// under the key and heights of the key box instead: the internal
+	// program's system.
 	childSys, nodeSys *wiop.System
 	numProofCells     int // the cells the verifier allocates for one child
-	// box is the key box a root program publishes: the internal program's.
-	box field.Octuplet
 }
 
 // Child is one child of a node: its proof and public inputs and, for an
 // internal or root program, whether it is a leaf node, whose key box is empty
-// and whose proof is verified under the leaf program's key rather than the
-// key box. A leaf program ignores Leaf.
+// and whose proof is verified under the leaf program's key and heights rather
+// than the ones the key box names. A leaf program ignores Leaf.
 type Child struct {
 	Proof wiop.Proof
 	Pub   wiop.PublicInput
 	Leaf  bool
 }
 
-// Key returns the program key, the verification key of the program: the key
-// a proof of it is verified under.
+// Key returns the program key, the verification key of the program: the
+// setup commitment a proof of it is verified under, with the heights of its
+// chips (verifier.LogHeights).
 func (p *Program) Key() field.Octuplet { return p.Sys.PrecomputedCommitment }
 
-// LogHeights returns the log sizes of the modules (the chips) of a compiled
-// program's system, in module order: with its key, what a proof of the
-// program is verified under.
-func LogHeights(sys *wiop.System) []int {
-	res := make([]int, len(sys.Modules))
-	for k, mod := range sys.Modules {
-		res[k] = bits.TrailingZeros(uint(mod.Size()))
+// KeyBox returns the key box a node of the program publishes when its node
+// children are verified under the internal program's key and heights: empty
+// for a leaf program, otherwise the digest of that key's limbs followed by
+// those log heights, as the internal program computes it from its inputs. A
+// digest keeps the box at [NumKey] limbs whatever the number of chips.
+func (p *Program) KeyBox() field.Octuplet {
+	if p.Kind == Leaf {
+		return field.Octuplet{}
 	}
-	return res
-}
-
-// BoxOf returns the key box of a program of the given key and heights: the
-// digest of the key's limbs followed by the heights, as the internal program
-// computes it from its inputs (PROTOTYPE, #4405: "heights with the key", the
-// hash sub-option).
-func BoxOf(key field.Octuplet, logHeights []int) field.Octuplet {
 	h := poseidon2.NewMDHasher()
-	h.WriteElements(key[:]...)
-	for _, l := range logHeights {
-		h.WriteElements(field.NewElement(uint64(l)))
+	h.WriteElements(p.nodeSys.PrecomputedCommitment[:]...)
+	for _, lg := range verifier.LogHeights(p.nodeSys) {
+		h.WriteElements(field.NewElement(uint64(lg)))
 	}
 	return h.SumDigest()
 }
 
-// Box returns the key box a node of the program publishes when its node
-// children are verified under the internal program's key and heights: empty
-// for a leaf, the internal program's box otherwise.
-func (p *Program) Box() field.Octuplet {
-	switch p.Kind {
-	case Leaf:
-		return field.Octuplet{}
-	case Internal:
-		return BoxOf(p.Key(), LogHeights(p.Sys))
-	}
-	return p.box
-}
-
-// sameChips checks that two compiled programs have the same modules and
-// columns, whatever their heights: what one verifier taking the heights as
-// data needs to verify the proofs of both.
+// sameChips checks that two compiled programs have the same modules, each by
+// name and number of columns, whatever their heights: one verifier taking the
+// heights as data cannot verify the proofs of both otherwise.
 func sameChips(a, b *wiop.System) error {
 	if len(a.Modules) != len(b.Modules) {
 		return fmt.Errorf("node: programs of %d and %d chips", len(a.Modules), len(b.Modules))
@@ -319,9 +308,10 @@ func NewLeaf(
 
 // NewInternal builds and compiles the internal program of the shard layout
 // l over the leaf program, whose children are node proofs: a leaf child is
-// verified under the leaf program's key, a node child, a proof of the
-// internal program itself, under the key box, with the verifier newVerifier
-// returns.
+// verified under the leaf program's key and heights, a node child, a proof of
+// the internal program itself, under the key and heights the program takes as
+// inputs and names in its key box, with the verifier newVerifier returns. It
+// fails if the two programs do not have the same chips and columns.
 func NewInternal(
 	l Layout, leaf *Program, newVerifier verifier.Constructor, opts ...compilers.Option,
 ) (*Program, error) {
@@ -342,10 +332,10 @@ func NewInternal(
 }
 
 // NewRoot builds and compiles the root program of the shard layout l over
-// the leaf and internal programs: the internal program, pinning the key box
-// to the internal program's key, and checking every bus product is one and,
-// when l has a seed, that it is the digest of the contributions. It verifies
-// its children with the verifier newVerifier returns.
+// the leaf and internal programs: the internal program, with the internal
+// program's key and heights as constants, and checking every bus product is
+// one and, when l has a seed, that it is the digest of the contributions. It
+// verifies its children with the verifier newVerifier returns.
 func NewRoot(
 	l Layout, leaf, internal *Program, newVerifier verifier.Constructor, opts ...compilers.Option,
 ) (*Program, error) {
@@ -360,13 +350,12 @@ func NewRoot(
 		return nil, err
 	}
 	p.nodeSys = internal.Sys
-	p.box = internal.Box()
 	return p, nil
 }
 
 // build builds the program of a kind over the verifier newVerifier returns
 // for childSys, the system of the children verified under the constant child
-// key, childSys's, pinning the key box to internalKey for the root. Its
+// key, childSys's; internal is the internal program, for the root. Its
 // inputs are laid out as [Program.Inputs] describes; the first child is
 // always active, and an inactive child contributes the neutral value of every
 // role.
@@ -409,12 +398,7 @@ func build(
 	box, vk := zero, zero
 	var leafH, nodeH []int
 	if kind != Leaf {
-		for _, mod := range childSys.Modules {
-			if mod.IsDynamic() {
-				return nil, fmt.Errorf("node: chip %s of the leaf program is dynamic", mod.Context.Path())
-			}
-		}
-		for _, lg := range LogHeights(childSys) {
+		for _, lg := range verifier.LogHeights(childSys) {
 			leafH = append(leafH, m.Const(recursion.ScalarCell(field.NewElement(uint64(lg)))))
 		}
 		vk = m.InputDigest()
@@ -430,10 +414,10 @@ func build(
 		box = m.MDHash(m.Pack(items, kinds))
 	case Root:
 		verifier.AssertEqDigest(m, vk, m.Const(recursion.Cell(internal.Key())))
-		for _, lg := range LogHeights(internal.Sys) {
+		for _, lg := range verifier.LogHeights(internal.Sys) {
 			nodeH = append(nodeH, m.Const(recursion.ScalarCell(field.NewElement(uint64(lg)))))
 		}
-		box = m.Const(recursion.Cell(internal.Box()))
+		box = m.Const(recursion.Cell(internal.KeyBox()))
 	}
 	limbs := make([]int, NumKey)
 	for j := range limbs {
@@ -456,8 +440,6 @@ func build(
 		if kind != Leaf {
 			leaf[c] = m.InputScalar()
 		}
-		before := m.NumInputs()
-		proof := v.Allocate(m)
 		key := verifier.Key{Root: constKey}
 		if kind != Leaf {
 			key.Root = m.Select(leaf[c], constKey, vk)
@@ -466,7 +448,8 @@ func build(
 				key.Heights[k] = m.Select(leaf[c], leafH[k], nodeH[k])
 			}
 		}
-		if values[c], err = v.Define(m, key, proof); err != nil {
+		before := m.NumInputs()
+		if values[c], err = v.Define(m, key); err != nil {
 			return nil, fmt.Errorf("node: %w", err)
 		}
 		if n := m.NumInputs() - before; c == 0 {
@@ -576,18 +559,21 @@ func (p *Program) checkLayout() error {
 	return nil
 }
 
-// Inputs lays the key box and 1 to [Arity] children out as the program's
-// input cells: the key box (internal and root programs; a leaf's is empty)
-// then, for each of the [Arity] slots, an active flag (0 or 1), a leaf flag
-// (internal and root programs) and the cells of the child's proof as the
-// verifier assigns them; the given children fill the first slots, the other
-// slots are inactive copies of the first child. box is the key the node
-// verifies its node children under, the internal program's; a leaf program
-// ignores it. An internal program takes after it the heights of its own
-// chips, which it verifies its node children under too, and publishes the
-// digest of both as its key box (see [BoxOf]). It fails on a child whose proof
-// the verifier does not accept.
-func (p *Program) Inputs(box field.Octuplet, children ...Child) ([]recursion.Cell, error) {
+// Inputs lays key and 1 to [Arity] children out as the program's input
+// cells:
+//
+//   - key, the internal program's key, which node children are verified
+//     under (internal and root programs; a leaf program ignores it);
+//   - the log heights of the program's own chips, which node children are
+//     verified under with key (internal program);
+//   - for each of the [Arity] slots, an active flag (0 or 1), a leaf flag
+//     (internal and root programs) and the cells of the child's proof as the
+//     verifier assigns them.
+//
+// The given children fill the first slots, the other slots are inactive
+// copies of the first child. It fails on a child whose proof the verifier
+// does not accept.
+func (p *Program) Inputs(key field.Octuplet, children ...Child) ([]recursion.Cell, error) {
 	if len(children) < 1 || len(children) > Arity {
 		return nil, fmt.Errorf("node: %d children, want 1 to %d", len(children), Arity)
 	}
@@ -618,11 +604,10 @@ func (p *Program) Inputs(box field.Octuplet, children ...Child) ([]recursion.Cel
 
 	cells := make([]recursion.Cell, 0, 1+Arity*(1+len(slots[0])))
 	if p.Kind != Leaf {
-		cells = append(cells, recursion.Cell(box))
+		cells = append(cells, recursion.Cell(key))
 	}
 	if p.Kind == Internal {
-		// the heights its node children are verified under: its own
-		for _, lg := range LogHeights(p.Sys) {
+		for _, lg := range verifier.LogHeights(p.Sys) {
 			cells = append(cells, recursion.ScalarCell(field.NewElement(uint64(lg))))
 		}
 	}
@@ -639,14 +624,14 @@ func (p *Program) Inputs(box field.Octuplet, children ...Child) ([]recursion.Cel
 	return cells, nil
 }
 
-// ProveChildren executes the program on the key box box and the children,
-// proves the execution and verifies the proof under the program key. Children
-// that disagree on a propagated value, a key box breaking the key rule, or at
-// the root an unbalanced bus or a seed that is not the digest of the
-// contributions, fail at verification: the machine's equality assertions are
-// checked by the proof, not by the execution.
-func (p *Program) ProveChildren(box field.Octuplet, children ...Child) (wiop.Proof, wiop.PublicInput, error) {
-	cells, err := p.Inputs(box, children...)
+// ProveChildren executes the program on key and the children (see
+// [Program.Inputs]), proves the execution and verifies the proof under the
+// program key. Children that disagree on a propagated value, a key box
+// breaking the key rule, or at the root an unbalanced bus or a seed that is
+// not the digest of the contributions, fail at verification: the machine's
+// equality assertions are checked by the proof, not by the execution.
+func (p *Program) ProveChildren(key field.Octuplet, children ...Child) (wiop.Proof, wiop.PublicInput, error) {
+	cells, err := p.Inputs(key, children...)
 	if err != nil {
 		return wiop.Proof{}, nil, err
 	}

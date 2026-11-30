@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"math/bits"
 	"slices"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/poseidon2"
@@ -63,7 +62,7 @@ func (s shape) equal(o shape) bool {
 // Mock is the dev and test [verifier.Verifier]. It runs the child's wiop
 // verifier in Go, on the host, instead of in the machine's instructions:
 //
-//   - Allocate allocates the public inputs, the round commitments and a
+//   - Define allocates the public inputs, the round commitments and a
 //     verdict, instead of the whole proof.
 //   - Assign verifies the proof in Go with its system, then sets the verdict
 //     to the digest of the system's key, the public inputs and the
@@ -89,47 +88,35 @@ func NewMock(sys *wiop.System) (verifier.Verifier, error) {
 	return &Mock{shape: shapeOf(sys)}, nil
 }
 
-// Allocate implements [verifier.Verifier]: the public inputs, the
-// commitments, the verdict.
-func (v *Mock) Allocate(m *recursion.Machine) verifier.ProofCells {
-	cells := make(verifier.ProofCells, 0, len(v.shape.pubs)+v.shape.commitments+1)
-	for _, kind := range v.shape.pubs {
-		if kind == recursion.KindE6 {
-			cells = append(cells, m.InputE6())
-		} else {
-			cells = append(cells, m.InputScalar())
-		}
-	}
-	for range v.shape.commitments + 1 {
-		cells = append(cells, m.InputDigest())
-	}
-	return cells
-}
-
-// Define implements [verifier.Verifier]: the verdict is the digest of the
-// key (its root and heights), the public inputs and the commitments, laid out
-// as Pack does, which [Mock.Assign] computes with poseidon2.MDHasher.
-func (v *Mock) Define(m *recursion.Machine, key verifier.Key, proof verifier.ProofCells) ([]int, error) {
-	n := len(v.shape.pubs)
-	if len(proof) != n+v.shape.commitments+1 {
-		return nil, fmt.Errorf("verifier: %d proof cells, want %d", len(proof), n+v.shape.commitments+1)
-	}
+// Define implements [verifier.Verifier]: it allocates the public inputs, the
+// commitments and the verdict, in that order. The verdict is the digest of
+// the key (its root and heights), the public inputs and the commitments, laid
+// out as Pack does, which [Mock.Assign] computes with poseidon2.MDHasher.
+func (v *Mock) Define(m *recursion.Machine, key verifier.Key) ([]int, error) {
 	if key.Heights != nil && len(key.Heights) != len(v.shape.modules) {
 		return nil, fmt.Errorf("verifier: %d heights, want %d", len(key.Heights), len(v.shape.modules))
 	}
 	v.heights = key.Heights != nil
-	pubs, commitments, verdict := proof[:n], proof[n:n+v.shape.commitments], proof[n+v.shape.commitments]
+	pubs := make([]int, len(v.shape.pubs))
+	for pos, kind := range v.shape.pubs {
+		if kind == recursion.KindE6 {
+			pubs[pos] = m.InputE6()
+		} else {
+			pubs[pos] = m.InputScalar()
+		}
+	}
 	items, kinds := []int{key.Root}, []int{recursion.KindDigest}
 	for _, h := range key.Heights {
 		items, kinds = append(items, h), append(kinds, recursion.KindScalar)
 	}
 	items, kinds = append(items, pubs...), append(kinds, v.shape.pubs...)
-	for _, c := range commitments {
-		items = append(items, c)
+	for range v.shape.commitments {
+		items = append(items, m.InputDigest())
 		kinds = append(kinds, recursion.KindDigest)
 	}
+	verdict := m.InputDigest()
 	verifier.AssertEqDigest(m, m.MDHash(m.Pack(items, kinds)), verdict)
-	return slices.Clone([]int(pubs)), nil
+	return pubs, nil
 }
 
 // Assign implements [verifier.Verifier]: it checks that sys has the mock's
@@ -151,8 +138,8 @@ func (v *Mock) Assign(sys *wiop.System, proof wiop.Proof, pub wiop.PublicInput) 
 	cells := make([]recursion.Cell, 0, len(pub)+v.shape.commitments+1)
 	elements := append([]field.Element(nil), sys.PrecomputedCommitment[:]...)
 	if v.heights {
-		for _, mod := range sys.Modules {
-			elements = append(elements, field.NewElement(uint64(bits.TrailingZeros(uint(mod.Size())))))
+		for _, lg := range verifier.LogHeights(sys) {
+			elements = append(elements, field.NewElement(uint64(lg)))
 		}
 	}
 	for pos, kind := range v.shape.pubs {

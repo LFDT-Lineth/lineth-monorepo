@@ -5,6 +5,23 @@
 - *(prover-ray)* Gnark wrapper for logderivsum and lookups (#4576)
 - *(prover-ray)* Run the rollup guest in dev-zkvm and dev-partial (#4612)
 - *(prover-ray)* Return and accept guestOutput next to publicInputs (#4613)
+- *(prover-ray)* Ensuring that gnark wrapper does not need proof templates (#4465)
+- *(prover-ray)* Add in-circuit E6Check for the gnark verifier (#4629)
+- *(prover-ray)* Gnark wrapper and devmode circuit (#4637)
+- *(prover-ray)* Gnark proofs from dev gnark circuit (#4647)
+- *(prover-ray)* Encode the rollup-aggregation guest input and decode its output (#4642)
+- *(prover-ray)* Return a gnark devmode proof for aggregation in dev-zkvm and dev-partial (#4648)
+- *(prover-ray)* Verify node children under the key and the chip heights (#4645)
+
+### 🐛 Bug Fixes
+
+- *(prover-ray)* Fix the test on large log (#4644)
+
+### ⚡ Performance
+
+- *(prover-ray)* Batch the chaining of group digests into pair leaves (#4623)
+- *(prover-ray)* Adopt gnark-crypto kernels for the #4394 follow-ups (#4461)
+- *(prover-ray)* Fill paired leaf groups in one pass over the columns (#4625)
 ## [1.0.0] - 2026-11-26
 
 ### 🚀 Features

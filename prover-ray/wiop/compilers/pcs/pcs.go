@@ -771,7 +771,7 @@ func Compile(sys *wiop.System, opts ...Option) {
 	// before the opening squeezes alpha_DEEP.
 	openingRound := sys.NewRound()
 	openingRound.RegisterAction(&openingProverAction{c: c})
-	openingRound.RegisterVerifierAction(&OpeningVerifierAction{c: c})
+	openingRound.RegisterVerifierAction(&OpeningVerifierAction{c: c, sys: sys})
 }
 
 // checkStaticSizes panics when a statically sized committed column exceeds the
@@ -899,7 +899,16 @@ func (c *compiled) releaseCommittedStates(rt *wiop.Runtime) {
 }
 
 // OpeningVerifierAction replays the opening transcript and checks the proof.
-type OpeningVerifierAction struct{ c *compiled }
+type OpeningVerifierAction struct {
+	c *compiled
+	// sys is the System the action verifies, the only one Static accepts.
+	sys *wiop.System
+
+	// The memoized [OpeningVerifierAction.Static].
+	staticOnce sync.Once
+	static     *StaticOpening
+	staticErr  error
+}
 
 func (a *OpeningVerifierAction) Check(rt *wiop.Runtime) error {
 	return a.c.verify(rt, *rt.PCSOpeningProof)
@@ -958,7 +967,9 @@ func (c *compiled) open(rt *wiop.Runtime) fri.OpeningProof {
 
 	fs.UpdateExt(state.FinalPoly...)
 	positions := fs.RandomManyIntegers(int(pcs.Params.NumQueries), c.effectiveN(rt, batches, manifests))
-	return pcs.Open(state, positions)
+	proof := pcs.Open(state, positions)
+	state.Release()
+	return proof
 }
 
 // verify replays the opening transcript exactly as the prover produced it and
@@ -1067,6 +1078,14 @@ func CommittedState(rt *wiop.Runtime, roundID int) (*fri.CommitterState, bool) {
 	}
 	st, ok := v.(*fri.CommitterState)
 	return st, ok
+}
+
+// PrecomputedState returns the FRI committer state of the precomputed batch,
+// committed once at compile time, nil if the System has no precomputed
+// column: for opening provers written outside the package, as
+// [CommittedState].
+func (a *OpeningVerifierAction) PrecomputedState() *fri.CommitterState {
+	return a.c.precomputed
 }
 
 // IsOpeningProverAction reports whether a is the PCS's opening prover action,

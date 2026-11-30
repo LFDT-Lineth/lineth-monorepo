@@ -5,7 +5,7 @@ import (
 	"maps"
 	"math/rand/v2"
 	"os"
-	"slices"
+	"strings"
 	"testing"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/poseidon2"
@@ -18,7 +18,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// PROTOTYPE (#4405): the node programs on the real in-machine verifier.
+// The node programs on the in-machine verifier (verifier.New), where
+// node_test.go runs them on the mock.
 
 // shardSystem stands for the shard system: a compiled system with a dynamic
 // module, whose size every proof chooses, and the public inputs of a layout,
@@ -136,10 +137,10 @@ func TestReal_Tree(t *testing.T) {
 	l := testLayout(1, true)
 	s := newShardSystem(t, l, 2)
 	tr := realTree(t, l, s, testOpts...)
-	t.Logf("leaf heights     %v", node.LogHeights(tr.leaf.Sys))
-	t.Logf("internal heights %v", node.LogHeights(tr.internal.Sys))
-	t.Logf("root heights     %v", node.LogHeights(tr.root.Sys))
-	require.NotEqual(t, node.LogHeights(tr.leaf.Sys), node.LogHeights(tr.internal.Sys),
+	t.Logf("leaf heights     %v", verifier.LogHeights(tr.leaf.Sys))
+	t.Logf("internal heights %v", verifier.LogHeights(tr.internal.Sys))
+	t.Logf("root heights     %v", verifier.LogHeights(tr.root.Sys))
+	require.NotEqual(t, verifier.LogHeights(tr.leaf.Sys), verifier.LogHeights(tr.internal.Sys),
 		"the leaf and internal programs should differ in a height, or the test checks less")
 
 	pubs := balancedShards(r, l, 4)
@@ -154,7 +155,7 @@ func TestReal_Tree(t *testing.T) {
 		require.NoError(t, err, "a leaf node")
 		return node.Child{Proof: proof, Pub: pub, Leaf: true}
 	}
-	key, box := tr.internal.Key(), tr.internal.Box()
+	key, box := tr.internal.Key(), tr.internal.KeyBox()
 	leafA, leafB, leafC := leafOf(shards[0], shards[1]), leafOf(shards[2]), leafOf(shards[3])
 	requirePubEqual(t, want(l, field.Octuplet{}, pubs[0], pubs[1]), leafA.Pub, "the leaf should combine its shards")
 
@@ -231,7 +232,7 @@ func TestReal_Tree(t *testing.T) {
 		require.NoError(t, err, "the leaf children are verified under the leaf program's heights")
 		nodeProof, nodePub := tr.internal.Prove(run)
 		require.NoError(t, tr.internal.Verify(nodeProof, nodePub), "the node proves, under another box")
-		got, err := node.KeyOf(nodePub)
+		got, err := node.KeyBoxOf(nodePub)
 		require.NoError(t, err)
 		require.NotEqual(t, box, got, "the box should name the heights")
 		_, _, err = tr.root.ProveChildren(key, node.Child{Proof: nodeProof, Pub: nodePub})
@@ -240,26 +241,26 @@ func TestReal_Tree(t *testing.T) {
 }
 
 // TestReal_Measure builds, without proving, the three programs at the
-// production query count, and prints the rows of their chips against the
-// machine's cap of 2^22 rows. It is slow: set MEASURE=1 to run it.
+// production query count, and prints the heights of their chips: the machine
+// caps a chip at 2^22 rows (wiop.ColumnSizeMaxSupported). The leaf program's
+// are a floor: the stand-in shard system is much smaller than the real one.
+// It is slow: set MEASURE=1 to run it.
 func TestReal_Measure(t *testing.T) {
 	if os.Getenv("MEASURE") == "" {
-		t.Skip("set MEASURE=1 to build the programs at 229 queries")
+		t.Skip("set MEASURE=1 to build the programs at the production query count")
 	}
 	l := testLayout(1, true)
 	s := newShardSystem(t, l, 229)
-	tr := realTree(t, l, s) // the default query count, 229
+	tr := realTree(t, l, s) // the default query count
 	for _, p := range []struct {
 		name string
 		prog *node.Program
 	}{{"leaf (stand-in shard)", tr.leaf}, {"internal", tr.internal}, {"root", tr.root}} {
-		rows := p.prog.ChipRows()
-		names := slices.Sorted(maps.Keys(rows))
-		slices.SortFunc(names, func(a, b string) int { return rows[b] - rows[a] })
 		line := ""
-		for _, name := range names {
-			line += fmt.Sprintf(" %s=%d(%.0f%%)", name, rows[name], 100*float64(rows[name])/float64(1<<22))
+		for k, lg := range verifier.LogHeights(p.prog.Sys) {
+			require.LessOrEqual(t, 1<<lg, wiop.ColumnSizeMaxSupported, "chip %d of the %s program", k, p.name)
+			line += fmt.Sprintf(" %s=2^%d", strings.TrimPrefix(p.prog.Sys.Modules[k].Context.Path(), "recursion/"), lg)
 		}
-		fmt.Printf("%s:%s\n", p.name, line)
+		t.Logf("%s:%s", p.name, line)
 	}
 }

@@ -3,7 +3,6 @@ package recursion
 import (
 	"fmt"
 
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/fri"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/global"
@@ -23,13 +22,20 @@ import (
 // The verifier is built for one system, and takes every one of its shape
 // choices from it: a cell's encoding in the transcript, for instance, is its
 // declared one (a scalar for a base cell, six elements for an extension one).
-// Native verification takes it from the proof's value, so Inputs rejects a
-// proof whose values do not follow the declarations.
+// As System.Verify does natively, Inputs rejects a proof whose values do not
+// follow the declarations.
 //
 // Dynamic modules are supported (see verifier_sizes.go): the sizes are
 // inputs, so one verifier checks the proofs of every size. The PCS opening is
-// checked in the machine too (see verifier_pcs.go), for the PCS's default
-// configuration and sized modules only.
+// checked in the machine too: for the PCS's default configuration and sized
+// modules (see verifier_pcs.go), and for a size-oblivious opening
+// (pcs.WithSizeOblivious), which dynamic modules need (see
+// verifier_pcs_oblivious.go).
+//
+// With VerifierOptions, the key and the sizes of the sized modules are cells
+// too: the verifier then checks the proofs of every system with the
+// structure of the one it is built for, under that system's key and sizes
+// (see InputsFor).
 type Verifier struct {
 	m   *Machine
 	sys *wiop.System
@@ -40,14 +46,12 @@ type Verifier struct {
 	commitments map[int]int  // round ID → digest cell
 	public      []int        // the public inputs' cells, in sys.PublicInputs order
 	t           *transcript  // the inner transcript, after the replay of the rounds
-	pcs         *pcsVerifier // the PCS opening, nil if skipped or size-oblivious
-	obl         *oblVerifier // the size-oblivious PCS opening, nil otherwise
+	pcs         openingCheck // the PCS opening, nil if skipped
 	opts        VerifierOptions
 
-	sizes map[int]*dynSize // module index → the dynamic module's size
-	data  map[*wiop.Module]*dynSize
-
-	sizeOrder  []int // the dynamic modules' indices, in module order
+	sizes      map[int]*dynSize          // module index → the dynamic module's size
+	sizeOrder  []int                     // the dynamic modules' indices, in module order
+	heights    map[*wiop.Module]*dynSize // the sized modules whose size is a cell
 	sizeTables map[sizeTableKey]Table
 	sizeCells  map[sizeCellKey]int // the size constants looked up, per module
 	powTables  map[int]Table       // x's cell → the table of x^(2^i)
@@ -67,28 +71,25 @@ type verifierInput struct {
 	pub    int          // the cell's index in sys.PublicInputs, -1 if it is not a public input
 	// pcs reads the value from the opening proof, whose shape Inputs checks
 	// first.
-	pcs func(*fri.OpeningProof) Cell
-	// obl reads the value from a proof laid out for the size-oblivious
-	// opening (see oblAssign).
-	obl func(*oblAssign) Cell
-	// free, for an obl input, tells whether the proof leaves the input's
-	// value free: a sibling above its tree's height.
-	free func(*oblAssign) bool
+	pcs func(*pcsInput) Cell
 }
 
-// VerifierOptions are the options of NewVerifierWith.
+// VerifierOptions make the key and the sizes of the sized modules cells of
+// the machine, where NewVerifier takes them from the system as constants.
 type VerifierOptions struct {
-	// Key, if HasKey, is the digest cell holding the root of the inner
-	// system's precomputed batch, the key the proof is verified under: a
-	// constant of the inner system otherwise.
+	// Key, if HasKey, is the digest cell of the key the proofs are verified
+	// under: the root of the precomputed batch (wiop.System.
+	// PrecomputedCommitment). The transcript does not absorb it (#4510).
 	Key    int
 	HasKey bool
-	// Heights, if not nil, are scalar cells holding the log sizes of the
-	// inner system's sized modules, in module order: constants of the inner
-	// system otherwise. With them, the verifier checks the proofs of every
-	// system that has the inner system's structure, whatever the sizes of
-	// its modules (see InputsFor). The caller binds them to the key: a size
-	// is part of what a key verifies.
+	// Heights, if not nil, are the scalar cells of the log sizes of the
+	// sized modules, in module order. The opening must then be
+	// size-oblivious (pcs.WithSizeOblivious). They are not absorbed in the
+	// transcript, as the prover of a sized module absorbs no size.
+	//
+	// A size is part of what a key verifies: the precomputed batch's root
+	// does not hold the sizes of its columns as values. The caller must bind
+	// the heights to the key, as it binds the key.
 	Heights []int
 }
 
@@ -96,16 +97,21 @@ type VerifierOptions struct {
 // (compilers.CompileFull). It allocates the machine inputs of a proof
 // contiguously: see Inputs for their values.
 func NewVerifier(m *Machine, sys *wiop.System) (*Verifier, error) {
-	return newVerifier(m, sys, VerifierOptions{}, false)
+	return newVerifier(m, sys, false)
 }
 
-// NewVerifierWith is NewVerifier with options: the key and the sizes of the
-// sized modules as cells.
+// NewVerifierWith is NewVerifier with the key or the sized modules' sizes as
+// cells (see VerifierOptions). The cells are not inputs of the verifier: the
+// caller allocates them, or computes them.
 func NewVerifierWith(m *Machine, sys *wiop.System, opts VerifierOptions) (*Verifier, error) {
-	return newVerifier(m, sys, opts, false)
+	return buildVerifier(m, sys, opts, false)
 }
 
-func newVerifier(m *Machine, sys *wiop.System, opts VerifierOptions, skipPCS bool) (*Verifier, error) {
+func newVerifier(m *Machine, sys *wiop.System, skipPCS bool) (*Verifier, error) {
+	return buildVerifier(m, sys, VerifierOptions{}, skipPCS)
+}
+
+func buildVerifier(m *Machine, sys *wiop.System, opts VerifierOptions, skipPCS bool) (*Verifier, error) {
 	// Fail closed on a system the verifier would check only in part: without
 	// a PCS, or with queries no compiler reduced, no verifier action binds the
 	// proof's values to the committed columns.
@@ -125,19 +131,20 @@ func newVerifier(m *Machine, sys *wiop.System, opts VerifierOptions, skipPCS boo
 		}
 	}
 	if opts.Heights != nil {
-		n := 0
+		sized := 0
 		for _, mod := range sys.Modules {
 			if !mod.IsDynamic() {
-				n++
+				sized++
 			}
 		}
-		if len(opts.Heights) != n {
-			return nil, fmt.Errorf("recursion: %d height cells for %d sized modules", len(opts.Heights), n)
+		if len(opts.Heights) != sized {
+			return nil, fmt.Errorf("recursion: %d height cells for the %d sized modules of %q",
+				len(opts.Heights), sized, sys.Context.Path())
 		}
 	}
 	v := &Verifier{
 		m: m, sys: sys, skipPCS: skipPCS, opts: opts,
-		data:        map[*wiop.Module]*dynSize{},
+		heights:     map[*wiop.Module]*dynSize{},
 		cells:       map[wiop.ObjectID]int{},
 		coins:       map[wiop.ObjectID]int{},
 		commitments: map[int]int{},
@@ -268,32 +275,31 @@ func (v *Verifier) Inputs(proof wiop.Proof, pub wiop.PublicInput) ([]Cell, error
 }
 
 // InputsFor is Inputs for a proof of sys, a system with the structure of the
-// verifier's (the same modules, columns, rounds and openings) whose sized
-// modules may have other sizes: a verifier built with VerifierOptions.Heights
-// verifies it, under sys's key and sizes.
+// verifier's whose sized modules may have other sizes: a verifier built with
+// VerifierOptions.Heights checks it, under the key and the heights its
+// caller gives it, which must be sys's. It rejects a system of another
+// structure, and any other system than the verifier's if the verifier takes
+// the sizes as constants.
 func (v *Verifier) InputsFor(sys *wiop.System, proof wiop.Proof, pub wiop.PublicInput) ([]Cell, error) {
-	if len(sys.Modules) != len(v.sys.Modules) {
-		return nil, fmt.Errorf("recursion: a system of %d modules, want %d", len(sys.Modules), len(v.sys.Modules))
-	}
-	if sys != v.sys && v.opts.Heights == nil {
-		return nil, fmt.Errorf("recursion: the verifier is built for the sizes of %q only", v.sys.Context.Path())
+	if sys != v.sys {
+		if v.opts.Heights == nil {
+			return nil, fmt.Errorf("recursion: the verifier checks the proofs of %q only, at its sizes", v.sys.Context.Path())
+		}
+		if err := sameStructure(v.sys, sys); err != nil {
+			return nil, err
+		}
 	}
 	if len(pub) != len(v.sys.PublicInputs) {
 		return nil, fmt.Errorf("recursion: %d public inputs, want %d", len(pub), len(v.sys.PublicInputs))
-	}
-	if v.pcs != nil {
-		if err := v.pcs.checkOpeningShape(proof.PCSOpeningProof); err != nil {
-			return nil, fmt.Errorf("recursion: PCS opening: %w", err)
-		}
 	}
 	res := make([]Cell, len(v.inputs))
 	if err := v.sizeInputs(proof.DynamicSizes, res); err != nil {
 		return nil, err
 	}
-	var oa *oblAssign
-	if v.obl != nil {
+	var opening *pcsInput
+	if v.pcs != nil {
 		var err error
-		if oa, err = v.obl.assign(sys, proof); err != nil {
+		if opening, err = v.pcs.prepare(sys, proof); err != nil {
 			return nil, fmt.Errorf("recursion: PCS opening: %w", err)
 		}
 	}
@@ -301,12 +307,8 @@ func (v *Verifier) InputsFor(sys *wiop.System, proof wiop.Proof, pub wiop.Public
 		if in.module != nil {
 			continue // set by sizeInputs
 		}
-		if in.obl != nil {
-			res[k] = in.obl(oa)
-			continue
-		}
 		if in.pcs != nil {
-			res[k] = in.pcs(proof.PCSOpeningProof)
+			res[k] = in.pcs(opening)
 			continue
 		}
 		if in.cell == nil {
@@ -335,6 +337,32 @@ func (v *Verifier) InputsFor(sys *wiop.System, proof wiop.Proof, pub wiop.Public
 		}
 	}
 	return res, nil
+}
+
+// sameStructure checks that b has the structure of a, sizes aside: the same
+// modules (names, kinds, columns), rounds (cells, columns, coins) and public
+// inputs. Objects are identified by their position, so that a proof of b
+// then reads as a proof of a.
+func sameStructure(a, b *wiop.System) error {
+	if len(a.Modules) != len(b.Modules) || len(a.Rounds) != len(b.Rounds) || len(a.PublicInputs) != len(b.PublicInputs) {
+		return fmt.Errorf("recursion: a system of %d modules, %d rounds and %d public inputs, want %d, %d and %d",
+			len(b.Modules), len(b.Rounds), len(b.PublicInputs), len(a.Modules), len(a.Rounds), len(a.PublicInputs))
+	}
+	for k, mod := range a.Modules {
+		o := b.Modules[k]
+		if mod.Context.Path() != o.Context.Path() || mod.IsDynamic() != o.IsDynamic() || len(mod.Columns) != len(o.Columns) {
+			return fmt.Errorf("recursion: module %d is %q (%d columns), want %q (%d columns)",
+				k, o.Context.Path(), len(o.Columns), mod.Context.Path(), len(mod.Columns))
+		}
+	}
+	for k, r := range a.Rounds {
+		o := b.Rounds[k]
+		if len(r.Cells) != len(o.Cells) || len(r.Columns) != len(o.Columns) || len(r.Coins) != len(o.Coins) {
+			return fmt.Errorf("recursion: round %d has %d cells, %d columns and %d coins, want %d, %d and %d",
+				k, len(o.Cells), len(o.Columns), len(o.Coins), len(r.Cells), len(r.Columns), len(r.Coins))
+		}
+	}
+	return nil
 }
 
 // check builds the check of one verifier action. Every action type is handled
