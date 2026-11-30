@@ -76,9 +76,11 @@ E2E_TEST_TIMEOUT := 40m
 # Empty: keep the image tags pinned in docker/compose-riscv.yml.
 E2E_FALLBACK_IMAGE_TAG :=
 # CI runs dev-zkvm with prover-ray built from this commit (never stale) and the
-# latest released guest, as in production (see e2e-ci-build-images).
+# released guest pinned below, as in production (see e2e-ci-build-images).
+# Bump E2E_GUEST_VERSION by hand when a new guest is released.
 export RISCV_PROVER_MODE := dev-zkvm
 export LINEA_PROVER_RAY_TAG := $(E2E_IMAGE_TAG)
+E2E_GUEST_VERSION := 0.1.0
 E2E_GUEST_ARTIFACTS := tmp/e2e-guest-artifacts
 export RISCV_GUEST_ARTIFACTS := $(CURDIR)/$(E2E_GUEST_ARTIFACTS)
 else ifeq ($(E2E_STACK),zkevm)
@@ -112,7 +114,7 @@ ifeq ($(E2E_STACK),riscv)
 	# Downloaded once here, outside tmp/local, which env retries wipe. Cleared first:
 	# a stale Program-ID-named ELF would make staging ambiguous.
 	rm -rf "$(CURDIR)/$(E2E_GUEST_ARTIFACTS)"
-	GUEST=l2-execution prover-ray/scripts/download-guest.sh "$(CURDIR)/$(E2E_GUEST_ARTIFACTS)"
+	GUEST=l2-execution GUEST_VERSION=$(E2E_GUEST_VERSION) prover-ray/scripts/download-guest.sh "$(CURDIR)/$(E2E_GUEST_ARTIFACTS)"
 else
 	@echo "No local images to build for E2E_STACK=$(E2E_STACK)"
 endif

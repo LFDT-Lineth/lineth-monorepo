@@ -84,10 +84,10 @@ make -C prover-ray docker-build IMAGE_TAG=local
 LINEA_PROVER_RAY_TAG=local RISCV_PROVER_MODE=dev-zkvm make start-env-with-riscv
 ```
 
-CI runs this suite on pushes to `main` only, in dev-zkvm with prover-ray built from the commit and the latest released l2-execution guest, as in production.
+CI runs this suite on pushes to `main` only, in dev-zkvm with prover-ray built from the commit and the released l2-execution guest pinned by `E2E_GUEST_VERSION` in the root `Makefile`, as in production.
 To run against a released guest locally, download it and point `RISCV_GUEST_ARTIFACTS` at the folder:
 
 ```bash
-prover-ray/scripts/download-guest.sh tmp/guest-release   # GUEST_VERSION=<version> pins one
+GUEST_VERSION=0.1.0 prover-ray/scripts/download-guest.sh tmp/guest-release
 LINEA_PROVER_RAY_TAG=local RISCV_PROVER_MODE=dev-zkvm RISCV_GUEST_ARTIFACTS=$PWD/tmp/guest-release make start-env-with-riscv
 ```
