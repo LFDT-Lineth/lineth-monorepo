@@ -278,15 +278,17 @@ func (c windowChip) define(m *module, bus *Bus) error {
 }
 
 func (c windowChip) trace(cs *cols, r *Run) error {
-	for _, x := range []string{windowP, windowQ, windowI} {
-		cs.declareLanes(x, CellWidth)
-	}
-	for row, w := range c.m.windows {
-		cs.setCell(windowP, row, r.values[w.p])
-		if w.q >= 0 {
-			cs.setCell(windowQ, row, r.values[w.q])
+	p, q, it := cs.lanes(windowP, CellWidth), cs.lanes(windowQ, CellWidth), cs.lanes(windowI, CellWidth)
+	windows := c.m.windows
+	forEach(len(windows), len(windows), func(start, stop int) {
+		for row := start; row < stop; row++ {
+			w := windows[row]
+			p.setCell(row, r.values[w.p])
+			if w.q >= 0 {
+				q.setCell(row, r.values[w.q])
+			}
+			it.setCell(row, r.values[w.item.addr])
 		}
-		cs.setCell(windowI, row, r.values[w.item.addr])
-	}
+	})
 	return nil
 }

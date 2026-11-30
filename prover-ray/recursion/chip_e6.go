@@ -278,22 +278,24 @@ func (c e6Chip) define(m *module, bus *Bus) error {
 // trace reads a and b from their cells (zero when unused) and computes o by
 // the row's formula: on a row whose o is read, the bus checks it.
 func (c e6Chip) trace(cs *cols, r *Run) error {
-	for _, x := range e6Operands {
-		cs.declareLanes(x, KindE6)
-	}
-	var prev field.Ext
-	row := -1
-	for _, in := range c.m.e6Insts {
-		for _, er := range in.rows {
-			row++
-			prev = traceE6Row(cs, row, er, prev, r)
+	a, b, o := cs.lanes(e6A, KindE6), cs.lanes(e6B, KindE6), cs.lanes(e6O, KindE6)
+	insts := c.m.e6Insts
+	starts := rowStarts(len(insts), func(i int) int { return len(insts[i].rows) })
+	// an instruction's first row reads no o[−1] (hor and acc chain its own
+	// rows only), so the instructions trace independently
+	forEach(len(insts), starts[len(insts)], func(start, stop int) {
+		for i := start; i < stop; i++ {
+			var prev field.Ext
+			for k, er := range insts[i].rows {
+				prev = traceE6Row(a, b, o, starts[i]+k, er, prev, r)
+			}
 		}
-	}
+	})
 	return nil
 }
 
 // traceE6Row fills one row and returns its o, the next row's o[−1].
-func traceE6Row(cs *cols, row int, er e6Row, prev field.Ext, r *Run) field.Ext {
+func traceE6Row(ca, cb, co laneCols, row int, er e6Row, prev field.Ext, r *Run) field.Ext {
 	var a, b, o field.Ext
 	if er.a.role != roleNone {
 		a = CellE6(r.values[er.a.addr])
@@ -322,8 +324,8 @@ func traceE6Row(cs *cols, row int, er e6Row, prev field.Ext, r *Run) field.Ext {
 	if er.acc != 0 {
 		o.Add(&o, &prev)
 	}
-	cs.setE6(e6A, row, a)
-	cs.setE6(e6B, row, b)
-	cs.setE6(e6O, row, o)
+	ca.setE6(row, a)
+	cb.setE6(row, b)
+	co.setE6(row, o)
 	return o
 }

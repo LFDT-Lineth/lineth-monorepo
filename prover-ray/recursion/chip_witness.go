@@ -62,9 +62,12 @@ func (c witnessChip) define(m *module, bus *Bus) error {
 }
 
 func (c witnessChip) trace(cs *cols, r *Run) error {
-	cs.declareLanes(witnessV, CellWidth)
-	for row, tc := range c.cells() {
-		cs.setCell(witnessV, row, r.values[tc.addr])
-	}
+	v := cs.lanes(witnessV, CellWidth)
+	cells := c.cells()
+	forEach(len(cells), len(cells), func(start, stop int) {
+		for row := start; row < stop; row++ {
+			v.setCell(row, r.values[cells[row].addr])
+		}
+	})
 	return nil
 }

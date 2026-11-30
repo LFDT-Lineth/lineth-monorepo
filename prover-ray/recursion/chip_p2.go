@@ -59,18 +59,21 @@ func (c p2Chip) trace(cs *cols, r *Run) error {
 	}
 	cnt := cs.get(p2Cnt)
 	var zero [P2Width]field.Element
-	padding, vals := make([]field.Element, len(p2Cols)), make([]field.Element, len(p2Cols))
+	padding := make([]field.Element, len(p2Cols))
 	p2Trace(zero, padding)
-	for row := range cs.n {
-		v := padding
-		if row < len(r.p2) {
-			p2Trace(r.p2[row], vals)
-			v = vals
-			cnt[row].SetOne()
+	forEach(cs.n, cs.n, func(start, stop int) {
+		vals := make([]field.Element, len(p2Cols))
+		for row := start; row < stop; row++ {
+			v := padding
+			if row < len(r.p2) {
+				p2Trace(r.p2[row], vals)
+				v = vals
+				cnt[row].SetOne()
+			}
+			for k, x := range v {
+				columns[k][row] = x
+			}
 		}
-		for k, x := range v {
-			columns[k][row] = x
-		}
-	}
+	})
 	return nil
 }

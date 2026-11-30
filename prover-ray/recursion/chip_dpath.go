@@ -326,29 +326,31 @@ func (c dpathChip) define(m *module, bus *Bus) error {
 }
 
 func (c dpathChip) trace(cs *cols, r *Run) error {
-	cs.declare(dpathKind, dpathHc, dpathStarted, dpathFc, dpathPi, dpathB, dpathIdx)
-	for _, x := range []string{dpathCur, dpathOp, dpathOut} {
-		cs.declareLanes(x, CellWidth)
-	}
-	row := 0
-	for i := range c.m.dpaths {
-		for _, dr := range r.dpathRows[i] {
-			if dr.fold {
-				cs.set(dpathKind, row, 1)
+	kind, hc, started := cs.get(dpathKind), cs.get(dpathHc), cs.get(dpathStarted)
+	fc, pi, b, idx := cs.get(dpathFc), cs.get(dpathPi), cs.get(dpathB), cs.get(dpathIdx)
+	cur, op, out := cs.lanes(dpathCur, CellWidth), cs.lanes(dpathOp, CellWidth), cs.lanes(dpathOut, CellWidth)
+	n := len(c.m.dpaths)
+	starts := rowStarts(n, func(i int) int { return len(r.dpathRows[i]) })
+	forEach(n, starts[n], func(start, stop int) {
+		for i := start; i < stop; i++ {
+			for k, dr := range r.dpathRows[i] {
+				row := starts[i] + k
+				if dr.fold {
+					kind[row].SetOne()
+				}
+				if dr.started {
+					started[row].SetOne()
+				}
+				hc[row].SetUint64(uint64(dr.hc))
+				fc[row].SetUint64(uint64(dr.fc))
+				pi[row].SetUint64(uint64(dr.pi))
+				b[row].SetUint64(dr.b)
+				idx[row].SetUint64(dr.idx)
+				cur.setCell(row, dr.cur)
+				op.setCell(row, dr.op)
+				out.setCell(row, dr.out)
 			}
-			if dr.started {
-				cs.set(dpathStarted, row, 1)
-			}
-			cs.set(dpathHc, row, uint64(dr.hc))
-			cs.set(dpathFc, row, uint64(dr.fc))
-			cs.set(dpathPi, row, uint64(dr.pi))
-			cs.set(dpathB, row, dr.b)
-			cs.set(dpathIdx, row, dr.idx)
-			cs.setCell(dpathCur, row, dr.cur)
-			cs.setCell(dpathOp, row, dr.op)
-			cs.setCell(dpathOut, row, dr.out)
-			row++
 		}
-	}
+	})
 	return nil
 }

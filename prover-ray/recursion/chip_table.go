@@ -156,8 +156,7 @@ func (c tableChip) define(m *module, bus *Bus) error {
 
 // trace fills the values and counts the reads of every entry.
 func (c tableChip) trace(cs *cols, r *Run) error {
-	cs.declare(tableCnt)
-	cs.declareLanes(tableV, CellWidth)
+	cnt, v := cs.get(tableCnt), cs.lanes(tableV, CellWidth)
 	counts := make([][]uint64, len(c.m.tables))
 	for k, t := range c.m.tables {
 		counts[k] = make([]uint64, len(t.src))
@@ -177,8 +176,8 @@ func (c tableChip) trace(cs *cols, r *Run) error {
 	row := 0
 	for k, t := range c.m.tables {
 		for i, src := range t.src {
-			cs.setCell(tableV, row, r.values[src])
-			cs.set(tableCnt, row, counts[k][i])
+			v.setCell(row, r.values[src])
+			cnt[row].SetUint64(counts[k][i])
 			row++
 		}
 	}
@@ -218,11 +217,14 @@ func (c lookupChip) define(m *module, bus *Bus) error {
 }
 
 func (c lookupChip) trace(cs *cols, r *Run) error {
-	cs.declare(lookupIdx)
-	cs.declareLanes(lookupV, CellWidth)
-	for row, l := range c.m.lookups {
-		cs.setElem(lookupIdx, row, r.values[l.idx][0])
-		cs.setCell(lookupV, row, r.values[l.out.addr])
-	}
+	idx, v := cs.get(lookupIdx), cs.lanes(lookupV, CellWidth)
+	lookups := c.m.lookups
+	forEach(len(lookups), len(lookups), func(start, stop int) {
+		for row := start; row < stop; row++ {
+			l := lookups[row]
+			idx[row] = r.values[l.idx][0]
+			v.setCell(row, r.values[l.out.addr])
+		}
+	})
 	return nil
 }

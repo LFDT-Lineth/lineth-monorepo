@@ -2,8 +2,10 @@ package recursion
 
 import (
 	"fmt"
+	"strconv"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils/parallel"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 )
 
@@ -54,7 +56,58 @@ func (c *cols) setCell(prefix string, row int, v Cell) {
 }
 
 // laneName returns the name of lane i of the columns prefix: prefix<i>.
-func laneName(prefix string, i int) string { return fmt.Sprintf("%s%d", prefix, i) }
+func laneName(prefix string, i int) string { return prefix + strconv.Itoa(i) }
+
+// laneCols are the columns of consecutive lanes, resolved once so that a
+// trace writes its rows by index rather than by name. Like cols.get, lanes
+// declares the columns: a chip resolves its columns before it fills rows,
+// possibly from several goroutines (the writes of different rows do not
+// race, the declarations would).
+type laneCols [][]field.Element
+
+// lanes returns the columns prefix0..n−1.
+func (c *cols) lanes(prefix string, n int) laneCols {
+	res := make(laneCols, n)
+	for i := range res {
+		res[i] = c.get(laneName(prefix, i))
+	}
+	return res
+}
+
+// setCell writes the first len(l) lanes of v at row.
+func (l laneCols) setCell(row int, v Cell) {
+	for i, col := range l {
+		col[row] = v[i]
+	}
+}
+
+// setE6 writes x at row (l has KindE6 lanes).
+func (l laneCols) setE6(row int, x field.Ext) { l.setCell(row, E6Cell(x)) }
+
+// minParallelRows is the height under which a chip traces its rows in the
+// calling goroutine: below it, the workers cost more than the rows. A
+// variable for the tests to force either path.
+var minParallelRows = 1 << 10
+
+// forEach runs fill over the items [0, n), split into contiguous ranges on
+// GOMAXPROCS goroutines when the rows they fill (rows) are worth it.
+func forEach(n, rows int, fill func(start, stop int)) {
+	if rows < minParallelRows {
+		fill(0, n)
+		return
+	}
+	parallel.Execute(n, fill)
+}
+
+// rowStarts returns the first row of each of n instances whose row counts
+// are size(i), followed by the total.
+func rowStarts(n int, size func(i int) int) []int {
+	starts := make([]int, n+1)
+	for i := range n {
+		starts[i+1] = starts[i] + size(i)
+	}
+	return starts
+}
 
 // module is a chip's wiop module while the chip defines its constraints: its
 // setup columns (precomputed, from the program's setup values) and its
@@ -183,11 +236,4 @@ func prod(exprs ...wiop.Expression) wiop.Expression {
 		res = wiop.Mul(res, e)
 	}
 	return res
-}
-
-func (c *cols) setE6(prefix string, row int, x field.Ext) {
-	cell := E6Cell(x)
-	for i := range KindE6 {
-		c.setElem(laneName(prefix, i), row, cell[i])
-	}
 }

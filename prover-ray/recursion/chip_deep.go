@@ -331,57 +331,73 @@ func (c deepChip) define(m *module, bus *Bus) error {
 
 func (c deepChip) trace(cs *cols, r *Run) error {
 	w := c.cellLanes()
-	cs.declareLanes(deepX, c.cells()*w)
-	cs.declareLanes(deepAl, KindE6)
-	cs.declareLanes(deepHIn, KindE6)
-	for j := range c.lanes {
-		cs.declareLanes(deepHPrefix(j), KindE6)
+	cx := cs.lanes(deepX, c.cells()*w)
+	cal, chIn := cs.lanes(deepAl, KindE6), cs.lanes(deepHIn, KindE6)
+	ch := make([]laneCols, c.lanes)
+	for j := range ch {
+		ch[j] = cs.lanes(deepHPrefix(j), KindE6)
 	}
-	row := 0
-	for _, in := range c.m.deeps {
-		alpha := CellE6(r.values[in.alpha])
-		for _, sg := range in.segs {
-			if sg.ext != c.ext {
-				continue
-			}
-			var h field.Ext
-			if sg.in >= 0 {
-				h = CellE6(r.values[sg.in])
-			}
-			if !c.ext {
-				for _, dr := range sg.rows {
-					x := r.values[dr.Cell]
-					hs := deepRowSteps(h, alpha, dr, x)
-					cs.setE6(deepAl, row, alpha)
-					cs.setE6(deepHIn, row, h)
-					cs.setCell(deepX, row, x)
-					for j := range c.lanes {
-						cs.setE6(deepHPrefix(j), row, hs[j])
-					}
-					h = hs[0]
-					row++
-				}
-				continue
-			}
-			for i := 0; i < len(sg.rows); i += c.lanes {
-				cs.setE6(deepAl, row, alpha)
-				cs.setE6(deepHIn, row, h)
-				// step j of the row is the segment's row i + lanes − 1 − j; an
-				// unused step (a partial row) keeps h
-				for j := c.lanes - 1; j >= 0; j-- {
-					if k := i + c.lanes - 1 - j; k < len(sg.rows) {
-						dr := sg.rows[k]
-						x := r.values[dr.Cell]
-						for l := range w {
-							cs.setElem(laneName(deepX, j*w+l), row, x[l])
-						}
-						h = deepRowSteps(h, alpha, dr, x)[0]
-					}
-					cs.setE6(deepHPrefix(j), row, h)
-				}
-				row++
+	deeps := c.m.deeps
+	starts := rowStarts(len(deeps), func(i int) int {
+		n := 0
+		for _, sg := range deeps[i].segs {
+			if sg.ext == c.ext {
+				n += deepPhysRows(sg)
 			}
 		}
-	}
+		return n
+	})
+	forEach(len(deeps), starts[len(deeps)], func(start, stop int) {
+		for i := start; i < stop; i++ {
+			c.traceInst(deeps[i], starts[i], cx, cal, chIn, ch, r)
+		}
+	})
 	return nil
+}
+
+// traceInst fills the rows of an instruction's segments of the chip's kind,
+// from row.
+func (c deepChip) traceInst(in deepInst, row int, cx, cal, chIn laneCols, ch []laneCols, r *Run) {
+	w := c.cellLanes()
+	alpha := CellE6(r.values[in.alpha])
+	for _, sg := range in.segs {
+		if sg.ext != c.ext {
+			continue
+		}
+		var h field.Ext
+		if sg.in >= 0 {
+			h = CellE6(r.values[sg.in])
+		}
+		if !c.ext {
+			for _, dr := range sg.rows {
+				x := r.values[dr.Cell]
+				hs := deepRowSteps(h, alpha, dr, x)
+				cal.setE6(row, alpha)
+				chIn.setE6(row, h)
+				cx.setCell(row, x)
+				for j := range c.lanes {
+					ch[j].setE6(row, hs[j])
+				}
+				h = hs[0]
+				row++
+			}
+			continue
+		}
+		for i := 0; i < len(sg.rows); i += c.lanes {
+			cal.setE6(row, alpha)
+			chIn.setE6(row, h)
+			// step j of the row is the segment's row i + lanes − 1 − j; an
+			// unused step (a partial row) keeps h
+			for j := c.lanes - 1; j >= 0; j-- {
+				if k := i + c.lanes - 1 - j; k < len(sg.rows) {
+					dr := sg.rows[k]
+					x := r.values[dr.Cell]
+					cx[j*w:(j+1)*w].setCell(row, x)
+					h = deepRowSteps(h, alpha, dr, x)[0]
+				}
+				ch[j].setE6(row, h)
+			}
+			row++
+		}
+	}
 }
