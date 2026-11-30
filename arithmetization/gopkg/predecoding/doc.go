@@ -32,16 +32,20 @@
 //   - blobs_offset_and_size: one big-endian u32 address and u32 size pair per
 //     blob, in ascending address order;
 //   - blobs_data: all blob bytes concatenated in the same order;
-//   - blobs_executable: an optional, MSB-first bit per blob, in the same order.
+//   - blobs_executable: optional; one bit per blob, MSB first and in the same
+//     order, set when the blob holds executable code.
 //
 // NewData with WithLengthPrefix implements the length-prefixed ABI used by some
 // Lineth guests: an eight-byte little-endian payload length followed by the
 // payload. The interpreter itself does not impose this framing. Empty payloads
 // produce only the length blob.
 //
-// WithIncludeExecutable adds the bitmap used by the separate predecoding proof.
-// Executable bytes are always present in blobs_data; the option controls only
-// the bitmap. WithSectionsWriter writes the legacy diagnostic table of indexes,
+// WithIncludeExecutable adds the blobs_executable input. Its bit for a blob is
+// set when the blob comes from an ELF section flagged SHF_EXECINSTR. Only the
+// separate predecoding proof reads it, to know which blobs hold the
+// instructions it checks against the decoded table. Executable bytes are
+// always present in blobs_data; the option controls only this input.
+// WithSectionsWriter writes the legacy diagnostic table of indexes,
 // addresses, sizes, executable flags, and section names.
 //
 // # Supported instruction set
