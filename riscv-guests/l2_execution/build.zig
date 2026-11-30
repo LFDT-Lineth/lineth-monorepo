@@ -4,7 +4,6 @@ const common = @import("build_common");
 const Import = std.Build.Module.Import;
 const Compile = std.Build.Step.Compile;
 const Tools = std.StringHashMap(*Compile);
-const Secp256k1Backend = enum { std, constantine };
 
 pub fn build(b: *std.Build) void {
     common.requireZigVersion();
@@ -16,7 +15,7 @@ pub fn build(b: *std.Build) void {
     const host = Host.init(b, options) orelse return;
     const tools = addHostTools(b, host);
     addWrapSteps(b, tools);
-    addZkcSmokeSteps(b, tools, options);
+    common.addZkcSmokeStep(b, host.native.target, host.native.optimize);
     addRunnerSteps(b, tools);
     addHostTests(b, host, options);
     addReferenceSteps(b, tools, options);
@@ -26,13 +25,9 @@ pub fn build(b: *std.Build) void {
 const Options = struct {
     target: std.Build.ResolvedTarget,
     optimize: std.builtin.OptimizeMode,
-    /// Keccak provider: the arithmetization wrapper (prover-accelerated custom op) or standard zig keccak.
-    keccak_accel: bool,
-    /// secp256k1 ecrecover/verify provider: standard zig or the Constantine staticlib.
-    secp256k1_backend: Secp256k1Backend,
+    crypto: common.CryptoOptions,
     /// Directory holding the EF zkevm fixtures; its `blockchain_tests/` is the corpus.
     zkevm_fixtures: ?std.Build.LazyPath,
-    zkc_smoke_input: []const u8,
     host_tools: bool,
 
     fn parse(b: *std.Build) Options {
@@ -40,40 +35,17 @@ const Options = struct {
         const target = common.standardGuestTarget(b);
         // Keep `-Doptimize` exposed to dependency consumers and default to ReleaseSmall.
         const optimize = b.option(std.builtin.OptimizeMode, "optimize", "Optimization mode (default: ReleaseSmall)") orelse .ReleaseSmall;
-        const keccak_accel = b.option(bool, "keccak-accel", "Use the arithmetization keccak wrapper instead of standard zig keccak (default: unaccelerated)") orelse false;
-        const secp256k1_backend = b.option(Secp256k1Backend, "secp256k1-backend", "secp256k1 ecrecover/verify provider: constantine (default) or std") orelse .constantine;
         const zkevm_fixtures = b.option(std.Build.LazyPath, "zkevm-fixtures", "Directory holding the EF zkevm fixtures; enables the corpus suites and reference steps");
-        const zkc_smoke_input = b.option([]const u8, "zkc-smoke-input", "Extended SSZ input for the ZkC smoke test") orelse "test/testdata/stateless_input.ssz";
         const host_tools = b.option(bool, "host-tools", "Build native test and helper targets") orelse false;
         return .{
             .target = target,
             .optimize = optimize,
-            .keccak_accel = keccak_accel,
-            .secp256k1_backend = secp256k1_backend,
+            .crypto = common.CryptoOptions.parse(b),
             .zkevm_fixtures = zkevm_fixtures,
-            .zkc_smoke_input = zkc_smoke_input,
             .host_tools = host_tools,
         };
     }
 };
-
-/// The accelerator package with its opt-in `zkvm_*` providers. The wrappers and every provider
-/// module come from this one instance, so they share one set of sources and build options.
-fn acceleratorsDependency(
-    b: *std.Build,
-    target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
-    keccak_accel: bool,
-    secp256k1_backend: Secp256k1Backend,
-) *std.Build.Dependency {
-    return b.dependency("lineth_accelerators", .{
-        .target = target,
-        .optimize = optimize,
-        .@"zkvm-provide" = true,
-        .@"keccak-accel" = keccak_accel,
-        .@"secp256k1-backend" = secp256k1_backend,
-    });
-}
 
 /// The self-contained rv64im guest ELF (execution, crypto, accelerators, input I/O).
 fn addGuestProgram(b: *std.Build, options: Options) void {
@@ -82,7 +54,7 @@ fn addGuestProgram(b: *std.Build, options: Options) void {
         .optimize = options.optimize,
         .@"crypto-backend" = .@"extern",
     });
-    const accelerators = acceleratorsDependency(b, options.target, options.optimize, options.keccak_accel, options.secp256k1_backend);
+    const accelerators = common.acceleratorsDependency(b, options.target, options.optimize, options.crypto);
     const deps = Deps.init(b, options.target, options.optimize, zesu, accelerators);
 
     const package = common.createPackageModule(b, options.target, options.optimize, deps.package);
@@ -103,14 +75,13 @@ fn addGuestProgram(b: *std.Build, options: Options) void {
 /// What native tests and tools share: build settings, the host crypto provider, the support module and the test step.
 const Host = struct {
     native: common.NativeOptions,
-    crypto: Crypto,
+    crypto: common.HostCrypto,
     zesu: *std.Build.Dependency,
     support: *std.Build.Module,
     test_step: *std.Build.Step,
 
     /// Null until the Constantine archive exists: it is fetched on demand and the build reruns once it is.
     fn init(b: *std.Build, options: Options) ?Host {
-        const archive = b.dependency("guest_crypto", .{}).builder.named_lazy_paths.get("host_staticlib") orelse return null;
         // Host artifacts never build at ReleaseSmall: zig 0.16 -Oz miscompiles zesu's value-semantics
         // hot paths on aarch64 hosts (stack slots of by-value hash-map captures and `self` receivers
         // are recycled while still live), giving SIGSEGVs and wrong results across the EF zkevm
@@ -122,6 +93,8 @@ const Host = struct {
         // so host-specific extensions (e.g. AVX-512 on the build machine) would SIGILL on older
         // or emulated (Rosetta) x86_64 hosts.
         const target = b.resolveTargetQuery(.{ .cpu_model = .baseline });
+        const accelerators = common.acceleratorsDependency(b, target, optimize, options.crypto.native());
+        const crypto = common.HostCrypto.init(b, accelerators) orelse return null;
         const zlob = b.lazyDependency("zlob", .{ .target = target, .optimize = optimize }) orelse
             @panic("zlob dependency is required for native test and helper targets");
         const zesu = b.dependency("zesu", .{
@@ -129,12 +102,10 @@ const Host = struct {
             .optimize = optimize,
             .@"crypto-backend" = .@"extern",
         });
-        const accelerators = acceleratorsDependency(b, target, optimize, false, options.secp256k1_backend);
         const deps = Deps.init(b, target, optimize, zesu, accelerators);
         const package = common.createPackageModule(b, target, optimize, deps.package);
-        const support = supportModule(b, target, optimize, deps, package, zlob);
-        // The Constantine-backed `zkvm_*` provider the guest links, as an object for native roots.
-        const provider = b.addObject(.{ .name = "zkvm_provide", .root_module = accelerators.module("zkvm_provide") });
+        const zkc = common.zkcModule(b, target, optimize);
+        const support = supportModule(b, target, optimize, deps, package, zlob, zkc);
 
         const test_step = b.step("test", "Run native Zig unit tests for the EVM execution guest");
         return .{
@@ -149,10 +120,11 @@ const Host = struct {
                     .{ .name = "guest_crypto", .module = accelerators.module("guest_crypto") },
                     .{ .name = "secp256k1_std", .module = accelerators.module("secp256k1_std") },
                     .{ .name = "support", .module = support },
+                    .{ .name = "zkc", .module = zkc },
                     .{ .name = "zlob", .module = zlob.module("zlob") },
                 } }),
             },
-            .crypto = .{ .provider = provider, .constantine = archive },
+            .crypto = crypto,
             .zesu = zesu,
             .support = support,
             .test_step = test_step,
@@ -168,6 +140,7 @@ fn supportModule(
     deps: Deps,
     package: *std.Build.Module,
     zlob: *std.Build.Dependency,
+    zkc: *std.Build.Module,
 ) *std.Build.Module {
     const support = b.createModule(.{
         .root_source_file = b.path("test/support/root.zig"),
@@ -177,6 +150,7 @@ fn supportModule(
             .{ .name = "l2_execution", .module = package },
             .{ .name = "core_serde", .module = deps.core_serde },
             .{ .name = "guest_crypto", .module = deps.accelerators.module("guest_crypto") },
+            .{ .name = "zkc", .module = zkc },
             .{ .name = "zlob", .module = zlob.module("zlob") },
         } }),
     });
@@ -204,24 +178,6 @@ fn addWrapSteps(b: *std.Build, tools: Tools) void {
     addRunStep(b, wrap, "l2-execution-wrap", "Run the native l2_execution_wrap tool (vanilla .ssz -> extended .ssz)");
 }
 
-/// Installs `zkc_reference_runner` and adds the `zkc-smoke` steps: one extended SSZ input under
-/// ZkC, checked against the host machine. They need zkc and go on PATH; the Makefile sets
-/// `-Dzkc-smoke-input` from INPUT.
-fn addZkcSmokeSteps(b: *std.Build, tools: Tools, options: Options) void {
-    const runner = tools.get("zkc_reference_runner").?;
-    b.installArtifact(runner);
-
-    const smoke = b.addRunArtifact(runner);
-    smoke.addArg(options.zkc_smoke_input);
-    finishZkcRun(b, smoke, true);
-    b.step("zkc-smoke", "Run testdata .ssz under ZkC and compare it with the host machine").dependOn(&smoke.step);
-
-    // An externally prepared production ELF.
-    const external = b.addRunArtifact(runner);
-    finishZkcRun(b, external, false);
-    b.step("zkc-smoke-external", "Run an external guest ELF under ZkC and compare it with the host machine").dependOn(&external.step);
-}
-
 /// Adds `install-runner` (the native runner for the prover image, also part of the default install)
 /// and the `l2-execution-runner` run step. The runner takes an arbitrary extended-input file, so it
 /// does not depend on the EF fixtures.
@@ -238,19 +194,6 @@ fn addRunStep(b: *std.Build, exe: *Compile, name: []const u8, description: []con
     const run = b.addRunArtifact(exe);
     if (b.args) |extra| run.addArgs(extra);
     b.step(name, description).dependOn(&run.step);
-}
-
-/// Completes a zkc runner invocation with the arithmetization Makefile (which defines the zkc run)
-/// and the arguments after `--`; `installed_elf` runs the ELF from the install prefix.
-fn finishZkcRun(b: *std.Build, run: *std.Build.Step.Run, installed_elf: bool) void {
-    if (installed_elf) {
-        run.addArg("--install-prefix");
-        run.addArg(b.install_prefix);
-    }
-    run.addArg("--makefile");
-    run.addFileArg(b.path("../../arithmetization/src/test/Makefile"));
-    if (b.args) |extra| run.addArgs(extra);
-    if (installed_elf) run.step.dependOn(b.getInstallStep());
 }
 
 /// The `test/*_test.zig` suites and the support root's own tests, with the corpus fixtures they embed.
@@ -323,14 +266,19 @@ fn addReferenceSteps(b: *std.Build, tools: Tools, options: Options) void {
     // The corpus through the installed guest ELF under zkc (needs zkc and go on PATH).
     const zkc = b.addRunArtifact(tools.get("zkc_reference_runner").?);
     zkc.addDirectoryArg(corpus);
-    finishZkcRun(b, zkc, true);
+    zkc.addArg("--install-prefix");
+    zkc.addArg(b.install_prefix);
+    zkc.addArg("--makefile");
+    zkc.addFileArg(b.path("../../arithmetization/src/test/Makefile"));
+    if (b.args) |extra| zkc.addArgs(extra);
+    zkc.step.dependOn(b.getInstallStep());
     zkc_step.dependOn(&zkc.step);
 }
 
 /// What l2_execution's source files import by name, for one target.
 const Deps = struct {
     /// zesu's exposed modules under the `zesu_*` names the sources use.
-    zesu: [13]Import,
+    zesu: [12]Import,
     core_serde: *std.Build.Module,
     accelerators: *std.Build.Dependency,
     /// Imports of the package module (`src/root.zig`).
@@ -346,6 +294,8 @@ const Deps = struct {
         const zesu = zesuImports(zesu_dep);
         const guest_common = b.dependency("guest_common", .{ .target = target, .optimize = optimize });
         const core_serde = guest_common.module("core_serde");
+        // The instance `guest_common` imports, so one compilation holds the module once.
+        const zkvm_accelerators = b.dependency("lineth_accelerators", .{ .target = target, .optimize = optimize }).module("zkvm_accelerators");
         return .{
             .zesu = zesu,
             .core_serde = core_serde,
@@ -353,6 +303,7 @@ const Deps = struct {
             .package = concatImports(b, &.{ &zesu, &.{
                 .{ .name = "guest_common", .module = guest_common.module("guest_common") },
                 .{ .name = "core_serde", .module = core_serde },
+                .{ .name = "zkvm_accelerators", .module = zkvm_accelerators },
             } }),
         };
     }
@@ -360,7 +311,7 @@ const Deps = struct {
 
 /// Pull zesu's exposed modules by name. Which crypto backend zesu uses is selected inside zesu by
 /// target (freestanding leaves zkvm_* extern; native links real crypto) — that's zesu's concern.
-fn zesuImports(zesu: *std.Build.Dependency) [13]Import {
+fn zesuImports(zesu: *std.Build.Dependency) [12]Import {
     return .{
         .{ .name = "zesu_allocator", .module = zesu.module("zesu_allocator") },
         .{ .name = "zesu_executor", .module = zesu.module("executor") },
@@ -373,9 +324,6 @@ fn zesuImports(zesu: *std.Build.Dependency) [13]Import {
         .{ .name = "zesu_input", .module = zesu.module("input") },
         .{ .name = "zesu_hardfork", .module = zesu.module("hardfork") },
         .{ .name = "zesu_rlp_decode", .module = zesu.module("rlp_decode") },
-        // The crypto-accelerator interface tx_signing.zig uses for ecrecover/keccak256; the
-        // `executor` module does not re-export it.
-        .{ .name = "zesu_accelerators", .module = zesu.module("accelerators") },
         .{ .name = "zesu_block_rlp_size", .module = zesu.module("block_rlp_size") },
     };
 }
@@ -383,21 +331,3 @@ fn zesuImports(zesu: *std.Build.Dependency) [13]Import {
 fn concatImports(b: *std.Build, parts: []const []const Import) []const Import {
     return std.mem.concat(b.allocator, Import, parts) catch @panic("OOM");
 }
-
-/// The host crypto provider native tests and tools link against: the Constantine-backed `zkvm_*`
-/// object plus the Constantine archive.
-const Crypto = struct {
-    provider: *std.Build.Step.Compile,
-    constantine: std.Build.LazyPath,
-
-    fn link(crypto: Crypto, step: *std.Build.Step.Compile) void {
-        step.root_module.addObject(crypto.provider);
-        step.root_module.addObjectFile(crypto.constantine);
-        step.root_module.link_libc = true;
-    }
-
-    fn linkAll(crypto: Crypto, artifacts: std.StringHashMap(*std.Build.Step.Compile)) void {
-        var it = artifacts.valueIterator();
-        while (it.next()) |artifact| crypto.link(artifact.*);
-    }
-};

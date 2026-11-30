@@ -20,11 +20,6 @@ import (
 // Value facts (roots, fold values, claims) become constraints. Query positions
 // are circuit variables: every position-dependent selection is expressed on
 // their bit decomposition, so the circuit shape does not depend on them.
-//
-// One deliberate divergence: the native verifier deduplicates input trees by
-// root value. Roots are variables here, so batches are assumed to have
-// pairwise distinct roots; a proof with a collision has fewer input openings
-// per query than the circuit expects and is rejected as malformed.
 
 // GnarkOpeningProof mirrors [OpeningProof].
 type GnarkOpeningProof struct {
@@ -100,12 +95,11 @@ type GnarkSizedClaimedValues struct {
 	Ext  [][]circuit.Ext
 }
 
-// GnarkVerifyInputs mirrors [VerifyInputs]. Shapes and Shifts are structural
-// and stay native; everything else is a circuit variable.
+// GnarkVerifyInputs mirrors [VerifyInputs] minus the shapes and shifts, which
+// are structural and come from the [VerifierPlan]; everything here is a
+// circuit variable.
 type GnarkVerifyInputs struct {
 	Roots          []circuit.Octuplet
-	Shapes         []Shape
-	Shifts         []BatchShifts
 	ClaimedValues  []GnarkBatchClaimedValues
 	Zeta           circuit.Ext
 	FoldAlphas     []circuit.Ext
@@ -242,25 +236,20 @@ func convertExt(e field.Ext, withValues bool) circuit.Ext {
 // Verify
 // =============================================================================
 
-// VerifyGnark is the in-circuit counterpart of [PCS.Verify]. Structural
-// mismatches panic at circuit-definition time; every value check is a
+// VerifyGnark is the in-circuit counterpart of [PCS.Verify] for the plan's
+// opening. Everything Verify derives from the shapes and shifts is the plan's,
+// computed once by [PCS.VerifierPlan]; structural mismatches of the inputs
+// and proof panic at circuit-definition time, and every value check is a
 // constraint.
-func (pcs *PCS) VerifyGnark(api frontend.API, in GnarkVerifyInputs, proof GnarkOpeningProof) {
-	if len(in.Roots) != len(in.Shapes) {
-		panic(fmt.Sprintf("fri: pcs.VerifyGnark: got %d roots, %d shapes", len(in.Roots), len(in.Shapes)))
+func (plan VerifierPlan) VerifyGnark(api frontend.API, in GnarkVerifyInputs, proof GnarkOpeningProof) {
+	pcs, layout := plan.pcs, plan.layout
+	if pcs == nil {
+		panic("fri: VerifierPlan.VerifyGnark: plan not built by PCS.VerifierPlan")
 	}
-	layout, err := canonicalLayout(in.Shapes, in.Shifts)
-	if err != nil {
-		panic(err)
+	if len(in.Roots) != len(plan.shapes) {
+		panic(fmt.Sprintf("fri: pcs.VerifyGnark: got %d roots, %d shapes", len(in.Roots), len(plan.shapes)))
 	}
-	checkGnarkClaimShapes(in.ClaimedValues, in.Shifts)
-	pcs, err = pcs.restrictTo(layout.maxSizeLog2())
-	if err != nil {
-		panic(err)
-	}
-	if err := pcs.checkFoldedSchedule(layout); err != nil {
-		panic(fmt.Sprintf("fri: pcs.VerifyGnark: %v", err))
-	}
+	checkGnarkClaimShapes(in.ClaimedValues, plan.shifts)
 	if len(proof.InputQueries) != int(pcs.Params.NumQueries) {
 		panic(fmt.Sprintf("fri: pcs.VerifyGnark: proof has %d input queries, want %d",
 			len(proof.InputQueries), pcs.Params.NumQueries))
@@ -274,34 +263,15 @@ func (pcs *PCS) VerifyGnark(api frontend.API, in GnarkVerifyInputs, proof GnarkO
 	kapi := circuit.NewAPI(api)
 	pcs.assertClaimPointsOutOfDomainGnark(kapi, layout, in.Zeta)
 
-	orders := batchOrders(layout)
-	inputRoots, inputIndexByBatch := inputOpeningRootsGnark(layout, orders, in.Roots)
-	if len(proof.InputCaps) != len(inputRoots) {
-		panic(fmt.Sprintf("fri: pcs.VerifyGnark: got %d input caps, want %d", len(proof.InputCaps), len(inputRoots)))
+	if len(proof.InputCaps) != len(plan.Trees) {
+		panic(fmt.Sprintf("fri: pcs.VerifyGnark: got %d input caps, want %d", len(proof.InputCaps), len(plan.Trees)))
 	}
-
-	// Shape per deduplicated input tree, then one cap authentication each,
-	// outside the query loop. Mirrors the inputShapes/inputFrontiers block of
-	// [PCS.Verify].
-	inputShapes := make([]Shape, len(inputRoots))
-	for batchIdx, treeIdx := range inputIndexByBatch {
-		if treeIdx < 0 {
-			continue
-		}
-		if inputShapes[treeIdx] == nil {
-			inputShapes[treeIdx] = in.Shapes[batchIdx]
-		}
-	}
-	inputFrontiers := make([][]circuit.Octuplet, len(inputRoots))
-	inputCapInfos := make([]inputCapInfo, len(inputRoots))
-	for treeIdx := range inputRoots {
-		info, err := inputCapShapeInfo(pcs.Params, inputShapes[treeIdx])
-		if err != nil {
-			panic(fmt.Sprintf("fri: pcs.VerifyGnark: input cap %d: %v", treeIdx, err))
-		}
-		inputCapInfos[treeIdx] = info
-		inputFrontiers[treeIdx] = authenticateInputCapGnark(
-			kapi, info, proof.InputCaps[treeIdx], inputShapes[treeIdx], inputRoots[treeIdx],
+	// One cap authentication per input tree, outside the query loop. Mirrors
+	// the inputFrontiers block of [PCS.Verify].
+	inputFrontiers := make([][]circuit.Octuplet, len(plan.Trees))
+	for t, tree := range plan.Trees {
+		inputFrontiers[t] = authenticateInputCapGnark(
+			kapi, pcs.Params.MerkleHash, plan.capInfos[t], proof.InputCaps[t], tree.Shape, in.Roots[tree.Batch],
 		)
 	}
 
@@ -312,7 +282,7 @@ func (pcs *PCS) VerifyGnark(api frontend.API, in GnarkVerifyInputs, proof GnarkO
 	for j := uint8(1); j < pcs.Params.numRounds(); j++ {
 		depth := pcs.Params.merkleCapDepth(int(pcs.Params.LogCodewordSize - j))
 		runningFrontiers[j] = authenticateCapGnark(
-			kapi, proof.FRIProof.RoundCaps[j-1], depth, proof.FRIProof.RoundRoots[j-1],
+			kapi, pcs.Params.MerkleHash, proof.FRIProof.RoundCaps[j-1], depth, proof.FRIProof.RoundRoots[j-1],
 		)
 	}
 
@@ -322,12 +292,12 @@ func (pcs *PCS) VerifyGnark(api frontend.API, in GnarkVerifyInputs, proof GnarkO
 		layout:            layout,
 		proof:             proof,
 		inputFrontiers:    inputFrontiers,
-		inputCapInfos:     inputCapInfos,
+		inputCapInfos:     plan.capInfos,
 		runningFrontiers:  runningFrontiers,
 		layoutClaims:      pcs.layoutClaimsGnark(kapi, layout, in.ClaimedValues, in.Zeta),
-		inputIndexByBatch: inputIndexByBatch,
-		orders:            orders,
-		shapes:            in.Shapes,
+		inputIndexByBatch: plan.inputIndexByBatch,
+		orders:            plan.orders,
+		shapes:            plan.shapes,
 		foldAlphas:        in.FoldAlphas,
 		finalPoly:         proof.FRIProof.FinalPoly,
 		levelPowers:       pcs.levelPowersGnark(kapi, layout, in.FoldAlphas),
@@ -414,28 +384,6 @@ func (pcs *PCS) assertClaimPointsOutOfDomainGnark(api *circuit.KoalaBearAPI, lay
 		diff := api.SubExt(pow, api.OneExt())
 		api.Frontend().AssertIsEqual(api.IsZeroExt(diff), 0)
 	}
-}
-
-// inputOpeningRootsGnark mirrors [inputOpeningRoots] without deduplication:
-// every batch gets its own input tree, in order of first appearance.
-func inputOpeningRootsGnark(
-	layout layout, orders [][]int, roots []circuit.Octuplet,
-) ([]circuit.Octuplet, []int) {
-	indexByBatch := make([]int, len(roots))
-	for i := range indexByBatch {
-		indexByBatch[i] = -1
-	}
-	inputRoots := make([]circuit.Octuplet, 0, len(roots))
-	for levelIdx := range layout {
-		for _, batchIdx := range orders[levelIdx] {
-			if indexByBatch[batchIdx] >= 0 {
-				continue
-			}
-			indexByBatch[batchIdx] = len(inputRoots)
-			inputRoots = append(inputRoots, roots[batchIdx])
-		}
-	}
-	return inputRoots, indexByBatch
 }
 
 // gnarkQuotientClaim mirrors [quotientClaim].
@@ -558,7 +506,7 @@ func (vq gnarkVerifyQueryCtx) resolve(queryIdx int, posBits []frontend.Variable)
 		if len(branch.Siblings) == 0 {
 			panic(fmt.Sprintf("fri: pcs.VerifyGnark: query %d round %d: branch carries no sibling", queryIdx, j))
 		}
-		authenticateToCapGnark(api, branch, posBits[j:], vq.runningFrontiers[j])
+		authenticateToCapGnark(api, pcs.Params.MerkleHash, branch, posBits[j:], vq.runningFrontiers[j])
 		rq.Rounds[j] = gnarkInputPair{
 			Self:    octupletToExtGnark(api, branch.Leaf),
 			Sibling: octupletToExtGnark(api, branch.Siblings[len(branch.Siblings)-1]),
@@ -885,7 +833,7 @@ func levelIndexGnark(numLevels, levelSize int) (int, error) {
 // tables are revealed, and the heap slot each of their row pairs occupies, is
 // fixed by the shape and stays native.
 func authenticateInputCapGnark(
-	api *circuit.KoalaBearAPI, info inputCapInfo, treeCap GnarkInputCap, shape Shape,
+	api *circuit.KoalaBearAPI, hash MerkleHash, info inputCapInfo, treeCap GnarkInputCap, shape Shape,
 	root circuit.Octuplet,
 ) []circuit.Octuplet {
 	if info.depth == 0 {
@@ -928,11 +876,11 @@ func authenticateInputCapGnark(
 		groups := shapeAtSize.groups()
 		for pairIdx := range len(table.Rows) / 2 {
 			pair := GnarkRowPair{table.Rows[2*pairIdx], table.Rows[2*pairIdx+1]}
-			injections[levelStart+pairIdx] = hashAuxPairGroupsGnark(api, pair, groups, evenFirst)
+			injections[levelStart+pairIdx] = hashAuxPairGroupsGnark(api, hash, pair, groups, evenFirst)
 		}
 	}
 
-	assertOctupletEqual(api, recoverCapRootGnark(api, treeCap.Nodes, injections), root)
+	assertOctupletEqual(api, recoverCapRootGnark(api, hash, treeCap.Nodes, injections), root)
 	return treeCap.Nodes
 }
 
@@ -966,7 +914,7 @@ func authenticateInputQueryGnark(
 		}
 		// leafIndex = position / (codewordSize / numLeaves): drop the low bits.
 		idxBits := posBits[int(p.LogCodewordSize)-numLevels:]
-		authenticateInputToCapGnark(api, branch, idxBits, frontiers[i], depth, infos[i].levelGroups)
+		authenticateInputToCapGnark(api, p.MerkleHash, branch, idxBits, frontiers[i], depth, infos[i].levelGroups)
 	}
 }
 
@@ -980,7 +928,7 @@ func authenticateInputQueryGnark(
 // levelGroups[level] lists the groups of the pair opened at that level; groups
 // at the bottom level select pair leaves, as in the native method.
 func authenticateInputToCapGnark(
-	api *circuit.KoalaBearAPI, branch GnarkInputTreeOpening, idxBits []frontend.Variable,
+	api *circuit.KoalaBearAPI, hash MerkleHash, branch GnarkInputTreeOpening, idxBits []frontend.Variable,
 	frontier []circuit.Octuplet, depth int, levelGroups [][]GroupShape,
 ) {
 	numLevels := len(branch.Leaves)
@@ -991,15 +939,15 @@ func authenticateInputToCapGnark(
 	}
 	var ancestor circuit.Octuplet
 	if bottomGroups != nil {
-		digests := hashAuxPairGroupsGnark(api, bottom, bottomGroups, idxBits[0])
+		digests := hashAuxPairGroupsGnark(api, hash, bottom, bottomGroups, idxBits[0])
 		ancestor = digests[0]
 		for _, digest := range digests[1:] {
-			ancestor = poseidon2.KoalagnarkCompress(api, ancestor, digest)
+			ancestor = hash.compressGnark(api, ancestor, digest)
 		}
 	} else {
-		ancestor = hashRowOpeningGnark(api, bottom[0])
-		sibling := hashRowOpeningGnark(api, bottom[1])
-		ancestor = foldOneLevelGnark(api, ancestor, sibling, nil, nil, idxBits[0])
+		ancestor = hashRowOpeningGnark(api, hash, bottom[0])
+		sibling := hashRowOpeningGnark(api, hash, bottom[1])
+		ancestor = foldOneLevelGnark(api, hash, ancestor, sibling, nil, nil, idxBits[0], false)
 	}
 
 	for level := numLevels - 2; level >= depth; level-- {
@@ -1011,26 +959,34 @@ func authenticateInputToCapGnark(
 		if level < len(levelGroups) {
 			groups = levelGroups[level]
 		}
-		ancestor = foldOneLevelGnark(api, ancestor, branch.Siblings[level-depth], aux, groups, idxBits[numLevels-1-level])
+		ancestor = foldOneLevelGnark(
+			api, hash, ancestor, branch.Siblings[level-depth], aux, groups, idxBits[numLevels-1-level], false)
 	}
 	assertOctupletEqual(api, ancestor, selectFrontierNodeGnark(api, frontier, idxBits[numLevels-depth:numLevels]))
 }
 
 // foldOneLevelGnark mirrors [foldOneLevel]. isOdd is the current position bit:
-// when set, the ancestor is the right child.
+// when set, the ancestor is the right child. rawChildren is set when both
+// children are raw octuplets rather than digests (see
+// [MerkleHash.compressLeavesGnark]).
 func foldOneLevelGnark(
-	api *circuit.KoalaBearAPI, ancestor, sibling circuit.Octuplet, aux *GnarkRowPair, groups []GroupShape,
-	isOdd frontend.Variable,
+	api *circuit.KoalaBearAPI, hash MerkleHash, ancestor, sibling circuit.Octuplet, aux *GnarkRowPair, groups []GroupShape,
+	isOdd frontend.Variable, rawChildren bool,
 ) circuit.Octuplet {
 	var left, right circuit.Octuplet
 	for i := range left {
 		left[i] = api.Select(isOdd, sibling[i], ancestor[i])
 		right[i] = api.Select(isOdd, ancestor[i], sibling[i])
 	}
-	res := poseidon2.KoalagnarkCompress(api, left, right)
+	var res circuit.Octuplet
+	if rawChildren {
+		res = hash.compressLeavesGnark(api, left, right)
+	} else {
+		res = hash.compressGnark(api, left, right)
+	}
 	if aux != nil {
-		for _, digest := range hashAuxPairGroupsGnark(api, *aux, groups, isOdd) {
-			res = poseidon2.KoalagnarkCompress(api, res, digest)
+		for _, digest := range hashAuxPairGroupsGnark(api, hash, *aux, groups, isOdd) {
+			res = hash.compressGnark(api, res, digest)
 		}
 	}
 	return res
@@ -1051,7 +1007,7 @@ func splitRowOpeningGnark(row GnarkRowOpening, groups []GroupShape) []GnarkRowOp
 // hashAuxPairGroupsGnark mirrors [hashAuxPairGroups]. Row widths are
 // structural in the circuit, so a mismatch panics while the circuit is built.
 func hashAuxPairGroupsGnark(
-	api *circuit.KoalaBearAPI, pair GnarkRowPair, groups []GroupShape, isOdd frontend.Variable,
+	api *circuit.KoalaBearAPI, hash MerkleHash, pair GnarkRowPair, groups []GroupShape, isOdd frontend.Variable,
 ) []circuit.Octuplet {
 	groups = sizeGroups(len(pair[0].Base), len(pair[0].Ext), groups)
 	var baseWidth, extWidth int
@@ -1069,14 +1025,14 @@ func hashAuxPairGroupsGnark(
 	sibling := splitRowOpeningGnark(pair[1], groups)
 	res := make([]circuit.Octuplet, len(groups))
 	for i := range groups {
-		res[i] = hashAuxPairGnark(api, GnarkRowPair{self[i], sibling[i]}, isOdd)
+		res[i] = hashAuxPairGnark(api, hash, GnarkRowPair{self[i], sibling[i]}, isOdd)
 	}
 	return res
 }
 
 // hashRowOpeningGnark mirrors [hashRowOpening].
-func hashRowOpeningGnark(api *circuit.KoalaBearAPI, row GnarkRowOpening) circuit.Octuplet {
-	h := poseidon2.NewKoalagnarkMDHasher(api.Frontend())
+func hashRowOpeningGnark(api *circuit.KoalaBearAPI, hash MerkleHash, row GnarkRowOpening) circuit.Octuplet {
+	h := hash.newLeafHasherGnark(api)
 	absorbLeafHeaderGnark(api, h, len(row.Base), len(row.Ext))
 	h.Write(rowOpeningElementsGnark(row)...)
 	return h.Sum()
@@ -1085,9 +1041,9 @@ func hashRowOpeningGnark(api *circuit.KoalaBearAPI, row GnarkRowOpening) circuit
 // hashAuxPairGnark mirrors [hashAuxPair]: rows are absorbed even-first, so the
 // order depends on the (variable) position bit and is resolved element-wise.
 func hashAuxPairGnark(
-	api *circuit.KoalaBearAPI, pair GnarkRowPair, isOdd frontend.Variable,
+	api *circuit.KoalaBearAPI, hash MerkleHash, pair GnarkRowPair, isOdd frontend.Variable,
 ) circuit.Octuplet {
-	h := poseidon2.NewKoalagnarkMDHasher(api.Frontend())
+	h := hash.newLeafHasherGnark(api)
 	absorbLeafHeaderGnark(api, h, len(pair[0].Base), len(pair[0].Ext))
 	first := rowOpeningElementsGnark(pair[0])
 	second := rowOpeningElementsGnark(pair[1])
@@ -1106,9 +1062,9 @@ func hashAuxPairGnark(
 }
 
 // absorbLeafHeaderGnark mirrors [absorbLeafHeader].
-func absorbLeafHeaderGnark(api *circuit.KoalaBearAPI, h *poseidon2.KoalagnarkMDHasher, baseWidth, extWidth int) {
+func absorbLeafHeaderGnark(api *circuit.KoalaBearAPI, h gnarkLeafHasher, baseWidth, extWidth int) {
 	var tag field.Element
-	tag.SetUint64(leafDomainTag)
+	tag.SetUint64(LeafDomainTag)
 	h.Write(
 		api.ConstBig(tag.BigInt(new(big.Int))),
 		api.Const(int64(baseWidth)),

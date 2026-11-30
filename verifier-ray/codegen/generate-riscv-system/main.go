@@ -10,14 +10,6 @@
 // Both artifacts come from the same honest proof, so the generated verifier
 // system and the generated proof image cannot drift onto different synthetic
 // paths.
-//
-// testdata/riscv_proof_image.bin is a distinct file from
-// testdata/proof_image.bin: the latter is prover-ray's
-// TestVerifierRayImageIsUpToDate fixture (a small, synthetic VerifyInput at a
-// different base address, used for a cross-language ABI-agreement check),
-// not this real end-to-end proof. The two must not share a path — each
-// writer would silently clobber the other's fixture with content the
-// other's reader can't decode.
 package main
 
 import (
@@ -57,6 +49,7 @@ func run() error {
 		GrandProductImport:     `@import("verifier_ray").query.grandproduct`,
 		RowLimitImport:         `@import("verifier_ray").query.rowlimit`,
 		SharedRandomnessImport: `@import("verifier_ray").query.shared_randomness`,
+		E6CheckImport:          `@import("verifier_ray").query.e6check`,
 		WritePcs:               true,
 		PcsImport:              `@import("verifier_ray").query.pcs`,
 		FriImport:              `@import("verifier_ray").query.fri`,
@@ -67,7 +60,7 @@ func run() error {
 	// Step 2: stitch the sub-verifier systems just written into a single
 	// verifier.Systems value, the top-level struct verifier.verify expects.
 	fmt.Fprintf(&systemBuf,
-		"\nconst verifier = @import(\"verifier_ray\").verifier;\npub const system_0_systems = verifier.Systems{ .public_input = system_0_public_input, .vanishing = system_0, .logderivativesum = system_0_logderiv, .grandproduct = system_0_grandproduct, .rowlimit = system_0_rowlimit, .shared_randomness = system_0_shared_randomness, .pcs = pcs_system_0 };\n",
+		"\nconst verifier = @import(\"verifier_ray\").verifier;\npub const system_0_systems = verifier.Systems{ .public_input = system_0_public_input, .vanishing = system_0, .logderivativesum = system_0_logderiv, .grandproduct = system_0_grandproduct, .rowlimit = system_0_rowlimit, .shared_randomness = system_0_shared_randomness, .e6check = system_0_e6check, .pcs = pcs_system_0 };\n",
 	)
 
 	generatedDir := "../../testdata/generated"

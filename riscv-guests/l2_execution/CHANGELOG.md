@@ -1,5 +1,10 @@
 ## [unreleased]
 
+### 🐛 Bug Fixes
+
+- *(riscv-guest)* Hash address lists as abi.encodePacked(address[]) (#4615)
+## [0.1.0] - 2026-11-27
+
 ### 🚀 Features
 
 - *(riscv-guest)* L2 execution guest rollup (#3783)
@@ -8,6 +13,8 @@
 - *(riscv-guest)* RiscV guests release workflow (#4102)
 - *(riscv-guest)* Setting up the release workflow (#4119)
 - *(riscv-guest)* Refactoring to enable further Rollup GP development (#4342)
+- *(docker,misc)* [**breaking**] Harden Dockerfiles — non-root users, digest pinning, re-enable KICS (#4471)
+- *(riscv-guest)* Refactoring for the Aggregation guest program (#4630)
 
 ### 🐛 Bug Fixes
 
@@ -15,6 +22,11 @@
 - *(riscv-guest)* Added a build option to choose between crypto backe… (#4293)
 - *(riscv-guest)* Build script refactoring. Introducing a convention … (#4347)
 - *(riscv-guest, misc, prover-ray)* Riscv guest/shared zkevm fixtures (#4368)
+- *(riscv-guest)* Zesu update with some small breaking change (#4586)
+
+### 🚜 Refactor
+
+- *(coordinator, prover-ray, riscv-guest)* Rename the DA carry-over fields to match DaStreamPosition (#4556)
 ## [0.1.0-debug] - 2026-10-05
 
 ### 🚀 Features

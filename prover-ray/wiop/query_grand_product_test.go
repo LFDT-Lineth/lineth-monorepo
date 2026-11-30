@@ -159,3 +159,33 @@ func TestNewGrandProduct_NoNextRoundPanic(t *testing.T) {
 		sys.NewGrandProduct(sys.Context.Childf("gp"), []wiop.Expression{num.View()}, []wiop.Expression{den.View()})
 	})
 }
+
+// TestGrandProduct_BaseFactorsWithExtensionData: base-declared factors that
+// hold extension-field data must not have their product cut down to its base
+// limb. AssignColumn refuses such data; slipped in with OverrideColumn (as a
+// soundness test would), SelfAssign still panics instead of truncating.
+func TestGrandProduct_BaseFactorsWithExtensionData(t *testing.T) {
+	sys, num, den := newGrandProductSystem(t)
+	gp := sys.NewGrandProduct(
+		sys.Context.Childf("gp"),
+		[]wiop.Expression{num.View()},
+		[]wiop.Expression{den.View()},
+	)
+
+	rt := wiop.NewRuntime(sys)
+	ext := make([]field.Ext, 4)
+	for i := range ext {
+		ext[i].B0.A0.SetUint64(uint64(i + 2))
+		ext[i].B1.A0.SetUint64(1)
+	}
+	extData := &wiop.ConcreteVector{Plain: field.VecFromExt(ext)}
+	assert.PanicsWithValue(t,
+		`wiop: AssignColumn: column "gpSys/num" is declared base-field but is assigned extension-field data`,
+		func() { rt.AssignColumn(num, extData) })
+	rt.AssignColumn(num, makeVecU64(1, 1, 1, 1))
+	rt.OverrideColumn(num, extData)
+	rt.AssignColumn(den, makeVecU64(1, 1, 1, 1))
+	rt.AdvanceRound()
+
+	assert.Panics(t, func() { gp.SelfAssign(rt) })
+}

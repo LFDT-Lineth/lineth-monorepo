@@ -1,8 +1,24 @@
-## [unreleased]
+## [2.0.0] - 2026-11-26
+
+### 🚀 Features
+
+- *(coordinator, maru, docker)* Keep nested libs layout in images (#4543)
+- *(maru)* Add and use native Engine API JSON-RPC client (#4397)
+- *(docker,misc)* [**breaking**] Harden Dockerfiles — non-root users, digest pinning, re-enable KICS (#4471)
+
+### ⚙️ Miscellaneous Tasks
+
+- *(maru, coordinator, tx-exclusion-api)* Pin 25-noble image digest for the cve fix and remove the temp workaround (#4593)
+- *(maru)* Remove noisy p2p connection stack trace (#4542)
+## [1.6.0] - 2026-11-19
 
 ### 🚀 Features
 
 - *(coordinator, maru, docker)* Let downstream images override the image labels and maru jar (#4393)
+
+### ⚙️ Miscellaneous Tasks
+
+- *(maru, coordinator, tx-exclusion-api)* JAVA_TOOL_OPTIONS="-XX:-UseBASE64Intrinsics"  (#4540)
 ## [1.5.0] - 2026-11-03
 
 ### 🚀 Features
