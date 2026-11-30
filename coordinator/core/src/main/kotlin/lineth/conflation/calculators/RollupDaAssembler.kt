@@ -1,10 +1,10 @@
 package lineth.conflation.calculators
 
-import linea.da.DaStreamPosition
-import linea.da.SealedBlob
-import linea.da.SegmentEnd
 import linea.domain.BlocksConflation
 import linea.kotlin.encodeHex
+import lineth.da.DaStreamPosition
+import lineth.da.SealedBlob
+import lineth.da.SegmentEnd
 
 /**
  * The DA part of a rollup proof request: the blobs the rollup touches, where it starts in the first one, and the end
@@ -62,7 +62,7 @@ class RollupDaWitness(
   }
 }
 
-/** A rollup cut by a [RollupCalculatorV2]: its conflations, in order, and its DA witness. */
+/** A rollup cut by a [RollupCalculator]: its conflations, in order, and its DA witness. */
 data class Rollup(
   val conflations: List<BlocksConflation>,
   val da: RollupDaWitness,

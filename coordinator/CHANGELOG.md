@@ -2,9 +2,21 @@
 
 ### 🚀 Features
 
+- *(coordinator)* Add the RISC-V rollup resume point (#4379)
+- *(coordinator)* Switch the RISC-V rollup coordinator to the DA stream (#4380)
+- *(coordinator)* JVM side of the compression lib (#4585)
+## [3.0.0] - 2026-11-26
+
+### 🚀 Features
+
 - *(coordinator, maru, docker)* Keep nested libs layout in images (#4543)
 - *(coordinator)* Add RISC-V rollup calculator and DA witness assembler (#4378)
 - *(coordinator)* Store RISC-V rollups and their blobs in separate tables (#4591)
+- *(docker,misc)* [**breaking**] Harden Dockerfiles — non-root users, digest pinning, re-enable KICS (#4471)
+
+### 🐛 Bug Fixes
+
+- *(coordinator)* Submit each RISC-V blob once when adjacent rollups share a blob (#4605)
 
 ### 🚜 Refactor
 
