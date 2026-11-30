@@ -52,8 +52,8 @@
 // The semantic operation, its writeback (`*_WB`) variant,
 // and rd=`x0` no-op folding are all encoded directly in `compute_op`.
 //
-// For I-type the 12-bit immediate (normalized for shifts at ELF time) is
-// sign-extended to 64 bits at decode time into `imm`.
+// For I-type the 12-bit immediate, with shift amounts normalized, is
+// sign-extended to 64 bits into `imm` at predecoding time.
 //
 // For S-type the 12-bit store immediate is reassembled
 // (`imm[11] :: imm[10:5] :: imm[4:0]`) and sign-extended to 64 bits at decode
@@ -61,14 +61,14 @@
 //
 // For B-type the 13-bit branch offset is reassembled
 // (`imm[12] :: imm[11] :: imm[10:5] :: imm[4:1] :: 0`) and sign-extended to 64
-// bits at decode time, so the interpreter uses `imm` directly.
+// bits at predecoding time, so the interpreter uses `imm` directly.
 //
 // For J-type the 21-bit jump offset is reassembled
 // (`imm[20] :: imm[19:12] :: imm[11] :: imm[10:1] :: 0`) and sign-extended to 64
-// bits at decode time, so the interpreter uses `imm` directly.
+// bits at predecoding time, so the interpreter uses `imm` directly.
 //
 // For U-type the upper immediate (`imm[31:12]`, lower 12 bits zeroed) is
-// sign-extended to 64 bits at decode time into `imm`.
+// sign-extended to 64 bits at predecoding time into `imm`.
 //
 // # I-type semantic micro-ops (writeback folded)
 //
@@ -81,7 +81,7 @@
 //     architecturally inert instructions emit `NO_OP` (0). Control/system
 //     ops (`ITYPE_JALR`, `ITYPE_ECALL`, `ITYPE_EBREAK`) keep their semantic op even
 //     when `rd == x0`.
-//   - `imm`, `rs1`, `rd` — operands (shift amounts are normalized at decode time;
+//   - `imm`, `rs1`, `rd` — operands (shift amounts are normalized at predecoding time;
 //     `imm` is the sign-extended 12-bit immediate)
 //
 // `checkNoOp` folds the destination register in: when `rd != x0` it promotes
@@ -99,7 +99,7 @@
 //
 // `decodeSTypeSemantic` maps each S-type `funct3` directly to a store-width opcode
 // (`STYPE_STORE8`, `STYPE_STORE16`, `STYPE_STORE32`, `STYPE_STORE64`). The store
-// offset is sign-extended into `imm` at ELF time. At runtime, the interpreter's
+// offset is sign-extended into `imm` at predecoding time. At runtime, the interpreter's
 // flat `switch compute_op` performs the RAM write. Invalid opcodes (including
 // `STYPE_INVALID`) are handled by the `default` arm.
 //
@@ -107,7 +107,7 @@
 //
 // `decodeBTypeSemantic` validates the branch `funct3` and stores it directly as
 // the record's `compute_op` (`BRANCH_BEQ`, `BRANCH_BNE`, …). The 13-bit branch
-// offset is reassembled and sign-extended into `imm` at ELF time. At runtime, the
+// offset is reassembled and sign-extended into `imm` at predecoding time. At runtime, the
 // interpreter's flat `switch compute_op` handles the branch. Invalid opcodes
 // (including `BTYPE_INVALID`) are handled by the `default` arm.
 //
@@ -115,7 +115,7 @@
 //
 // `decodeJTypeSemantic` maps JAL to base `JTYPE_JAL`; `checkNoOp` selects
 // `JTYPE_JAL_WB` when `rd != x0`. The 21-bit jump offset is reassembled and
-// sign-extended into `imm` at ELF time. At runtime, the interpreter's flat
+// sign-extended into `imm` at predecoding time. At runtime, the interpreter's flat
 // `switch compute_op` has separate `JTYPE_JAL` and `JTYPE_JAL_WB` cases; the `_WB`
 // case additionally writes the link address to `registers[rd]`. Invalid opcodes
 // (including `JTYPE_INVALID`) are handled by the `default` arm.
@@ -124,7 +124,7 @@
 //
 // `decodeUTypeSemantic` maps LUI/AUIPC directly to their `UTYPE_*_WB` compute
 // ops; `checkNoOp` collapses them to `NO_OP` when `rd == x0`.
-// The upper immediate is sign-extended into `imm` at ELF time. At runtime, the
+// The upper immediate is sign-extended into `imm` at predecoding time. At runtime, the
 // interpreter's flat `switch compute_op` handles `UTYPE_*_WB` cases. Invalid
 // opcodes (including `UTYPE_INVALID`) are handled by the `default` arm.
 //
