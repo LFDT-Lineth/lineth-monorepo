@@ -19,10 +19,11 @@
 // verify proofs of several systems of the same shape, itself included. The
 // key is only the Merkle root of the precomputed batch: the machine's
 // programs share the chips' constraints and differ in their setup columns and
-// heights, so a size-oblivious verifier, which takes the heights of the
-// child's modules as data (pcs.WithSizeOblivious), verifies every program
-// with the same chips and columns under its key: that is the plan, with the
-// verifier shard proofs need anyway. A static verifier, of one shape (module
+// heights, so a size-oblivious verifier (pcs.WithSizeOblivious), which takes
+// the heights of the child's modules as data, in cells that go with the
+// commitment's ([Key]), verifies every program with the same chips and
+// columns under its key: that is the plan, with the verifier shard proofs
+// need anyway. A static verifier, of one shape (module
 // heights, rounds, PCS geometry), would be cheaper, as a later optimisation:
 // a program verifying proofs of itself must then be padded to the shape its
 // verifier was built for, which is only known after compiling, so the
@@ -44,6 +45,7 @@ package verifier
 
 import (
 	"errors"
+	"math/bits"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursion"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
@@ -68,8 +70,8 @@ func New(_ *wiop.System) (Verifier, error) {
 // Key is what a proof is verified under, as cells of the program: Root, the
 // digest cell of the child system's setup commitment, and Heights, the scalar
 // cells of the log sizes of the child system's sized modules, in module
-// order. With nil Heights, the sizes are those of the system the verifier was
-// built for.
+// order ([LogHeights]). With nil Heights, the sizes are those of the system
+// the verifier was built for.
 //
 // The heights go with the root because the root, the Merkle root of the setup
 // columns, does not hold them as values: a program that takes the root from
@@ -80,6 +82,16 @@ type Key struct {
 	Heights []int
 }
 
+// LogHeights returns the log sizes of the modules of sys, in module order:
+// the values of [Key.Heights] for a proof of sys.
+func LogHeights(sys *wiop.System) []int {
+	res := make([]int, len(sys.Modules))
+	for k, mod := range sys.Modules {
+		res[k] = bits.TrailingZeros(uint(mod.Size()))
+	}
+	return res
+}
+
 // ProofCells are the addresses of the input cells that hold one child proof,
 // in the order the verifier allocates them.
 type ProofCells []int
@@ -88,9 +100,7 @@ type ProofCells []int
 // shape.
 type Verifier interface {
 	// Allocate allocates on m the input cells of one whole child proof: its
-	// public inputs, round commitments, opened values and Merkle paths. A
-	// verifier may leave some or all of them to Define: the cells of a proof
-	// are the inputs both allocate.
+	// public inputs, round commitments, opened values and Merkle paths.
 	Allocate(m *recursion.Machine) ProofCells
 
 	// Define adds to m the child's wiop verifier, in machine instructions,
@@ -102,9 +112,8 @@ type Verifier interface {
 	Define(m *recursion.Machine, key Key, proof ProofCells) ([]int, error)
 
 	// Assign, for the host, turns a proof of sys and its public inputs into
-	// the values of the cells of Allocate and Define. It only lays the proof
-	// out; the proof is verified by Define, inside the program, under sys's
-	// key.
+	// the values of the cells of Allocate. It only lays the proof out; the
+	// proof is verified by Define, inside the program, under sys's key.
 	Assign(sys *wiop.System, proof wiop.Proof, pub wiop.PublicInput) ([]recursion.Cell, error)
 }
 

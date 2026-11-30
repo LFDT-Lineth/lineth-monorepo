@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"math/bits"
 	"slices"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/poseidon2"
@@ -151,8 +150,8 @@ func (v *Mock) Assign(sys *wiop.System, proof wiop.Proof, pub wiop.PublicInput) 
 	cells := make([]recursion.Cell, 0, len(pub)+v.shape.commitments+1)
 	elements := append([]field.Element(nil), sys.PrecomputedCommitment[:]...)
 	if v.heights {
-		for _, mod := range sys.Modules {
-			elements = append(elements, field.NewElement(uint64(bits.TrailingZeros(uint(mod.Size())))))
+		for _, lg := range verifier.LogHeights(sys) {
+			elements = append(elements, field.NewElement(uint64(lg)))
 		}
 	}
 	for pos, kind := range v.shape.pubs {

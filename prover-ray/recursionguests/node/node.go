@@ -77,7 +77,6 @@ package node
 import (
 	"errors"
 	"fmt"
-	"math/bits"
 	"slices"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/poseidon2"
@@ -259,19 +258,8 @@ type Child struct {
 
 // Key returns the program key, the verification key of the program: the
 // setup commitment a proof of it is verified under, with the heights of its
-// chips ([LogHeights]).
+// chips (verifier.LogHeights).
 func (p *Program) Key() field.Octuplet { return p.Sys.PrecomputedCommitment }
-
-// LogHeights returns the log sizes of the modules (the chips) of a compiled
-// program's system, in module order: with its key, what a proof of the
-// program is verified under.
-func LogHeights(sys *wiop.System) []int {
-	res := make([]int, len(sys.Modules))
-	for k, mod := range sys.Modules {
-		res[k] = bits.TrailingZeros(uint(mod.Size()))
-	}
-	return res
-}
 
 // KeyBox returns the key box a node of the program publishes when its node
 // children are verified under the internal program's key and heights: empty
@@ -284,7 +272,7 @@ func (p *Program) KeyBox() field.Octuplet {
 	}
 	h := poseidon2.NewMDHasher()
 	h.WriteElements(p.nodeSys.PrecomputedCommitment[:]...)
-	for _, lg := range LogHeights(p.nodeSys) {
+	for _, lg := range verifier.LogHeights(p.nodeSys) {
 		h.WriteElements(field.NewElement(uint64(lg)))
 	}
 	return h.SumDigest()
@@ -410,12 +398,7 @@ func build(
 	box, vk := zero, zero
 	var leafH, nodeH []int
 	if kind != Leaf {
-		for _, mod := range childSys.Modules {
-			if mod.IsDynamic() {
-				return nil, fmt.Errorf("node: chip %s of the leaf program is dynamic", mod.Context.Path())
-			}
-		}
-		for _, lg := range LogHeights(childSys) {
+		for _, lg := range verifier.LogHeights(childSys) {
 			leafH = append(leafH, m.Const(recursion.ScalarCell(field.NewElement(uint64(lg)))))
 		}
 		vk = m.InputDigest()
@@ -431,7 +414,7 @@ func build(
 		box = m.MDHash(m.Pack(items, kinds))
 	case Root:
 		verifier.AssertEqDigest(m, vk, m.Const(recursion.Cell(internal.Key())))
-		for _, lg := range LogHeights(internal.Sys) {
+		for _, lg := range verifier.LogHeights(internal.Sys) {
 			nodeH = append(nodeH, m.Const(recursion.ScalarCell(field.NewElement(uint64(lg)))))
 		}
 		box = m.Const(recursion.Cell(internal.KeyBox()))
@@ -457,8 +440,12 @@ func build(
 		if kind != Leaf {
 			leaf[c] = m.InputScalar()
 		}
-		before := m.NumInputs()
 		proof := v.Allocate(m)
+		if c == 0 {
+			numProofCells = len(proof)
+		} else if len(proof) != numProofCells {
+			return nil, fmt.Errorf("node: the verifier allocates %d cells for a child, then %d", numProofCells, len(proof))
+		}
 		key := verifier.Key{Root: constKey}
 		if kind != Leaf {
 			key.Root = m.Select(leaf[c], constKey, vk)
@@ -469,11 +456,6 @@ func build(
 		}
 		if values[c], err = v.Define(m, key, proof); err != nil {
 			return nil, fmt.Errorf("node: %w", err)
-		}
-		if n := m.NumInputs() - before; c == 0 {
-			numProofCells = n
-		} else if n != numProofCells {
-			return nil, fmt.Errorf("node: the verifier allocates %d cells for a child, then %d", numProofCells, n)
 		}
 		if len(values[c]) != len(child) {
 			return nil, fmt.Errorf("node: the verifier yields %d public inputs, want %d", len(values[c]), len(child))
@@ -578,14 +560,19 @@ func (p *Program) checkLayout() error {
 }
 
 // Inputs lays key and 1 to [Arity] children out as the program's input
-// cells: key, the key the node verifies its node children under, the internal
-// program's (internal and root programs; a leaf program ignores it), the
-// heights it verifies them under with key, its own (internal program), then,
-// for each of the [Arity] slots, an active flag (0 or 1), a leaf flag
-// (internal and root programs) and the cells of the child's proof as the
-// verifier assigns them; the given children fill the first slots, the other
-// slots are inactive copies of the first child. It fails on a child whose
-// proof the verifier does not accept.
+// cells:
+//
+//   - key, the internal program's key, which node children are verified
+//     under (internal and root programs; a leaf program ignores it);
+//   - the log heights of the program's own chips, which node children are
+//     verified under with key (internal program);
+//   - for each of the [Arity] slots, an active flag (0 or 1), a leaf flag
+//     (internal and root programs) and the cells of the child's proof as the
+//     verifier assigns them.
+//
+// The given children fill the first slots, the other slots are inactive
+// copies of the first child. It fails on a child whose proof the verifier
+// does not accept.
 func (p *Program) Inputs(key field.Octuplet, children ...Child) ([]recursion.Cell, error) {
 	if len(children) < 1 || len(children) > Arity {
 		return nil, fmt.Errorf("node: %d children, want 1 to %d", len(children), Arity)
@@ -620,7 +607,7 @@ func (p *Program) Inputs(key field.Octuplet, children ...Child) ([]recursion.Cel
 		cells = append(cells, recursion.Cell(key))
 	}
 	if p.Kind == Internal {
-		for _, lg := range LogHeights(p.Sys) {
+		for _, lg := range verifier.LogHeights(p.Sys) {
 			cells = append(cells, recursion.ScalarCell(field.NewElement(uint64(lg))))
 		}
 	}
