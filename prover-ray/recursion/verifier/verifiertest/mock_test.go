@@ -5,6 +5,7 @@ import (
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursion"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursion/verifier"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursion/verifier/verifiertest"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/wioptest"
@@ -42,8 +43,8 @@ func TestMock(t *testing.T) {
 	// The program: a proof, verified under the key as a constant; the public
 	// inputs are published.
 	m := &recursion.Machine{}
-	proof := v.Allocate(m)
-	pubs := v.Define(m, m.Const(recursion.Cell(key)), proof)
+	pubs, err := v.Define(m, verifier.Key{Root: m.Const(recursion.Cell(key))})
+	require.NoError(t, err)
 	require.Len(t, pubs, 3)
 	for pos, kind := range kinds {
 		m.Public(pubs[pos], kind, "Out", pos)
@@ -58,7 +59,7 @@ func TestMock(t *testing.T) {
 	wp := wiop.Proof{Commitments: map[int]field.Octuplet{0: {field.NewElement(11)}, 1: {field.NewElement(13)}}}
 	cells, err := v.Assign(sys, wp, pub)
 	require.NoError(t, err)
-	require.Len(t, cells, len(proof))
+	require.Len(t, cells, m.NumInputs())
 
 	prove := func(cells []recursion.Cell) error {
 		run, err := p.Execute(cells)
