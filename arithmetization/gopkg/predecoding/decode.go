@@ -174,45 +174,45 @@ const (
 // R-type semantic compute_op values. These are the unified ComputeOp codes and
 // MUST match constants.zkc.
 const (
-	rtypeOpAddWB     = 25
-	rtypeOpSubWB     = 26
-	rtypeOpSllWB     = 27
-	rtypeOpSltWB     = 28
-	rtypeOpSltuWB    = 29
-	rtypeOpXorWB     = 30
-	rtypeOpSrlWB     = 31
-	rtypeOpSraWB     = 32
-	rtypeOpOrWB      = 33
-	rtypeOpAndWB     = 34
-	rtypeOpMulWB     = 35
-	rtypeOpMulhWB    = 36
-	rtypeOpMulhsuWB  = 37
-	rtypeOpMulhuWB   = 38
-	rtypeOpDivWB     = 39
-	rtypeOpDivuWB    = 40
-	rtypeOpRemWB     = 41
-	rtypeOpRemuWB    = 42
-	rtypeOpAddwWB    = 43
-	rtypeOpSubwWB    = 44
-	rtypeOpSllwWB    = 45
-	rtypeOpSrlwWB    = 46
-	rtypeOpSrawWB    = 47
-	rtypeOpMulwWB    = 48
-	rtypeOpDivwWB    = 49
-	rtypeOpDivuwWB   = 50
-	rtypeOpRemwWB    = 51
-	rtypeOpRemuwWB   = 52
-	rtypeOpKeccak    = 53
-	rtypeOpPoseidon2 = 54
+	rtypeOpAddWB     = 25 // ADD
+	rtypeOpSubWB     = 26 // SUB
+	rtypeOpSllWB     = 27 // SLL
+	rtypeOpSltWB     = 28 // SLT
+	rtypeOpSltuWB    = 29 // SLTU
+	rtypeOpXorWB     = 30 // XOR
+	rtypeOpSrlWB     = 31 // SRL
+	rtypeOpSraWB     = 32 // SRA
+	rtypeOpOrWB      = 33 // OR
+	rtypeOpAndWB     = 34 // AND
+	rtypeOpMulWB     = 35 // MUL
+	rtypeOpMulhWB    = 36 // MULH
+	rtypeOpMulhsuWB  = 37 // MULHSU
+	rtypeOpMulhuWB   = 38 // MULHU
+	rtypeOpDivWB     = 39 // DIV
+	rtypeOpDivuWB    = 40 // DIVU
+	rtypeOpRemWB     = 41 // REM
+	rtypeOpRemuWB    = 42 // REMU
+	rtypeOpAddwWB    = 43 // ADDW
+	rtypeOpSubwWB    = 44 // SUBW
+	rtypeOpSllwWB    = 45 // SLLW
+	rtypeOpSrlwWB    = 46 // SRLW
+	rtypeOpSrawWB    = 47 // SRAW
+	rtypeOpMulwWB    = 48 // MULW
+	rtypeOpDivwWB    = 49 // DIVW
+	rtypeOpDivuwWB   = 50 // DIVUW
+	rtypeOpRemwWB    = 51 // REMW
+	rtypeOpRemuwWB   = 52 // REMUW
+	rtypeOpKeccak    = 53 // KECCAK
+	rtypeOpPoseidon2 = 54 // POSEIDON2
 )
 
 // S-type semantic compute_op values. These are the unified ComputeOp codes and
 // MUST match constants.zkc.
 const (
-	stypeStore8  = 56
-	stypeStore16 = 57
-	stypeStore32 = 58
-	stypeStore64 = 59
+	stypeStore8  = 56 // SB
+	stypeStore16 = 57 // SH
+	stypeStore32 = 58 // SW
+	stypeStore64 = 59 // SD
 )
 
 // B-type semantic compute_op values. These are the unified ComputeOp codes and
@@ -230,15 +230,15 @@ const (
 // J-type semantic compute_op values. These are the unified ComputeOp codes and
 // MUST match constants.zkc.
 const (
-	jtypeJal   = 66
-	jtypeJalWB = 67
+	jtypeJal   = 66 // JAL
+	jtypeJalWB = 67 // JAL_WB
 )
 
 // U-type semantic compute_op values. These are the unified ComputeOp codes and
 // MUST match constants.zkc.
 const (
-	utypeLuiWB   = 68
-	utypeAuipcWB = 69
+	utypeLuiWB   = 68 // LUI
+	utypeAuipcWB = 69 // AUIPC
 )
 
 const (
@@ -282,47 +282,47 @@ func decodeITypeSemantic(opcode, funct3, imm12 uint32) (computeOp, normalizedImm
 	case opcodeLOAD:
 		switch funct3 {
 		case 0b000:
-			return itypeRead8SgnWB, imm12
+			return itypeRead8SgnWB, imm12 // LB, read signed 8 bits, sign extend to 64 bits
 		case 0b001:
-			return itypeRead16SgnWB, imm12
+			return itypeRead16SgnWB, imm12 // LH, read signed 16 bits, sign extend to 64 bits
 		case 0b010:
-			return itypeRead32SgnWB, imm12
+			return itypeRead32SgnWB, imm12 // LW, read signed 32 bits, sign extend to 64 bits
 		case 0b011:
-			return itypeRead64WB, imm12
+			return itypeRead64WB, imm12 // LD, read 64 bits
 		case 0b100:
-			return itypeRead8ZextWB, imm12
+			return itypeRead8ZextWB, imm12 // LBU, read unsigned 8 bits, zero extend to 64 bits
 		case 0b101:
-			return itypeRead16ZextWB, imm12
+			return itypeRead16ZextWB, imm12 // LHU, read unsigned 16 bits, zero extend to 64 bits
 		case 0b110:
-			return itypeRead32ZextWB, imm12
+			return itypeRead32ZextWB, imm12 // LWU, read unsigned 32 bits, zero extend to 64 bits
 		default:
 			return computeInvalid, imm12
 		}
 	case opcodeOPIMM:
 		switch funct3 {
 		case 0b000:
-			return itypeOpAddiWB, imm12
+			return itypeOpAddiWB, imm12 // ADDI, rd = rs1 + imm
 		case 0b010:
-			return itypeOpSltiWB, imm12
+			return itypeOpSltiWB, imm12 // SLTI, rd = 1 if rs1 < imm (signed), else 0
 		case 0b011:
-			return itypeOpSltiuWB, imm12
+			return itypeOpSltiuWB, imm12 // SLTIU, rd = 1 if rs1 < imm (unsigned), else 0
 		case 0b100:
-			return itypeOpXoriWB, imm12
+			return itypeOpXoriWB, imm12 // XORI, rd = rs1 ^ imm
 		case 0b110:
-			return itypeOpOriWB, imm12
+			return itypeOpOriWB, imm12 // ORI, rd = rs1 | imm
 		case 0b111:
-			return itypeOpAndiWB, imm12
+			return itypeOpAndiWB, imm12 // ANDI, rd = rs1 & imm
 		case 0b001:
 			if funct6 != 0b000000 {
 				return computeInvalid, imm12
 			}
-			return itypeOpSlliWB, uimm6
+			return itypeOpSlliWB, uimm6 // SLLI, rd = rs1 << shamt, 6-bit shamt
 		case 0b101:
 			switch funct6 {
 			case 0b000000:
-				return itypeOpSrliWB, uimm6
+				return itypeOpSrliWB, uimm6 // SRLI, rd = rs1 >> shamt (logical), 6-bit shamt
 			case 0b010000:
-				return itypeOpSraiWB, uimm6
+				return itypeOpSraiWB, uimm6 // SRAI, rd = rs1 >> shamt (arithmetic), 6-bit shamt
 			default:
 				return computeInvalid, imm12
 			}
@@ -332,18 +332,18 @@ func decodeITypeSemantic(opcode, funct3, imm12 uint32) (computeOp, normalizedImm
 	case opcodeOPIMM32:
 		switch funct3 {
 		case 0b000:
-			return itypeOpAddiwWB, imm12
+			return itypeOpAddiwWB, imm12 // ADDIW, 32-bit rs1 + imm, sign extend to 64 bits
 		case 0b001:
 			if funct7FromImm != 0b0000000 {
 				return computeInvalid, imm12
 			}
-			return itypeOpSlliwWB, uimm5
+			return itypeOpSlliwWB, uimm5 // SLLIW, 32-bit rs1 << shamt, 5-bit shamt, sign extend to 64 bits
 		case 0b101:
 			switch funct7FromImm {
 			case 0b0000000:
-				return itypeOpSrliwWB, uimm5
+				return itypeOpSrliwWB, uimm5 // SRLIW, 32-bit rs1 >> shamt (logical), sign extend to 64 bits
 			case 0b0100000:
-				return itypeOpSraiwWB, uimm5
+				return itypeOpSraiwWB, uimm5 // SRAIW, 32-bit rs1 >> shamt (arithmetic), sign extend to 64 bits
 			default:
 				return computeInvalid, imm12
 			}
@@ -354,15 +354,15 @@ func decodeITypeSemantic(opcode, funct3, imm12 uint32) (computeOp, normalizedImm
 		if funct3 != 0b000 {
 			return computeInvalid, imm12
 		}
-		return itypeJalr, imm12
+		return itypeJalr, imm12 // JALR, jump to rs1 + imm; checkNoOp adds the link to rd
 	case opcodeSYSTEM:
 		switch funct3 {
 		case 0b000:
 			switch imm12 {
 			case funct12Ecall:
-				return itypeEcall, imm12
+				return itypeEcall, imm12 // ECALL, system call
 			case funct12Ebreak:
-				return itypeEbreak, imm12
+				return itypeEbreak, imm12 // EBREAK, breakpoint
 			default:
 				return computeInvalid, imm12
 			}
@@ -382,47 +382,47 @@ func decodeRTypeSemantic(opcode, funct3, funct7 uint32) (computeOp uint32) {
 		case 0b0000001:
 			switch funct3 {
 			case 0b000:
-				return rtypeOpMulWB
+				return rtypeOpMulWB // MUL, rd = low 64 bits of rs1 * rs2
 			case 0b001:
-				return rtypeOpMulhWB
+				return rtypeOpMulhWB // MULH, rd = high 64 bits of rs1 * rs2 (signed * signed)
 			case 0b010:
-				return rtypeOpMulhsuWB
+				return rtypeOpMulhsuWB // MULHSU, rd = high 64 bits of rs1 * rs2 (signed * unsigned)
 			case 0b011:
-				return rtypeOpMulhuWB
+				return rtypeOpMulhuWB // MULHU, rd = high 64 bits of rs1 * rs2 (unsigned * unsigned)
 			case 0b100:
-				return rtypeOpDivWB
+				return rtypeOpDivWB // DIV, rd = rs1 / rs2 (signed)
 			case 0b101:
-				return rtypeOpDivuWB
+				return rtypeOpDivuWB // DIVU, rd = rs1 / rs2 (unsigned)
 			case 0b110:
-				return rtypeOpRemWB
+				return rtypeOpRemWB // REM, rd = rs1 % rs2 (signed)
 			case 0b111:
-				return rtypeOpRemuWB
+				return rtypeOpRemuWB // REMU, rd = rs1 % rs2 (unsigned)
 			}
 		case 0b0000000:
 			switch funct3 {
 			case 0b000:
-				return rtypeOpAddWB
+				return rtypeOpAddWB // ADD, rd = rs1 + rs2
 			case 0b001:
-				return rtypeOpSllWB
+				return rtypeOpSllWB // SLL, rd = rs1 << rs2[5:0]
 			case 0b010:
-				return rtypeOpSltWB
+				return rtypeOpSltWB // SLT, rd = 1 if rs1 < rs2 (signed), else 0
 			case 0b011:
-				return rtypeOpSltuWB
+				return rtypeOpSltuWB // SLTU, rd = 1 if rs1 < rs2 (unsigned), else 0
 			case 0b100:
-				return rtypeOpXorWB
+				return rtypeOpXorWB // XOR, rd = rs1 ^ rs2
 			case 0b101:
-				return rtypeOpSrlWB
+				return rtypeOpSrlWB // SRL, rd = rs1 >> rs2[5:0] (logical)
 			case 0b110:
-				return rtypeOpOrWB
+				return rtypeOpOrWB // OR, rd = rs1 | rs2
 			case 0b111:
-				return rtypeOpAndWB
+				return rtypeOpAndWB // AND, rd = rs1 & rs2
 			}
 		case 0b0100000:
 			switch funct3 {
 			case 0b000:
-				return rtypeOpSubWB
+				return rtypeOpSubWB // SUB, rd = rs1 - rs2
 			case 0b101:
-				return rtypeOpSraWB
+				return rtypeOpSraWB // SRA, rd = rs1 >> rs2[5:0] (arithmetic)
 			}
 		}
 		return computeInvalid
@@ -431,31 +431,31 @@ func decodeRTypeSemantic(opcode, funct3, funct7 uint32) (computeOp uint32) {
 		case 0b0000001:
 			switch funct3 {
 			case 0b000:
-				return rtypeOpMulwWB
+				return rtypeOpMulwWB // MULW, 32-bit rs1 * rs2, sign extend to 64 bits
 			case 0b100:
-				return rtypeOpDivwWB
+				return rtypeOpDivwWB // DIVW, 32-bit rs1 / rs2 (signed), sign extend to 64 bits
 			case 0b101:
-				return rtypeOpDivuwWB
+				return rtypeOpDivuwWB // DIVUW, 32-bit rs1 / rs2 (unsigned), sign extend to 64 bits
 			case 0b110:
-				return rtypeOpRemwWB
+				return rtypeOpRemwWB // REMW, 32-bit rs1 % rs2 (signed), sign extend to 64 bits
 			case 0b111:
-				return rtypeOpRemuwWB
+				return rtypeOpRemuwWB // REMUW, 32-bit rs1 % rs2 (unsigned), sign extend to 64 bits
 			}
 		case 0b0000000:
 			switch funct3 {
 			case 0b000:
-				return rtypeOpAddwWB
+				return rtypeOpAddwWB // ADDW, 32-bit rs1 + rs2, sign extend to 64 bits
 			case 0b001:
-				return rtypeOpSllwWB
+				return rtypeOpSllwWB // SLLW, 32-bit rs1 << rs2[4:0], sign extend to 64 bits
 			case 0b101:
-				return rtypeOpSrlwWB
+				return rtypeOpSrlwWB // SRLW, 32-bit rs1 >> rs2[4:0] (logical), sign extend to 64 bits
 			}
 		case 0b0100000:
 			switch funct3 {
 			case 0b000:
-				return rtypeOpSubwWB
+				return rtypeOpSubwWB // SUBW, 32-bit rs1 - rs2, sign extend to 64 bits
 			case 0b101:
-				return rtypeOpSrawWB
+				return rtypeOpSrawWB // SRAW, 32-bit rs1 >> rs2[4:0] (arithmetic), sign extend to 64 bits
 			}
 		}
 		return computeInvalid
@@ -465,9 +465,9 @@ func decodeRTypeSemantic(opcode, funct3, funct7 uint32) (computeOp uint32) {
 		}
 		switch funct3 {
 		case 0b000:
-			return rtypeOpKeccak
+			return rtypeOpKeccak // KECCAK precompile, not a standard RISC-V instruction
 		case 0b001:
-			return rtypeOpPoseidon2
+			return rtypeOpPoseidon2 // POSEIDON2 precompile, not a standard RISC-V instruction
 		default:
 			return computeInvalid
 		}
@@ -480,13 +480,13 @@ func decodeRTypeSemantic(opcode, funct3, funct7 uint32) (computeOp uint32) {
 func decodeSTypeSemantic(funct3 uint32) (computeOp uint32) {
 	switch funct3 {
 	case 0b000:
-		return stypeStore8
+		return stypeStore8 // SB, store the low 8 bits of rs2 at rs1 + imm
 	case 0b001:
-		return stypeStore16
+		return stypeStore16 // SH, store the low 16 bits of rs2 at rs1 + imm
 	case 0b010:
-		return stypeStore32
+		return stypeStore32 // SW, store the low 32 bits of rs2 at rs1 + imm
 	case 0b011:
-		return stypeStore64
+		return stypeStore64 // SD, store the 64 bits of rs2 at rs1 + imm
 	default:
 		return computeInvalid
 	}
@@ -497,17 +497,17 @@ func decodeSTypeSemantic(funct3 uint32) (computeOp uint32) {
 func decodeBTypeSemantic(funct3 uint32) uint32 {
 	switch funct3 {
 	case 0b000:
-		return btypeBeq
+		return btypeBeq // BEQ, branch to pc + imm if rs1 == rs2
 	case 0b001:
-		return btypeBne
+		return btypeBne // BNE, branch to pc + imm if rs1 != rs2
 	case 0b100:
-		return btypeBlt
+		return btypeBlt // BLT, branch to pc + imm if rs1 < rs2 (signed)
 	case 0b101:
-		return btypeBge
+		return btypeBge // BGE, branch to pc + imm if rs1 >= rs2 (signed)
 	case 0b110:
-		return btypeBltu
+		return btypeBltu // BLTU, branch to pc + imm if rs1 < rs2 (unsigned)
 	case 0b111:
-		return btypeBgeu
+		return btypeBgeu // BGEU, branch to pc + imm if rs1 >= rs2 (unsigned)
 	default:
 		return computeInvalid
 	}
@@ -516,7 +516,7 @@ func decodeBTypeSemantic(funct3 uint32) uint32 {
 // decodeJTypeSemantic maps a raw J-type encoding to a semantic base compute op.
 func decodeJTypeSemantic(opcode uint32) (computeOp uint32) {
 	if opcode == opcodeJAL {
-		return jtypeJal
+		return jtypeJal // JAL, jump to pc + imm; checkNoOp adds the link to rd
 	}
 	return computeInvalid
 }
@@ -586,9 +586,9 @@ func assembleITypeImm(normImm12 uint32) uint64 {
 func decodeUTypeSemantic(opcode uint32) (computeOp uint32) {
 	switch opcode {
 	case opcodeLUI:
-		return utypeLuiWB
+		return utypeLuiWB // LUI, rd = imm (upper 20 bits, low 12 bits zero)
 	case opcodeAUIPC:
-		return utypeAuipcWB
+		return utypeAuipcWB // AUIPC, rd = pc + imm (upper 20 bits, low 12 bits zero)
 	default:
 		return computeInvalid
 	}
