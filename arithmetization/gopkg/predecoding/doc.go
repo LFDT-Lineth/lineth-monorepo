@@ -29,13 +29,10 @@
 // EncodeInputs returns raw bytes for these public inputs:
 //
 //   - entry_point_and_blobs_count: a big-endian u32 entry point and u32 blob count;
-//   - blobs_offset_and_size: one big-endian u32 address and u32 size pair per blob;
-//   - blobs_data: all blob bytes concatenated in address order;
-//   - blobs_executable: an optional, MSB-first bit per blob.
-//
-// The combined blobs are stable-sorted without mutating caller-owned slices.
-// Overlapping and overflowing non-empty ranges are rejected. Returned input
-// bytes do not alias Blob data.
+//   - blobs_offset_and_size: one big-endian u32 address and u32 size pair per
+//     blob, in ascending address order;
+//   - blobs_data: all blob bytes concatenated in the same order;
+//   - blobs_executable: an optional, MSB-first bit per blob, in the same order.
 //
 // NewData with WithLengthPrefix implements the length-prefixed ABI used by some
 // Lineth guests: an eight-byte little-endian payload length followed by the
@@ -59,8 +56,8 @@
 //   - KECCAK and POSEIDON2 on the custom-1 opcode (see below). They are
 //     decoded, but the interpreter does not execute them for now.
 //
-// No other extension is supported: a word outside the list above, including 
-// the zero words that fill gaps in the executable span, is decoded as 
+// No other extension is supported: a word outside the list above, including
+// the zero words that fill gaps in the executable span, is decoded as
 // `COMPUTE_INVALID`. Predecode does not return an error for it.
 //
 // # Predecoding semantics

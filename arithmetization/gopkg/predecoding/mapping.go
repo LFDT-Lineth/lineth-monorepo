@@ -151,6 +151,9 @@ func isLoadableSection(section *elf.Section) bool {
 		section.Flags&elf.SHF_ALLOC != 0
 }
 
+// extractBlobs returns one blob per loadable section of each PT_LOAD segment,
+// in program-header order and, within a segment, in section-header order.
+// An ELF without any loadable section is an error.
 func extractBlobs(elfFile *elf.File) ([]Blob, error) {
 	var blobs []Blob
 	for _, programHeader := range loadableSegments(elfFile) {
@@ -159,7 +162,6 @@ func extractBlobs(elfFile *elf.File) ([]Blob, error) {
 			return nil, err
 		}
 
-		var programBlobs []Blob
 		for _, section := range elfFile.Sections {
 			if !isLoadableSection(section) {
 				continue
@@ -176,23 +178,13 @@ func extractBlobs(elfFile *elf.File) ([]Blob, error) {
 			if err != nil {
 				return nil, err
 			}
-			programBlobs = append(programBlobs, buildBlob(section, data))
+			blobs = append(blobs, buildBlob(section, data))
 		}
-
-		sortBlobsByAddress(programBlobs)
-		blobs = append(blobs, programBlobs...)
 	}
 	if len(blobs) == 0 {
 		return nil, fmt.Errorf("guest ELF has no loadable sections")
 	}
 	return blobs, nil
-}
-
-// sortBlobsByAddress orders blobs by ascending address, in place.
-func sortBlobsByAddress(blobs []Blob) {
-	sort.Slice(blobs, func(i, j int) bool {
-		return blobs[i].Address < blobs[j].Address
-	})
 }
 
 // readSection copies the bytes of a section out of the ELF. It fails when the
@@ -318,8 +310,12 @@ func suffixedName(name, suffix string) string {
 }
 
 // EncodeInputs encodes a program and additional memory blobs into raw R5
-// public-input bytes. It does not mutate either input and returned byte slices
-// do not alias blob data. The options are the mapping options which are
+// public-input bytes. The program blobs and the additional blobs are merged
+// and stable-sorted by ascending address, and every per-blob input follows
+// that order. Non-empty blobs that overlap, and blobs outside the 32-bit
+// address space, are errors, so non-empty blobs have strictly increasing
+// addresses. It does not mutate either input and returned byte slices do not
+// alias blob data. The options are the mapping options which are
 // [WithIncludeExecutable] and [WithSectionsWriter].
 func EncodeInputs(
 	program Program,
@@ -522,6 +518,10 @@ func encodeExecutableBits(blobs []Blob) []byte {
 	return bits
 }
 
+// validateBlobsRanges checks blobs that are sorted by ascending address. It
+// rejects a non-empty blob whose end overflows the address space, or that
+// starts before the end of the previous non-empty blob. Empty blobs are
+// ignored.
 func validateBlobsRanges(blobs []Blob) error {
 	var previousAddress, previousEnd uint64
 	hasPrevious := false

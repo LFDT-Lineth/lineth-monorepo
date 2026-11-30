@@ -291,39 +291,11 @@ func TestBuildBlob(t *testing.T) {
 	}
 }
 
-// TestSortBlobsByAddress checks that blobs are ordered by ascending address, in
-// place. Blobs are identified by name so that each one moves with its address.
-func TestSortBlobsByAddress(t *testing.T) {
-	a := Blob{Address: 0x1000, Name: "a"}
-	b := Blob{Address: 0x2000, Name: "b"}
-	c := Blob{Address: 0x3000, Name: "c"}
-	tests := []struct {
-		name  string
-		blobs []Blob
-		want  []string
-	}{
-		{name: "empty"},
-		{name: "single", blobs: []Blob{a}, want: []string{"a"}},
-		{name: "sorted", blobs: []Blob{a, b, c}, want: []string{"a", "b", "c"}},
-		{name: "reversed", blobs: []Blob{c, b, a}, want: []string{"a", "b", "c"}},
-		{name: "unsorted", blobs: []Blob{b, c, a}, want: []string{"a", "b", "c"}},
-	}
-	for _, tt := range tests {
-		sortBlobsByAddress(tt.blobs)
-		var got []string
-		for _, blob := range tt.blobs {
-			got = append(got, blob.Name)
-		}
-		if !slices.Equal(got, tt.want) {
-			t.Fatalf("%s: order = %v, want %v", tt.name, got, tt.want)
-		}
-	}
-}
-
 // TestExtractBlobs checks the paths and errors of extractBlobs.
 // The ELF is the makeELF fixture (one PT_LOAD at 0x800000 holding one
 // 4-byte .text section), with its parsed headers changed per case. Blobs are
-// identified by name.
+// identified by name. Blobs come out in header order, not sorted by address:
+// the sort is done by the functions that consume them.
 func TestExtractBlobs(t *testing.T) {
 	// addSection adds a copy of .text, with another name and address.
 	addSection := func(f *elf.File, name string, addr uint64) *elf.Section {
@@ -351,10 +323,10 @@ func TestExtractBlobs(t *testing.T) {
 			addSegment(f, 0x900000, 4)
 			f.Progs[0], f.Progs[1] = f.Progs[1], f.Progs[0]
 		}, want: []string{".text2", ".text"}},
-		{name: "sections sorted in a segment", mutate: func(f *elf.File) {
+		{name: "sections keep header order in a segment", mutate: func(f *elf.File) {
 			f.Progs[0].Vaddr, f.Progs[0].Filesz, f.Progs[0].Memsz = 0x7ffffc, 8, 8
 			addSection(f, ".low", 0x7ffffc)
-		}, want: []string{".low", ".text"}},
+		}, want: []string{".text", ".low"}},
 		{name: "section not loadable is skipped", mutate: func(f *elf.File) {
 			f.Progs[0].Filesz, f.Progs[0].Memsz = 8, 8
 			addSection(f, ".bss", 0x800004).Type = elf.SHT_NOBITS
