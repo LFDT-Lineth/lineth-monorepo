@@ -50,7 +50,7 @@ export type FinalizationData = {
   endDataRollingHash: string;
   parentDataTailTakeBytes: bigint;
   finalDataTailDiscardBytes: bigint;
-  verifierKeys: string[];
+  programKeys: string[];
 };
 
 export type ShnarfDataGenerator = (
@@ -113,7 +113,7 @@ export type LinethRollupInitializationData = {
   roleAddresses: RoleAddress[];
   pauseTypeRoles: PauseTypeRole[];
   unpauseTypeRoles: PauseTypeRole[];
-  verifierKeys: string[];
+  programKeys: string[];
   defaultAdmin: string;
   dataRollingHashProvider: string;
   addressFilter: string;

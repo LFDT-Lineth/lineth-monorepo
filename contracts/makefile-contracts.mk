@@ -84,7 +84,7 @@ deploy-lineth-rollup-v9-stub:
 		# Recompute if the max input length changes. See docs/deployment/l1/forced-transaction-gateway.md.
 		# Deploys LinethRollupV9Stub, a temporary placeholder rollup implementation whose
 		# submitBlobs/finalizeBlocks are no-ops. No PlonkVerifier is deployed and guest-program
-		# verifier keys are randomly generated, since neither is exercised by this stub.
+		# program keys are randomly generated, since neither is exercised by this stub.
 		export FORK_TIMESTAMP=$$(cat docker/config/l2-genesis-initialization/fork-timestamp.txt 2>/dev/null || true) && \
 		cd $(contracts_package_dir); \
 		DEPLOYER_PRIVATE_KEY=$${DEPLOYMENT_PRIVATE_KEY:-0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80} \
@@ -135,7 +135,7 @@ deploy-validium-v3-stub:
 		# (worst-case intrinsic gas for 1000 input bytes, rounded up).
 		# Deploys ValidiumV3Stub, a temporary placeholder Validium implementation whose
 		# acceptDataRollingHash/finalizeBlocks are no-ops. No PlonkVerifier is deployed and guest-program
-		# verifier keys are randomly generated, since neither is exercised by this stub.
+		# program keys are randomly generated, since neither is exercised by this stub.
 		export FORK_TIMESTAMP=$$(cat docker/config/l2-genesis-initialization/fork-timestamp.txt 2>/dev/null || true) && \
 		cd $(contracts_package_dir); \
 		DEPLOYER_PRIVATE_KEY=$${DEPLOYMENT_PRIVATE_KEY:-0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80} \

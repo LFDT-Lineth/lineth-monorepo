@@ -41,7 +41,7 @@ const emptyFinalizationData = () => ({
   finalDataTailDiscardBytes: 0n,
   l2MerkleRoots: [],
   filteredAddresses: [],
-  verifierKeys: [],
+  programKeys: [],
   l2MessagingBlocksOffsets: "0x",
 });
 

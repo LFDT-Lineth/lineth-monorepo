@@ -27,8 +27,8 @@ import {
   OPERATOR_ROLE,
   VERIFIER_SETTER_ROLE,
   VERIFIER_UNSETTER_ROLE,
-  SET_VERIFIER_KEY_ROLE,
-  UNSET_VERIFIER_KEY_ROLE,
+  SET_PROGRAM_KEY_ROLE,
+  UNSET_PROGRAM_KEY_ROLE,
   GENESIS_L2_TIMESTAMP,
   EMPTY_CALLDATA,
   DEFAULT_ADMIN_ROLE,
@@ -112,7 +112,7 @@ describe("Lineth Rollup contract", () => {
       roleAddresses: [...roleAddresses.slice(1)],
       pauseTypeRoles: LINETH_ROLLUP_V8_PAUSE_TYPES_ROLES,
       unpauseTypeRoles: LINETH_ROLLUP_V8_UNPAUSE_TYPES_ROLES,
-      verifierKeys: [] as string[],
+      programKeys: [] as string[],
       defaultAdmin: securityCouncil.address,
       dataRollingHashProvider: ADDRESS_ZERO,
       addressFilter: addressFilterAddress,
@@ -192,10 +192,10 @@ describe("Lineth Rollup contract", () => {
       expect(await linethRollup.hasRole(VERIFIER_UNSETTER_ROLE, securityCouncil.address)).to.be.true;
     });
 
-    it("Should assign SET_VERIFIER_KEY_ROLE and UNSET_VERIFIER_KEY_ROLE to securityCouncil", async () => {
+    it("Should assign SET_PROGRAM_KEY_ROLE and UNSET_PROGRAM_KEY_ROLE to securityCouncil", async () => {
       ({ verifier, linethRollup } = await loadFixture(deployLinethRollupFixture));
-      expect(await linethRollup.hasRole(SET_VERIFIER_KEY_ROLE, securityCouncil.address)).to.be.true;
-      expect(await linethRollup.hasRole(UNSET_VERIFIER_KEY_ROLE, securityCouncil.address)).to.be.true;
+      expect(await linethRollup.hasRole(SET_PROGRAM_KEY_ROLE, securityCouncil.address)).to.be.true;
+      expect(await linethRollup.hasRole(UNSET_PROGRAM_KEY_ROLE, securityCouncil.address)).to.be.true;
     });
 
     it("Should store the starting block hash in storage for the first block number", async () => {
@@ -210,7 +210,7 @@ describe("Lineth Rollup contract", () => {
         roleAddresses,
         pauseTypeRoles: LINETH_ROLLUP_V8_PAUSE_TYPES_ROLES as unknown as PauseTypeRole[],
         unpauseTypeRoles: LINETH_ROLLUP_V8_UNPAUSE_TYPES_ROLES as unknown as PauseTypeRole[],
-        verifierKeys: [],
+        programKeys: [],
         defaultAdmin: securityCouncil.address,
         dataRollingHashProvider: ADDRESS_ZERO,
         addressFilter: addressFilterAddress,
@@ -226,7 +226,7 @@ describe("Lineth Rollup contract", () => {
         initializationData.roleAddresses.map((r) => [r.addressWithRole, r.role]),
         initializationData.pauseTypeRoles.map((p) => [BigInt(p.pauseType), p.role]),
         initializationData.unpauseTypeRoles.map((p) => [BigInt(p.pauseType), p.role]),
-        initializationData.verifierKeys,
+        initializationData.programKeys,
         initializationData.defaultAdmin,
         initializationData.dataRollingHashProvider,
         initializationData.addressFilter,
@@ -401,41 +401,41 @@ describe("Lineth Rollup contract", () => {
     });
   });
 
-  describe("Verifier keys admin", () => {
-    const verifierKey = generateRandomBytes(32);
+  describe("Program keys admin", () => {
+    const programKey = generateRandomBytes(32);
 
-    it("Should revert setVerifierKeys without SET_VERIFIER_KEY_ROLE", async () => {
+    it("Should revert setProgramKeys without SET_PROGRAM_KEY_ROLE", async () => {
       await expectRevertWithReason(
-        linethRollup.connect(nonAuthorizedAccount).setVerifierKeys([verifierKey]),
-        buildAccessErrorMessage(nonAuthorizedAccount, SET_VERIFIER_KEY_ROLE),
+        linethRollup.connect(nonAuthorizedAccount).setProgramKeys([programKey]),
+        buildAccessErrorMessage(nonAuthorizedAccount, SET_PROGRAM_KEY_ROLE),
       );
     });
 
-    it("Should set and unset verifier keys", async () => {
+    it("Should set and unset program keys", async () => {
       await expectEvent(
         linethRollup,
-        linethRollup.connect(securityCouncil).setVerifierKeys([verifierKey]),
-        "VerifierKeysSet",
-        [[verifierKey]],
+        linethRollup.connect(securityCouncil).setProgramKeys([programKey]),
+        "ProgramKeysSet",
+        [[programKey]],
       );
-      expect(await linethRollup.verifierKeys(verifierKey)).to.equal(true);
+      expect(await linethRollup.programKeys(programKey)).to.equal(true);
 
       await expectEvent(
         linethRollup,
-        linethRollup.connect(securityCouncil).unsetVerifierKeys([verifierKey]),
-        "VerifierKeysUnset",
-        [[verifierKey]],
+        linethRollup.connect(securityCouncil).unsetProgramKeys([programKey]),
+        "ProgramKeysUnset",
+        [[programKey]],
       );
-      expect(await linethRollup.verifierKeys(verifierKey)).to.equal(false);
+      expect(await linethRollup.programKeys(programKey)).to.equal(false);
     });
 
-    it("Should revert when setting an already-set verifier key", async () => {
-      await linethRollup.connect(securityCouncil).setVerifierKeys([verifierKey]);
+    it("Should revert when setting an already-set program key", async () => {
+      await linethRollup.connect(securityCouncil).setProgramKeys([programKey]);
       await expectRevertWithCustomError(
         linethRollup,
-        linethRollup.connect(securityCouncil).setVerifierKeys([verifierKey]),
-        "VerifierKeyAlreadySet",
-        [verifierKey],
+        linethRollup.connect(securityCouncil).setProgramKeys([programKey]),
+        "ProgramKeyAlreadySet",
+        [programKey],
       );
     });
   });

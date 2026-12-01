@@ -44,11 +44,11 @@ abstract contract LinethRollupBase is
   /// @notice The role required to set the forced transaction fee.
   bytes32 public constant FORCED_TRANSACTION_FEE_SETTER_ROLE = keccak256("FORCED_TRANSACTION_FEE_SETTER_ROLE");
 
-  /// @notice The role required to add guest-program verifier keys.
-  bytes32 public constant SET_VERIFIER_KEY_ROLE = keccak256("SET_VERIFIER_KEY_ROLE");
+  /// @notice The role required to add guest-program keys.
+  bytes32 public constant SET_PROGRAM_KEY_ROLE = keccak256("SET_PROGRAM_KEY_ROLE");
 
-  /// @notice The role required to remove guest-program verifier keys.
-  bytes32 public constant UNSET_VERIFIER_KEY_ROLE = keccak256("UNSET_VERIFIER_KEY_ROLE");
+  /// @notice The role required to remove guest-program keys.
+  bytes32 public constant UNSET_PROGRAM_KEY_ROLE = keccak256("UNSET_PROGRAM_KEY_ROLE");
 
   /// @notice The empty hash value.
   bytes32 internal constant EMPTY_HASH = 0x0;
@@ -123,8 +123,8 @@ abstract contract LinethRollupBase is
   /// @notice The address of the address filter.
   IAddressFilter public addressFilter;
 
-  /// @notice Allowed guest-program verifier keys, managed by SET_VERIFIER_KEY_ROLE / UNSET_VERIFIER_KEY_ROLE.
-  mapping(bytes32 verifierKey => bool exists) public verifierKeys;
+  /// @notice Allowed guest-program keys, managed by SET_PROGRAM_KEY_ROLE / UNSET_PROGRAM_KEY_ROLE.
+  mapping(bytes32 programKey => bool exists) public programKeys;
 
   /// @notice The L2 block hash stored per block number. Populated on finalization and at initialization.
   mapping(uint256 blockNumber => bytes32 blockHash) public blockHashes;
@@ -146,7 +146,7 @@ abstract contract LinethRollupBase is
   uint256 public currentDataTailBytes;
 
   /// @dev Keep 46 free storage slots for inheriting contracts (reduced from 50 for the four new slots above:
-  ///   `verifierKeys`, `blockHashes`, `currentDataRollingHash`, `currentDataTailBytes`).
+  ///   `programKeys`, `blockHashes`, `currentDataRollingHash`, `currentDataTailBytes`).
   uint256[46] private __gap_LinethRollup;
 
   /// @custom:oz-upgrades-unsafe-allow constructor
@@ -212,13 +212,13 @@ abstract contract LinethRollupBase is
 
     addressFilter = IAddressFilter(_initializationData.addressFilter);
 
-    // Seed the initial allowed verifier keys.
-    for (uint256 i; i < _initializationData.verifierKeys.length; i++) {
-      ErrorUtils.revertIfZeroHash(_initializationData.verifierKeys[i]);
-      verifierKeys[_initializationData.verifierKeys[i]] = true;
+    // Seed the initial allowed program keys.
+    for (uint256 i; i < _initializationData.programKeys.length; i++) {
+      ErrorUtils.revertIfZeroHash(_initializationData.programKeys[i]);
+      programKeys[_initializationData.programKeys[i]] = true;
     }
-    if (_initializationData.verifierKeys.length > 0) {
-      emit VerifierKeysSet(_initializationData.verifierKeys);
+    if (_initializationData.programKeys.length > 0) {
+      emit ProgramKeysSet(_initializationData.programKeys);
     }
 
     emit LineaRollupBaseInitialized(bytes8(bytes(CONTRACT_VERSION())), _initializationData);
@@ -364,32 +364,32 @@ abstract contract LinethRollupBase is
   }
 
   /**
-   * @notice Adds guest-program verifier keys to the allowed set.
-   * @dev SET_VERIFIER_KEY_ROLE is required to execute.
-   * @param _verifierKeys The verifier keys to add.
+   * @notice Adds guest-program keys to the allowed set.
+   * @dev SET_PROGRAM_KEY_ROLE is required to execute.
+   * @param _programKeys The program keys to add.
    */
-  function setVerifierKeys(bytes32[] calldata _verifierKeys) external onlyRole(SET_VERIFIER_KEY_ROLE) {
-    require(_verifierKeys.length > 0, VerifierKeysEmpty());
-    for (uint256 i; i < _verifierKeys.length; i++) {
-      ErrorUtils.revertIfZeroHash(_verifierKeys[i]);
-      require(!verifierKeys[_verifierKeys[i]], VerifierKeyAlreadySet(_verifierKeys[i]));
-      verifierKeys[_verifierKeys[i]] = true;
+  function setProgramKeys(bytes32[] calldata _programKeys) external onlyRole(SET_PROGRAM_KEY_ROLE) {
+    require(_programKeys.length > 0, ProgramKeysEmpty());
+    for (uint256 i; i < _programKeys.length; i++) {
+      ErrorUtils.revertIfZeroHash(_programKeys[i]);
+      require(!programKeys[_programKeys[i]], ProgramKeyAlreadySet(_programKeys[i]));
+      programKeys[_programKeys[i]] = true;
     }
-    emit VerifierKeysSet(_verifierKeys);
+    emit ProgramKeysSet(_programKeys);
   }
 
   /**
-   * @notice Removes guest-program verifier keys from the allowed set.
-   * @dev UNSET_VERIFIER_KEY_ROLE is required to execute.
-   * @param _verifierKeys The verifier keys to remove.
+   * @notice Removes guest-program keys from the allowed set.
+   * @dev UNSET_PROGRAM_KEY_ROLE is required to execute.
+   * @param _programKeys The program keys to remove.
    */
-  function unsetVerifierKeys(bytes32[] calldata _verifierKeys) external onlyRole(UNSET_VERIFIER_KEY_ROLE) {
-    require(_verifierKeys.length > 0, VerifierKeysEmpty());
-    for (uint256 i; i < _verifierKeys.length; i++) {
-      require(verifierKeys[_verifierKeys[i]], VerifierKeyNotFound(_verifierKeys[i]));
-      delete verifierKeys[_verifierKeys[i]];
+  function unsetProgramKeys(bytes32[] calldata _programKeys) external onlyRole(UNSET_PROGRAM_KEY_ROLE) {
+    require(_programKeys.length > 0, ProgramKeysEmpty());
+    for (uint256 i; i < _programKeys.length; i++) {
+      require(programKeys[_programKeys[i]], ProgramKeyNotFound(_programKeys[i]));
+      delete programKeys[_programKeys[i]];
     }
-    emit VerifierKeysUnset(_verifierKeys);
+    emit ProgramKeysUnset(_programKeys);
   }
 
   /**
@@ -439,7 +439,7 @@ abstract contract LinethRollupBase is
       revert MissingRollingHashForForcedTransactionNumber(_finalizationData.finalForcedTransactionNumber);
     }
 
-    _validateVerifierKeys(_finalizationData.verifierKeys);
+    _validateProgramKeys(_finalizationData.programKeys);
 
     _finalizeBlocks(_finalizationData, lastFinalizedBlockNumber, finalForcedTransactionRollingHash);
 
@@ -712,13 +712,13 @@ abstract contract LinethRollupBase is
   }
 
   /**
-   * @notice Internal function to validate that all verifier keys used in a finalization are in the allowed set.
+   * @notice Internal function to validate that all program keys used in a finalization are in the allowed set.
    * @dev Applies to execution and compression proofs. The aggregation verifier manages its own key constraints.
-   * @param _verifierKeysUsed The verifier keys used in the finalization batch.
+   * @param _programKeysUsed The program keys used in the finalization batch.
    */
-  function _validateVerifierKeys(bytes32[] calldata _verifierKeysUsed) internal view {
-    for (uint256 i; i < _verifierKeysUsed.length; i++) {
-      require(verifierKeys[_verifierKeysUsed[i]], VerifierKeyNotFound(_verifierKeysUsed[i]));
+  function _validateProgramKeys(bytes32[] calldata _programKeysUsed) internal view {
+    for (uint256 i; i < _programKeysUsed.length; i++) {
+      require(programKeys[_programKeysUsed[i]], ProgramKeyNotFound(_programKeysUsed[i]));
     }
   }
 
@@ -759,7 +759,7 @@ abstract contract LinethRollupBase is
    *     ),
    *     _verifierChainConfiguration,
    *     keccak256(abi.encodePacked(_finalizationData.filteredAddresses)),
-   *     keccak256(abi.encodePacked(_finalizationData.verifierKeys)),
+   *     keccak256(abi.encodePacked(_finalizationData.programKeys)),
    *     keccak256(abi.encodePacked(_finalizationData.l2MessagingBlocksOffsets))
    *   )
    * )
@@ -783,16 +783,16 @@ abstract contract LinethRollupBase is
    * 0x200   finalDataTailDiscardBytes
    * 0x220   l2MerkleRootsLengthLocation
    * 0x240   filteredAddressesLengthLocation
-   * 0x260   verifierKeysLengthLocation
+   * 0x260   programKeysLengthLocation
    * 0x280   l2MessagingBlocksOffsetsLengthLocation
    * Dynamic l2MerkleRootsLength
    * Dynamic l2MerkleRoots
    * Dynamic filteredAddressesLength
    * Dynamic filteredAddresses
-   * Dynamic verifierKeysLength
-   * Dynamic verifierKeys
-   * Dynamic l2MessagingBlocksOffsetsLength (location depends on where verifierKeys ends)
-   * Dynamic l2MessagingBlocksOffsets (location depends on where verifierKeys ends)
+   * Dynamic programKeysLength
+   * Dynamic programKeys
+   * Dynamic l2MessagingBlocksOffsetsLength (location depends on where programKeys ends)
+   * Dynamic l2MessagingBlocksOffsets (location depends on where programKeys ends)
    * @param _finalizationData The full finalization data.
    * @param _finalForcedTransactionRollingHash The final processed forced transactions's rolling hash.
    * @param _verifierChainConfiguration The verifier chain configuration.
@@ -805,7 +805,7 @@ abstract contract LinethRollupBase is
   ) private pure returns (uint256 publicInput) {
     bytes32 hashedL2MerkleRoots = keccak256(abi.encodePacked(_finalizationData.l2MerkleRoots));
     bytes32 hashedFilteredAddresses = keccak256(abi.encodePacked(_finalizationData.filteredAddresses));
-    bytes32 hashedVerifierKeys = keccak256(abi.encodePacked(_finalizationData.verifierKeys));
+    bytes32 hashedProgramKeys = keccak256(abi.encodePacked(_finalizationData.programKeys));
     bytes32 hashedL2MessagingBlocksOffsets = keccak256(abi.encodePacked(_finalizationData.l2MessagingBlocksOffsets));
 
     assembly {
@@ -859,7 +859,7 @@ abstract contract LinethRollupBase is
       mstore(add(mPtr, 0x220), hashedL2MerkleRoots)
       mstore(add(mPtr, 0x240), _verifierChainConfiguration)
       mstore(add(mPtr, 0x260), hashedFilteredAddresses)
-      mstore(add(mPtr, 0x280), hashedVerifierKeys)
+      mstore(add(mPtr, 0x280), hashedProgramKeys)
       mstore(add(mPtr, 0x2a0), hashedL2MessagingBlocksOffsets)
 
       publicInput := mod(keccak256(mPtr, 0x2c0), MODULO_R)

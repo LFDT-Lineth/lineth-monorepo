@@ -88,10 +88,10 @@ async function main() {
   ];
   const roleAddresses = getEnvVarOrDefault("LINETH_ROLLUP_ROLE_ADDRESSES", defaultRoleAddresses);
 
-  // No real RISC-V guest-program verifier keys exist yet. submitBlobs/finalizeBlocks are no-op
+  // No real RISC-V guest-program keys exist yet. submitBlobs/finalizeBlocks are no-op
   // stubs on this contract, so a key is never actually checked against a proof - a randomly
   // generated placeholder is enough to satisfy initialization.
-  const verifierKeys = [ethers.hexlify(ethers.randomBytes(32))];
+  const programKeys = [ethers.hexlify(ethers.randomBytes(32))];
 
   const provider = new ethers.JsonRpcProvider(process.env.RPC_URL);
 
@@ -152,7 +152,7 @@ async function main() {
       roleAddresses,
       pauseTypeRoles,
       unpauseTypeRoles,
-      verifierKeys,
+      programKeys,
       defaultAdmin: linethRollupSecurityCouncil,
       dataRollingHashProvider: ADDRESS_ZERO,
       addressFilter: addressFilterAddress,

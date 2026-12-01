@@ -21,7 +21,7 @@ interface ILinethRollupBase {
    * @param roleAddresses The list of role address and roles to assign permissions to.
    * @param pauseTypeRoles The list of pause types to associate with roles.
    * @param unpauseTypeRoles The list of unpause types to associate with roles.
-   * @param verifierKeys The initial set of allowed guest-program verifier keys.
+   * @param programKeys The initial set of allowed guest-program keys.
    * @param defaultAdmin The account to be given DEFAULT_ADMIN_ROLE on initialization.
    * @param dataRollingHashProvider The address of the dataRollingHash providing contract. Default is address(this).
    * @param addressFilter The address of the address filter.
@@ -36,7 +36,7 @@ interface ILinethRollupBase {
     IPermissionsManager.RoleAddress[] roleAddresses;
     IPauseManager.PauseTypeRole[] pauseTypeRoles;
     IPauseManager.PauseTypeRole[] unpauseTypeRoles;
-    bytes32[] verifierKeys;
+    bytes32[] programKeys;
     address defaultAdmin;
     address dataRollingHashProvider;
     address addressFilter;
@@ -72,9 +72,9 @@ interface ILinethRollupBase {
    *   `parentDataTailTakeBytes` must be strictly greater than `finalDataTailDiscardBytes`.
    * @param l2MerkleRoots is an array of L2 message Merkle roots of depth l2MerkleTreesDepth between last finalized block and finalSubmissionData.finalBlockNumber.
    * @param filteredAddresses is an array of addresses that are filtered from forced transactions.
-   * @param verifierKeys is an array of guest-program verifier keys used in this finalization batch.
+   * @param programKeys is an array of guest-program keys used in this finalization batch.
    * @param l2MessagingBlocksOffsets indicates by offset from currentL2BlockNumber which L2 blocks contain MessageSent events.
-   *   Hashed (like l2MerkleRoots/verifierKeys) into the public input.
+   *   Hashed (like l2MerkleRoots/programKeys) into the public input.
    */
   struct FinalizationDataV5 {
     bytes32 parentBlockHash;
@@ -96,7 +96,7 @@ interface ILinethRollupBase {
     uint256 finalDataTailDiscardBytes;
     bytes32[] l2MerkleRoots;
     address[] filteredAddresses;
-    bytes32[] verifierKeys;
+    bytes32[] programKeys;
     bytes l2MessagingBlocksOffsets;
   }
 
@@ -125,16 +125,16 @@ interface ILinethRollupBase {
   );
 
   /**
-   * @notice Emitted when guest-program verifier keys are added to the allowed set.
-   * @param verifierKeys The verifier keys being set.
+   * @notice Emitted when guest-program keys are added to the allowed set.
+   * @param programKeys The program keys being set.
    */
-  event VerifierKeysSet(bytes32[] verifierKeys);
+  event ProgramKeysSet(bytes32[] programKeys);
 
   /**
-   * @notice Emitted when guest-program verifier keys are removed from the allowed set.
-   * @param verifierKeys The verifier keys being unset.
+   * @notice Emitted when guest-program keys are removed from the allowed set.
+   * @param programKeys The program keys being unset.
    */
-  event VerifierKeysUnset(bytes32[] verifierKeys);
+  event ProgramKeysUnset(bytes32[] programKeys);
 
   /**
    * @notice Emitted when L2 blocks have been finalized on L1.
@@ -282,19 +282,19 @@ interface ILinethRollupBase {
   error AddressIsNotFiltered(address addressNotFiltered);
 
   /**
-   * @dev Thrown when the verifier keys array provided is empty.
+   * @dev Thrown when the program keys array provided is empty.
    */
-  error VerifierKeysEmpty();
+  error ProgramKeysEmpty();
 
   /**
-   * @dev Thrown when a verifier key is not found in the allowed set.
+   * @dev Thrown when a program key is not found in the allowed set.
    */
-  error VerifierKeyNotFound(bytes32 verifierKey);
+  error ProgramKeyNotFound(bytes32 programKey);
 
   /**
-   * @dev Thrown when a verifier key is already set in the allowed set.
+   * @dev Thrown when a program key is already set in the allowed set.
    */
-  error VerifierKeyAlreadySet(bytes32 verifierKey);
+  error ProgramKeyAlreadySet(bytes32 programKey);
 
   /**
    * @notice Returns the ABI version and not the reinitialize version.
@@ -318,18 +318,18 @@ interface ILinethRollupBase {
   function unsetVerifierAddress(uint256 _proofType) external;
 
   /**
-   * @notice Adds verifier keys to the allowed set.
-   * @dev SET_VERIFIER_KEY_ROLE is required to execute.
-   * @param _verifierKeys The verifier keys to add.
+   * @notice Adds program keys to the allowed set.
+   * @dev SET_PROGRAM_KEY_ROLE is required to execute.
+   * @param _programKeys The program keys to add.
    */
-  function setVerifierKeys(bytes32[] calldata _verifierKeys) external;
+  function setProgramKeys(bytes32[] calldata _programKeys) external;
 
   /**
-   * @notice Removes verifier keys from the allowed set.
-   * @dev UNSET_VERIFIER_KEY_ROLE is required to execute.
-   * @param _verifierKeys The verifier keys to remove.
+   * @notice Removes program keys from the allowed set.
+   * @dev UNSET_PROGRAM_KEY_ROLE is required to execute.
+   * @param _programKeys The program keys to remove.
    */
-  function unsetVerifierKeys(bytes32[] calldata _verifierKeys) external;
+  function unsetProgramKeys(bytes32[] calldata _programKeys) external;
 
   /**
    * @notice Finalize compressed blocks with proof.

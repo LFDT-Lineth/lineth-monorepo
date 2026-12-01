@@ -23,7 +23,7 @@ Parameters that should be filled either in .env or passed as CLI arguments:
 | VALIDIUM_RATE_LIMIT_PERIOD     | true  | uint256   | Validium Rate Limit Period |
 | VALIDIUM_RATE_LIMIT_AMOUNT     | true  | uint256   | Validium Rate Limit Amount |
 | LINEA_ROLLUP_ADDRESS_FILTER | registry\|env | address | AddressFilter contract address. Read from registry on stable networks; env var used as fallback. |
-| VALIDIUM_VERIFIER_KEYS | false | bytes32 list | Comma-delimited guest-program verifier keys to seed at initialization (defaults to empty). `SET_VERIFIER_KEY_ROLE` / `UNSET_VERIFIER_KEY_ROLE` are granted to the security council via default role assignments. |
+| VALIDIUM_PROGRAM_KEYS | false | bytes32 list | Comma-delimited guest-program keys to seed at initialization (defaults to empty). `SET_PROGRAM_KEY_ROLE` / `UNSET_PROGRAM_KEY_ROLE` are granted to the security council via default role assignments. |
 
 <br />
 
@@ -51,7 +51,7 @@ Fresh deployments use `initialize`, which is restricted to a fresh proxy (initia
 
 Deploys a new Validium implementation and generates encoded `upgradeAndCall` calldata for `reinitializeValidiumV3()` (blob-spanning dataRollingHash cutover). Submit the printed calldata through the Security Council Safe targeting the ProxyAdmin.
 
-`reinitializeValidiumV3` performs the one-time legacy shnarf -> dataRollingHash migration: it sets `currentDataRollingHash` to the live legacy finalized shnarf, anchors it so post-upgrade submissions can chain from it, wipes the deprecated shnarf slot, and emits `LegacyShnarfMigrated` and `LineaRollupVersionChanged("2.0", "3.0")`. It reverts with `ZeroHashNotAllowed` if there is no legacy shnarf to migrate. Data submitted but not yet finalized before the upgrade is not carried over and must be resubmitted from the migrated value. Verifier keys and `SET_VERIFIER_KEY_ROLE` / `UNSET_VERIFIER_KEY_ROLE` are configured separately after upgrade via `grantRole` and `setVerifierKeys`.
+`reinitializeValidiumV3` performs the one-time legacy shnarf -> dataRollingHash migration: it sets `currentDataRollingHash` to the live legacy finalized shnarf, anchors it so post-upgrade submissions can chain from it, wipes the deprecated shnarf slot, and emits `LegacyShnarfMigrated` and `LineaRollupVersionChanged("2.0", "3.0")`. It reverts with `ZeroHashNotAllowed` if there is no legacy shnarf to migrate. Data submitted but not yet finalized before the upgrade is not carried over and must be resubmitted from the migrated value. Program keys and `SET_PROGRAM_KEY_ROLE` / `UNSET_PROGRAM_KEY_ROLE` are configured separately after upgrade via `grantRole` and `setProgramKeys`.
 
 | Parameter name | Required | Input value | Description |
 |---|---|---|---|

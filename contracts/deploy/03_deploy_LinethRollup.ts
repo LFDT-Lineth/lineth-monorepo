@@ -57,7 +57,7 @@ const func: DeployFunction = withSignerUiSession("03_deploy_LinethRollup.ts", as
   const yieldManagerAddress = requireAddressFromRegistryOrEnv(network.name, "YieldManager", "YIELD_MANAGER_ADDRESS");
 
   const addressFilter = requireAddressFromRegistryOrEnv(network.name, "AddressFilter", "LINETH_ROLLUP_ADDRESS_FILTER");
-  const verifierKeys = getOptionalEnvVarList("LINETH_ROLLUP_VERIFIER_KEYS");
+  const programKeys = getOptionalEnvVarList("LINETH_ROLLUP_PROGRAM_KEYS");
 
   const contract = await deployUpgradableFromFactory(
     "LinethRollup",
@@ -72,7 +72,7 @@ const func: DeployFunction = withSignerUiSession("03_deploy_LinethRollup.ts", as
         roleAddresses,
         pauseTypeRoles,
         unpauseTypeRoles,
-        verifierKeys,
+        programKeys,
         defaultAdmin: linethRollupSecurityCouncil,
         dataRollingHashProvider: ADDRESS_ZERO,
         addressFilter,

@@ -26,7 +26,7 @@ Parameters that should be filled either in .env or passed as CLI arguments:
 | VERIFIER_ADDRESS | registry\|env | address | PlonkVerifier contract address. Read from registry on stable networks; env var used as fallback (set automatically when deploying Verifier in same chain). |
 | YIELD_MANAGER_ADDRESS | registry\|env | address | Yield Manager contract address. Read from registry on stable networks; env var used as fallback. |
 | LINETH_ROLLUP_ADDRESS_FILTER | registry\|env | address | AddressFilter contract address. Read from registry on stable networks; env var used as fallback. |
-| LINETH_ROLLUP_VERIFIER_KEYS | false | bytes32 list | Comma-delimited guest-program verifier keys to seed at initialization (defaults to empty). `SET_VERIFIER_KEY_ROLE` / `UNSET_VERIFIER_KEY_ROLE` are granted to the security council via default role assignments. |
+| LINETH_ROLLUP_PROGRAM_KEYS | false | bytes32 list | Comma-delimited guest-program keys to seed at initialization (defaults to empty). `SET_PROGRAM_KEY_ROLE` / `UNSET_PROGRAM_KEY_ROLE` are granted to the security council via default role assignments. |
 
 <br />
 
@@ -74,7 +74,7 @@ pnpm exec hardhat deploy --network sepolia --tags LinethRollupWithReinitializati
 
 Deploys a new LinethRollup implementation and generates encoded `upgradeAndCall` calldata for `reinitializeLineaRollupV10()` (blob-spanning dataRollingHash cutover). Submit the printed calldata through the Security Council Safe targeting the ProxyAdmin.
 
-`reinitializeLineaRollupV10` performs the one-time legacy shnarf -> dataRollingHash migration: it sets `currentDataRollingHash` to the live legacy finalized shnarf, anchors it so post-upgrade submissions can chain from it, wipes the deprecated shnarf slot, and emits `LegacyShnarfMigrated` and `LineaRollupVersionChanged("8.0", "9.0")`. Verifier keys and `SET_VERIFIER_KEY_ROLE` / `UNSET_VERIFIER_KEY_ROLE` are configured separately after upgrade via `grantRole` and `setVerifierKeys`.
+`reinitializeLineaRollupV10` performs the one-time legacy shnarf -> dataRollingHash migration: it sets `currentDataRollingHash` to the live legacy finalized shnarf, anchors it so post-upgrade submissions can chain from it, wipes the deprecated shnarf slot, and emits `LegacyShnarfMigrated` and `LineaRollupVersionChanged("8.0", "9.0")`. Program keys and `SET_PROGRAM_KEY_ROLE` / `UNSET_PROGRAM_KEY_ROLE` are configured separately after upgrade via `grantRole` and `setProgramKeys`.
 
 > Note: the currently-deployed contract on `main` is `CONTRACT_VERSION() == "8.0"`. OpenZeppelin's `reinitializer(10)` only requires the proxy's initializer version to be below 10, so an in-place upgrade calls `reinitializeLineaRollupV10` directly and the initializer version jumps to 10. The ABI version moves from `"8.0"` to `"9.0"`; there is no ABI version `"10.0"`.
 

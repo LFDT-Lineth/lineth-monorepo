@@ -261,7 +261,7 @@ async function sendProof(proofFile: any, blobChain: BlobEntry[]) {
     finalDataTailDiscardBytes: 0n,
     l2MerkleRoots: proofFile.l2MerkleRoots,
     filteredAddresses: [],
-    verifierKeys: [],
+    programKeys: [],
     l2MessagingBlocksOffsets: proofFile.l2MessagingBlocksOffsets,
   };
 

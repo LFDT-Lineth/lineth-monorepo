@@ -96,7 +96,7 @@ export function v9InitData(verifier: string, operator: string, securityCouncil: 
     roleAddresses: [{ addressWithRole: operator, role: OPERATOR_ROLE }],
     pauseTypeRoles: [],
     unpauseTypeRoles: [],
-    verifierKeys: [generateRandomBytes(32)],
+    programKeys: [generateRandomBytes(32)],
     defaultAdmin: securityCouncil,
     dataRollingHashProvider: ADDRESS_ZERO,
     addressFilter,

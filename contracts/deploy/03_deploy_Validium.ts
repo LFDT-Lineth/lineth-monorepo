@@ -46,7 +46,7 @@ const func: DeployFunction = withSignerUiSession("03_deploy_Validium.ts", async 
   ]);
   const roleAddresses = getEnvVarOrDefault("VALIDIUM_ROLE_ADDRESSES", defaultRoleAddresses);
   const addressFilter = requireAddressFromRegistryOrEnv(network.name, "AddressFilter", "LINETH_ROLLUP_ADDRESS_FILTER");
-  const verifierKeys = getOptionalEnvVarList("VALIDIUM_VERIFIER_KEYS");
+  const programKeys = getOptionalEnvVarList("VALIDIUM_PROGRAM_KEYS");
 
   const contract = await deployUpgradableFromFactory(
     "Validium",
@@ -61,7 +61,7 @@ const func: DeployFunction = withSignerUiSession("03_deploy_Validium.ts", async 
         roleAddresses,
         pauseTypeRoles,
         unpauseTypeRoles,
-        verifierKeys,
+        programKeys,
         defaultAdmin: validiumSecurityCouncil,
         dataRollingHashProvider: ADDRESS_ZERO,
         addressFilter,

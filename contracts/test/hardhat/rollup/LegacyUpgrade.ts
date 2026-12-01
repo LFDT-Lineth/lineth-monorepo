@@ -91,7 +91,7 @@ function postUpgradeFinalizationData(
     finalDataTailDiscardBytes: 0n,
     l2MerkleRoots: [],
     filteredAddresses: [],
-    verifierKeys: [],
+    programKeys: [],
     l2MessagingBlocksOffsets: "0x",
   };
 }
@@ -190,7 +190,7 @@ describe("Legacy in-place upgrades (real previous bytecode)", () => {
         roleAddresses: [],
         pauseTypeRoles: [],
         unpauseTypeRoles: [],
-        verifierKeys: [],
+        programKeys: [],
         defaultAdmin: securityCouncil.address,
         dataRollingHashProvider: ADDRESS_ZERO,
         addressFilter: securityCouncil.address,
@@ -221,7 +221,7 @@ describe("Legacy in-place upgrades (real previous bytecode)", () => {
         roleAddresses: [],
         pauseTypeRoles: [],
         unpauseTypeRoles: [],
-        verifierKeys: [],
+        programKeys: [],
         defaultAdmin: securityCouncil.address,
         dataRollingHashProvider: ADDRESS_ZERO,
         addressFilter: securityCouncil.address,

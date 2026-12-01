@@ -336,7 +336,7 @@ export function proofDataToFinalizationParams(context: ProofFinalizationContext)
     endDataRollingHash: stream?.endDataRollingHash ?? GENESIS_DATA_ROLLING_HASH,
     parentDataTailTakeBytes: 0n,
     finalDataTailDiscardBytes: 0n,
-    verifierKeys: [],
+    programKeys: [],
   };
 }
 
@@ -363,7 +363,7 @@ export async function generateFinalizationData(overrides?: Partial<FinalizationD
     endDataRollingHash: HASH_ZERO,
     parentDataTailTakeBytes: 0n,
     finalDataTailDiscardBytes: 0n,
-    verifierKeys: [],
+    programKeys: [],
     ...overrides,
   };
 }

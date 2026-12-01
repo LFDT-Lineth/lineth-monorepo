@@ -122,7 +122,7 @@ export async function expectSuccessfulFinalizeViaCallForwarder(params: SucceedFi
       finalizationData.finalDataTailDiscardBytes,
       finalizationData.l2MerkleRoots,
       finalizationData.filteredAddresses,
-      finalizationData.verifierKeys,
+      finalizationData.programKeys,
       finalizationData.l2MessagingBlocksOffsets,
     ],
   ];

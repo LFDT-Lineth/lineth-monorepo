@@ -123,7 +123,7 @@ contract LinethRollupTest is Test {
 
     initData.pauseTypeRoles = new IPauseManager.PauseTypeRole[](0);
     initData.unpauseTypeRoles = new IPauseManager.PauseTypeRole[](0);
-    initData.verifierKeys = new bytes32[](0);
+    initData.programKeys = new bytes32[](0);
     initData.defaultAdmin = defaultAdmin;
     initData.dataRollingHashProvider = address(0);
     initData.addressFilter = defaultAdmin;
@@ -195,7 +195,7 @@ contract LinethRollupTest is Test {
     finalizationData.finalDataTailDiscardBytes = 100;
     finalizationData.l2MerkleRoots = new bytes32[](0);
     finalizationData.filteredAddresses = new address[](0);
-    finalizationData.verifierKeys = new bytes32[](0);
+    finalizationData.programKeys = new bytes32[](0);
     finalizationData.l2MessagingBlocksOffsets = hex"";
 
     vm.warp(10);
@@ -297,7 +297,7 @@ contract LinethRollupTest is Test {
     finalizationData.finalDataTailDiscardBytes = _finalTailDiscard;
     finalizationData.l2MerkleRoots = new bytes32[](0);
     finalizationData.filteredAddresses = new address[](0);
-    finalizationData.verifierKeys = new bytes32[](0);
+    finalizationData.programKeys = new bytes32[](0);
     finalizationData.l2MessagingBlocksOffsets = hex"";
   }
 
@@ -610,7 +610,7 @@ contract LinethRollupTest is Test {
     finalizationData.finalDataTailDiscardBytes = 100;
     finalizationData.l2MerkleRoots = new bytes32[](0);
     finalizationData.filteredAddresses = new address[](0);
-    finalizationData.verifierKeys = new bytes32[](0);
+    finalizationData.programKeys = new bytes32[](0);
     finalizationData.l2MessagingBlocksOffsets = hex"";
 
     vm.warp(10);
@@ -644,7 +644,7 @@ contract LinethRollupTest is Test {
     finalizationData.finalDataTailDiscardBytes = 100;
     finalizationData.l2MerkleRoots = new bytes32[](0);
     finalizationData.filteredAddresses = new address[](0);
-    finalizationData.verifierKeys = new bytes32[](0);
+    finalizationData.programKeys = new bytes32[](0);
     finalizationData.l2MessagingBlocksOffsets = hex"";
 
     vm.warp(10);

@@ -508,6 +508,33 @@
       "type": "error"
     },
     {
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "programKey",
+          "type": "bytes32"
+        }
+      ],
+      "name": "ProgramKeyAlreadySet",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "programKey",
+          "type": "bytes32"
+        }
+      ],
+      "name": "ProgramKeyNotFound",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "ProgramKeysEmpty",
+      "type": "error"
+    },
+    {
       "inputs": [],
       "name": "ProofIsEmpty",
       "type": "error"
@@ -572,33 +599,6 @@
     {
       "inputs": [],
       "name": "ValueSentTooLow",
-      "type": "error"
-    },
-    {
-      "inputs": [
-        {
-          "internalType": "bytes32",
-          "name": "verifierKey",
-          "type": "bytes32"
-        }
-      ],
-      "name": "VerifierKeyAlreadySet",
-      "type": "error"
-    },
-    {
-      "inputs": [
-        {
-          "internalType": "bytes32",
-          "name": "verifierKey",
-          "type": "bytes32"
-        }
-      ],
-      "name": "VerifierKeyNotFound",
-      "type": "error"
-    },
-    {
-      "inputs": [],
-      "name": "VerifierKeysEmpty",
       "type": "error"
     },
     {
@@ -992,7 +992,7 @@
             },
             {
               "internalType": "bytes32[]",
-              "name": "verifierKeys",
+              "name": "programKeys",
               "type": "bytes32[]"
             },
             {
@@ -1232,6 +1232,32 @@
       "inputs": [
         {
           "indexed": false,
+          "internalType": "bytes32[]",
+          "name": "programKeys",
+          "type": "bytes32[]"
+        }
+      ],
+      "name": "ProgramKeysSet",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "bytes32[]",
+          "name": "programKeys",
+          "type": "bytes32[]"
+        }
+      ],
+      "name": "ProgramKeysUnset",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
           "internalType": "uint256",
           "name": "periodInSeconds",
           "type": "uint256"
@@ -1457,32 +1483,6 @@
         }
       ],
       "name": "VerifierAddressChanged",
-      "type": "event"
-    },
-    {
-      "anonymous": false,
-      "inputs": [
-        {
-          "indexed": false,
-          "internalType": "bytes32[]",
-          "name": "verifierKeys",
-          "type": "bytes32[]"
-        }
-      ],
-      "name": "VerifierKeysSet",
-      "type": "event"
-    },
-    {
-      "anonymous": false,
-      "inputs": [
-        {
-          "indexed": false,
-          "internalType": "bytes32[]",
-          "name": "verifierKeys",
-          "type": "bytes32[]"
-        }
-      ],
-      "name": "VerifierKeysUnset",
       "type": "event"
     },
     {
@@ -1779,7 +1779,7 @@
     },
     {
       "inputs": [],
-      "name": "SET_VERIFIER_KEY_ROLE",
+      "name": "SET_PROGRAM_KEY_ROLE",
       "outputs": [
         {
           "internalType": "bytes32",
@@ -1883,7 +1883,7 @@
     },
     {
       "inputs": [],
-      "name": "UNSET_VERIFIER_KEY_ROLE",
+      "name": "UNSET_PROGRAM_KEY_ROLE",
       "outputs": [
         {
           "internalType": "bytes32",
@@ -2390,7 +2390,7 @@
             },
             {
               "internalType": "bytes32[]",
-              "name": "verifierKeys",
+              "name": "programKeys",
               "type": "bytes32[]"
             },
             {
@@ -2667,7 +2667,7 @@
             },
             {
               "internalType": "bytes32[]",
-              "name": "verifierKeys",
+              "name": "programKeys",
               "type": "bytes32[]"
             },
             {
@@ -2906,6 +2906,25 @@
       "type": "function"
     },
     {
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "programKey",
+          "type": "bytes32"
+        }
+      ],
+      "name": "programKeys",
+      "outputs": [
+        {
+          "internalType": "bool",
+          "name": "exists",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
       "inputs": [],
       "name": "reinitializeLineaRollupV10",
       "outputs": [],
@@ -3110,6 +3129,19 @@
     {
       "inputs": [
         {
+          "internalType": "bytes32[]",
+          "name": "_programKeys",
+          "type": "bytes32[]"
+        }
+      ],
+      "name": "setProgramKeys",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
           "internalType": "address",
           "name": "_newVerifierAddress",
           "type": "address"
@@ -3121,19 +3153,6 @@
         }
       ],
       "name": "setVerifierAddress",
-      "outputs": [],
-      "stateMutability": "nonpayable",
-      "type": "function"
-    },
-    {
-      "inputs": [
-        {
-          "internalType": "bytes32[]",
-          "name": "_verifierKeys",
-          "type": "bytes32[]"
-        }
-      ],
-      "name": "setVerifierKeys",
       "outputs": [],
       "stateMutability": "nonpayable",
       "type": "function"
@@ -3290,12 +3309,12 @@
     {
       "inputs": [
         {
-          "internalType": "uint256",
-          "name": "_proofType",
-          "type": "uint256"
+          "internalType": "bytes32[]",
+          "name": "_programKeys",
+          "type": "bytes32[]"
         }
       ],
-      "name": "unsetVerifierAddress",
+      "name": "unsetProgramKeys",
       "outputs": [],
       "stateMutability": "nonpayable",
       "type": "function"
@@ -3303,12 +3322,12 @@
     {
       "inputs": [
         {
-          "internalType": "bytes32[]",
-          "name": "_verifierKeys",
-          "type": "bytes32[]"
+          "internalType": "uint256",
+          "name": "_proofType",
+          "type": "uint256"
         }
       ],
-      "name": "unsetVerifierKeys",
+      "name": "unsetVerifierAddress",
       "outputs": [],
       "stateMutability": "nonpayable",
       "type": "function"
@@ -3347,25 +3366,6 @@
       "name": "updateUnpauseTypeRole",
       "outputs": [],
       "stateMutability": "nonpayable",
-      "type": "function"
-    },
-    {
-      "inputs": [
-        {
-          "internalType": "bytes32",
-          "name": "verifierKey",
-          "type": "bytes32"
-        }
-      ],
-      "name": "verifierKeys",
-      "outputs": [
-        {
-          "internalType": "bool",
-          "name": "exists",
-          "type": "bool"
-        }
-      ],
-      "stateMutability": "view",
       "type": "function"
     },
     {
