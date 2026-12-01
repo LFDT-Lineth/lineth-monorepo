@@ -61,7 +61,7 @@ start-env-with-riscv:
 ## E2E_STACK selects the stack and suite: zkevm (default) or riscv.
 ##
 .PHONY: e2e-ci-detect-changes e2e-ci-load-images e2e-ci-pull-external-images e2e-ci-build-images \
-	e2e-ci-start-env e2e-ci-start-env-with-retry e2e-ci-test
+	e2e-ci-build-guest e2e-ci-start-env e2e-ci-start-env-with-retry e2e-ci-test
 
 E2E_STACK ?= zkevm
 E2E_IMAGE_TAG ?=
@@ -75,8 +75,8 @@ E2E_TEST_SCRIPT := test:riscv:local
 E2E_TEST_TIMEOUT := 40m
 # Empty: keep the image tags pinned in docker/compose-riscv.yml.
 E2E_FALLBACK_IMAGE_TAG :=
-# CI always runs dev-zkvm with prover-ray and the guest built from this commit
-# (see e2e-ci-build-images), so the suite never runs against a stale prover-ray.
+# CI always runs dev-zkvm with prover-ray and the guest built from this commit (see
+# e2e-ci-build-images and e2e-ci-build-guest), so the suite never runs against a stale prover-ray.
 export RISCV_PROVER_MODE := dev-zkvm
 export LINEA_PROVER_RAY_TAG := $(E2E_IMAGE_TAG)
 E2E_GUEST_ARTIFACTS := tmp/e2e-guest-artifacts
@@ -109,12 +109,18 @@ endif
 e2e-ci-build-images:
 ifeq ($(E2E_STACK),riscv)
 	$(MAKE) -C prover-ray docker-build IMAGE_TAG="$(E2E_IMAGE_TAG)"
-	# Built once here, outside tmp/local, which env retries wipe. Cleared first: the
-	# export merges, so a stale Program-ID-named ELF would make staging ambiguous.
+else
+	@echo "No local images to build for E2E_STACK=$(E2E_STACK)"
+endif
+
+# Built once here, outside tmp/local, which env retries wipe. Cleared first: the
+# export merges, so a stale Program-ID-named ELF would make staging ambiguous.
+e2e-ci-build-guest:
+ifeq ($(E2E_STACK),riscv)
 	rm -rf "$(CURDIR)/$(E2E_GUEST_ARTIFACTS)"
 	$(MAKE) -C riscv-guests docker-artifacts GUEST=l2-execution OUT="$(CURDIR)/$(E2E_GUEST_ARTIFACTS)"
 else
-	@echo "No local images to build for E2E_STACK=$(E2E_STACK)"
+	@echo "No guest to build for E2E_STACK=$(E2E_STACK)"
 endif
 
 e2e-ci-start-env:
