@@ -7,8 +7,8 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/bit"
 )
 
-// This file holds what the other files of the package share: the options and
-// the bit-array helper.
+// This file holds what the other files of the package share: the options, the
+// bit writer and the bit-array helper.
 
 type config struct {
 	maxDecodedRecords uint64
@@ -65,6 +65,24 @@ func applyOptions(options []Option) (config, error) {
 		}
 	}
 	return cfg, nil
+}
+
+type bitWriter struct {
+	buf   []byte
+	nbits int
+}
+
+// writeBits appends the low `width` bits of `val`, most-significant bit first.
+func (w *bitWriter) writeBits(val uint64, width int) {
+	for i := width - 1; i >= 0; i-- {
+		if w.nbits%8 == 0 {
+			w.buf = append(w.buf, 0)
+		}
+		if (val>>uint(i))&1 == 1 {
+			w.buf[w.nbits/8] |= 1 << uint(7-(w.nbits%8))
+		}
+		w.nbits++
+	}
 }
 
 // BitArrayFromBytes constructs a bit array directly from a slice of zero or

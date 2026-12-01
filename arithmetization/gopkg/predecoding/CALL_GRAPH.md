@@ -95,7 +95,7 @@ per four-byte word of that image.
 op, `unifiedOperands` the immediate and the registers, and `writeBits` packs
 them.
 
-The box holds the `utils.go` function called from here. Not drawn: the options
+The box holds the `utils.go` functions called from here. Not drawn: the options
 (`WithMaxDecodedRecords`, `WithIncludeExecutable`, `WithSectionsWriter`) and
 the helpers called by `executableImage`, `decodeITypeSemantic` and the
 `assemble...` functions.
@@ -106,6 +106,7 @@ flowchart TD
 
   subgraph utils.go
     applyOptions
+    writeBits
   end
 
   Predecode --> applyOptions
@@ -136,9 +137,9 @@ flowchart TD
   unifiedOperands --> assembleJTypeImm
   unifiedOperands --> assembleUTypeImm
 
-  class applyOptions done
+  class applyOptions,writeBits done
   class Predecode,predecode,executableImage,decodeImage done
-  class decodeInstruction,extractFields,instructionTypeFromOpcode,classifyInstruction,unifiedOperands,writeBits done
+  class decodeInstruction,extractFields,instructionTypeFromOpcode,classifyInstruction,unifiedOperands done
   class decodeITypeSemantic,decodeRTypeSemantic,decodeSTypeSemantic,decodeBTypeSemantic,decodeJTypeSemantic,decodeUTypeSemantic,checkNoOp done
   class assembleITypeImm,assembleSTypeImm,assembleBTypeImm,assembleJTypeImm,assembleUTypeImm done
 ```

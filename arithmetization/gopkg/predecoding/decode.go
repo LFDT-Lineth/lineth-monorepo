@@ -610,24 +610,6 @@ func unifiedOperands(instrType uint32, instruction, opcode, imm12, funct3, rs1, 
 	}
 }
 
-type bitWriter struct {
-	buf   []byte
-	nbits int
-}
-
-// writeBits appends the low `width` bits of `val`, most-significant bit first.
-func (w *bitWriter) writeBits(val uint64, width int) {
-	for i := width - 1; i >= 0; i-- {
-		if w.nbits%8 == 0 {
-			w.buf = append(w.buf, 0)
-		}
-		if (val>>uint(i))&1 == 1 {
-			w.buf[w.nbits/8] |= 1 << uint(7-(w.nbits%8))
-		}
-		w.nbits++
-	}
-}
-
 // DecodedProgram is the cached predecoded contribution to the R5 inputs.
 type DecodedProgram struct {
 	InstructionBase uint64

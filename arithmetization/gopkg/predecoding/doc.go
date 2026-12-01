@@ -30,7 +30,8 @@
 //   - encode.go: EncodeInputs and DecodedProgram.EncodeInputs turn the blobs
 //     and the rows into the interpreter inputs;
 //   - predecode.go: PrepareInputs runs the three steps in one call;
-//   - utils.go: the options and BitArrayFromBytes, shared by the files above.
+//   - utils.go: the options, bitWriter and BitArrayFromBytes, shared by the
+//     files above.
 //
 // CALL_GRAPH.md shows the calls between them.
 //
@@ -124,7 +125,7 @@
 // width, *not* rounded up to bytes. The predecoder cannot use a
 // byte-aligned hex; it must emit a tightly packed bit stream.
 //
-// `bitWriter.writeBits(val, width)`, in `decode.go`, appends the low `width`
+// `bitWriter.writeBits(val, width)`, in `utils.go`, appends the low `width`
 // bits of `val`, most-significant bit first, into a continuous big-endian bit
 // stream. Records are concatenated with no per-record alignment, and the final
 // byte is zero-padded in its low bits. DecodedProgram.EncodeInputs, in
