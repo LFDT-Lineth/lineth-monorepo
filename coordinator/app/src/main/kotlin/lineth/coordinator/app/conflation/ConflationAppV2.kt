@@ -8,6 +8,7 @@ import linea.domain.Block
 import linea.domain.BlockCounters
 import linea.domain.BlocksConflation
 import linea.ethapi.EthApiClient
+import linea.ethapi.extensions.ethGetBlocksByNumberRangeFullTxs
 import linea.ethapi.systemContracts
 import linea.ftx.ForcedTransactionsApp
 import linea.kotlin.encodeHex
@@ -29,6 +30,7 @@ import lineth.coordination.riscv.da.FakeDaStreamFactory
 import lineth.coordination.riscv.execution.ExecutionProofGeneratingCoordinator
 import lineth.coordination.riscv.execution.L2ExecutionProofHandler
 import lineth.coordination.riscv.execution.L2ExecutionRequestBuilderImpl
+import lineth.coordination.riscv.rollup.L2BlocksFetcher
 import lineth.coordination.riscv.rollup.RollupProofGeneratingCoordinator
 import lineth.coordination.riscv.rollup.RollupProofPersistenceHandler
 import lineth.coordination.riscv.rollup.RollupProofPoller
@@ -193,7 +195,8 @@ class ConflationAppV2(
       batchesRepository = batchesRepository,
       resumePointSupplier = resumePointSupplier,
       rollupProofPoller = rollupProofPoller,
-      l2BlocksFetcher = EthApiL2BlocksFetcher(l2EthClient),
+      // The same L2 node conflation reads, so the blocks encode exactly as the conflated blocks did.
+      l2BlocksFetcher = L2BlocksFetcher(l2EthClient::ethGetBlocksByNumberRangeFullTxs),
       daCompressorFactory = when (daCodecVersion) {
         DaCodecVersion.FAKE -> FakeDaCompressorFactory()
         DaCodecVersion.V1 -> ZigDaFactory.bundled

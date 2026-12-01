@@ -17,7 +17,6 @@ import lineth.coordinator.app.conflation.ConflationAppHelper.isRiscvCutoverFinal
 import lineth.coordinator.app.conflation.ConflationAppHelper.rollupBlobTriggers
 import lineth.coordinator.app.conflation.ConflationAppHelper.rollupTriggers
 import lineth.coordinator.app.conflation.ConflationAppHelper.validateRiscvRollupTransition
-import lineth.coordinator.app.conflation.EthApiL2BlocksFetcher
 import lineth.coordinator.config.v2.ConflationConfig
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -58,9 +57,6 @@ class RiscvRollupStageWiringTest {
     whenever(l2EthClient.ethGetBlockByNumberTxHashes(any())).thenAnswer {
       val number = (it.arguments[0] as BlockParameter.BlockNumber).number
       SafeFuture.completedFuture(block(number).toBlockWithRandomTxHashes())
-    }
-    whenever(l2EthClient.ethGetBlockByNumberFullTxs(any())).thenAnswer {
-      SafeFuture.completedFuture(block((it.arguments[0] as BlockParameter.BlockNumber).number))
     }
     return l2EthClient
   }
@@ -185,16 +181,6 @@ class RiscvRollupStageWiringTest {
     val minimal = ConflationConfig.Rollup(genesisDataRollingHash = ByteArray(32))
     assertThat(rollupBlobTriggers(minimal)).isEmpty()
     assertThat(rollupTriggers(minimal)).isEmpty()
-  }
-
-  @Test
-  fun `blocks are fetched in order with full transactions`() {
-    val blocks = EthApiL2BlocksFetcher(l2Chain(200UL)).fetchBlocks(5UL, 8UL).get()
-
-    assertThat(blocks.map { it.number }).containsExactly(5UL, 6UL, 7UL, 8UL)
-    assertThat(blocks.map { it.timestamp }).containsExactly(
-      *(5UL..8UL).map { timestampOf(it).epochSeconds.toULong() }.toTypedArray(),
-    )
   }
 
   @Test
