@@ -9,16 +9,16 @@ of the predecoding script. Edges point from caller to
 callee. Calls to the standard library and to `zkc` are not drawn.
 
 The package has one file per step, plus `utils.go` for what they share (the
-options and `BitArrayFromBytes`):
+options, `bitWriter` and `BitArrayFromBytes`):
 
-| File           | Step                                                         |
-| -------------- | ------------------------------------------------------------ |
-| `predecode.go` | Runs the whole pipeline in one call                          |
-| `mapping.go`   | Turns the ELF and the guest input data into memory blobs     |
-| `decode.go`    | Turns the executable blobs into the decoded instruction rows |
-| `encode.go`    | Turns the blobs and the rows into the interpreter inputs     |
+| File                | Step                                                         |
+| ------------------- | ------------------------------------------------------------ |
+| `prepare_inputs.go` | Runs the whole pipeline in one call                          |
+| `blobs.go`          | Turns the ELF and the guest input data into memory blobs     |
+| `predecode.go`      | Turns the executable blobs into the decoded instruction rows |
+| `encode_inputs.go`  | Turns the blobs and the rows into the interpreter inputs     |
 
-## predecode.go
+## prepare_inputs.go
 
 `PrepareInputs` is the one-call entry point: it loads the ELF, predecodes it,
 maps the input data and encodes all the inputs. It holds no logic of its own.
@@ -33,16 +33,16 @@ flowchart TD
     applyOptions
   end
 
-  subgraph mapping.go
+  subgraph blobs.go
     Load
     NewData
   end
 
-  subgraph decode.go
+  subgraph predecode.go
     predecode
   end
 
-  subgraph encode.go
+  subgraph encode_inputs.go
     encodeInputs
     DPEncode["DecodedProgram.EncodeInputs"]
   end
@@ -59,7 +59,7 @@ flowchart TD
   class applyOptions,Load,NewData,predecode,encodeInputs,DPEncode done
 ```
 
-## mapping.go
+## blobs.go
 
 Turns an ELF and the guest input data into memory blobs.
 
@@ -84,7 +84,7 @@ flowchart TD
   class NewData,applyDataOptions,rawBlobs,lengthPrefixedBlobs,WithName,WithLengthPrefix done
 ```
 
-## decode.go
+## predecode.go
 
 Turns a loaded program into the decoded instruction rows.
 
@@ -144,7 +144,7 @@ flowchart TD
   class assembleITypeImm,assembleSTypeImm,assembleBTypeImm,assembleJTypeImm,assembleUTypeImm done
 ```
 
-## encode.go
+## encode_inputs.go
 
 Turns the blobs and the decoded rows into the interpreter inputs. The names of
 the six inputs are defined here.

@@ -23,13 +23,13 @@
 //
 // The package has one file per step:
 //
-//   - mapping.go: Load and NewData turn the ELF and the guest input data into
+//   - blobs.go: Load and NewData turn the ELF and the guest input data into
 //     memory blobs;
-//   - decode.go: Predecode turns the executable blobs into the decoded
+//   - predecode.go: Predecode turns the executable blobs into the decoded
 //     instruction rows;
-//   - encode.go: EncodeInputs and DecodedProgram.EncodeInputs turn the blobs
-//     and the rows into the interpreter inputs;
-//   - predecode.go: PrepareInputs runs the three steps in one call;
+//   - encode_inputs.go: EncodeInputs and DecodedProgram.EncodeInputs turn the
+//     blobs and the rows into the interpreter inputs;
+//   - prepare_inputs.go: PrepareInputs runs the three steps in one call;
 //   - utils.go: the options, bitWriter and BitArrayFromBytes, shared by the
 //     files above.
 //
@@ -37,13 +37,13 @@
 //
 // # Mapping
 //
-// Load, in `mapping.go`, reads allocated, file-backed sections contained in
+// Load, in `blobs.go`, reads allocated, file-backed sections contained in
 // PT_LOAD segments. Each section becomes a Blob at its ELF virtual address.
 // SHT_NOBITS sections, such as .bss, are omitted because R5 memory is
 // initialized to zero. Blob data is copied, so the returned Program remains
 // valid after the reader is closed.
 //
-// NewData, also in `mapping.go`, turns the guest input data into blobs.
+// NewData, also in `blobs.go`, turns the guest input data into blobs.
 // WithLengthPrefix implements the length-prefixed ABI used by some Lineth
 // guests: an eight-byte little-endian payload length followed by the payload.
 // The interpreter itself does not impose this framing. Empty payloads produce
@@ -51,7 +51,7 @@
 //
 // # Inputs
 //
-// EncodeInputs, in `encode.go`, merges the program blobs with any additional
+// EncodeInputs, in `encode_inputs.go`, merges the program blobs with any additional
 // blobs and returns raw bytes for these public inputs:
 //
 //   - entry_point_and_blobs_count: a big-endian u32 entry point and u32 blob count;
@@ -61,7 +61,7 @@
 //   - blobs_executable: optional; one bit per blob, MSB first and in the same
 //     order, set when the blob holds executable code.
 //
-// DecodedProgram.EncodeInputs, also in `encode.go`, adds instruction_base and
+// DecodedProgram.EncodeInputs, also in `encode_inputs.go`, adds instruction_base and
 // decoded, described under "How the pre-decoding is done".
 //
 // WithIncludeExecutable adds the blobs_executable input. Its bit for a blob is
@@ -90,7 +90,7 @@
 //
 // # How the pre-decoding is done
 //
-// Predecode, in `decode.go`, does this:
+// Predecode, in `predecode.go`, does this:
 //
 //  1. Find the code region. Scan executable blobs emitted by
 //     `Load` (allocated `SHF_ALLOC` sections inside `PT_LOAD`, with
@@ -105,7 +105,7 @@
 //  3. Flatten to a byte image. Copy each executable blob into a zero-filled
 //     buffer so it can be indexed contiguously (gaps read as zero).
 //  4. Decode each word. Read the little-endian 32-bit instruction and extract
-//     fields with shifts/masks. `classifyInstruction` in `decode.go` derives the
+//     fields with shifts/masks. `classifyInstruction` in `predecode.go` derives the
 //     instruction type (`instructionTypeFromOpcode`), applies the semantic
 //     `decode*Semantic` map, folds writeback promotion and rd=`x0` no-ops
 //     (`checkNoOp`) into a single unified `compute_op`, and `unifiedOperands`
@@ -114,7 +114,7 @@
 //  6. Return a DecodedProgram containing InstructionBase and the packed Decoded
 //     bytes.
 //
-// DecodedProgram.EncodeInputs, in `encode.go`, then excludes the final-byte
+// DecodedProgram.EncodeInputs, in `encode_inputs.go`, then excludes the final-byte
 // padding from the logical bit length. elf_to_json serializes that bit array
 // as extended hexadecimal, potentially including a partial-byte suffix, for
 // the decoded JSON key.
@@ -129,7 +129,7 @@
 // bits of `val`, most-significant bit first, into a continuous big-endian bit
 // stream. Records are concatenated with no per-record alignment, and the final
 // byte is zero-padded in its low bits. DecodedProgram.EncodeInputs, in
-// `encode.go`, wraps the buffer with bit.NewArray using bit.BigEndian and the
+// `encode_inputs.go`, wraps the buffer with bit.NewArray using bit.BigEndian and the
 // exact record bit length, excluding that padding from the ZkC input.
 //
 // The field widths come from the semantic types in
@@ -140,7 +140,7 @@
 //	decoded   compute_op 8, imm 64, rs1 5, rs2 5, rd 5   87 bits
 //
 // Operand fields not used by a given instruction format are written as zero (e.g.
-// `rs2 = 0` for I-type, `rd = 0` for S/B-type); see `unifiedOperands` in `decode.go`.
+// `rs2 = 0` for I-type, `rd = 0` for S/B-type); see `unifiedOperands` in `predecode.go`.
 //
 // Important: if you change a field's type or width in `common/inputs.zkc`,
 // update the matching `writeBits` calls in `decodeInstruction` (and vice
@@ -173,7 +173,7 @@
 // # I-type semantic micro-ops (writeback folded)
 //
 // For an I-type instruction, the `decoded` record does not replay raw `funct3` /
-// opcode bits. Instead, `decodeITypeSemantic` in `decode.go` maps each I-type
+// opcode bits. Instead, `decodeITypeSemantic` in `predecode.go` maps each I-type
 // encoding to:
 //
 //   - `compute_op` — what to execute. When `rd != x0`, writeback-capable ops
@@ -192,8 +192,8 @@
 // `registers[rd]`.
 //
 // Constants for `compute_op` live in `arithmetization/src/main/common/constants.zkc`
-// and are mirrored in `decode.go` (`itypeOpAddiWB`, `itypeJalr`, `itypeJalrWB`, …). See
-// `decode_test.go` for `decodeITypeSemantic` and `checkNoOp` coverage.
+// and are mirrored in `predecode.go` (`itypeOpAddiWB`, `itypeJalr`, `itypeJalrWB`, …). See
+// `predecode_test.go` for `decodeITypeSemantic` and `checkNoOp` coverage.
 //
 // # S-type semantic micro-ops (store width folded)
 //
@@ -254,12 +254,12 @@
 // `compute_op`; Custom-1 precompiles have no `_WB` variant.
 //
 // Constants for R-type `compute_op` and Custom-1 `funct3`/`funct7` live in
-// `arithmetization/src/main/common/constants.zkc` and are mirrored in `decode.go`
+// `arithmetization/src/main/common/constants.zkc` and are mirrored in `predecode.go`
 // (`rtypeOpAddWB`, `rtypeOpKeccak`, `rtypeOpPoseidon2`, …). Named
 // `FUNCT3_*` / `FUNCT7_*` constants are used by the pre-decoding verifier (see
 // below); redundant per-instruction `FUNCT7_*` aliases that duplicated
 // `FUNCT7_ADD` or `FUNCT7_MUL` have been removed from `constants.zkc`. See
-// `decode_test.go` for `decodeRTypeSemantic` coverage.
+// `predecode_test.go` for `decodeRTypeSemantic` coverage.
 //
 // # rd=x0 → NO_OP
 //
@@ -281,7 +281,7 @@
 //   - `ecall` / `ebreak` — syscalls
 //   - any Custom-1 precompile (`KECCAK`, `POSEIDON2`) — memory side effects
 //
-// This folding lives in `checkNoOp` in `decode.go` (see `decode_test.go`).
+// This folding lives in `checkNoOp` in `predecode.go` (see `predecode_test.go`).
 //
 // # Proof boundary
 //
