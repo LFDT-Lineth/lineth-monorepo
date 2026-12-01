@@ -86,7 +86,7 @@ func TestRunProve_ShardIndexes(t *testing.T) {
 }
 
 // TestRunProve_SeveralLeafNodes proves a trace of more than
-// RecursionTreeArity shards over the real shard layout, so that the reducer
+// RecursionLeafArity shards over the real shard layout, so that the reducer
 // merges in the background and the root is over several leaf nodes. The
 // internal program needs more than RecursionTreeArity leaf nodes (see
 // conglomeration.TestRecursionMerger_Reduce).
@@ -94,7 +94,7 @@ func TestRunProve_SeveralLeafNodes(t *testing.T) {
 	c, id := shardedTestCore(t, 40)
 	node, numShards, err := runProveShards(t, context.Background(), c, id)
 	require.NoError(t, err)
-	require.Greater(t, numShards, uint(conglomeration.RecursionTreeArity), "the trace should need more than one leaf merge")
+	require.Greater(t, numShards, uint(conglomeration.RecursionLeafArity), "the trace should need more than one leaf merge")
 	coverage := make([]uint, numShards)
 	for i := range coverage {
 		coverage[i] = uint(i)

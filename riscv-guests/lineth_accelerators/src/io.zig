@@ -22,7 +22,7 @@ const GUEST_OUTPUT: u64 = 4;
 /// Read the private input from the memory-mapped IN region: hands back a zero-copy slice into
 /// that region via `buf_ptr`/`buf_size`. The input slot's address is this module's own detail —
 /// a guest entry point only ever sees the slice.
-pub fn read_input(buf_ptr: *[*]const u8, buf_size: *usize) void {
+pub fn read_input(buf_ptr: [*c][*c]const u8, buf_size: [*c]usize) callconv(.c) void {
     const payload_len = _input_start;
     // A length word claiming more than the IN region can hold means the input slot itself is
     // corrupt — an ABI-level integrity violation, not a malformed message — so this fails the
@@ -38,10 +38,7 @@ pub fn read_input(buf_ptr: *[*]const u8, buf_size: *usize) void {
 // Write `size` bytes read from the buffer at `output` to the guest's
 // output and log.  More specifically the first 32 bytes are written
 // to the guest's public output and the remainder are logged.
-//
-// Signature matches the extern zesu declares for the standard `write_output` name:
-//   @extern(*const fn ([*]const u8, usize) callconv(.c) void, .{ .name = "write_output" })
-pub fn write_output(output: [*]const u8, size: usize) callconv(.c) void {
+pub fn write_output(output: [*c]const u8, size: usize) callconv(.c) void {
     // sanity check at least 32 bytes given
     if (size < 32) @panic("write_output: payload shorter than 32-byte commitment");
     // Write output then log

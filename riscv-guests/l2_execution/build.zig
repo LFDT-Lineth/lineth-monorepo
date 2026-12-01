@@ -195,7 +195,9 @@ fn addHostTests(b: *std.Build, host: Host, options: Options) void {
     const suites = common.addTests(b, host.test_step, host.native, .{});
     host.crypto.linkAll(suites);
     host.crypto.linkAll(common.addTests(b, host.test_step, host.native, .{ .dir = "test/support", .suffix = "root.zig" }));
-    addCryptoVectors(b, host.zesu, suites.get("test/guest_crypto_test.zig").?);
+    const guest_crypto_tests = suites.get("test/guest_crypto_test.zig").?;
+    guest_crypto_tests.root_module.addImport("zkvm_abi", common.zkvmAbi(b, host.native.target).module("zkvm_abi"));
+    addCryptoVectors(b, host.zesu, guest_crypto_tests);
     addCorpusTests(b, host, options);
 }
 
@@ -289,7 +291,7 @@ const Deps = struct {
         const guest_common = b.dependency("guest_common", .{ .target = target, .optimize = optimize });
         const core_serde = guest_common.module("core_serde");
         // The instance `guest_common` imports, so one compilation holds the module once.
-        const zkvm_accelerators = b.dependency("lineth_accelerators", .{ .target = target, .optimize = optimize }).module("zkvm_accelerators");
+        const zkvm_calls = common.zkvmAbi(b, target).module("zkvm_calls");
         return .{
             .zesu = zesu,
             .core_serde = core_serde,
@@ -297,7 +299,7 @@ const Deps = struct {
             .package = concatImports(b, &.{ &zesu, &.{
                 .{ .name = "guest_common", .module = guest_common.module("guest_common") },
                 .{ .name = "core_serde", .module = core_serde },
-                .{ .name = "zkvm_accelerators", .module = zkvm_accelerators },
+                .{ .name = "zkvm_calls", .module = zkvm_calls },
             } }),
         };
     }

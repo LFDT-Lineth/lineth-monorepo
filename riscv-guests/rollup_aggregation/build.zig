@@ -46,7 +46,7 @@ const Options = struct {
 const Deps = struct {
     guest_common: *std.Build.Module,
     core_serde: *std.Build.Module,
-    zkvm_accelerators: *std.Build.Module,
+    zkvm_calls: *std.Build.Module,
     lineth_recursion: *std.Build.Dependency,
     /// Imports of the package module (`src/root.zig`).
     package: []const Import,
@@ -56,16 +56,16 @@ const Deps = struct {
         const guest_common = b.dependency("guest_common", .{ .target = target, .optimize = optimize });
         const lineth_recursion = b.dependency("lineth_recursion", .{ .target = target, .optimize = optimize, .@"host-tools" = host_tools });
         // The same instance `guest_common` imports, so one compilation holds the module once.
-        const zkvm_accelerators = b.dependency("lineth_accelerators", .{ .target = target, .optimize = optimize }).module("zkvm_accelerators");
+        const zkvm_calls = common.zkvmAbi(b, target).module("zkvm_calls");
         return .{
             .guest_common = guest_common.module("guest_common"),
             .core_serde = guest_common.module("core_serde"),
-            .zkvm_accelerators = zkvm_accelerators,
+            .zkvm_calls = zkvm_calls,
             .lineth_recursion = lineth_recursion,
             .package = b.allocator.dupe(Import, &.{
                 .{ .name = "guest_common", .module = guest_common.module("guest_common") },
                 .{ .name = "core_serde", .module = guest_common.module("core_serde") },
-                .{ .name = "zkvm_accelerators", .module = zkvm_accelerators },
+                .{ .name = "zkvm_calls", .module = zkvm_calls },
                 .{ .name = "lineth_recursion", .module = lineth_recursion.module("lineth_recursion") },
             }) catch @panic("OOM"),
         };
@@ -123,7 +123,7 @@ const Host = struct {
                     .{ .name = "devmode_prover", .module = devmode_prover },
                     .{ .name = "rollup", .module = rollup.module("rollup") },
                     .{ .name = "rollup_scenario", .module = rollup.module("scenario") },
-                    .{ .name = "zkvm_accelerators", .module = deps.zkvm_accelerators },
+                    .{ .name = "zkvm_calls", .module = deps.zkvm_calls },
                 }) catch @panic("OOM"),
             },
         };

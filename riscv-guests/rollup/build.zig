@@ -53,7 +53,7 @@ const Options = struct {
 const Deps = struct {
     guest_common: *std.Build.Module,
     core_serde: *std.Build.Module,
-    zkvm_accelerators: *std.Build.Module,
+    zkvm_calls: *std.Build.Module,
     lineth_da: *std.Build.Dependency,
     lineth_recursion: *std.Build.Dependency,
     /// Imports of the package module (`src/root.zig`).
@@ -65,18 +65,18 @@ const Deps = struct {
         const lineth_da = b.dependency("lineth_da", .{ .target = target, .optimize = optimize, .@"host-tools" = host_tools });
         const lineth_recursion = b.dependency("lineth_recursion", .{ .target = target, .optimize = optimize, .@"host-tools" = host_tools });
         // The same instance `lineth_da` and `guest_common` import, so one compilation holds the module once.
-        const zkvm_accelerators = b.dependency("lineth_accelerators", .{ .target = target, .optimize = optimize }).module("zkvm_accelerators");
+        const zkvm_calls = common.zkvmAbi(b, target).module("zkvm_calls");
         return .{
             .guest_common = guest_common.module("guest_common"),
             .core_serde = guest_common.module("core_serde"),
-            .zkvm_accelerators = zkvm_accelerators,
+            .zkvm_calls = zkvm_calls,
             .lineth_da = lineth_da,
             .lineth_recursion = lineth_recursion,
             .package = b.allocator.dupe(Import, &.{
                 .{ .name = "guest_common", .module = guest_common.module("guest_common") },
                 .{ .name = "core_serde", .module = guest_common.module("core_serde") },
                 .{ .name = "lineth_da", .module = lineth_da.module("lineth_da") },
-                .{ .name = "zkvm_accelerators", .module = zkvm_accelerators },
+                .{ .name = "zkvm_calls", .module = zkvm_calls },
                 .{ .name = "lineth_recursion", .module = lineth_recursion.module("lineth_recursion") },
             }) catch @panic("OOM"),
         };
@@ -186,7 +186,7 @@ const Host = struct {
                     .{ .name = "devmode_prover", .module = devmode_prover },
                     .{ .name = "ef_blocks", .module = ef_blocks },
                     .{ .name = "ef_fixtures", .module = ef_fixtures },
-                    .{ .name = "zkvm_accelerators", .module = deps.zkvm_accelerators },
+                    .{ .name = "zkvm_calls", .module = deps.zkvm_calls },
                 }) catch @panic("OOM"),
             },
         };

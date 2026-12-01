@@ -132,7 +132,7 @@ fn zesuFor(
 }
 
 /// What `src/` imports by name, for one target: the zesu modules under the `zesu_*` names the
-/// sources use, the accelerator calls, the SSZ views of the witnesses, the declarations of libzstd and the memory hooks of the
+/// sources use, the zkVM calls, the SSZ views of the witnesses, the declarations of libzstd and the memory hooks of the
 /// decoder.
 fn packageImports(
     b: *std.Build,
@@ -142,11 +142,11 @@ fn packageImports(
     keccak_memo: bool,
 ) []const Import {
     const zesu = zesuFor(b, target, optimize, keccak_memo);
-    const accelerators = b.dependency("lineth_accelerators", .{ .target = target, .optimize = optimize });
+    const abi = common.zkvmAbi(b, target);
     const guest_common = b.dependency("guest_common", .{ .target = target, .optimize = optimize });
     return b.allocator.dupe(Import, &.{
         .{ .name = "guest_common", .module = guest_common.module("guest_common") },
-        .{ .name = "zkvm_accelerators", .module = accelerators.module("zkvm_accelerators") },
+        .{ .name = "zkvm_calls", .module = abi.module("zkvm_calls") },
         .{ .name = "zesu_executor", .module = zesu.module("executor") },
         .{ .name = "zesu_input", .module = zesu.module("input") },
         .{ .name = "zesu_mpt", .module = zesu.module("mpt") },
@@ -377,6 +377,7 @@ fn kzgProverModule(
         .target = target,
         .optimize = optimize,
         .link_libc = true,
+        .imports = &.{.{ .name = "zkvm_abi", .module = common.zkvmAbi(b, target).module("zkvm_abi") }},
     });
     if (crypto) |host_crypto| kzg_prover.addImport("constantine_c", host_crypto.constantine_c);
     return kzg_prover;
