@@ -22,7 +22,7 @@ var zigTemplates = template.Must(template.New("").Funcs(template.FuncMap{
 	"moduleSize": moduleSizeLiteral,
 	"octuplet":   pcsOctupletLiteral,
 	"refs":       publicInputRefs,
-	"zig":        ZigString,
+	"zig":        EscapeString,
 }).ParseFS(zigTemplateFS, "templates/*.zig.tmpl"))
 
 // executeZigTemplate renders templates/<name>.zig.tmpl with data to w.

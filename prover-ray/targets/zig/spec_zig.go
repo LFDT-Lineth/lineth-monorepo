@@ -4,18 +4,18 @@ import (
 	"io"
 )
 
-// SpecZigOptions configures the import and wrapping for generated protocol.Spec
+// SpecOptions configures the import and wrapping for generated protocol.Spec
 // data.
-type SpecZigOptions struct {
+type SpecOptions struct {
 	ProtocolImport string
 	ConstName      string
 	EmitHeader     bool
 }
 
-// WriteSpecZig writes generated Zig source containing the
+// WriteSpec writes generated Zig source containing the
 // protocol.Spec value for the supplied coin routing. It emits data only; Zig
 // owns replay().
-func WriteSpecZig(w io.Writer, routing CoinRouting, opts SpecZigOptions) error {
+func WriteSpec(w io.Writer, routing CoinRouting, opts SpecOptions) error {
 	return executeZigTemplate(w, "spec", specZigData{
 		Options: opts,
 		Routing: routing,
@@ -23,6 +23,6 @@ func WriteSpecZig(w io.Writer, routing CoinRouting, opts SpecZigOptions) error {
 }
 
 type specZigData struct {
-	Options SpecZigOptions
+	Options SpecOptions
 	Routing CoinRouting
 }

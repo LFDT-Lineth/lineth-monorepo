@@ -1108,7 +1108,7 @@ func renderVerifyFixtures(cases []fixtureCase, systems []zigcodegen.CompiledSyst
 
 	var out bytes.Buffer
 	writeVerifyHeader(&out, len(cases))
-	opts := zigcodegen.CompiledSystemZigOptions{
+	opts := zigcodegen.CompiledSystemOptions{
 		EmitHeader:         false,
 		ProtocolImport:     "protocol",
 		FieldImport:        "field",
@@ -1119,7 +1119,7 @@ func renderVerifyFixtures(cases []fixtureCase, systems []zigcodegen.CompiledSyst
 	}
 
 	for i := range cases {
-		if err := zigcodegen.WriteCompiledSystemZig(&out, i, systems[i], opts); err != nil {
+		if err := zigcodegen.WriteCompiledSystem(&out, i, systems[i], opts); err != nil {
 			return nil, err
 		}
 		writeVerifyCase(&out, i, cases[i])
@@ -1281,7 +1281,7 @@ func writeVerifyMetadata(out *bytes.Buffer, cases []fixtureCase, systems []zigco
 		vanishingSystem := systems[i].Vanishing
 		expressionCount, bucketCount, vanishingCount := vanishingBenchCounts(vanishingSystem)
 		fmt.Fprintf(out, "    .{ .name = \"%s\", .module_count = %d, .dynamic_module_count = %d, .round_count = %d, .expression_count = %d, .bucket_count = %d, .vanishing_count = %d, .total_witness_claims = %d, .total_quotient_claims = %d },\n",
-			zigcodegen.ZigString(tc.name),
+			zigcodegen.EscapeString(tc.name),
 			len(vanishingSystem.Modules),
 			vanishingSystem.DynamicModuleCount,
 			len(systems[i].Routing.RoundCoinCounts),
@@ -1304,7 +1304,7 @@ func writeVerifyCaseSwitch(out *bytes.Buffer, cases []fixtureCase) {
 			out,
 			"        %d => .{ .name = \"%s\", .spec = system_%d_spec, .systems = verify_case_%d_systems },\n",
 			i,
-			zigcodegen.ZigString(tc.name),
+			zigcodegen.EscapeString(tc.name),
 			i,
 			i,
 		)
@@ -1340,7 +1340,7 @@ func writeVerifyFailingInputSwitch(out *bytes.Buffer, cases []fixtureCase) {
 		if tc.invalid != nil {
 			fmt.Fprintf(out, "        %d => verify_case_%d_failing_input,\n", i, i)
 		} else {
-			fmt.Fprintf(out, "        %d => @compileError(\"verifier fixture case %d (%s) has no failing input\"),\n", i, i, zigcodegen.ZigString(tc.name))
+			fmt.Fprintf(out, "        %d => @compileError(\"verifier fixture case %d (%s) has no failing input\"),\n", i, i, zigcodegen.EscapeString(tc.name))
 		}
 	}
 	fmt.Fprintln(out, "        else => @compileError(\"unknown verifier fixture case index\"),")
@@ -1372,7 +1372,7 @@ func writeVerifyFailingInputSwitch(out *bytes.Buffer, cases []fixtureCase) {
 		if tc.invalidVerify != nil {
 			fmt.Fprintf(out, "        %d => verify_case_%d_failing_verify_input,\n", i, i)
 		} else {
-			fmt.Fprintf(out, "        %d => @compileError(\"verifier fixture case %d (%s) has no self-consistent failing input\"),\n", i, i, zigcodegen.ZigString(tc.name))
+			fmt.Fprintf(out, "        %d => @compileError(\"verifier fixture case %d (%s) has no self-consistent failing input\"),\n", i, i, zigcodegen.EscapeString(tc.name))
 		}
 	}
 	fmt.Fprintln(out, "        else => @compileError(\"unknown verifier fixture case index\"),")
@@ -1397,9 +1397,9 @@ func writeVerifyFailingInputSwitch(out *bytes.Buffer, cases []fixtureCase) {
 	fmt.Fprintln(out, "    return switch (index) {")
 	for i, tc := range cases {
 		if tc.invalidVerify != nil {
-			fmt.Fprintf(out, "        %d => \"%s\",\n", i, zigcodegen.ZigString(tc.invalidVerifyError))
+			fmt.Fprintf(out, "        %d => \"%s\",\n", i, zigcodegen.EscapeString(tc.invalidVerifyError))
 		} else {
-			fmt.Fprintf(out, "        %d => @compileError(\"verifier fixture case %d (%s) has no self-consistent failing input\"),\n", i, i, zigcodegen.ZigString(tc.name))
+			fmt.Fprintf(out, "        %d => @compileError(\"verifier fixture case %d (%s) has no self-consistent failing input\"),\n", i, i, zigcodegen.EscapeString(tc.name))
 		}
 	}
 	fmt.Fprintln(out, "        else => @compileError(\"unknown verifier fixture case index\"),")
@@ -1426,7 +1426,7 @@ func writeAltGetter(out *bytes.Buffer, cases []fixtureCase, suffix, fieldPrefix,
 		if get(tc) != nil {
 			fmt.Fprintf(out, "        %d => verify_case_%d_%s_input,\n", i, i, fieldPrefix)
 		} else {
-			fmt.Fprintf(out, "        %d => @compileError(\"verifier fixture case %d (%s) has no %s\"),\n", i, i, zigcodegen.ZigString(tc.name), missingLabel)
+			fmt.Fprintf(out, "        %d => @compileError(\"verifier fixture case %d (%s) has no %s\"),\n", i, i, zigcodegen.EscapeString(tc.name), missingLabel)
 		}
 	}
 	fmt.Fprintln(out, "        else => @compileError(\"unknown verifier fixture case index\"),")

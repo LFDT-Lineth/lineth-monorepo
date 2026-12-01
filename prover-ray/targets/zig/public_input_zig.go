@@ -6,21 +6,21 @@ import (
 	"strings"
 )
 
-// PublicInputZigOptions configures generated protocol.public_input.Spec data.
-type PublicInputZigOptions struct {
+// PublicInputOptions configures generated protocol.public_input.Spec data.
+type PublicInputOptions struct {
 	ProtocolImport string
 	ConstName      string
 	EmitHeader     bool
 }
 
-// WritePublicInputSystemZig writes generated Zig source containing
+// WritePublicInputSystem writes generated Zig source containing
 // the protocol.public_input.Spec value for the supplied public-input layout.
-func WritePublicInputSystemZig(w io.Writer, system PublicInputSystem, opts PublicInputZigOptions) error {
+func WritePublicInputSystem(w io.Writer, system PublicInputSystem, opts PublicInputOptions) error {
 	return executeZigTemplate(w, "public_input", publicInputZigData{Options: opts, System: system})
 }
 
 type publicInputZigData struct {
-	Options PublicInputZigOptions
+	Options PublicInputOptions
 	System  PublicInputSystem
 }
 

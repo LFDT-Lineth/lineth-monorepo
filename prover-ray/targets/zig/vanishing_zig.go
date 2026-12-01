@@ -6,27 +6,27 @@ import (
 	"strings"
 )
 
-// VanishingZigOptions configures imports and wrapping sections for generated
+// VanishingOptions configures imports and wrapping sections for generated
 // Zig vanishing.System data.
-type VanishingZigOptions struct {
+type VanishingOptions struct {
 	FieldImport     string
 	VanishingImport string
 	EmitHeader      bool
 }
 
-// WriteVanishingSystemZig writes the Zig source for a single
+// WriteVanishingSystem writes the Zig source for a single
 // VanishingSystem, emitting `system_<index>` (plus its backing arrays). It
 // emits data only; Zig owns the evaluator and quotient identity
 // implementation.
-func WriteVanishingSystemZig(
-	w io.Writer, index int, system VanishingSystem, opts VanishingZigOptions,
+func WriteVanishingSystem(
+	w io.Writer, index int, system VanishingSystem, opts VanishingOptions,
 ) error {
 	data := vanishingTemplateData{Options: opts, Case: newVanishingTemplateCase(index, system)}
 	return executeZigTemplate(w, "vanishing", data)
 }
 
 type vanishingTemplateData struct {
-	Options VanishingZigOptions
+	Options VanishingOptions
 	Case    vanishingTemplateCase
 }
 
@@ -99,14 +99,14 @@ func exprNodeLiteral(expr ExprNode) string {
 	switch expr.Kind {
 	case ExprColumnClaim:
 		return fmt.Sprintf(".{ .column_claim = %d }, // col: \"%s\"",
-			checkIndex(expr.ColumnClaim, "column claim"), ZigString(expr.ColumnSourceName))
+			checkIndex(expr.ColumnClaim, "column claim"), EscapeString(expr.ColumnSourceName))
 	case ExprCellValue:
 		return fmt.Sprintf(".{ .cell_value = .{ .round = %d, .index = %d } }, // cell: \"%s\"",
 			checkIndex(expr.Cell.Round, "cell round"), checkIndex(expr.Cell.Index, "cell index"),
-			ZigString(expr.Cell.SourceName))
+			EscapeString(expr.Cell.SourceName))
 	case ExprCoinValue:
 		return fmt.Sprintf(".{ .coin_value = %d }, // coin: \"%s\"",
-			checkIndex(expr.Coin.FlatIndex, "coin index"), ZigString(expr.Coin.SourceName))
+			checkIndex(expr.Coin.FlatIndex, "coin index"), EscapeString(expr.Coin.SourceName))
 	case ExprConstant:
 		return fmt.Sprintf(".{ .constant = .{ .value = %d } },", expr.Constant.Uint64())
 	case ExprOp:
@@ -149,9 +149,9 @@ func intArray(values []int) string {
 	return "{ " + strings.Join(parts, ", ") + " }"
 }
 
-// ZigString escapes value for a Zig string literal.
-//
-//nolint:revive // "zig.ZigString" stutters, but a bare "String" would not say what it escapes for.
-func ZigString(value string) string {
+// EscapeString escapes backslashes and double quotes in value so it can be
+// placed between the quotes of a Zig string literal. It does not add the
+// quotes.
+func EscapeString(value string) string {
 	return strings.NewReplacer("\\", "\\\\", "\"", "\\\"").Replace(value)
 }

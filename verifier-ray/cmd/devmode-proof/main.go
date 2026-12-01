@@ -71,7 +71,7 @@ func run(zigOnly bool) error {
 	if err != nil {
 		return fmt.Errorf("building devmode honest artifacts: %w", err)
 	}
-	// Written before the image: EmitSystemZig fails closed on any verifier action the Zig
+	// Written before the image: EmitSystem fails closed on any verifier action the Zig
 	// verifier does not enforce, so no image is written for such a system.
 	if err := writeSystemZig(artifacts.System); err != nil {
 		return err
@@ -92,9 +92,9 @@ func run(zigOnly bool) error {
 }
 
 func writeSystemZig(sys *wiop.System) error {
-	src, err := zig.EmitSystemZig(sys, generatedBy)
+	src, err := zig.EmitSystem(sys, generatedBy)
 	if err != nil {
-		return fmt.Errorf("EmitSystemZig: %w", err)
+		return fmt.Errorf("EmitSystem: %w", err)
 	}
 	formatted, err := zigFmt(src)
 	if err != nil {

@@ -91,8 +91,8 @@ func BuildCompiledSystem(sys *wiop.System) (CompiledSystem, error) {
 	}, nil
 }
 
-// CompiledSystemZigOptions configures WriteCompiledSystemZig.
-type CompiledSystemZigOptions struct {
+// CompiledSystemOptions configures WriteCompiledSystem.
+type CompiledSystemOptions struct {
 	// EmitHeader, when true, makes each sub-system writer prepend the import
 	// declaration of its Zig module (protocol, field, vanishing,
 	// logderivativesum, grandproduct, rowlimit, shared_randomness, e6check, and
@@ -107,7 +107,7 @@ type CompiledSystemZigOptions struct {
 	GrandProductImport string
 	RowLimitImport     string
 	// WritePcs, when true, additionally writes system.Pcs (which must be
-	// non-nil) via WritePcsSystemZig, using PcsImport/FriImport and
+	// non-nil) via WritePcsSystem, using PcsImport/FriImport and
 	// PcsConstPrefix below. Leave it unset to emit PCS separately, e.g. with a
 	// per-scenario ConstPrefix.
 	WritePcs       bool
@@ -122,64 +122,68 @@ type CompiledSystemZigOptions struct {
 	E6CheckImport string
 }
 
-// WriteCompiledSystemZig writes every sub-verifier system of a single
+// WriteCompiledSystem writes every sub-verifier system of a single
 // CompiledSystem at the given index: the spec, public-input, vanishing,
 // log-derivative, grand-product, row-limit, shared-randomness and E6-check
-// systems, then PCS when opts.WritePcs is set. It drives the per-system
-// Write*Zig functions from one CompiledSystemZigOptions, deriving
-// their EmitHeader/EmitImport flags from opts.EmitHeader.
-func WriteCompiledSystemZig(w io.Writer, index int, system CompiledSystem, opts CompiledSystemZigOptions) error {
+// systems, then PCS when opts.WritePcs is set. It drives the per-system Write*
+// functions from one CompiledSystemOptions, deriving their
+// EmitHeader/EmitImport flags from opts.EmitHeader.
+//
+// It writes declarations only, with no file header and no verifier.Systems
+// value, so several indices can share one file; WriteSystem writes a complete
+// standalone file for one *wiop.System.
+func WriteCompiledSystem(w io.Writer, index int, system CompiledSystem, opts CompiledSystemOptions) error {
 	if opts.EvalBranchQuota > 0 {
 		if _, err := fmt.Fprintf(w, "comptime { @setEvalBranchQuota(%d); }\n\n", opts.EvalBranchQuota); err != nil {
 			return err
 		}
 	}
-	if err := WriteSpecZig(w, system.Routing, SpecZigOptions{
+	if err := WriteSpec(w, system.Routing, SpecOptions{
 		ProtocolImport: opts.ProtocolImport,
 		ConstName:      fmt.Sprintf("system_%d_spec", index),
 		EmitHeader:     opts.EmitHeader,
 	}); err != nil {
 		return err
 	}
-	if err := WritePublicInputSystemZig(w, system.PublicInput, PublicInputZigOptions{
+	if err := WritePublicInputSystem(w, system.PublicInput, PublicInputOptions{
 		ProtocolImport: opts.ProtocolImport,
 		ConstName:      fmt.Sprintf("system_%d_public_input", index),
 		EmitHeader:     false,
 	}); err != nil {
 		return err
 	}
-	if err := WriteVanishingSystemZig(w, index, system.Vanishing, VanishingZigOptions{
+	if err := WriteVanishingSystem(w, index, system.Vanishing, VanishingOptions{
 		FieldImport:     opts.FieldImport,
 		VanishingImport: opts.VanishingImport,
 		EmitHeader:      opts.EmitHeader,
 	}); err != nil {
 		return err
 	}
-	if err := WriteLogDerivSystemZig(w, index, system.LogDeriv, LogDerivZigOptions{
+	if err := WriteLogDerivSystem(w, index, system.LogDeriv, LogDerivOptions{
 		EmitImport:     opts.EmitHeader,
 		LogDerivImport: opts.LogDerivImport,
 	}); err != nil {
 		return err
 	}
-	if err := WriteGrandProductSystemZig(w, index, system.GrandProduct, GrandProductZigOptions{
+	if err := WriteGrandProductSystem(w, index, system.GrandProduct, GrandProductOptions{
 		EmitImport:         opts.EmitHeader,
 		GrandProductImport: opts.GrandProductImport,
 	}); err != nil {
 		return err
 	}
-	if err := WriteRowLimitSystemZig(w, index, system.RowLimit, RowLimitZigOptions{
+	if err := WriteRowLimitSystem(w, index, system.RowLimit, RowLimitOptions{
 		EmitImport: opts.EmitHeader,
 		Import:     opts.RowLimitImport,
 	}); err != nil {
 		return err
 	}
-	if err := WriteSharedRandomnessSystemZig(w, index, system.SharedRandomness, SharedRandomnessZigOptions{
+	if err := WriteSharedRandomnessSystem(w, index, system.SharedRandomness, SharedRandomnessOptions{
 		EmitImport:             opts.EmitHeader,
 		SharedRandomnessImport: opts.SharedRandomnessImport,
 	}); err != nil {
 		return err
 	}
-	if err := WriteE6CheckSystemZig(w, index, system.E6Check, E6CheckZigOptions{
+	if err := WriteE6CheckSystem(w, index, system.E6Check, E6CheckOptions{
 		EmitImport:    opts.EmitHeader,
 		E6CheckImport: opts.E6CheckImport,
 	}); err != nil {
@@ -189,9 +193,9 @@ func WriteCompiledSystemZig(w io.Writer, index int, system CompiledSystem, opts 
 		return nil
 	}
 	if system.Pcs == nil {
-		return fmt.Errorf("WriteCompiledSystemZig: opts.WritePcs set but system.Pcs is nil")
+		return fmt.Errorf("WriteCompiledSystem: opts.WritePcs set but system.Pcs is nil")
 	}
-	return WritePcsSystemZig(w, index, *system.Pcs, PcsZigOptions{
+	return WritePcsSystem(w, index, *system.Pcs, PcsOptions{
 		PcsImport:   opts.PcsImport,
 		FriImport:   opts.FriImport,
 		ConstPrefix: opts.PcsConstPrefix,

@@ -8,9 +8,9 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 )
 
-// PcsZigOptions configures imports and the constant naming for generated
+// PcsOptions configures imports and the constant naming for generated
 // `pcs.System` data.
-type PcsZigOptions struct {
+type PcsOptions struct {
 	// PcsImport is the Zig module exposing `System` / `ColumnDesc` / `ClaimRef`
 	// / `BatchRoot`. FriImport exposes `Params`. Both are emitted only when
 	// EmitHeader is set.
@@ -25,15 +25,15 @@ type PcsZigOptions struct {
 	EmitHeader bool
 }
 
-// WritePcsSystemZig writes the Zig source for one PcsSystem as a
+// WritePcsSystem writes the Zig source for one PcsSystem as a
 // literal `pcs.System`.
-func WritePcsSystemZig(w io.Writer, index int, system PcsSystem, opts PcsZigOptions) error {
+func WritePcsSystem(w io.Writer, index int, system PcsSystem, opts PcsOptions) error {
 	data := newPcsTemplateData(index, system, opts)
 	return executeZigTemplate(w, "pcs", data)
 }
 
 type pcsTemplateData struct {
-	Options      PcsZigOptions
+	Options      PcsOptions
 	Index        int
 	System       PcsSystem
 	ConstName    string
@@ -78,7 +78,7 @@ func checkPcsIndex(v, limit int, what string) {
 	}
 }
 
-func newPcsTemplateData(index int, system PcsSystem, opts PcsZigOptions) pcsTemplateData {
+func newPcsTemplateData(index int, system PcsSystem, opts PcsOptions) pcsTemplateData {
 	if opts.ConstName == "" {
 		opts.ConstName = fmt.Sprintf("pcs_system_%d", index)
 	}

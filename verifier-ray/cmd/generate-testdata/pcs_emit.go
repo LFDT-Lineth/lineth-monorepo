@@ -11,7 +11,7 @@ import (
 )
 
 // Emits the runtime PCS opening fixture for verify.zig. The compile-time
-// `pcs.System` is emitted separately by `zigcodegen.WritePcsSystemZig`.
+// `pcs.System` is emitted separately by `zigcodegen.WritePcsSystem`.
 
 // pcsOpeningZigLiteral renders `verifier.PcsOpening{ .proof = ... }`.
 //
@@ -176,7 +176,7 @@ func elemArrayLiteral(values []field.Element) string {
 // returns the const name.
 func writePcsSystemZig(out *bytes.Buffer, prefix string, sys *zigcodegen.PcsSystem) string {
 	constPrefix := prefix + "_pcs_"
-	_ = zigcodegen.WritePcsSystemZig(out, 0, *sys, zigcodegen.PcsZigOptions{
+	_ = zigcodegen.WritePcsSystem(out, 0, *sys, zigcodegen.PcsOptions{
 		PcsImport:   "pcs",
 		FriImport:   "fri",
 		ConstName:   "system",

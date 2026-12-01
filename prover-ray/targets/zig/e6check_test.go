@@ -139,15 +139,15 @@ func TestBuildE6CheckSystemRejectsMalformed(t *testing.T) {
 	}
 }
 
-// TestWriteE6CheckSystemZig checks the emitted Zig data.
-func TestWriteE6CheckSystemZig(t *testing.T) {
+// TestWriteE6CheckSystem checks the emitted Zig data.
+func TestWriteE6CheckSystem(t *testing.T) {
 	sys := E6CheckSystem{SourceName: "s", Checks: []E6CheckEntry{{
 		Cell:  ScalarCellRef{Round: 0, Index: 9},
 		Lanes: [recursion.KindE6]ScalarCellRef{{0, 1}, {0, 2}, {0, 3}, {0, 4}, {0, 5}, {0, 6}},
 	}}}
 	var buf bytes.Buffer
-	opts := E6CheckZigOptions{EmitImport: true, E6CheckImport: `@import("verifier_ray").query.e6check`}
-	if err := WriteE6CheckSystemZig(&buf, 3, sys, opts); err != nil {
+	opts := E6CheckOptions{EmitImport: true, E6CheckImport: `@import("verifier_ray").query.e6check`}
+	if err := WriteE6CheckSystem(&buf, 3, sys, opts); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
