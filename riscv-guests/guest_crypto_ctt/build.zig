@@ -92,7 +92,7 @@ fn buildRiscv(b: *std.Build, tc: Toolchain, tree: std.Build.LazyPath) std.Build.
         .root_module = b.createModule(.{
             .root_source_file = b.path("c_allocator.zig"),
             .target = b.resolveTargetQuery(common.guest_target_query),
-            .optimize = .small,
+            .optimize = .fast,
         }),
     });
 
@@ -109,7 +109,7 @@ fn nimCmd(b: *std.Build, tc: Toolchain, tree: std.Build.LazyPath, name: []const 
         "--mm:arc",         "-d:useMalloc",              "--panics:on",
         "-d:CTT_ASM=false", "--threads:on",              "--noMain",
         "--app:staticlib",  "--nimMainPrefix:ctt_init_", "-d:release",
-        "-d:danger",        "--opt:size",
+        "-d:danger",        "--opt:speed",
     });
     nim.setName(name);
     nim.setCwd(tree); // `config.nims` resolves relative paths from cwd
