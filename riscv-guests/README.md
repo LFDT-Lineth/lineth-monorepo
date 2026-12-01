@@ -109,8 +109,7 @@ guest build defaults to accelerated Keccak; ordinary builds can opt out with `KE
 Guest ELFs are not bundled in the prover-ray image: put the released `.elf` in prover-ray's guests
 folder. The folder can hold several guests, e.g. both sides of a fork. prover-ray CI and the local
 e2e stack build the ELF from the same commit with `make docker-artifacts GUEST=<guest>` (Docker,
-linux/amd64, pinned Zig), at version `0.0.0-dev`. The CI e2e suite caches the l2-execution ELF by the
-`riscv-guests/` tree hash and rebuilds it only when this folder changes.
+linux/amd64, pinned Zig), at version `0.0.0-dev`.
 
 ## Continuous Integration
 
