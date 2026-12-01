@@ -84,7 +84,7 @@ pub fn build(b: *std.Build) void {
         },
     });
 
-    // The generated devmode system (codegen/generate-devmode-system): the
+    // The generated devmode system (cmd/devmode-proof): the
     // system the smoke runner and the recursive verifier verify.
     const devmode_system_mod = b.addModule("devmode_system", .{
         .root_source_file = b.path("testdata/generated/devmode_system.zig"),

@@ -55,25 +55,25 @@ func TestRecursionMerger_Merge(t *testing.T) {
 	})
 
 	t.Run("full arity, then two merged nodes", func(t *testing.T) {
-		children := make([]Node, RecursionTreeArity)
+		children := make([]Node, RecursionLeafArity)
 		for i := range children {
 			children[i] = shardNode(sys, uint(i), elem(2))
 		}
 		first, err := merger.Merge(children)
 		require.NoError(t, err)
-		requireMerged(t, merger, merger.leaf, first, []uint{0, 1, 2, 3, 4, 5}, elem(64))
+		requireMerged(t, merger, merger.leaf, first, []uint{0, 1, 2}, elem(8))
 		second, err := merger.Merge([]Node{shardNode(sys, 6, elem(3)), shardNode(sys, 7, elem(5))})
 		require.NoError(t, err)
 		n, err := merger.Merge([]Node{first, second})
 		require.NoError(t, err)
-		requireMerged(t, merger, merger.internal, n, []uint{0, 1, 2, 3, 4, 5, 6, 7}, elem(64*15))
+		requireMerged(t, merger, merger.internal, n, []uint{0, 1, 2, 6, 7}, elem(8*15))
 
 		// Any depth: an internal node and a leaf node merge together.
 		third, err := merger.Merge([]Node{shardNode(sys, 8, elem(7))})
 		require.NoError(t, err)
 		deeper, err := merger.Merge([]Node{n, third})
 		require.NoError(t, err)
-		requireMerged(t, merger, merger.internal, deeper, []uint{0, 1, 2, 3, 4, 5, 6, 7, 8}, elem(64*15*7))
+		requireMerged(t, merger, merger.internal, deeper, []uint{0, 1, 2, 6, 7, 8}, elem(8*15*7))
 	})
 
 	merged, err := merger.Merge([]Node{shardNode(sys, 2, elem(1))})
@@ -216,7 +216,7 @@ func TestRecursionMerger_SharedRandomness(t *testing.T) {
 func TestRecursionMerger_Reduce(t *testing.T) {
 	sys := testSystem(true)
 	merger := newTestRecursionMerger(t, sys)
-	const numShards = 6*RecursionTreeArity + 1
+	const numShards = RecursionTreeArity*RecursionLeafArity + 1
 	contributions := make([]multisethashing.MSetHash, numShards)
 	sum := multisethashing.Identity()
 	for i := range contributions {

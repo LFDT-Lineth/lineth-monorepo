@@ -23,7 +23,7 @@ VERIFIER_RAY_DIR := $(MAKEFILE_DIR)../../verifier-ray
 # Always refresh via verifier-ray; the generator skips rewriting unchanged files
 # so Zig builds stay cached, while Go's build cache tracks all transitive inputs.
 devmode-system:
-	$(MAKE) -C $(VERIFIER_RAY_DIR) generate-devmode-system ZIG="$(ZIG)"
+	$(MAKE) -C $(VERIFIER_RAY_DIR) devmode-system ZIG="$(ZIG)"
 
 fetch: devmode-system
 	$(ZIG) build $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) --fetch=all

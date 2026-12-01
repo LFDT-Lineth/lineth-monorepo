@@ -149,7 +149,7 @@ func pubs(children []node.Child) []wiop.PublicInput {
 
 // TestNew_Aggregates checks that a node proof exposes the node layout, with
 // the products multiplied, the contributions added, the shared values
-// propagated and the key box set, for 1 to Arity children of a leaf, then of
+// propagated and the key box set, for 1 to LeafArity children of a leaf, then of
 // an internal node over leaf and internal nodes.
 func TestNew_Aggregates(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))
@@ -159,7 +159,7 @@ func TestNew_Aggregates(t *testing.T) {
 	require.NotEqual(t, tr.leaf.Key(), tr.internal.Key(), "the programs should have different keys")
 	require.NotEqual(t, tr.internal.Key(), tr.root.Key(), "the programs should have different keys")
 
-	counts := []int{1, 2, node.Arity}
+	counts := []int{1, 2, node.LeafArity}
 	leaves := make([]node.Child, 0, len(counts))
 	for _, n := range counts {
 		children := shards(r, l, n)
@@ -437,8 +437,9 @@ func TestNew_InvalidArguments(t *testing.T) {
 		children []node.Child
 		wantErr  string
 	}{
-		{name: "no child", program: tr.leaf, children: nil, wantErr: "0 children, want 1 to 6"},
-		{name: "too many children", program: tr.leaf, children: shards(r, l, node.Arity+1), wantErr: "7 children, want 1 to 6"},
+		{name: "no child", program: tr.leaf, children: nil, wantErr: "0 children, want 1 to 3"},
+		{name: "too many shards", program: tr.leaf, children: shards(r, l, node.LeafArity+1), wantErr: "4 children, want 1 to 3"},
+		{name: "too many nodes", program: tr.internal, children: make([]node.Child, node.Arity+1), wantErr: "7 children, want 1 to 6"},
 		{name: "wrong length", program: tr.leaf, children: []node.Child{{Pub: short}}, wantErr: "3 public inputs, want 7"},
 		{name: "shard as a node child", program: tr.internal, children: shards(r, l, 1), wantErr: "7 public inputs, want 15"},
 	}
