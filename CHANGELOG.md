@@ -59,6 +59,7 @@
 - *(coordinator)* Add the RISC-V rollup resume point (#4379)
 - *(coordinator)* Switch the RISC-V rollup coordinator to the DA stream (#4380)
 - *(coordinator)* JVM side of the compression lib (#4585)
+- *(coordinator)* Move startup DB cleanup to the conflation orchestrator, with a RISC-V path (#4449)
 
 ### 🐛 Bug Fixes
 

@@ -243,6 +243,12 @@ pub const CryptoOptions = struct {
     }
 };
 
+/// The zkVM C interface package for `target`. It takes the target alone, so every package of a
+/// program shares one instance of its modules.
+pub fn zkvmAbi(b: *std.Build, target: std.Build.ResolvedTarget) *std.Build.Dependency {
+    return b.dependency("lineth_zkvm_abi", .{ .target = target });
+}
+
 /// The accelerator package with its opt-in `zkvm_*` providers. The wrappers and every provider
 /// module come from this one instance, so they share one set of sources and build options.
 pub fn acceleratorsDependency(
