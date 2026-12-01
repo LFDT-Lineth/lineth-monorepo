@@ -1,4 +1,4 @@
-module github.com/consensys/linea-monorepo/verifier-ray
+module github.com/LFDT-Lineth/lineth-monorepo/verifier-ray
 
 go 1.27.4
 

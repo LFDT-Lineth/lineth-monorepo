@@ -728,7 +728,7 @@ verifier-ray/wiop design questions, not serialization ones:
   `verify.zig`'s `image_case_index`); `verifier-ray/test/proof_image_test.zig`
   mmaps, relocates and validates it, casts it to a real `verifier.VerifyInput`
   — no Zig-side parsing — and runs `verifier.verify` against the compiled
-  system. `verifier-ray/codegen/generate-devmode-system` and
+  system. `verifier-ray/cmd/devmode-proof` and
   `verifier-ray/test/devmode_system_test.zig` do the same for the devmode
   proof image (`verifier-ray/testdata/devmode_proof_image.bin`).
 

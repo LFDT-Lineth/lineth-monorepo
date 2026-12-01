@@ -4,9 +4,9 @@ import (
 	"fmt"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	zigcodegen "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/targets/zig"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	pcscompiler "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
-	"github.com/consensys/linea-monorepo/verifier-ray/codegen"
 )
 
 // buildColumnElisionCase builds the ColumnElision fixture: a size-16 static
@@ -19,7 +19,7 @@ import (
 // This gives end-to-end Go-to-Zig coverage of reconstructWithManifest (Zero and
 // Alias codes), buildEntryClaims pinning, multi-shift alias routing into
 // vanishing, and FRI opening over the reduced (Present-only) layout.
-func buildColumnElisionCase() (fixtureCase, codegen.CompiledSystem, error) {
+func buildColumnElisionCase() (fixtureCase, zigcodegen.CompiledSystem, error) {
 	const source, name = "PCS", "ColumnElision"
 	const n = 16
 
@@ -53,17 +53,14 @@ func buildColumnElisionCase() (fixtureCase, codegen.CompiledSystem, error) {
 		pcscompiler.WithFRINumQueries(4),
 		pcscompiler.WithColumnElision(),
 	); err != nil {
-		return fixtureCase{}, codegen.CompiledSystem{}, fmt.Errorf("compile %s/%s: %w", source, name, err)
+		return fixtureCase{}, zigcodegen.CompiledSystem{}, fmt.Errorf("compile %s/%s: %w", source, name, err)
 	}
-	if err := codegen.AssertAllVerifierActionsHandled(sys); err != nil {
-		return fixtureCase{}, codegen.CompiledSystem{}, fmt.Errorf("verifier actions %s/%s: %w", source, name, err)
-	}
-	compiled, err := codegen.BuildCompiledSystem(sys)
+	compiled, err := zigcodegen.BuildCompiledSystem(sys)
 	if err != nil {
-		return fixtureCase{}, codegen.CompiledSystem{}, fmt.Errorf("build compiled system %s/%s: %w", source, name, err)
+		return fixtureCase{}, zigcodegen.CompiledSystem{}, fmt.Errorf("build compiled system %s/%s: %w", source, name, err)
 	}
 	if len(compiled.Pcs.BatchManifests) == 0 || compiled.Pcs.BatchManifests[0] == nil {
-		return fixtureCase{}, codegen.CompiledSystem{}, fmt.Errorf("%s/%s: missing batch-0 manifest", source, name)
+		return fixtureCase{}, zigcodegen.CompiledSystem{}, fmt.Errorf("%s/%s: missing batch-0 manifest", source, name)
 	}
 
 	aVals := make([]field.Element, n)
@@ -83,7 +80,7 @@ func buildColumnElisionCase() (fixtureCase, codegen.CompiledSystem, error) {
 
 	proof, pub := sys.Prove(honestAssign)
 	if err := sys.Verify(proof, pub); err != nil {
-		return fixtureCase{}, codegen.CompiledSystem{}, fmt.Errorf("verify %s/%s: %w", source, name, err)
+		return fixtureCase{}, zigcodegen.CompiledSystem{}, fmt.Errorf("verify %s/%s: %w", source, name, err)
 	}
 
 	// Pin that prover-ray actually emitted the expected Present/Zero/Alias/Present
@@ -100,7 +97,7 @@ func buildColumnElisionCase() (fixtureCase, codegen.CompiledSystem, error) {
 		cell := sys.Rounds[bm.Round].Cells[bm.CellStart+k]
 		got := proof.Cells[cell.Context.ID].AsBase().Uint64()
 		if got != uint64(want) {
-			return fixtureCase{}, codegen.CompiledSystem{}, fmt.Errorf(
+			return fixtureCase{}, zigcodegen.CompiledSystem{}, fmt.Errorf(
 				"%s/%s: batch-0 manifest[%d] = %d, want %d", source, name, k, got, want,
 			)
 		}
@@ -108,7 +105,7 @@ func buildColumnElisionCase() (fixtureCase, codegen.CompiledSystem, error) {
 
 	honest, err := proofFixtureFromProof(sys, proof, pub, source, name, "honest")
 	if err != nil {
-		return fixtureCase{}, codegen.CompiledSystem{}, err
+		return fixtureCase{}, zigcodegen.CompiledSystem{}, err
 	}
 
 	badOut := append([]field.Element(nil), outVals...)
@@ -121,7 +118,7 @@ func buildColumnElisionCase() (fixtureCase, codegen.CompiledSystem, error) {
 	}
 	invalid, err := buildProofFixture(sys, invalidAssign, source, name, "invalid")
 	if err != nil {
-		return fixtureCase{}, codegen.CompiledSystem{}, err
+		return fixtureCase{}, zigcodegen.CompiledSystem{}, err
 	}
 
 	tc := fixtureCase{

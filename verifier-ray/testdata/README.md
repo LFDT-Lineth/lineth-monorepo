@@ -21,7 +21,7 @@ rebuilds a missing or stale image with `-image-only`, which refuses to write it
 unless the committed `verify.zig` is exactly what the generator produces now.
 
 The real proof image used by the native and R5 smoke tests is generated (not
-committed) by `codegen/generate-devmode-system`, alongside the system it
+committed) by `cmd/devmode-proof`, alongside the system it
 proves:
 
 ```text

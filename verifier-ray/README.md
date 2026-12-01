@@ -33,8 +33,8 @@ generate the RISC-V system.
 The generators are in:
 
 ```text
-cmd/generate-testdata/            verify.zig and fixture_proof_image.bin
-codegen/generate-devmode-system/  devmode_system.zig and devmode_proof_image.bin
+cmd/generate-testdata/  verify.zig and fixture_proof_image.bin
+cmd/devmode-proof/      devmode_system.zig and devmode_proof_image.bin
 ```
 
 Regenerate all generated Zig fixtures from local prover-ray references with:
@@ -51,7 +51,7 @@ Run the Zig test suite with:
 make test-zig
 ```
 
-Run the Go tests (`codegen`, and `abicheck`, which checks `src/proof_abi.zig`
+Run the Go tests (the generators in `cmd/`, and `abicheck`, which checks `src/proof_abi.zig`
 against the prover-ray encoder) with:
 
 ```bash

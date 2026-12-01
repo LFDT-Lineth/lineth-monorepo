@@ -73,13 +73,13 @@ fn proverModule(
     };
 }
 
-/// The devmode prover of verifier-ray (`generate-devmode-system`, run with `-prove`) built for the
+/// The devmode prover of verifier-ray (`cmd/devmode-proof`, run with `-prove`) built for the
 /// host: the program the tests and tools hand the proofs they need to. `go` rebuilds it on every run
 /// and caches what did not change.
 fn addDevmodeProver(b: *std.Build) std.Build.LazyPath {
     const go = b.addSystemCommand(&.{ "go", "build", "-o" });
-    const binary = go.addOutputFileArg("generate-devmode-system");
-    go.addArg("./codegen/generate-devmode-system");
+    const binary = go.addOutputFileArg("devmode-proof");
+    go.addArg("./cmd/devmode-proof");
     go.setCwd(b.path("../../verifier-ray"));
     go.has_side_effects = true;
     return binary;
