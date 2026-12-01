@@ -62,6 +62,11 @@ func run(zigOnly bool) error {
 		if err != nil {
 			return fmt.Errorf("devmode.NewSystem: %w", err)
 		}
+		// Fail closed on any verifier action the codegen does not emit, as
+		// BuildDevmodeHonestArtifacts does on the proving path.
+		if err := verifierraycodegen.AssertAllVerifierActionsHandled(sys); err != nil {
+			return fmt.Errorf("AssertAllVerifierActionsHandled: %w", err)
+		}
 		compiled, err := verifierraycodegen.BuildCompiledSystem(sys)
 		if err != nil {
 			return fmt.Errorf("BuildCompiledSystem: %w", err)
@@ -81,10 +86,13 @@ func run(zigOnly bool) error {
 	if err != nil {
 		return fmt.Errorf("encoding proof image: %w", err)
 	}
-	if err := os.WriteFile(generatedDevmodeProofPath, proofImage, 0o644); err != nil {
-		return fmt.Errorf("writing %s: %w", generatedDevmodeProofPath, err)
+	written, err := writeFileIfChanged(generatedDevmodeProofPath, proofImage)
+	if err != nil {
+		return err
 	}
-	fmt.Printf("wrote %s (%d bytes)\n", generatedDevmodeProofPath, len(proofImage))
+	if written {
+		fmt.Printf("wrote %s (%d bytes)\n", generatedDevmodeProofPath, len(proofImage))
+	}
 	return nil
 }
 
@@ -116,14 +124,29 @@ func writeCompiledZig(compiled verifierraycodegen.CompiledSystem) error {
 	if err != nil {
 		return fmt.Errorf("zig fmt %s: %w", generatedDevmodeZigPath, err)
 	}
-	if err := os.MkdirAll(filepath.Dir(generatedDevmodeZigPath), 0o755); err != nil {
-		return fmt.Errorf("creating output directory: %w", err)
+	written, err := writeFileIfChanged(generatedDevmodeZigPath, formatted)
+	if err != nil {
+		return err
 	}
-	if err := os.WriteFile(generatedDevmodeZigPath, formatted, 0o644); err != nil {
-		return fmt.Errorf("writing %s: %w", generatedDevmodeZigPath, err)
+	if written {
+		fmt.Println("wrote", generatedDevmodeZigPath)
 	}
-	fmt.Println("wrote", generatedDevmodeZigPath)
 	return nil
+}
+
+// writeFileIfChanged writes data to path only when the file is missing or its contents differ,
+// preserving the mtime on no-op runs so downstream Zig builds stay cached.
+func writeFileIfChanged(path string, data []byte) (bool, error) {
+	if existing, err := os.ReadFile(path); err == nil && bytes.Equal(existing, data) {
+		return false, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return false, fmt.Errorf("creating output directory: %w", err)
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return false, fmt.Errorf("writing %s: %w", path, err)
+	}
+	return true, nil
 }
 
 func runZigFmt(data []byte) ([]byte, error) {
