@@ -13,6 +13,7 @@
 - *(prover-ray)* Return a gnark devmode proof for aggregation in dev-zkvm and dev-partial (#4648)
 - *(prover-ray)* Verify node children under the key and the chip heights (#4645)
 - *(prover-ray)* A leaf arity of its own for the conglomeration tree (#4662)
+- *(prover-ray)* Wire the rollup-aggregation guest into dev-zkvm and dev-partial (#4651)
 
 ### 🐛 Bug Fixes
 
