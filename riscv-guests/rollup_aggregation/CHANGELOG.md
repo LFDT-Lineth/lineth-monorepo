@@ -19,6 +19,7 @@
 - *(riscv-guest, misc, prover-ray)* Riscv guest/shared zkevm fixtures (#4368)
 - *(riscv-guest)* Zesu update with some small breaking change (#4586)
 - *(riscv-guest)* Hash address lists as abi.encodePacked(address[]) (#4615)
+- *(riscv-guest)* Generate the devmode system before staging the release ELF (#4669)
 
 ### 🚜 Refactor
 

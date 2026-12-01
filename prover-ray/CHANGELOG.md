@@ -18,6 +18,10 @@
 
 - *(prover-ray)* Fix the test on large log (#4644)
 
+### 🚜 Refactor
+
+- *(prover-ray)* Move Zig verifier codegen to targets/zig (#4660)
+
 ### ⚡ Performance
 
 - *(prover-ray)* Batch the chaining of group digests into pair leaves (#4623)
