@@ -5,8 +5,8 @@
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
         .zesu = .{
-            .url = "https://github.com/Consensys-Incorporated/zesu/archive/9fd1e6e676f5b3ee99e4036d5b767955762f1a9d.tar.gz",
-            .hash = "zesu-0.1.0-UtqpADjKRwAj-TslHFnC7zml1zTZwuWTr_EPpOUDWARm",
+            .url = "https://github.com/Consensys-Incorporated/zesu/archive/0a2901930eaf44ba6459f03507c440a5a6672258.tar.gz",
+            .hash = "zesu-0.1.0-UtqpAFvNRwAr94zoYNUN_uYGrHWXDMHm2FTulfswnUYd",
         },
         // Shared build helpers.
         .build_common = .{ .path = "../build_common" },

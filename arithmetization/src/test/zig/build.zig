@@ -8,9 +8,9 @@ pub fn build(b: *std.Build) void {
     const target = common.standardGuestTarget(b);
 
     // Use b.option directly (not standardOptimizeOption) so `-Doptimize=` stays exposed while
-    // defaulting to `small` (standardOptimizeOption with preferred_optimize_mode defaults to
+    // defaulting to `fast` (standardOptimizeOption with preferred_optimize_mode defaults to
     // `debug` unless `--release` is passed).
-    const optimize = b.option(std.lang.Optimize, "optimize", "Optimization mode (default: small)") orelse .small;
+    const optimize = b.option(std.lang.Optimize, "optimize", "Optimization mode (default: fast)") orelse .fast;
 
     const path = b.option([]const u8, "path", "Source path under src/, without .zig") orelse @panic("'-Dpath=<path>' is required");
 

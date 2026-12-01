@@ -361,6 +361,8 @@ const mem_source = @embedFile("mem.s");
 /// (0x08800000); a guest built with a custom offset needs a matching linker script.
 pub fn installGuestElf(b: *std.Build, root_module: *std.Build.Module, guest_name: []const u8) void {
     const wf = b.addWriteFiles();
+    // A stripped ELF holds the same bytes on every build machine.
+    if (root_module.strip == null) root_module.strip = true;
     const exe = b.addExecutable(.{ .name = guest_name, .root_module = root_module });
     exe.root_module.addAssemblyFile(wf.add("start.s", entry_stub_source));
     if (root_module.resolved_target.?.result.cpu.arch == .riscv64) {

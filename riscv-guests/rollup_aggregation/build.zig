@@ -29,8 +29,8 @@ const Options = struct {
     fn parse(b: *std.Build) Options {
         // All guests target the same freestanding rv64im profile.
         const target = common.standardGuestTarget(b);
-        // Keep `-Doptimize` exposed to dependency consumers and default to `small`.
-        const optimize = b.option(std.lang.Optimize, "optimize", "Optimization mode (default: small)") orelse .small;
+        // Keep `-Doptimize` exposed to dependency consumers and default to `fast`.
+        const optimize = b.option(std.lang.Optimize, "optimize", "Optimization mode (default: fast)") orelse .fast;
         const host_tools = b.option(bool, "host-tools", "Build native test and helper targets") orelse false;
         return .{
             .target = target,

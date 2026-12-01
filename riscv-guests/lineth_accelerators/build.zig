@@ -37,9 +37,9 @@ pub fn build(b: *std.Build) void {
     const target = common.standardGuestTarget(b);
     // Use b.option directly (not standardOptimizeOption) so the `-Doptimize` enum option stays
     // exposed — consumers set it through `b.dependency(..., .{ .optimize = ... })` — while still
-    // defaulting to `small`. (standardOptimizeOption with preferred_optimize_mode would swap
+    // defaulting to `fast`. (standardOptimizeOption with preferred_optimize_mode would swap
     // `-Doptimize` for `-Drelease`, breaking the dependency pass-through.)
-    const optimize = b.option(std.lang.Optimize, "optimize", "Optimization mode (default: small)") orelse .small;
+    const optimize = b.option(std.lang.Optimize, "optimize", "Optimization mode (default: fast)") orelse .fast;
     const zkvm_provide = b.option(bool, "zkvm-provide", "Expose the zkvm_provide, guest_crypto and secp256k1_std modules (fetches zesu, builds Constantine)") orelse false;
     const crypto = common.CryptoOptions.parseIfSet(b);
 

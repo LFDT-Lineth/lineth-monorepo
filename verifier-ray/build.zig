@@ -44,13 +44,10 @@ pub fn build(b: *std.Build) void {
         common.standardGuestTarget(b)
     else
         b.standardTargetOptions(.{});
-    // TODO: consider adding a "release" option that sets optimize to `fast` instead of `small`.
-    // For R5 the `fast` optimization causes 2x binary size increase but 1/3 reduction in execution time, so it may be worth having if the binary size is not a concern.
-    // For native execution we don't really care about the difference between `small` and `fast`, so we can just use `small` for the optimized native build.
-    // The R5 optimize mode is a plain `-Doptimize` (default `small`) so that a package that
+    // The R5 optimize mode is a plain `-Doptimize` (default `fast`) so that a package that
     // depends on this one can pass it through `b.dependency`.
     const optimize = if (r5)
-        b.option(std.lang.Optimize, "optimize", "Optimization mode (default: small)") orelse .small
+        b.option(std.lang.Optimize, "optimize", "Optimization mode (default: fast)") orelse .fast
     else
         b.standardOptimizeOption(.{});
     const strip = b.option(bool, "strip", "Omit debug symbols") orelse (r5 or optimize == .small);

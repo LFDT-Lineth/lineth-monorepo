@@ -87,7 +87,7 @@ build-release: $(RISCV_SYSTEM)
 	$(ZIG_BUILD) --release=small -Dstrip=true
 
 build-r5: $(RISCV_SYSTEM)
-	$(ZIG_BUILD) --release=small -Dstrip=true -Dr5=true -Ddisable-accelerators=$(DISABLE_ACCELERATORS)
+	$(ZIG_BUILD) -Dstrip=true -Dr5=true -Ddisable-accelerators=$(DISABLE_ACCELERATORS)
 
 # The RISC-V system and its proof image are generated together and not
 # committed (see .gitignore); every target that reads them depends on them, so
@@ -151,7 +151,7 @@ zkc-verify-passing:
 	$(MAKE) zkc-verify
 
 zkc-verify-failing: $(PROOF_IMAGE)
-	$(ZIG_BUILD) --release=small -Dstrip=true -Dr5=true \
+	$(ZIG_BUILD) -Dstrip=true -Dr5=true \
 		-Dembedded-input=invalid -Dembedded-spec=$(EMBEDDED_SPEC) \
 		-Ddisable-accelerators=$(DISABLE_ACCELERATORS)
 	$(ELF_TO_JSON) "$(abspath $(R5_BIN))" $(IN_BYTES) > $(R5_JSON)
@@ -172,7 +172,7 @@ zkc-trace-devmode: $(DEVMODE_PROOF_IMAGE)
 	$(MAKE) zkc-build RISCV_SYSTEM=$(DEVMODE_SYSTEM) PROOF_IMAGE=$(DEVMODE_PROOF_IMAGE)
 	$(ZKC) trace --stats -r -v "$(abspath $(R5_JSON))" "$(abspath $(ZKC_MAIN))"
 profile-zkc-case: $(PROOF_IMAGE)
-	@$(ZIG_BUILD) --release=small -Dstrip=true -Dr5=true \
+	@$(ZIG_BUILD) -Dstrip=true -Dr5=true \
 		-Dembedded-input=$(EMBEDDED_INPUT) -Dembedded-spec=$(EMBEDDED_SPEC) \
 		-Dverifier-profiling=true -Dr5-marks=true
 	$(ELF_TO_JSON) "$(abspath $(R5_BIN))" $(IN_BYTES) > $(R5_JSON)
