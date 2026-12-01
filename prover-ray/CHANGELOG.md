@@ -9,6 +9,9 @@
 - *(prover-ray)* Add in-circuit E6Check for the gnark verifier (#4629)
 - *(prover-ray)* Gnark wrapper and devmode circuit (#4637)
 - *(prover-ray)* Gnark proofs from dev gnark circuit (#4647)
+- *(prover-ray)* Encode the rollup-aggregation guest input and decode its output (#4642)
+- *(prover-ray)* Return a gnark devmode proof for aggregation in dev-zkvm and dev-partial (#4648)
+- *(prover-ray)* Verify node children under the key and the chip heights (#4645)
 
 ### 🐛 Bug Fixes
 

@@ -1,4 +1,12 @@
-## [unreleased]
+## [2.0.0] - 2026-11-30
+
+### 🚀 Features
+
+- *(docker,misc)* [**breaking**] Harden Dockerfiles — non-root users, digest pinning, re-enable KICS (#4471)
+
+### ⚡ Performance
+
+- *(prover)* Remove heap allocations from native Poseidon2 MDHasher (#4574)
 
 ### ⚙️ Miscellaneous Tasks
 
