@@ -52,7 +52,7 @@ Block conflation, blob compression, and proof aggregation settings.
 | `conflation.proof-aggregation.deadline` | Maximum time to wait before aggregating available proofs. Omit to disable deadline-based aggregation (wait indefinitely). Example: `PT1M`. | `Duration?` | no | - | active |
 | `conflation.proof-aggregation.deadline-check-interval` | How often to check whether the aggregation deadline has elapsed. | `Duration` | no | `PT30S` | active |
 | `conflation.proof-aggregation.proofs-limit` | Maximum number of proofs in a single aggregation. | `UInt` | no | `300` | active |
-| `conflation.proof-aggregation.target-end-blocks` | L2 block numbers that must end an aggregation (e.g. hard-fork boundaries). Omit for none. Example: `[]`. | `List<ULong>?` | no | - | active |
+| `conflation.proof-aggregation.target-end-blocks` | L2 block numbers that must end an aggregation (e.g. hard-fork boundaries). Batches, and RISC-V rollups when conflation.rollup is set, end there too. Omit for none. Example: `[]`. | `List<ULong>?` | no | - | active |
 | `conflation.proof-aggregation.timestamp-based-hard-forks` | Timestamps that force an aggregation boundary (e.g. timestamp-based hard forks). | `List<Instant>` | no | `[]` | active |
 | `conflation.proof-aggregation.wait-api-resume-after-target-block` | Whether to wait for the API to resume after the target block before aggregating. | `Boolean` | no | `false` | active |
 | `conflation.proof-aggregation.wait-for-no-l2-activity-to-trigger-aggregation` | Whether to wait for a period of no L2 activity before triggering an aggregation. | `Boolean` | no | `false` | active |
@@ -68,7 +68,6 @@ Block conflation, blob compression, and proof aggregation settings.
 | `conflation.rollup.genesis-data-rolling-hash` | Data rolling hash the RISC-V DA stream starts from at the cutover (32-byte hex). Example: `0x0000000000000000000000000000000000000000000000000000000000000000`. | `ByteArray` | yes | - | active |
 | `conflation.rollup.max-conflations-to-feed-per-tick` | Maximum number of persisted batches fed into the DA stream per tick. | `UInt` | no | `100` | active |
 | `conflation.rollup.polling-interval` | Interval between rollup stage ticks. | `Duration` | no | `PT1S` | active |
-| `conflation.rollup.target-end-blocks` | L2 block numbers that must end a rollup. Omit for none. Example: `[]`. | `List<ULong>` | no | - | active |
 | `conflation.rollup.tx-count-limit` | Maximum number of transactions in a rollup. Omit for no limit. Example: `10000`. | `ULong?` | no | - | active |
 
 ### `database`

@@ -387,7 +387,7 @@
         "section": false,
         "required": false,
         "default": null,
-        "description": "L2 block numbers that must end an aggregation (e.g. hard-fork boundaries). Omit for none.",
+        "description": "L2 block numbers that must end an aggregation (e.g. hard-fork boundaries). Batches, and RISC-V rollups when conflation.rollup is set, end there too. Omit for none.",
         "example": "[]",
         "deprecated": false,
         "replacement": null
@@ -549,16 +549,6 @@
         "default": "PT1S",
         "description": "Interval between rollup stage ticks.",
         "example": null,
-        "deprecated": false,
-        "replacement": null
-      },
-      "conflation.rollup.target-end-blocks": {
-        "type": "List<ULong>",
-        "section": false,
-        "required": false,
-        "default": null,
-        "description": "L2 block numbers that must end a rollup. Omit for none.",
-        "example": "[]",
         "deprecated": false,
         "replacement": null
       },

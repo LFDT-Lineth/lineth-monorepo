@@ -156,12 +156,11 @@ class RiscvRollupStageWiringTest {
   }
 
   @Test
-  fun `the configured limits become rollup and blob triggers`() {
+  fun `the configured limits and the aggregation target end blocks become rollup and blob triggers`() {
     val full = ConflationConfig.Rollup(
       genesisDataRollingHash = ByteArray(32),
       blobTargetEndBlocks = setOf(10UL),
       conflationsLimit = 5u,
-      targetEndBlocks = setOf(20UL),
       dataLimit = 1000UL,
       gasLimit = 2000UL,
       txCountLimit = 3000UL,
@@ -170,7 +169,7 @@ class RiscvRollupStageWiringTest {
     assertThat(
       rollupBlobTriggers(full),
     ).hasExactlyElementsOfTypes(BlobTriggerCalculatorByTargetBlockNumbers::class.java)
-    assertThat(rollupTriggers(full)).hasExactlyElementsOfTypes(
+    assertThat(rollupTriggers(full, aggregationTargetEndBlockNumbers = setOf(20UL))).hasExactlyElementsOfTypes(
       RollupTriggerCalculatorByConflationCount::class.java,
       RollupTriggerCalculatorByTargetBlockNumbers::class.java,
       RollupTriggerCalculatorByDataLimit::class.java,
@@ -180,7 +179,7 @@ class RiscvRollupStageWiringTest {
 
     val minimal = ConflationConfig.Rollup(genesisDataRollingHash = ByteArray(32))
     assertThat(rollupBlobTriggers(minimal)).isEmpty()
-    assertThat(rollupTriggers(minimal)).isEmpty()
+    assertThat(rollupTriggers(minimal, aggregationTargetEndBlockNumbers = emptySet())).isEmpty()
   }
 
   @Test

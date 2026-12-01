@@ -130,11 +130,19 @@ object ConflationAppHelper {
       }
     }
 
-  /** Rollup cut-offs of the rollup stage, besides the rollup deadline. */
-  fun rollupTriggers(config: ConflationConfig.Rollup): List<RollupTriggerCalculator> =
+  /**
+   * Rollup cut-offs of the rollup stage, besides the rollup deadline. Rollups end at the aggregation target end blocks,
+   * as batches do, so an aggregation can end there.
+   */
+  fun rollupTriggers(
+    config: ConflationConfig.Rollup,
+    aggregationTargetEndBlockNumbers: Set<ULong>,
+  ): List<RollupTriggerCalculator> =
     buildList {
       config.conflationsLimit?.let { add(RollupTriggerCalculatorByConflationCount(it.toInt())) }
-      if (config.targetEndBlocks.isNotEmpty()) add(RollupTriggerCalculatorByTargetBlockNumbers(config.targetEndBlocks))
+      if (aggregationTargetEndBlockNumbers.isNotEmpty()) {
+        add(RollupTriggerCalculatorByTargetBlockNumbers(aggregationTargetEndBlockNumbers))
+      }
       config.dataLimit?.let { add(RollupTriggerCalculatorByDataLimit(it)) }
       config.gasLimit?.let { add(RollupTriggerCalculatorByGas(it)) }
       config.txCountLimit?.let { add(RollupTriggerCalculatorByTxCount(it)) }

@@ -225,7 +225,6 @@ class ConflationParsingTest {
       blob-deadline = "PT10M"
       blob-target-end-blocks = [100, 200]
       conflations-limit = 10
-      target-end-blocks = [300]
       deadline = "PT30M"
       data-limit = 786432
       gas-limit = 300000000
@@ -243,7 +242,6 @@ class ConflationParsingTest {
         blobDeadline = 10.minutes,
         blobTargetEndBlocks = setOf(100UL, 200UL),
         conflationsLimit = 10u,
-        targetEndBlocks = setOf(300UL),
         deadline = 30.minutes,
         dataLimit = 786432UL,
         gasLimit = 300000000UL,

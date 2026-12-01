@@ -110,6 +110,10 @@ class ConflationAppV2(
   private val riscvProverConfig: RiscvProverConfig =
     configs.proversConfig.currentProver.riscvConfig ?: configs.proversConfig.nextProver?.riscvConfig!!
 
+  // Batches and rollups both end at these blocks, so an aggregation can end there.
+  private val aggregationTargetEndBlockNumbers: Set<ULong> =
+    configs.conflation.proofAggregation.targetEndBlocks?.toSet() ?: emptySet()
+
   private val executionPipeline: ExecutionPipeline = configs.proversConfig.let {
     val blocksPerBatch = requireNotNull(configs.conflation.blocksLimit) {
       "conflation.blocksLimit must be set when riscv is enabled"
@@ -126,7 +130,7 @@ class ConflationAppV2(
       safeBlockNumberProvider = forcedTransactionsApp.conflationSafeBlockNumberProvider,
       extraSyncCalculators = emptyList(),
       timestampBasedHardForks = configs.conflation.proofAggregation.timestampBasedHardForks,
-      aggregationTargetEndBlockNumbers = configs.conflation.proofAggregation.targetEndBlocks?.toSet() ?: emptySet(),
+      aggregationTargetEndBlockNumbers = aggregationTargetEndBlockNumbers,
     )
     val conflationCalculator = riscvCalculators.conflationCalculator
     val conflationService = riscvCalculators.conflationService
@@ -206,7 +210,7 @@ class ConflationAppV2(
         DaCodecVersion.V1 -> ZigDaFactory.bundled
       },
       blobTriggers = ConflationAppHelper.rollupBlobTriggers(rollupConfig),
-      rollupTriggers = ConflationAppHelper.rollupTriggers(rollupConfig),
+      rollupTriggers = ConflationAppHelper.rollupTriggers(rollupConfig, aggregationTargetEndBlockNumbers),
       blockEncoder = BlockRLPEncoder::encode,
       config = RollupProofGeneratingCoordinator.Config(
         pollingInterval = rollupConfig.pollingInterval,

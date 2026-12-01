@@ -165,7 +165,7 @@ data class ConflationToml(
     val coordinatorPollingInterval: Duration = 3.seconds,
     @param:ConfigDoc(
       description = "L2 block numbers that must end an aggregation (e.g. hard-fork boundaries). " +
-        "Omit for none.",
+        "Batches, and RISC-V rollups when conflation.rollup is set, end there too. Omit for none.",
       example = "[]",
     )
     val targetEndBlocks: List<ULong>? = null,
@@ -251,11 +251,6 @@ data class ConflationToml(
     )
     val conflationsLimit: UInt? = null,
     @param:ConfigDoc(
-      description = "L2 block numbers that must end a rollup. Omit for none.",
-      example = "[]",
-    )
-    val targetEndBlocks: List<ULong> = emptyList(),
-    @param:ConfigDoc(
       description = "Maximum time, from the first block's timestamp, a rollup stays open before it is ended. " +
         "Batches reach the DA stream only once their execution proof is persisted, so set it well above the " +
         "execution proving time, or every rollup holds a single conflation. Omit to disable.",
@@ -286,7 +281,6 @@ data class ConflationToml(
         blobDeadline = blobDeadline,
         blobTargetEndBlocks = blobTargetEndBlocks.toSet(),
         conflationsLimit = conflationsLimit,
-        targetEndBlocks = targetEndBlocks.toSet(),
         deadline = deadline,
         dataLimit = dataLimit,
         gasLimit = gasLimit,

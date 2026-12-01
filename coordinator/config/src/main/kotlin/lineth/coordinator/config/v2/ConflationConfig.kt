@@ -45,7 +45,6 @@ data class ConflationConfig(
     val blobDeadline: Duration? = null,
     val blobTargetEndBlocks: Set<ULong> = emptySet(),
     val conflationsLimit: UInt? = null,
-    val targetEndBlocks: Set<ULong> = emptySet(),
     val deadline: Duration? = null,
     val dataLimit: ULong? = null,
     val gasLimit: ULong? = null,
@@ -72,7 +71,7 @@ data class ConflationConfig(
     private fun fields(): List<Any?> =
       listOf(
         daCodec, pollingInterval, maxConflationsToFeedPerTick, blobDeadline, blobTargetEndBlocks,
-        conflationsLimit, targetEndBlocks, deadline, dataLimit, gasLimit, txCountLimit,
+        conflationsLimit, deadline, dataLimit, gasLimit, txCountLimit,
       )
   }
 
