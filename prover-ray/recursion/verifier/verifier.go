@@ -6,9 +6,9 @@
 //
 // A Verifier is used in two phases:
 //
-//   - Building the program (once): Allocate allocates the input cells that
-//     hold a child proof, and Define adds the instructions that verify it and
-//     returns its public inputs as cells the program builds on.
+//   - Building the program (once): Define allocates the input cells that
+//     hold a child proof, adds the instructions that verify it and returns
+//     its public inputs as cells the program builds on.
 //   - Proving (per child proof): the host calls Assign to turn the child
 //     proof into the values of those input cells; Program.Execute computes
 //     the full witness from them, and Program.Prove proves it.
@@ -19,10 +19,11 @@
 // verify proofs of several systems of the same shape, itself included. The
 // key is only the Merkle root of the precomputed batch: the machine's
 // programs share the chips' constraints and differ in their setup columns and
-// heights, so a size-oblivious verifier, which takes the heights of the
-// child's modules as data (pcs.WithSizeOblivious), verifies every program
-// with the same chips and columns under its key: that is the plan, with the
-// verifier shard proofs need anyway. A static verifier, of one shape (module
+// heights, so a size-oblivious verifier (pcs.WithSizeOblivious), which takes
+// the heights of the child's modules as data, in cells that go with the
+// commitment's ([Key]), verifies every program with the same chips and
+// columns under its key: that is the plan, with the verifier shard proofs
+// need anyway. A static verifier, of one shape (module
 // heights, rounds, PCS geometry), would be cheaper, as a later optimisation:
 // a program verifying proofs of itself must then be padded to the shape its
 // verifier was built for, which is only known after compiling, so the
@@ -44,6 +45,7 @@ package verifier
 
 import (
 	"errors"
+	"math/bits"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursion"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
@@ -65,29 +67,50 @@ func New(_ *wiop.System) (Verifier, error) {
 	return nil, ErrNotImplemented
 }
 
-// ProofCells are the addresses of the input cells that hold one child proof,
-// in the order the verifier allocates them.
-type ProofCells []int
+// Key is what a proof is verified under, as cells of the program: Root, the
+// digest cell of the child system's setup commitment, and Heights, the scalar
+// cells of the log sizes of the child system's sized modules, in module
+// order ([LogHeights]). With nil Heights, the sizes are those of the system
+// the verifier was built for.
+//
+// The heights go with the root because the root, the Merkle root of the setup
+// columns, does not hold them as values: a program that takes the root from
+// its prover takes the heights with it and binds both together (the node
+// programs' key box, see package node).
+type Key struct {
+	Root    int
+	Heights []int
+}
+
+// LogHeights returns the log sizes of the modules of sys, in module order:
+// the values of [Key.Heights] for a proof of sys.
+func LogHeights(sys *wiop.System) []int {
+	res := make([]int, len(sys.Modules))
+	for k, mod := range sys.Modules {
+		res[k] = bits.TrailingZeros(uint(mod.Size()))
+	}
+	return res
+}
 
 // Verifier verifies, inside a program, the proofs of the systems of one
 // shape.
 type Verifier interface {
-	// Allocate allocates on m the input cells of one whole child proof: its
-	// public inputs, round commitments, opened values and Merkle paths.
-	Allocate(m *recursion.Machine) ProofCells
-
-	// Define adds to m the child's wiop verifier, in machine instructions,
-	// on proof, under the key in the digest cell key: it replays the
+	// Define allocates on m the input cells of one whole child proof (its
+	// public inputs, round commitments, opened values and Merkle paths), no
+	// other input and the same ones at every call, and adds the child's wiop
+	// verifier on them, in machine instructions, under key: it replays the
 	// transcript to derive the coins, runs the verifier actions and checks
-	// the PCS openings. The transcript must absorb the key and the public
-	// inputs: a program may take the key from its prover (the node programs'
-	// key box). It returns the proof's public inputs as cells, in the child
-	// system's order.
-	Define(m *recursion.Machine, key int, proof ProofCells) []int
+	// the PCS openings. The transcript is the one the child's prover ran,
+	// which does not absorb the key (#4510): a program that takes the key
+	// from its prover must fix it by other means, as the node programs do
+	// with their key box, which the root pins. It returns the proof's public
+	// inputs as cells, in the child system's order.
+	Define(m *recursion.Machine, key Key) ([]int, error)
 
 	// Assign, for the host, turns a proof of sys and its public inputs into
-	// the values of the cells of Allocate. It only lays the proof out; the
-	// proof is verified by Define, inside the program, under sys's key.
+	// the values of the cells Define allocates, in their order. It only lays
+	// the proof out; the proof is verified by Define, inside the program,
+	// under sys's key.
 	Assign(sys *wiop.System, proof wiop.Proof, pub wiop.PublicInput) ([]recursion.Cell, error)
 }
 

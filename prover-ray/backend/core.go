@@ -45,10 +45,12 @@ const (
 	guestLogMemory    = "guest_log"
 )
 
-// Spec frame of the guest output: schema id 0x0003 (l2-execution) or 0x0005 (rollup).
+// Spec frame of the guest output: schema id 0x0003 (l2-execution), 0x0005
+// (rollup) or 0x0007 (rollup-aggregation).
 const (
 	l2ExecutionOutputSchemaID = 0x0003
 	rollupOutputSchemaID      = 0x0005
+	aggregationOutputSchemaID = 0x0007
 	guestOutputSchemaIDSize   = 2
 	guestOutputHashSize       = 32
 )
@@ -312,7 +314,7 @@ func (c *Core) proveDevZkVM(job Job) Result {
 	if err != nil {
 		return failResult(job.ID, err)
 	}
-	proofBytes, err := devmodeProof(executedPublicInputs(out[:guestOutputHashSize]))
+	proofBytes, err := devmodeProof(job.Type, executedPublicInputs(out[:guestOutputHashSize]))
 	if err != nil {
 		return failResult(job.ID, err)
 	}
@@ -357,7 +359,7 @@ func (c *Core) proveDevPartial(ctx context.Context, job Job) Result {
 	if err != nil {
 		return failResult(job.ID, err)
 	}
-	proofBytes, err := devmodeProof(pub)
+	proofBytes, err := devmodeProof(job.Type, pub)
 	if err != nil {
 		return failResult(job.ID, err)
 	}
@@ -426,8 +428,18 @@ func executedPublicInputs(hash []byte) wiop.PublicInput {
 	return out
 }
 
-// devmodeProof returns the image of a devmode proof of pub, for the guest base.
-func devmodeProof(pub wiop.PublicInput) ([]byte, error) {
+// devmodeProof returns a devmode proof of pub for a job of type t. An
+// aggregation proof is read by L1, so it is a gnark (BN254 PLONK) proof in the
+// layout of the gnark Solidity verifier. The other proofs are read by the
+// guests, so they are the image of a wiop devmode proof, for the guest base.
+func devmodeProof(t ProofType, pub wiop.PublicInput) ([]byte, error) {
+	if t == ProofTypeRollupAggregation {
+		proof, err := devmode.GnarkProve(pub)
+		if err != nil {
+			return nil, err
+		}
+		return devmode.GnarkEncode(proof)
+	}
 	sys, err := devmode.NewSystem()
 	if err != nil {
 		return nil, fmt.Errorf("building the devmode system: %w", err)

@@ -57,6 +57,8 @@
 - *(coordinator)* Store RISC-V rollups and their blobs in separate tables (#4591)
 - *(docker,misc)* [**breaking**] Harden Dockerfiles — non-root users, digest pinning, re-enable KICS (#4471)
 - *(coordinator)* Add the RISC-V rollup resume point (#4379)
+- *(coordinator)* Switch the RISC-V rollup coordinator to the DA stream (#4380)
+- *(coordinator)* JVM side of the compression lib (#4585)
 
 ### 🐛 Bug Fixes
 
@@ -238,3 +240,4 @@
 - *(maru)* Remove noisy p2p connection stack trace (#4542)
 - *(misc)* Apply a shared Vert.x options file to all test JVMs (#4604)
 - *(linea-besu)* Update docker base image version digest for cve fix (#4617)
+- *(misc)* Ci jvm test config fix (#4638)
