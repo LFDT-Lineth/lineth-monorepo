@@ -6,10 +6,18 @@
 // compiled verifier system to testdata/generated/verify.zig. The Zig tests
 // drive verifier.verify over every case: honest proofs must verify, tampered
 // ones must be rejected.
+//
+// It also writes testdata/fixture_proof_image.bin, the binary proof image of
+// one case (image_case_index in verify.zig), read by test/proof_image_test.zig.
+// With -image-only it writes only that image, and only if the committed
+// verify.zig is byte-identical to the one it would generate.
+//
+// Run it from verifier-ray: go run ./cmd/generate-testdata
 package main
 
 import (
 	"bytes"
+	"flag"
 	"fmt"
 	"os"
 	"os/exec"
@@ -27,13 +35,53 @@ import (
 )
 
 func main() {
+	out := flag.String("out", filepath.Join("testdata", "generated", "verify.zig"), "path of the generated fixtures")
+	imageOut := flag.String("image-out", filepath.Join("testdata", "fixture_proof_image.bin"),
+		"path of the proof image of one fixture case (see fixtureProofImage)")
+	imageOnly := flag.Bool("image-only", false,
+		"write only the proof image, and only if -out already holds exactly the fixtures generated now")
+	flag.Parse()
+
 	fixtureCases, compiledSystems, err := buildCompiledFixtureCases()
 	if err != nil {
 		panic(err)
 	}
-	if err := writeVerifyFixtures(fixtureCases, compiledSystems); err != nil {
+	imageCase, image, err := fixtureProofImage(fixtureCases, compiledSystems)
+	if err != nil {
 		panic(err)
 	}
+	fixtures, err := renderVerifyFixtures(fixtureCases, compiledSystems, imageCase)
+	if err != nil {
+		panic(err)
+	}
+	if *imageOnly {
+		// The image is verified against image_case_index and that case's system in the existing
+		// fixtures, so it must come from the same generation: refuse to pair it with a stale file.
+		existing, err := os.ReadFile(*out)
+		if err != nil {
+			panic(err)
+		}
+		if !bytes.Equal(existing, fixtures) {
+			fmt.Fprintf(os.Stderr, "%s is out of date with this generator and prover-ray; "+
+				"run `make generate-testdata` to regenerate it with its proof image\n", *out)
+			os.Exit(1)
+		}
+	} else if err := writeFile(*out, fixtures); err != nil {
+		panic(err)
+	}
+	// The image is written last, so it is never newer than fixtures that failed to be written, and
+	// make's timestamp check sees the pair as up to date.
+	if err := writeFile(*imageOut, image); err != nil {
+		panic(err)
+	}
+}
+
+// writeFile writes data to path, creating its parent directory.
+func writeFile(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o644)
 }
 
 // runtimeTraceRound is the verifier-visible transcript input for one WIOP
@@ -82,6 +130,10 @@ type fixtureCase struct {
 	// different dynamic-module size, verified against the same baked
 	// PcsSystem. Multi-size cases only: hasAlt is the multi-size predicate.
 	alt *proofFixture
+	// sys and assign reproduce the honest proof, for the proof image. Unset
+	// for cases whose honest proof does not come from an assignFn.
+	sys    *wiop.System
+	assign assignFn
 }
 
 type vanishingProofView struct {
@@ -213,7 +265,7 @@ func buildCompiledFixtureCases() ([]fixtureCase, []codegen.CompiledSystem, error
 		if err != nil {
 			return err
 		}
-		tc := fixtureCase{name: name, pcs: compiled.Pcs, honest: honestFixture}
+		tc := fixtureCase{name: name, pcs: compiled.Pcs, honest: honestFixture, sys: sys, assign: honest}
 		if invalid != nil {
 			invalidFixture, err := buildProofFixture(sys, invalid, source, name, "invalid")
 			if err != nil {
@@ -250,7 +302,9 @@ func buildCompiledFixtureCases() ([]fixtureCase, []codegen.CompiledSystem, error
 			return err
 		}
 
-		tc := fixtureCase{name: name, pcs: compiled.Pcs, honest: honestFixture, alt: &altFixture}
+		tc := fixtureCase{
+			name: name, pcs: compiled.Pcs, honest: honestFixture, alt: &altFixture, sys: sys, assign: honest,
+		}
 
 		cases = append(cases, tc)
 		systems = append(systems, compiled)
@@ -277,7 +331,7 @@ func buildCompiledFixtureCases() ([]fixtureCase, []codegen.CompiledSystem, error
 		if err != nil {
 			return err
 		}
-		tc := fixtureCase{name: name, pcs: compiled.Pcs, honest: honestFixture}
+		tc := fixtureCase{name: name, pcs: compiled.Pcs, honest: honestFixture, sys: sys, assign: honest}
 		if invalid != nil {
 			invalidFixture, err := buildProofFixture(sys, invalid, source, name, "invalid")
 			if err != nil {
@@ -552,6 +606,18 @@ func buildCompiledFixtureCases() ([]fixtureCase, []codegen.CompiledSystem, error
 			return nil, nil, err
 		}
 	}
+
+	// End-to-end column elision: exercises Present, Zero and Alias manifest
+	// codes, pinned elided claims, multi-shift alias routing and FRI over the
+	// reduced layout.
+	{
+		tc, compiled, err := buildColumnElisionCase()
+		if err != nil {
+			return nil, nil, err
+		}
+		cases = append(cases, tc)
+		systems = append(systems, compiled)
+	}
 	return cases, systems, nil
 }
 
@@ -706,7 +772,9 @@ func buildMessageBusFixtureCase(name string, sys *wiop.System, honest assignFn) 
 	invalidFixture.view.publicInputs = append([]runtimeTraceCell(nil), honestFixture.view.publicInputs...)
 	invalidFixture.view.publicInputs[statementIndex] = flippedTraceCell(invalidFixture.view.publicInputs[statementIndex])
 
-	tc := fixtureCase{name: name, pcs: compiled.Pcs, honest: honestFixture, invalid: &invalidFixture}
+	tc := fixtureCase{
+		name: name, pcs: compiled.Pcs, honest: honestFixture, invalid: &invalidFixture, sys: sys, assign: honest,
+	}
 	return messageBusFixtureCase{tc: tc, compiled: compiled}, nil
 }
 
@@ -1038,13 +1106,15 @@ func runtimeTraceRoundFromRuntime(rt *wiop.Runtime, round *wiop.Round, publicInp
 	return trace
 }
 
-func writeVerifyFixtures(cases []fixtureCase, systems []codegen.CompiledSystem) error {
+// renderVerifyFixtures returns the formatted Zig source of verify.zig: every case with its compiled
+// system and proofs, and image_case_index, the case the fixture proof image encodes.
+func renderVerifyFixtures(cases []fixtureCase, systems []codegen.CompiledSystem, imageCase int) ([]byte, error) {
 	// verify.zig drives the mandatory-PCS verifier.verify, the only consumer of
 	// these fixtures: a case without a PCS System could not be verified, so it
 	// is an error rather than silently dropped.
 	for i := range cases {
 		if cases[i].pcs == nil {
-			return fmt.Errorf("fixture case %q has no PCS System", cases[i].name)
+			return nil, fmt.Errorf("fixture case %q has no PCS System", cases[i].name)
 		}
 	}
 
@@ -1062,7 +1132,7 @@ func writeVerifyFixtures(cases []fixtureCase, systems []codegen.CompiledSystem) 
 
 	for i := range cases {
 		if err := codegen.WriteCompiledSystemZig(&out, i, systems[i], opts); err != nil {
-			return err
+			return nil, err
 		}
 		writeVerifyCase(&out, i, cases[i])
 	}
@@ -1070,17 +1140,14 @@ func writeVerifyFixtures(cases []fixtureCase, systems []codegen.CompiledSystem) 
 	writeVerifyCaseSwitch(&out, cases)
 	writeVerifyInputSwitch(&out, cases)
 	writeVerifyFailingInputSwitch(&out, cases)
+	fmt.Fprintf(&out, "\n/// The case whose honest proof testdata/fixture_proof_image.bin encodes (%s).\n", cases[imageCase].name)
+	fmt.Fprintf(&out, "pub const image_case_index: usize = %d;\n", imageCase)
 
-	data := out.Bytes()
-	zigfmt, err := runZigFmt(data)
-	if err == nil {
-		data = zigfmt
-	}
-	return os.WriteFile(filepath.Join("..", "generated", "verify.zig"), data, 0o644)
+	return runZigFmt(out.Bytes())
 }
 
 func writeVerifyHeader(out *bytes.Buffer, count int) {
-	fmt.Fprintln(out, "// Code generated by verifier-ray/testdata/generate; DO NOT EDIT.")
+	fmt.Fprintln(out, "// Code generated by verifier-ray/cmd/generate-testdata; DO NOT EDIT.")
 	fmt.Fprintln(out)
 	fmt.Fprintln(out, "const verifier_ray = @import(\"verifier_ray\");")
 	fmt.Fprintln(out, "const field = verifier_ray.field.koalabear;")

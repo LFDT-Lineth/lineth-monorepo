@@ -189,6 +189,38 @@ jobs:
           overwrite: true
           retention-days: 1
 
+  # Each released guest stages its release ELF from a fresh checkout, as the release workflow's
+  # publish job does.
+  release-asset:
+    name: release ELF staging (${{ matrix.guest }})
+    needs: changes
+    if: needs.changes.outputs.guest == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    runs-on: gha-lfdt-lineth-ss-ubuntu-24-amd64-med
+    strategy:
+      fail-fast: false
+      matrix:
+        guest: [l2-execution, rollup, rollup-aggregation]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+
+      - name: Setup RISC-V guests environment (Zig + caches)
+        uses: ./.github/actions/setup-riscv-guests
+
+      - name: Install Go
+        uses: ./.github/actions/setup-go
+        with:
+          go-version: "1.27.4"
+          cache-dependency-path: "**/*.sum"
+          cache: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+
+      - name: Stage release ELF
+        env:
+          GUEST: ${{ matrix.guest }}
+        run: make -C riscv-guests release-asset GUEST="$GUEST" RELEASE_VERSION=0.0.0-ci RELEASE_DIR="$RUNNER_TEMP/release-assets"
+
   host-tests:
     name: Guest unit tests (host)
     # Runs after a successful build, or on its own when the build was skipped (spec-only change).

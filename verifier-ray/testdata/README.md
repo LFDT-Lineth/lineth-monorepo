@@ -8,20 +8,28 @@ The committed end-to-end fixtures live in:
 testdata/generated/verify.zig
 ```
 
-The real proof image used by the native and R5 smoke tests is generated (not
-committed) by `codegen/generate-riscv-system`, alongside `riscv_system.zig`:
+`cmd/generate-testdata` writes them, together with the proof image of one of
+their cases (generated, not committed), read by `test/proof_image_test.zig`:
 
 ```text
-testdata/generated/riscv_system.zig
-testdata/riscv_proof_image.bin
+testdata/fixture_proof_image.bin
 ```
 
-Both are generated from proving `zkc_r5.AllInOneGuestELF` (the one guest in
-`codegen`'s `HonestRiscvGuests`, which exercises the full RV64I +
-M-extension + custom-precompile surface in a single witness) against the
-real `arithmetization/src/main/riscv/main.zkc` interpreter circuit.
+The image is the honest proof of the first case that populates every path the
+test mutates; `verify.zig` records it as `image_case_index`. `make test`
+rebuilds a missing or stale image with `-image-only`, which refuses to write it
+unless the committed `verify.zig` is exactly what the generator produces now.
 
-Refresh generated Zig fixtures from `verifier-ray/` with:
+The real proof image used by the native and R5 smoke tests is generated (not
+committed) by `codegen/generate-devmode-system`, alongside the system it
+proves:
+
+```text
+testdata/generated/devmode_system.zig
+testdata/devmode_proof_image.bin
+```
+
+Refresh all generated fixtures from `verifier-ray/` with:
 
 ```bash
 make generate-testdata
