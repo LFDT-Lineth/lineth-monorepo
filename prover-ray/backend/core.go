@@ -81,7 +81,9 @@ type Core struct {
 	// machine lands; tests set them, and dev-partial uses
 	// [conglomeration.MockMerger] for both.
 	merger conglomeration.Merger
-	root   conglomeration.Finalizer
+	// for now we store a single root, but after #4666 it is a map
+	// keyed by the target verifier (`map[VerifierTarget]conglomeration.Finalizer`).
+	root conglomeration.Finalizer
 
 	// binaryFile is the compiled R5 arithmetization, used by dev-zkvm to run the
 	// guest under ZkC Execute (the no-trace path). nil outside dev-zkvm.
