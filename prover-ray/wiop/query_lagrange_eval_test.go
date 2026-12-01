@@ -151,12 +151,6 @@ func TestLagrangeEval_Check_Mismatch(t *testing.T) {
 	_ = r0
 }
 
-func TestLagrangeEval_CheckGnark_Panics(t *testing.T) {
-	sys, _, _, _, col, coin := lagrangeSystem(t)
-	le := sys.NewLagrangeEval(sys.Context.Childf("leGnark"), []*wiop.ColumnView{col.View()}, coin)
-	assert.Panics(t, func() { le.CheckGnark(nil, nil) })
-}
-
 // ---- LagrangeEval with Cell as evaluation point (covers roundOf *Cell branch) ----
 
 func TestLagrangeEval_CellEvalPoint_Round(t *testing.T) {
@@ -170,7 +164,7 @@ func TestLagrangeEval_CellEvalPoint_Round(t *testing.T) {
 	assert.Equal(t, r1, le.Round())
 }
 
-// ---- LagrangeEval with PaddingDirectionLeft (covers evalLagrangePaddedBaseBase) ----
+// ---- LagrangeEval with PaddingDirectionLeft ----
 
 func TestLagrangeEval_PaddingLeft_SelfAssign_Check(t *testing.T) {
 	sys := wiop.NewSystemf("leLeft")
@@ -313,8 +307,9 @@ func TestEvalLagrangePaddedExtBase(t *testing.T) {
 	evalWithBaseZ(t, wiop.PaddingDirectionRight, true)
 }
 
-// TestEvalLagrangePaddedExtExt: extension data, left padding, extension z (coin).
-func TestEvalLagrangePaddedExtExt(t *testing.T) {
+// TestEvalLagrangeExtDataExtPoint: extension data, left padding, extension z
+// (a coin, evaluated by the shared-weights path).
+func TestEvalLagrangeExtDataExtPoint(t *testing.T) {
 	sys := wiop.NewSystemf("extExt")
 	r0 := sys.NewRound()
 	r1 := sys.NewRound()

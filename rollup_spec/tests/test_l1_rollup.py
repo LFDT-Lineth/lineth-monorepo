@@ -8,7 +8,7 @@ The approval rule under test: L1 keeps a single combined `approved_vks` set
 committed IDs (the one combined `public_inputs.program_ids` list, order bound to
 the proof) are not all approved. The DA boundary is the plain
 `(current_data_rolling_hash, current_data_tail_bytes)` pair and must match the
-PI's `(parent_data_rolling_hash, parent_data_tail_take_bytes)` exactly.
+PI's `(parent_data_rolling_hash, parent_shared_blob_carry_over_tail_bytes)` exactly.
 
 A `_base_state()` / `_base_submission()` pair is built so every pre-existing
 finalization check passes trivially, isolating the check under test as the only
@@ -42,7 +42,7 @@ _ROLLUP_ID = Hash32(bytes([0xBB]) * 32)
 
 _PARENT_DATA_ROLLING_HASH = Hash32(bytes([0x47]) * 32)
 _END_DATA_ROLLING_HASH = Hash32(bytes([0x8D]) * 32)
-_FINAL_DATA_TAIL_DISCARD = 500
+_FINAL_SHARED_BLOB_CARRY_OVER_TAIL_BYTES = 500
 _PARENT_BLOCK_HASH = Hash32(bytes([0x46]) * 32)
 _END_BLOCK_HASH = Hash32(bytes([0x9A]) * 32)
 _FTX_ROLLING_HASH = Hash32(bytes([0x44]) * 32)
@@ -73,7 +73,7 @@ def _base_state(approved_vks, current_data_tail_bytes: int = 0) -> LinethRollupS
     )
 
 
-def _base_submission(program_ids, parent_data_tail_take_bytes: int = 0) -> FinalizationSubmission:
+def _base_submission(program_ids, parent_shared_blob_carry_over_tail_bytes: int = 0) -> FinalizationSubmission:
     """
     A finalization submission carrying the single combined `program_ids` list
     nested in the PI (order bound to the proof). Empty `l2_l1_roots` /
@@ -95,8 +95,8 @@ def _base_submission(program_ids, parent_data_tail_take_bytes: int = 0) -> Final
         end_data_rolling_hash=_END_DATA_ROLLING_HASH,
         parent_block_hash=_PARENT_BLOCK_HASH,
         end_block_hash=_END_BLOCK_HASH,
-        parent_data_tail_take_bytes=parent_data_tail_take_bytes,
-        final_data_tail_discard_bytes=_FINAL_DATA_TAIL_DISCARD,
+        parent_shared_blob_carry_over_tail_bytes=parent_shared_blob_carry_over_tail_bytes,
+        final_shared_blob_carry_over_tail_bytes=_FINAL_SHARED_BLOB_CARRY_OVER_TAIL_BYTES,
         l2_l1_tree_depth=5,
         l2_l1_roots=[],
         filtered_addresses=[],
@@ -143,7 +143,7 @@ def test_finalize_rollup_accepts_multiple_approved_program_ids() -> None:
     # Finalization applied: DA and execution continuity advanced to the
     # submission's end-of-range values.
     assert state.current_data_rolling_hash == _END_DATA_ROLLING_HASH
-    assert state.current_data_tail_bytes == _FINAL_DATA_TAIL_DISCARD
+    assert state.current_data_tail_bytes == _FINAL_SHARED_BLOB_CARRY_OVER_TAIL_BYTES
     assert state.block_hashes[U64(1000520)] == _END_BLOCK_HASH
     assert int(state.current_l2_block_number) == 1000520
 
@@ -153,7 +153,7 @@ def test_finalize_rollup_succeeds_when_all_program_ids_approved() -> None:
     submission = _base_submission(program_ids=[_EXEC_ID_A, _ROLLUP_ID])
     _finalize(state, submission)  # must not raise
     assert state.current_data_rolling_hash == _END_DATA_ROLLING_HASH
-    assert state.current_data_tail_bytes == _FINAL_DATA_TAIL_DISCARD
+    assert state.current_data_tail_bytes == _FINAL_SHARED_BLOB_CARRY_OVER_TAIL_BYTES
     assert state.block_hashes[U64(1000520)] == _END_BLOCK_HASH
     assert int(state.current_l2_block_number) == 1000520
 
@@ -162,8 +162,8 @@ def test_finalize_rollup_rejects_chunk_boundary_start_inside_finalized_blob() ->
     # The stored boundary is mid-blob (9 tail bytes pending) but the PI claims a chunk-boundary
     # start (take 0): the pair must match exactly, so this reverts.
     state = _base_state(approved_vks=set(), current_data_tail_bytes=9)
-    submission = _base_submission(program_ids=[], parent_data_tail_take_bytes=0)
-    with pytest.raises(Exception, match="parentDataTailTakeBytes does not match"):
+    submission = _base_submission(program_ids=[], parent_shared_blob_carry_over_tail_bytes=0)
+    with pytest.raises(Exception, match="parentSharedBlobCarryOverTailBytes does not match"):
         _finalize(state, submission)
 
 
@@ -199,31 +199,31 @@ def test_finalize_rollup_migration_rejects_nonempty_parent_block_hash() -> None:
 
 
 def test_finalize_rollup_rejects_out_of_range_final_tail_discard() -> None:
-    # `final_data_tail_discard_bytes` beyond a single blob chunk (`MAX_DATA_TAIL_BYTES`) must
+    # `final_shared_blob_carry_over_tail_bytes` beyond a single blob chunk (`MAX_DATA_TAIL_BYTES`) must
     # revert (`DataTailBytesOutOfRange` on-chain). The parent tail stays continuous (= 0) so only
     # the final-tail bound is the failing check.
     state = _base_state(approved_vks=set())
     submission = _base_submission(program_ids=[])
-    submission.public_inputs.final_data_tail_discard_bytes = MAX_DATA_TAIL_BYTES + 1
-    with pytest.raises(Exception, match="finalDataTailDiscardBytes out of range"):
+    submission.public_inputs.final_shared_blob_carry_over_tail_bytes = MAX_DATA_TAIL_BYTES + 1
+    with pytest.raises(Exception, match="finalSharedBlobCarryOverTailBytes out of range"):
         _finalize(state, submission)
 
 
 def test_finalize_rollup_accepts_max_tail_boundary() -> None:
-    # The inclusive upper bound `final_data_tail_discard_bytes == MAX_DATA_TAIL_BYTES` is accepted.
+    # The inclusive upper bound `final_shared_blob_carry_over_tail_bytes == MAX_DATA_TAIL_BYTES` is accepted.
     state = _base_state(approved_vks=set())
     submission = _base_submission(program_ids=[])
-    submission.public_inputs.final_data_tail_discard_bytes = MAX_DATA_TAIL_BYTES
+    submission.public_inputs.final_shared_blob_carry_over_tail_bytes = MAX_DATA_TAIL_BYTES
     _finalize(state, submission)  # must not raise
     assert state.current_data_tail_bytes == MAX_DATA_TAIL_BYTES
 
 
 def test_finalize_rollup_rejects_out_of_range_parent_tail_take() -> None:
-    # `parent_data_tail_take_bytes` beyond `MAX_DATA_TAIL_BYTES` must revert even if it happened
+    # `parent_shared_blob_carry_over_tail_bytes` beyond `MAX_DATA_TAIL_BYTES` must revert even if it happened
     # to match the stored `current_data_tail_bytes` (here both are forced past the bound).
     state = _base_state(approved_vks=set(), current_data_tail_bytes=MAX_DATA_TAIL_BYTES + 1)
-    submission = _base_submission(program_ids=[], parent_data_tail_take_bytes=MAX_DATA_TAIL_BYTES + 1)
-    with pytest.raises(Exception, match="parentDataTailTakeBytes out of range"):
+    submission = _base_submission(program_ids=[], parent_shared_blob_carry_over_tail_bytes=MAX_DATA_TAIL_BYTES + 1)
+    with pytest.raises(Exception, match="parentSharedBlobCarryOverTailBytes out of range"):
         _finalize(state, submission)
 
 
@@ -232,7 +232,7 @@ def test_finalize_rollup_same_data_rolling_hash_requires_tail_progress() -> None
     # inside an already-shared chunk. Take (100) must exceed discard (500) to make progress.
     state = _base_state(approved_vks=set(), current_data_tail_bytes=100)
     state.current_data_rolling_hash = _END_DATA_ROLLING_HASH
-    submission = _base_submission(program_ids=[], parent_data_tail_take_bytes=100)
+    submission = _base_submission(program_ids=[], parent_shared_blob_carry_over_tail_bytes=100)
     submission.public_inputs.parent_data_rolling_hash = _END_DATA_ROLLING_HASH
     with pytest.raises(Exception, match="invalid data tail progression"):
         _finalize(state, submission)
@@ -241,10 +241,10 @@ def test_finalize_rollup_same_data_rolling_hash_requires_tail_progress() -> None
 def test_finalize_rollup_same_data_rolling_hash_accepts_tail_progress() -> None:
     state = _base_state(approved_vks=set(), current_data_tail_bytes=800)
     state.current_data_rolling_hash = _END_DATA_ROLLING_HASH
-    submission = _base_submission(program_ids=[], parent_data_tail_take_bytes=800)
+    submission = _base_submission(program_ids=[], parent_shared_blob_carry_over_tail_bytes=800)
     submission.public_inputs.parent_data_rolling_hash = _END_DATA_ROLLING_HASH
     _finalize(state, submission)  # must not raise
-    assert state.current_data_tail_bytes == _FINAL_DATA_TAIL_DISCARD
+    assert state.current_data_tail_bytes == _FINAL_SHARED_BLOB_CARRY_OVER_TAIL_BYTES
 
 
 def test_seed_genesis_position_anchors_genesis() -> None:
@@ -304,7 +304,7 @@ def test_compute_public_input_binds_data_tail_bytes() -> None:
     # The tail byte counts are part of the packed public input (replacing the old offsets).
     state = _base_state(approved_vks=set())
     original = _base_submission(program_ids=[])
-    tampered = _base_submission(program_ids=[], parent_data_tail_take_bytes=9)
+    tampered = _base_submission(program_ids=[], parent_shared_blob_carry_over_tail_bytes=9)
     assert compute_public_input(original, state) != compute_public_input(tampered, state)
 
 

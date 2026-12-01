@@ -15,8 +15,8 @@ ZERO_HASH32 = Hash32(b"\x00" * 32)
 MODULO_R = 21888242871839275222246405745257275088548364400416034343698204186575808495617
 
 # Maximum valid tail byte count within a single EIP-4844 blob chunk (`MAX_DATA_TAIL_BYTES` on-chain:
-# the blob's 254-bit-packed usable payload length, minus one). `parent_data_tail_take_bytes` and
-# `final_data_tail_discard_bytes` on finalization must lie in `[0, MAX_DATA_TAIL_BYTES]`.
+# the blob's 254-bit-packed usable payload length, minus one). `parent_shared_blob_carry_over_tail_bytes` and
+# `final_shared_blob_carry_over_tail_bytes` on finalization must lie in `[0, MAX_DATA_TAIL_BYTES]`.
 # Calldata-based submissions are open-ended in length and always carry tail count 0.
 MAX_DATA_TAIL_BYTES = 130046
 
@@ -41,12 +41,11 @@ class PlonkVerifier:
     Model of the on-chain `IPlonkVerifier` interface (see
     `contracts/src/verifiers/interfaces/IPlonkVerifier.sol`).
 
-    The chain-configuration preimage (`chainId`, `baseFee`, `coinbase`,
-    `l2MessageServiceAddress`) is passed to the verifier at deploy time as
-    a `ChainConfigurationParameter[]` array of named bytes32 values (see
-    `contracts/deploy/01_deploy_PlonkVerifier.ts`); the constructor hashes
-    those values and stores ONLY the digest in `bytes32 immutable
-    CHAIN_CONFIGURATION`, then emits the full preimage in the
+    The chain-configuration preimage (the `ChainConfig.hash` words, §2.1)
+    is passed to the verifier at deploy time as a
+    `ChainConfigurationParameter[]` array of named bytes32 values; the
+    constructor hashes those values and stores ONLY the digest in
+    `bytes32 immutable CHAIN_CONFIGURATION`, then emits the full preimage in the
     `ChainConfigurationSet` event. The L1 `LinethRollupBase` reads the
     digest at finalization time via `getChainConfiguration()`; changing
     the chain configuration requires deploying a new verifier and pointing
@@ -75,7 +74,7 @@ class LinethRollupState:
     (`currentDataRollingHash` / `currentDataTailBytes` on-chain). There is no opaque
     position commitment to open: the coordinator reads the live boundary off the contract to
     build the next submission/finalization, and finalization asserts the PI's
-    `parent_data_rolling_hash` / `parent_data_tail_take_bytes` equal these stored values
+    `parent_data_rolling_hash` / `parent_shared_blob_carry_over_tail_bytes` equal these stored values
     exactly (the same dataRollingHash can recur at different tail counts, so both must match).
 
     `current_finalized_shnarf_deprecated` is the retained legacy `currentFinalizedShnarf`
@@ -133,8 +132,8 @@ class FinalizationPublicInput:
     end_data_rolling_hash: Hash32
     parent_block_hash: Hash32
     end_block_hash: Hash32
-    parent_data_tail_take_bytes: int
-    final_data_tail_discard_bytes: int
+    parent_shared_blob_carry_over_tail_bytes: int
+    final_shared_blob_carry_over_tail_bytes: int
     l2_l1_tree_depth: int
     l2_l1_roots: List[Hash32] = field(default_factory=list)
     filtered_addresses: List[Address] = field(default_factory=list)
@@ -274,8 +273,8 @@ def compute_public_input(
             _u256(pi.l2_l1_tree_depth),  # l2MerkleTreesDepth
             pi.parent_data_rolling_hash,  # parentDataRollingHash
             pi.end_data_rolling_hash,  # endDataRollingHash
-            _u256(pi.parent_data_tail_take_bytes),  # parentDataTailTakeBytes
-            _u256(pi.final_data_tail_discard_bytes),  # finalDataTailDiscardBytes
+            _u256(pi.parent_shared_blob_carry_over_tail_bytes),  # parentSharedBlobCarryOverTailBytes
+            _u256(pi.final_shared_blob_carry_over_tail_bytes),  # finalSharedBlobCarryOverTailBytes
             hash_digest_list(pi.l2_l1_roots),  # keccak256(l2MerkleRoots)
             verifier_chain_configuration,  # verifierChainConfiguration
             hash_address_list(pi.filtered_addresses),  # keccak256(filteredAddresses)
@@ -309,20 +308,20 @@ def finalize_rollup(
     # tail counts, so both must equal the stored values exactly.
     if pi.parent_data_rolling_hash != state.current_data_rolling_hash:
         raise Exception("parentDataRollingHash does not match the current data rolling hash")
-    if pi.parent_data_tail_take_bytes != state.current_data_tail_bytes:
-        raise Exception("parentDataTailTakeBytes does not match the current data tail bytes")
+    if pi.parent_shared_blob_carry_over_tail_bytes != state.current_data_tail_bytes:
+        raise Exception("parentSharedBlobCarryOverTailBytes does not match the current data tail bytes")
     # Both tail counts must lie within a single blob chunk (`[0, MAX_DATA_TAIL_BYTES]`).
     # Calldata-based submissions are open-ended in length and always carry tail count 0, so
     # they satisfy this trivially; blob submissions are bounded by the blob payload length.
-    if not (0 <= pi.parent_data_tail_take_bytes <= MAX_DATA_TAIL_BYTES):
-        raise Exception("parentDataTailTakeBytes out of range")
-    if not (0 <= pi.final_data_tail_discard_bytes <= MAX_DATA_TAIL_BYTES):
-        raise Exception("finalDataTailDiscardBytes out of range")
+    if not (0 <= pi.parent_shared_blob_carry_over_tail_bytes <= MAX_DATA_TAIL_BYTES):
+        raise Exception("parentSharedBlobCarryOverTailBytes out of range")
+    if not (0 <= pi.final_shared_blob_carry_over_tail_bytes <= MAX_DATA_TAIL_BYTES):
+        raise Exception("finalSharedBlobCarryOverTailBytes out of range")
     # Same-dataRollingHash guard: no new chunk anchored, so this finalization only advances
     # further into an already-shared chunk. Both counts measure bytes from that chunk's tail,
     # so forward progress requires take > discard.
     if pi.parent_data_rolling_hash == pi.end_data_rolling_hash:
-        if not pi.parent_data_tail_take_bytes > pi.final_data_tail_discard_bytes:
+        if not pi.parent_shared_blob_carry_over_tail_bytes > pi.final_shared_blob_carry_over_tail_bytes:
             raise Exception("invalid data tail progression")
     if pi.end_data_rolling_hash not in state.anchored_data_rolling_hashes:
         raise Exception("endDataRollingHash was not anchored by a chunk submission")
@@ -362,9 +361,9 @@ def finalize_rollup(
             raise Exception("L1-to-L2 rolling hash does not match L1 storage")
     if pi.dynamic_chain_config_hash != state.verifier.get_chain_configuration():
         # The verifier holds the chain-configuration hash as an immutable
-        # bytes32 set at its deploy time; the full preimage (chainId,
-        # baseFee, coinbase, l2MessageServiceAddress) is auditable via the
-        # `ChainConfigurationSet` event the verifier emitted at deploy.
+        # bytes32 set at its deploy time; the full preimage (§2.1) is
+        # auditable via the `ChainConfigurationSet` event the verifier
+        # emitted at deploy.
         raise Exception("dynamic chain config hash mismatch")
     if pi.parent_ftx_rolling_hash != state.current_finalized_ftx_rolling_hash:
         raise Exception("FTX rolling hash continuity mismatch")
@@ -393,7 +392,7 @@ def finalize_rollup(
             raise Exception("program ID is not an approved verifier key")
 
     state.current_data_rolling_hash = pi.end_data_rolling_hash
-    state.current_data_tail_bytes = pi.final_data_tail_discard_bytes
+    state.current_data_tail_bytes = pi.final_shared_blob_carry_over_tail_bytes
     state.block_hashes[pi.end_block_number] = pi.end_block_hash
     state.current_l2_block_number = pi.end_block_number
     state.current_l2_block_timestamp = pi.end_block_timestamp
