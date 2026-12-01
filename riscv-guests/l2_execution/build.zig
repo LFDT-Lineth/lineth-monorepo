@@ -5,6 +5,9 @@ const Import = std.Build.Module.Import;
 const Compile = std.Build.Step.Compile;
 const Tools = std.StringHashMap(*Compile);
 
+/// The EVM forks a guest binary can be compiled for.
+const Fork = enum { osaka, amsterdam };
+
 pub fn build(b: *std.Build) void {
     common.requireZigVersion();
 
@@ -26,6 +29,7 @@ const Options = struct {
     target: std.Build.ResolvedTarget,
     optimize: std.lang.Optimize,
     crypto: common.CryptoOptions,
+    fork: Fork,
     /// Directory holding the EF zkevm fixtures; its `blockchain_tests/` is the corpus.
     zkevm_fixtures: ?std.Build.LazyPath,
     host_tools: bool,
@@ -35,12 +39,14 @@ const Options = struct {
         const target = common.standardGuestTarget(b);
         // Keep `-Doptimize` exposed to dependency consumers and default to `fast`.
         const optimize = b.option(std.lang.Optimize, "optimize", "Optimization mode (default: fast)") orelse .fast;
+        const fork = b.option(Fork, "fork", "EVM fork the guest executes (default: osaka)") orelse .osaka;
         const zkevm_fixtures = b.option(std.Build.LazyPath, "zkevm-fixtures", "Directory holding the EF zkevm fixtures; enables the corpus suites and reference steps");
         const host_tools = b.option(bool, "host-tools", "Build native test and helper targets") orelse false;
         return .{
             .target = target,
             .optimize = optimize,
             .crypto = common.CryptoOptions.parse(b),
+            .fork = fork,
             .zkevm_fixtures = zkevm_fixtures,
             .host_tools = host_tools,
         };
@@ -55,7 +61,7 @@ fn addGuestProgram(b: *std.Build, options: Options) void {
         .@"crypto-backend" = .@"extern",
     });
     const accelerators = common.acceleratorsDependency(b, options.target, options.optimize, options.crypto);
-    const deps = Deps.init(b, options.target, options.optimize, zesu, accelerators);
+    const deps = Deps.init(b, options.target, options.optimize, options.fork, zesu, accelerators);
 
     const package = common.createPackageModule(b, options.target, options.optimize, deps.package);
     common.addGuest(b, .{
@@ -96,7 +102,7 @@ const Host = struct {
             .optimize = optimize,
             .@"crypto-backend" = .@"extern",
         });
-        const deps = Deps.init(b, target, optimize, zesu, accelerators);
+        const deps = Deps.init(b, target, optimize, options.fork, zesu, accelerators);
         const package = common.createPackageModule(b, target, optimize, deps.package);
         const zkc = common.zkcModule(b, target, optimize);
         const support = supportModule(b, target, optimize, deps, package, zlob, zkc);
@@ -181,6 +187,7 @@ fn addRunnerSteps(b: *std.Build, tools: Tools) void {
     b.getInstallStep().dependOn(&install.step);
     b.step("install-runner", "Install the native runner for the prover image").dependOn(&install.step);
     addRunStep(b, runner, "l2-execution-runner", "Run the native l2_execution_runner (SSZ extended-input file -> SSZ/JSON output on stdout)");
+    addRunStep(b, tools.get("refork_input").?, "refork-input", "Rewrite an extended input into one of this build's fork (input.ssz output.ssz)");
 }
 
 /// A named step running `exe` with the arguments after `--`.
@@ -201,8 +208,10 @@ fn addHostTests(b: *std.Build, host: Host, options: Options) void {
     addCorpusTests(b, host, options);
 }
 
-/// The suites under test/corpus/ read EF zkevm corpus vectors; they register when `-Dzkevm-fixtures` is given.
+/// The suites under test/corpus/ read EF zkevm corpus vectors, which are Amsterdam blocks; they
+/// register for the Amsterdam guest when `-Dzkevm-fixtures` is given.
 fn addCorpusTests(b: *std.Build, host: Host, options: Options) void {
+    if (options.fork != .amsterdam) return;
     const fixtures = options.zkevm_fixtures orelse {
         std.log.warn("test/corpus skipped: pass -Dzkevm-fixtures=<dir> (`make test` does)", .{});
         return;
@@ -238,13 +247,14 @@ fn addCryptoVectors(b: *std.Build, zesu: *std.Build.Dependency, guest_crypto_tes
     }
 }
 
-/// The reference tests over the EF corpus, `extended-vanilla` and `reference-test-zkc`; without
-/// `-Dzkevm-fixtures` both steps fail with the flag to pass.
+/// The reference tests over the EF corpus, `extended-vanilla` and `reference-test-zkc`. The corpus
+/// holds Amsterdam blocks: without `-Dfork=amsterdam` and `-Dzkevm-fixtures` both steps fail with
+/// the flags to pass.
 fn addReferenceSteps(b: *std.Build, tools: Tools, options: Options) void {
     const extended_step = b.step("extended-vanilla", "Reference-test guard: assert the dummy-wrapped extended guest (runL2Execution) agrees with the EF fixture's own expected validity over EF zkevm fixtures");
     const zkc_step = b.step("reference-test-zkc", "Run the EF zkevm corpus through the guest ELF under zkc (needs zkc+go on PATH)");
-    const fixtures = options.zkevm_fixtures orelse {
-        const fail = b.addFail("needs -Dzkevm-fixtures=<dir>; use `make -C riscv-guests/l2_execution reference-test` (or reference-test-zkc)");
+    const fixtures = (if (options.fork == .amsterdam) options.zkevm_fixtures else null) orelse {
+        const fail = b.addFail("needs -Dfork=amsterdam -Dzkevm-fixtures=<dir>; use `make -C riscv-guests/l2_execution reference-test` (or reference-test-zkc)");
         extended_step.dependOn(&fail.step);
         zkc_step.dependOn(&fail.step);
         return;
@@ -284,9 +294,12 @@ const Deps = struct {
         b: *std.Build,
         target: std.Build.ResolvedTarget,
         optimize: std.lang.Optimize,
+        fork: Fork,
         zesu_dep: *std.Build.Dependency,
         accelerators: *std.Build.Dependency,
     ) Deps {
+        const guest_fork = b.addOptions();
+        guest_fork.addOption(Fork, "fork", fork);
         const zesu = zesuImports(zesu_dep);
         const guest_common = b.dependency("guest_common", .{ .target = target, .optimize = optimize });
         const core_serde = guest_common.module("core_serde");
@@ -300,6 +313,7 @@ const Deps = struct {
                 .{ .name = "guest_common", .module = guest_common.module("guest_common") },
                 .{ .name = "core_serde", .module = core_serde },
                 .{ .name = "zkvm_calls", .module = zkvm_calls },
+                .{ .name = "guest_fork", .module = guest_fork.createModule() },
             } }),
         };
     }

@@ -30,7 +30,7 @@ func statelessInputPublicInputs(t *testing.T) PublicInputs {
 	}
 	return PublicInputs{
 		ParentBlockHash:          hash("ee93f90395f9384466a618018575f933dca8fa630afbcc6c048b2381a7d72af9"),
-		EndBlockHash:             hash("b6107b07672ca66bd702a53c5105925002037e593f46c8cecba5af3425496d64"),
+		EndBlockHash:             hash("e6ddab97174c84ac56992b929bce65f87e040f3d53b7d0b3c1d0604b10647567"),
 		EndBlockNumber:           1,
 		EndBlockTimestamp:        12,
 		DynamicChainConfigHash:   hash("2367565d6bb58aa35343cb6bd4d51b7a2a61123d59cdaf4680b6e30c02ce3fe7"),
