@@ -191,7 +191,7 @@
 // `registers[rd]`.
 //
 // Constants for `compute_op` live in `arithmetization/src/main/common/constants.zkc`
-// and are mirrored in `decode.go` (`itypeOpAddi`, `itypeOpAddiWB`, …). See
+// and are mirrored in `decode.go` (`itypeOpAddiWB`, `itypeJalr`, `itypeJalrWB`, …). See
 // `decode_test.go` for `decodeITypeSemantic` and `checkNoOp` coverage.
 //
 // # S-type semantic micro-ops (store width folded)
@@ -254,7 +254,7 @@
 //
 // Constants for R-type `compute_op` and Custom-1 `funct3`/`funct7` live in
 // `arithmetization/src/main/common/constants.zkc` and are mirrored in `decode.go`
-// (`rtypeOpAdd`, `rtypeOpAddWB`, `rtypeOpKeccak`, `rtypeOpPoseidon2`, …). Named
+// (`rtypeOpAddWB`, `rtypeOpKeccak`, `rtypeOpPoseidon2`, …). Named
 // `FUNCT3_*` / `FUNCT7_*` constants are used by the pre-decoding verifier (see
 // below); redundant per-instruction `FUNCT7_*` aliases that duplicated
 // `FUNCT7_ADD` or `FUNCT7_MUL` have been removed from `constants.zkc`. See
