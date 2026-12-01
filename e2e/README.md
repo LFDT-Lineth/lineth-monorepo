@@ -84,4 +84,10 @@ make -C prover-ray docker-build IMAGE_TAG=local
 LINEA_PROVER_RAY_TAG=local RISCV_PROVER_MODE=dev-zkvm make start-env-with-riscv
 ```
 
+The stack builds the l2-execution guest from the checkout. Set `RISCV_GUEST_VERSION` to download and run a released guest instead (needs `gh`):
+
+```bash
+LINEA_PROVER_RAY_TAG=local RISCV_PROVER_MODE=dev-zkvm RISCV_GUEST_VERSION=0.1.0 make start-env-with-riscv
+```
+
 CI runs this suite on pushes to `main` only, in dev-zkvm with prover-ray and the guest built from the commit.

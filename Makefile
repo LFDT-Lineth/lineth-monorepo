@@ -29,12 +29,14 @@ clean-environment:
 		docker volume rm linea-local-dev linea-logs || true; # ignore failure if volumes do not exist already
 		docker image prune -f || true;
 
-.PHONY: start-env-with-riscv
+.PHONY: start-env-with-riscv download-riscv-guest
 
 RISCV_PROVER_MODE ?= dev-mock
 export RISCV_PROVER_MODE
-# dev-zkvm guest ELF source dir (e.g. release assets); empty builds it from riscv-guests.
-RISCV_GUEST_ARTIFACTS ?=
+# dev-zkvm guest: RISCV_GUEST_VERSION runs that l2-execution release, RISCV_GUEST_ARTIFACTS
+# stages an ELF from that folder, and leaving both empty builds it from riscv-guests.
+RISCV_GUEST_VERSION ?=
+RISCV_GUEST_ARTIFACTS ?= $(if $(RISCV_GUEST_VERSION),$(CURDIR)/tmp/riscv-guest-releases/v$(RISCV_GUEST_VERSION))
 RISCV_COMPOSE_FILE = docker/compose-tracing-v2.yml -f docker/compose-riscv.yml$(if $(OVERRIDE_COMPOSE_FILE), -f $(abspath $(OVERRIDE_COMPOSE_FILE)))
 
 start-env-with-riscv:
@@ -42,6 +44,9 @@ start-env-with-riscv:
 		{ echo "Unsupported RISCV_PROVER_MODE=$(RISCV_PROVER_MODE) (expected dev-mock or dev-zkvm)"; exit 1; }
 	@if [ "$(RISCV_PROVER_MODE)" = dev-zkvm ] && [ -z "$(LINEA_PROVER_RAY_TAG)" ]; then \
 		echo "dev-zkvm needs a prover-ray image with guest lookup: build one (make -C prover-ray docker-build) and set LINEA_PROVER_RAY_TAG"; exit 1; \
+	fi
+	@if [ "$(RISCV_PROVER_MODE)" = dev-zkvm ] && [ -n "$(RISCV_GUEST_VERSION)" ]; then \
+		$(MAKE) download-riscv-guest; \
 	fi
 	$(MAKE) start-env COMPOSE_FILE="$(RISCV_COMPOSE_FILE)" \
 		L1_CONTRACT_VERSION=9 LINETH_PROTOCOL_CONTRACTS_ONLY=true \
@@ -55,6 +60,12 @@ start-env-with-riscv:
 	fi; \
 	COMPOSE_PROFILES=l1,l2,riscv docker compose -f $(RISCV_COMPOSE_FILE) up -d --no-deps --wait --wait-timeout 600 prover-ray coordinator
 	$(MAKE) deploy-l2-evm-opcode-tester
+
+# Downloads the l2-execution guest release RISCV_GUEST_VERSION (e.g. 0.1.0) into RISCV_GUEST_ARTIFACTS.
+download-riscv-guest:
+	@test -n "$(RISCV_GUEST_VERSION)" || { echo "RISCV_GUEST_VERSION is required (e.g. 0.1.0)" >&2; exit 1; }
+	gh release download "releases/riscv-l2-execution/v$(RISCV_GUEST_VERSION)" --repo LFDT-Lineth/lineth-monorepo \
+		--pattern "l2-execution-v*.elf" --dir "$(RISCV_GUEST_ARTIFACTS)" --clobber
 
 ##
 ## CI e2e entry points, used by .github/actions/run-e2e-tests.
