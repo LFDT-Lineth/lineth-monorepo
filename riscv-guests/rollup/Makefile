@@ -58,6 +58,8 @@ OBJDUMP ?= false
 devmode-system:
 	$(MAKE) -C $(MAKEFILE_DIR)../lineth_recursion devmode-system ZIG="$(ZIG)"
 
+release-asset: devmode-system
+
 fetch: devmode-system
 	$(ZIG) build $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) --fetch=all
 

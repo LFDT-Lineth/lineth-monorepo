@@ -12,10 +12,16 @@
 - *(prover-ray)* Encode the rollup-aggregation guest input and decode its output (#4642)
 - *(prover-ray)* Return a gnark devmode proof for aggregation in dev-zkvm and dev-partial (#4648)
 - *(prover-ray)* Verify node children under the key and the chip heights (#4645)
+- *(prover-ray)* A leaf arity of its own for the conglomeration tree (#4662)
+- *(prover-ray)* Wire the rollup-aggregation guest into dev-zkvm and dev-partial (#4651)
 
 ### 🐛 Bug Fixes
 
 - *(prover-ray)* Fix the test on large log (#4644)
+
+### 🚜 Refactor
+
+- *(prover-ray)* Move Zig verifier codegen to targets/zig (#4660)
 
 ### ⚡ Performance
 

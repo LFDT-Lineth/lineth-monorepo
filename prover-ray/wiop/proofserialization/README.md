@@ -65,7 +65,7 @@ dump that shape faithfully per §2. The Go maps disappear in the projection step
 which is why they were never an obstacle to the dump.
 
 That projection already exists and is already tested: it is what
-`verifier-ray/testdata/generate` does when it emits `verify.zig` golden vectors
+`verifier-ray/cmd/generate-testdata` does when it emits `verify.zig` golden vectors
 (`writeVerifyProof`, `pcsOpeningZigLiteral`). It renders the projected proof as
 **Zig source text** today; this work makes it render **bytes**. Reuse that code
 path rather than writing a second projection — two projections that must agree is
@@ -689,7 +689,7 @@ verifier-ray/wiop design questions, not serialization ones:
   the literal byte assertions have power there — which is the argument for
   keeping both, and for the cross-language golden test still outstanding.
 
-  verifier-ray's `codegen/abicheck` closes the drift direction nothing else
+  verifier-ray's `abicheck` closes the drift direction nothing else
   covered:
   `proof_abi.zig` catches Zig's layout moving, and the encoder's own tests catch
   Go bugs against Go's constants, but neither notices the two sides' *numbers*
@@ -723,16 +723,14 @@ verifier-ray/wiop design questions, not serialization ones:
   `MAP_FIXED` fails at `0x08800000`, `0x30000000` and `0x100000000` but succeeds
   at `0x400000000`, so the fixture image is relocated there.
 
-  verifier-ray's `codegen/abicheck` writes
-  `verifier-ray/testdata/proof_image.bin` (856 B) and fails if it goes stale;
-  `verifier-ray/test/proof_image_test.zig` maps it and casts it to a real
-  `verifier.Proof` — mmap, cast, read, with no Zig-side parsing — then asserts
-  every variant: both `Scalar` discriminants, both `Vector` discriminants, both
-  a present and an absent round commitment, a null and a present `?RowPair`, an
-  empty round, and `merkle.Branch`'s reordered fields. (It used to also assert a
-  jagged `entry_claims` with an empty inner slice; that field is gone, and the
-  values it exercised are exercised instead by the ordinary round-cell
-  assertions the same test already makes.)
+  verifier-ray's `cmd/generate-testdata` writes
+  `verifier-ray/testdata/fixture_proof_image.bin` (an honest proof of
+  `verify.zig`'s `image_case_index`); `verifier-ray/test/proof_image_test.zig`
+  mmaps, relocates and validates it, casts it to a real `verifier.VerifyInput`
+  — no Zig-side parsing — and runs `verifier.verify` against the compiled
+  system. `verifier-ray/cmd/devmode-proof` and
+  `verifier-ray/test/devmode_system_test.zig` do the same for the devmode
+  proof image (`verifier-ray/testdata/devmode_proof_image.bin`).
 
   This is the only place a byte written by Go is interpreted by the actual Zig
   type. Everything else is indirect: the pins assert Zig's layout, prover-ray
