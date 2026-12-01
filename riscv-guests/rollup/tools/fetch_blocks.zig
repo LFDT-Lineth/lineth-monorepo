@@ -12,7 +12,7 @@
 
 const std = @import("std");
 const lineth_da = @import("lineth_da");
-const zkvm_accelerators = @import("zkvm_accelerators");
+const zkvm_calls = @import("zkvm_calls");
 
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
@@ -217,7 +217,7 @@ fn integerItem(a: Allocator, object: Value, name: []const u8) ![]u8 {
 }
 
 fn hashOf(data: []const u8) [32]u8 {
-    return zkvm_accelerators.keccak256Digest(data);
+    return zkvm_calls.keccak256Digest(data);
 }
 
 fn hexHash(a: Allocator, hash: [32]u8) ![]u8 {

@@ -65,6 +65,22 @@ zkvm_status lineth_zkvm_kzg_verify_blob_batch(const uint8_t* blobs,
                                               size_t n,
                                               bool* verified);
 
+#ifdef LINETH_ZKVM_HOST
+
+/* ============================================================================
+ * Host
+ * ============================================================================ */
+
+/**
+ * The KZG trusted-setup context of the host process, which the providers verify with.
+ *
+ * @return Pointer to the context, owned by the providers and valid for the life of the
+ *         process; NULL when the context is unavailable
+ */
+const void* lineth_zkvm_kzg_context(void);
+
+#endif /* LINETH_ZKVM_HOST */
+
 #ifdef __cplusplus
 }
 #endif

@@ -2,7 +2,7 @@
 //! big-endian schema id followed by the body.
 
 const std = @import("std");
-const zkvm_accelerators = @import("zkvm_accelerators");
+const zkvm_calls = @import("zkvm_calls");
 const ssz = @import("guest_common").ssz;
 
 const commitment_size: usize = 32;
@@ -13,14 +13,14 @@ pub fn commitment(comptime T: type, alloc: std.mem.Allocator, schema_id: u16, va
     const frame = try ssz.encodeFramed(T, alloc, schema_id, value);
     defer alloc.free(frame);
     var digest: [commitment_size]u8 = undefined;
-    zkvm_accelerators.keccak256(frame, &digest);
+    zkvm_calls.keccak256(frame, &digest);
     return digest;
 }
 
 /// The output carrying `value` under `schema_id`.
 pub fn encode(comptime T: type, alloc: std.mem.Allocator, schema_id: u16, value: T) ssz.EncodeError![]u8 {
     const out = try ssz.encodeFramedAfter(T, alloc, commitment_size, schema_id, value);
-    zkvm_accelerators.keccak256(out[commitment_size..], out[0..commitment_size]);
+    zkvm_calls.keccak256(out[commitment_size..], out[0..commitment_size]);
     return out;
 }
 
@@ -32,7 +32,7 @@ pub fn decode(bytes: []const u8, schema_id: u16) error{MalformedFrame}![]const u
     const frame = bytes[commitment_size..];
     if (std.mem.readInt(u16, frame[0..schema_id_size], .big) != schema_id) return error.MalformedFrame;
     var digest: [commitment_size]u8 = undefined;
-    zkvm_accelerators.keccak256(frame, &digest);
+    zkvm_calls.keccak256(frame, &digest);
     if (!std.mem.eql(u8, &digest, bytes[0..commitment_size])) return error.MalformedFrame;
     return frame[schema_id_size..];
 }

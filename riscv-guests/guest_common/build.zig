@@ -21,13 +21,13 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("src/root.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ shared.ssz, shared.accelerators },
+        .imports = &.{ shared.ssz, shared.calls },
     });
     _ = b.addModule("core_serde", .{
         .root_source_file = b.path("src/core_serde.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ .{ .name = "guest_common", .module = guest_common }, shared.accelerators },
+        .imports = &.{ .{ .name = "guest_common", .module = guest_common }, shared.calls },
     });
 
     // ── Native unit tests ────────────────────────────────────────────────────
@@ -35,12 +35,12 @@ pub fn build(b: *std.Build) void {
     // freestanding riscv64 target has no OS to run a `std.testing` binary against.
     const native_target = b.resolveTargetQuery(.{});
     const native_shared = Shared.init(b, native_target, .Debug);
-    const guest_common_native_mod = common.createPackageModule(b, native_target, .Debug, &.{ native_shared.ssz, native_shared.accelerators });
+    const guest_common_native_mod = common.createPackageModule(b, native_target, .Debug, &.{ native_shared.ssz, native_shared.calls });
     const core_serde_native_mod = b.createModule(.{
         .root_source_file = b.path("src/core_serde.zig"),
         .target = native_target,
         .optimize = .Debug,
-        .imports = &.{ .{ .name = "guest_common", .module = guest_common_native_mod }, native_shared.accelerators },
+        .imports = &.{ .{ .name = "guest_common", .module = guest_common_native_mod }, native_shared.calls },
     });
 
     const test_step = b.step("test", "Run native Zig unit tests for guest_common's shared primitives");
@@ -58,19 +58,19 @@ pub fn build(b: *std.Build) void {
     crypto.linkAll(tests);
 }
 
-/// The imports the sources name, for one target: the SSZ library and the accelerator calls. Every
+/// The imports the sources name, for one target: the SSZ library and the zkVM calls. Every
 /// consumer's instance of the dependencies has the same options, so one compilation holds each
 /// module once.
 const Shared = struct {
     ssz: std.Build.Module.Import,
-    accelerators: std.Build.Module.Import,
+    calls: std.Build.Module.Import,
 
     fn init(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) Shared {
         const ssz = b.dependency("ssz", .{ .target = target, .optimize = optimize });
-        const accelerators = b.dependency("lineth_accelerators", .{ .target = target, .optimize = optimize });
+        const abi = common.zkvmAbi(b, target);
         return .{
             .ssz = .{ .name = "ssz", .module = ssz.module("ssz.zig") },
-            .accelerators = .{ .name = "zkvm_accelerators", .module = accelerators.module("zkvm_accelerators") },
+            .calls = .{ .name = "zkvm_calls", .module = abi.module("zkvm_calls") },
         };
     }
 };
