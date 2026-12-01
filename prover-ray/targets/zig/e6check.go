@@ -50,7 +50,7 @@ func BuildE6CheckSystem(sys *wiop.System) (E6CheckSystem, error) {
 			}
 			entry, err := buildE6CheckEntry(check, lastSlot)
 			if err != nil {
-				return E6CheckSystem{}, fmt.Errorf("codegen: BuildE6CheckSystem: round %d: %w", round.ID, err)
+				return E6CheckSystem{}, fmt.Errorf("BuildE6CheckSystem: round %d: %w", round.ID, err)
 			}
 			out.Checks = append(out.Checks, entry)
 		}

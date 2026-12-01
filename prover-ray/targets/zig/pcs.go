@@ -278,7 +278,7 @@ func pcsDynamicMinSizeLog2(colPath string, shifts []int, maxSizeLog2 int) (int, 
 	}
 	if minSizeLog2 > maxSizeLog2 {
 		return 0, fmt.Errorf(
-			"codegen: BuildPcsSystem: dynamic column %q opens at offsets %d and %d that require "+
+			"BuildPcsSystem: dynamic column %q opens at offsets %d and %d that require "+
 				"runtime size >= %d, but the verifier envelope only supports sizes up to %d; no "+
 				"supported dynamic size can represent this raw shift schedule",
 			colPath, worstA, worstB, 1<<minSizeLog2, 1<<maxSizeLog2)
@@ -299,11 +299,11 @@ func pcsDynamicMinSizeLog2(colPath string, shifts []int, maxSizeLog2 int) (int, 
 func BuildPcsSystem(sys *wiop.System, routing CoinRouting) (PcsSystem, error) {
 	batches := pcscompiler.CommittedBatches(sys)
 	if len(batches) == 0 {
-		return PcsSystem{}, fmt.Errorf("codegen: BuildPcsSystem: no committed batches; did pcs.Compile run?")
+		return PcsSystem{}, fmt.Errorf("BuildPcsSystem: no committed batches; did pcs.Compile run?")
 	}
 	if len(sys.LagrangeEvals) == 0 {
 		return PcsSystem{}, fmt.Errorf(
-			"codegen: BuildPcsSystem: no LagrangeEval openings; did global.Compile run before pcs.Compile?")
+			"BuildPcsSystem: no LagrangeEval openings; did global.Compile run before pcs.Compile?")
 	}
 
 	// Each batch's root provenance. An interactive batch's root is the oracle
@@ -333,7 +333,7 @@ func BuildPcsSystem(sys *wiop.System, routing CoinRouting) (PcsSystem, error) {
 	for _, b := range batches {
 		for _, col := range b.Round.Columns {
 			if !col.Module.IsDynamic() && !col.Module.IsSized() {
-				return PcsSystem{}, fmt.Errorf("codegen: BuildPcsSystem: static module %q of committed column %q has no size set",
+				return PcsSystem{}, fmt.Errorf("BuildPcsSystem: static module %q of committed column %q has no size set",
 					col.Module.Context.Path(), col.Context.Path())
 			}
 		}
@@ -363,7 +363,7 @@ func BuildPcsSystem(sys *wiop.System, routing CoinRouting) (PcsSystem, error) {
 				idx, ok := dynIdx[col.Module]
 				if !ok {
 					return PcsSystem{}, fmt.Errorf(
-						"codegen: BuildPcsSystem: dynamic module %q of committed column %q has no module_sizes index",
+						"BuildPcsSystem: dynamic module %q of committed column %q has no module_sizes index",
 						col.Module.Context.Path(), col.Context.Path())
 				}
 				desc.IsDynamic = true
@@ -379,7 +379,7 @@ func BuildPcsSystem(sys *wiop.System, routing CoinRouting) (PcsSystem, error) {
 				// Lagrange-evaluation shifts. Fail here if that ever stops holding.
 				if moduleMin := routing.DynamicModuleMinSizes[idx]; 1<<minSizeLog2 > moduleMin {
 					return PcsSystem{}, fmt.Errorf(
-						"codegen: BuildPcsSystem: column %q needs module size >= %d, above the module minimum %d",
+						"BuildPcsSystem: column %q needs module size >= %d, above the module minimum %d",
 						col.Context.Path(), 1<<minSizeLog2, moduleMin)
 				}
 				desc.DynamicMinSizeLog2 = minSizeLog2
@@ -390,7 +390,7 @@ func BuildPcsSystem(sys *wiop.System, routing CoinRouting) (PcsSystem, error) {
 				desc.SizeLog2 = bits.Len(uint(col.Module.Size())) - 1
 				if desc.SizeLog2 > maxSizeLog2 {
 					return PcsSystem{}, fmt.Errorf(
-						"codegen: BuildPcsSystem: static module %q of committed column %q has size_log2 %d, "+
+						"BuildPcsSystem: static module %q of committed column %q has size_log2 %d, "+
 							"above the verifier envelope's max %d",
 						col.Module.Context.Path(), col.Context.Path(), desc.SizeLog2, maxSizeLog2)
 				}
@@ -447,7 +447,7 @@ func buildPcsBatchManifests(
 		}
 		cells := pcscompiler.ManifestCells(b.Round)
 		if len(cells) != len(b.Round.Columns) {
-			return nil, fmt.Errorf("codegen: BuildPcsSystem: round %d has %d manifest cells for %d columns",
+			return nil, fmt.Errorf("BuildPcsSystem: round %d has %d manifest cells for %d columns",
 				b.Round.ID, len(cells), len(b.Round.Columns))
 		}
 		if len(cells) == 0 {
@@ -456,7 +456,7 @@ func buildPcsBatchManifests(
 		start := cells[0].Context.ID.Position()
 		for j, cell := range cells {
 			if cell.Context.ID.Slot() != b.Round.ID || cell.Context.ID.Position() != start+j {
-				return nil, fmt.Errorf("codegen: BuildPcsSystem: round %d manifest cell %d is not contiguous", b.Round.ID, j)
+				return nil, fmt.Errorf("BuildPcsSystem: round %d manifest cell %d is not contiguous", b.Round.ID, j)
 			}
 		}
 		out[i] = &PcsBatchManifest{
@@ -497,19 +497,19 @@ func buildPcsClaimMaps(
 		cv, ok := cellView[cell.Context.ID]
 		if !ok {
 			return PcsClaimRef{}, fmt.Errorf(
-				"codegen: BuildPcsSystem: vanishing claim cell %q has no LagrangeEval opening — "+
+				"BuildPcsSystem: vanishing claim cell %q has no LagrangeEval opening — "+
 					"the column it opens is not PCS-authenticated", cell.Context.Path())
 		}
 		id := cv.Column.Context.ID
 		shift := pcsShiftFor(cv)
 		decl, ok := colDeclByID[id]
 		if !ok {
-			return PcsClaimRef{}, fmt.Errorf("codegen: BuildPcsSystem: opened column %q has no declaration index",
+			return PcsClaimRef{}, fmt.Errorf("BuildPcsSystem: opened column %q has no declaration index",
 				cv.Column.Context.Path())
 		}
 		slot := slices.Index(shiftSlots[id], shift)
 		if slot < 0 {
-			return PcsClaimRef{}, fmt.Errorf("codegen: BuildPcsSystem: shift %d not found for column %q",
+			return PcsClaimRef{}, fmt.Errorf("BuildPcsSystem: shift %d not found for column %q",
 				shift, cv.Column.Context.Path())
 		}
 		return PcsClaimRef{ColDeclIdx: decl, Shift: slot}, nil
@@ -557,16 +557,16 @@ func pcsGlobalVerifiers(sys *wiop.System) []*global.Verifier {
 func pcsZetaCoinIndex(sys *wiop.System, routing CoinRouting) (int, error) {
 	coin, ok := sys.LagrangeEvals[0].EvaluationPoint.(*wiop.CoinField)
 	if !ok {
-		return 0, fmt.Errorf("codegen: BuildPcsSystem: LagrangeEval EvaluationPoint is not a CoinField")
+		return 0, fmt.Errorf("BuildPcsSystem: LagrangeEval EvaluationPoint is not a CoinField")
 	}
 	round := coin.Context.ID.Slot()
 	pos := coin.Context.ID.Position()
 	if round >= len(routing.RoundCoinOffsets) {
-		return 0, fmt.Errorf("codegen: BuildPcsSystem: zeta coin round %d out of range", round)
+		return 0, fmt.Errorf("BuildPcsSystem: zeta coin round %d out of range", round)
 	}
 	idx := routing.RoundCoinOffsets[round] + pos
 	if idx >= routing.TotalRoundCoins {
-		return 0, fmt.Errorf("codegen: BuildPcsSystem: zeta coin flat index %d >= total %d", idx, routing.TotalRoundCoins)
+		return 0, fmt.Errorf("BuildPcsSystem: zeta coin flat index %d >= total %d", idx, routing.TotalRoundCoins)
 	}
 	return idx, nil
 }

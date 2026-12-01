@@ -137,7 +137,7 @@ func checkNotLastSlot(kind, path string, slot, lastSlot int) error {
 		return nil
 	}
 	return fmt.Errorf(
-		"codegen: logderivsum %s cell %q is in the last wiop round (slot %d); "+
+		"logderivsum %s cell %q is in the last wiop round (slot %d); "+
 			"global.Compile must be called after logderivativesum.Compile — "+
 			"it is required for soundness and also ensures cells never land in the last round",
 		kind, path, slot,

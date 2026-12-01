@@ -12,14 +12,10 @@ import (
 // `pcs.System` data.
 type PcsZigOptions struct {
 	// PcsImport is the Zig module exposing `System` / `ColumnDesc` / `ClaimRef`
-	// / `BatchRoot`. FriImport exposes `Params`. When empty, verifier-ray-relative
-	// defaults are used.
+	// / `BatchRoot`. FriImport exposes `Params`. Both are emitted only when
+	// EmitHeader is set.
 	PcsImport string
 	FriImport string
-	// FieldImport is kept for parity with the other emitters' option structs and
-	// the existing generator call sites. PCS roots are emitted inline, so the
-	// current template does not need this import directly.
-	FieldImport string
 	// ConstName is the emitted `System` const name. Empty -> `pcs_system_<index>`.
 	ConstName string
 	// ConstPrefix namespaces the supporting consts (maps, roots) so several PCS
@@ -29,22 +25,9 @@ type PcsZigOptions struct {
 	EmitHeader bool
 }
 
-func defaultPcsZigOptions() PcsZigOptions {
-	return PcsZigOptions{
-		PcsImport:   `@import("../query/pcs.zig")`,
-		FriImport:   `@import("../query/fri.zig")`,
-		FieldImport: `@import("../field/koalabear.zig")`,
-		EmitHeader:  true,
-	}
-}
-
-// WritePcsSystemZig writes the Zig source for one PcsSystem as a literal
-// `pcs.System`.
-func WritePcsSystemZig(w io.Writer, index int, system PcsSystem) error {
-	return WritePcsSystemZigWithOptions(w, index, system, defaultPcsZigOptions())
-}
-
-func WritePcsSystemZigWithOptions(w io.Writer, index int, system PcsSystem, opts PcsZigOptions) error {
+// WritePcsSystemZig writes the Zig source for one PcsSystem as a
+// literal `pcs.System`.
+func WritePcsSystemZig(w io.Writer, index int, system PcsSystem, opts PcsZigOptions) error {
 	data := newPcsTemplateData(index, system, opts)
 	return executeZigTemplate(w, "pcs", data)
 }
@@ -96,16 +79,6 @@ func checkPcsIndex(v, limit int, what string) {
 }
 
 func newPcsTemplateData(index int, system PcsSystem, opts PcsZigOptions) pcsTemplateData {
-	def := defaultPcsZigOptions()
-	if opts.PcsImport == "" {
-		opts.PcsImport = def.PcsImport
-	}
-	if opts.FriImport == "" {
-		opts.FriImport = def.FriImport
-	}
-	if opts.FieldImport == "" {
-		opts.FieldImport = def.FieldImport
-	}
 	if opts.ConstName == "" {
 		opts.ConstName = fmt.Sprintf("pcs_system_%d", index)
 	}

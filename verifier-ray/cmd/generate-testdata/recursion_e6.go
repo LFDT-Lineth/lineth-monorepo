@@ -42,9 +42,6 @@ func buildRecursionE6Case() (fixtureCase, zigcodegen.CompiledSystem, error) {
 	if err != nil {
 		return fixtureCase{}, zigcodegen.CompiledSystem{}, fmt.Errorf("compile %s/%s: %w", source, name, err)
 	}
-	if err := zigcodegen.AssertAllVerifierActionsHandled(p.Sys); err != nil {
-		return fixtureCase{}, zigcodegen.CompiledSystem{}, fmt.Errorf("verifier actions %s/%s: %w", source, name, err)
-	}
 	compiled, err := zigcodegen.BuildCompiledSystem(p.Sys)
 	if err != nil {
 		return fixtureCase{}, zigcodegen.CompiledSystem{}, fmt.Errorf("build compiled system %s/%s: %w", source, name, err)

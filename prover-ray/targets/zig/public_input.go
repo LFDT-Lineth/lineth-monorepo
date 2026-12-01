@@ -66,7 +66,7 @@ func BuildPublicInputSystem(sys *wiop.System) (PublicInputSystem, error) {
 		round := cell.Context.ID.Slot()
 		if round >= lastReplayRound {
 			return PublicInputSystem{}, fmt.Errorf(
-				"codegen: public input cell %q is in the last wiop round (slot %d); verifier-ray replays only rounds [0,%d)",
+				"public input cell %q is in the last wiop round (slot %d); verifier-ray replays only rounds [0,%d)",
 				cell.Context.Path(), round, lastReplayRound,
 			)
 		}
@@ -78,7 +78,7 @@ func BuildPublicInputSystem(sys *wiop.System) (PublicInputSystem, error) {
 		}
 		if ref.Index >= out.RoundCellCounts[ref.Round] {
 			return PublicInputSystem{}, fmt.Errorf(
-				"codegen: public input cell %q has position %d outside round %d cell count %d",
+				"public input cell %q has position %d outside round %d cell count %d",
 				cell.Context.Path(), ref.Index, ref.Round, out.RoundCellCounts[ref.Round],
 			)
 		}

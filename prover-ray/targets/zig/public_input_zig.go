@@ -13,21 +13,9 @@ type PublicInputZigOptions struct {
 	EmitHeader     bool
 }
 
-func defaultPublicInputZigOptions() PublicInputZigOptions {
-	return PublicInputZigOptions{
-		ProtocolImport: `@import("../protocol/root.zig")`,
-		ConstName:      "public_input",
-		EmitHeader:     true,
-	}
-}
-
-// WritePublicInputSystemZig writes generated Zig source containing the
-// protocol.public_input.Spec value for the supplied public-input layout.
-func WritePublicInputSystemZig(w io.Writer, system PublicInputSystem) error {
-	return WritePublicInputSystemZigWithOptions(w, system, defaultPublicInputZigOptions())
-}
-
-func WritePublicInputSystemZigWithOptions(w io.Writer, system PublicInputSystem, opts PublicInputZigOptions) error {
+// WritePublicInputSystemZig writes generated Zig source containing
+// the protocol.public_input.Spec value for the supplied public-input layout.
+func WritePublicInputSystemZig(w io.Writer, system PublicInputSystem, opts PublicInputZigOptions) error {
 	return executeZigTemplate(w, "public_input", publicInputZigData{Options: opts, System: system})
 }
 

@@ -1,7 +1,7 @@
 {{if .Options.EmitHeader}}const field = {{.Options.FieldImport}};
 const vanishing = {{.Options.VanishingImport}};
 
-{{end}}{{range .Cases}}{{- $case := . }}
+{{end}}{{with .Case}}{{- $case := . }}
 // scenario: "{{zig $case.Name}}"
 
 {{range $case.Modules}}{{- $module := . }}{{with $module.SingleExpressionName}}// expression: "{{zig .}}"
@@ -31,7 +31,4 @@ const system_{{$case.Index}} = vanishing.System{
     .total_quotient_claims = {{$case.System.TotalQuotientClaims}},
 };
 
-{{end}}{{if .Options.EmitSystemsList}}pub const systems = [_]vanishing.System{
-{{range .Cases}}    system_{{.Index}},
-{{end}}};
-{{end}}
+{{end -}}

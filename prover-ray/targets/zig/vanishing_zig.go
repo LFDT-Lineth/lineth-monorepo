@@ -12,53 +12,22 @@ type VanishingZigOptions struct {
 	FieldImport     string
 	VanishingImport string
 	EmitHeader      bool
-	EmitSystemsList bool
 }
 
-func defaultVanishingZigOptions() VanishingZigOptions {
-	return VanishingZigOptions{
-		FieldImport:     `@import("../field/koalabear.zig")`,
-		VanishingImport: `@import("../query/vanishing.zig")`,
-		EmitHeader:      true,
-		EmitSystemsList: true,
-	}
-}
-
-// WriteVanishingScenariosZig writes generated Zig source that contains the
-// vanishing.System values for the supplied cases. It emits data only; Zig owns
-// the evaluator and quotient identity implementation.
-func WriteVanishingScenariosZig(w io.Writer, cases []VanishingSystem) error {
-	return WriteVanishingScenariosZigWithOptions(w, cases, defaultVanishingZigOptions())
-}
-
-func WriteVanishingScenariosZigWithOptions(w io.Writer, cases []VanishingSystem, opts VanishingZigOptions) error {
-	data := vanishingTemplateData{
-		Options: opts,
-		Cases:   make([]vanishingTemplateCase, len(cases)),
-	}
-	for i, tc := range cases {
-		data.Cases[i] = newVanishingTemplateCase(i, tc)
-	}
-	return executeZigTemplate(w, "vanishing", data)
-}
-
-func WriteVanishingSystemZig(w io.Writer, index int, system VanishingSystem) error {
-	return WriteVanishingSystemZigWithOptions(w, index, system, defaultVanishingZigOptions())
-}
-
-func WriteVanishingSystemZigWithOptions(
+// WriteVanishingSystemZig writes the Zig source for a single
+// VanishingSystem, emitting `system_<index>` (plus its backing arrays). It
+// emits data only; Zig owns the evaluator and quotient identity
+// implementation.
+func WriteVanishingSystemZig(
 	w io.Writer, index int, system VanishingSystem, opts VanishingZigOptions,
 ) error {
-	data := vanishingTemplateData{
-		Options: opts,
-		Cases:   []vanishingTemplateCase{newVanishingTemplateCase(index, system)},
-	}
+	data := vanishingTemplateData{Options: opts, Case: newVanishingTemplateCase(index, system)}
 	return executeZigTemplate(w, "vanishing", data)
 }
 
 type vanishingTemplateData struct {
 	Options VanishingZigOptions
-	Cases   []vanishingTemplateCase
+	Case    vanishingTemplateCase
 }
 
 type vanishingTemplateCase struct {

@@ -22,7 +22,6 @@ var zigTemplates = template.Must(template.New("").Funcs(template.FuncMap{
 	"moduleSize": moduleSizeLiteral,
 	"octuplet":   pcsOctupletLiteral,
 	"refs":       publicInputRefs,
-	"shifts":     intArray,
 	"zig":        ZigString,
 }).ParseFS(zigTemplateFS, "templates/*.zig.tmpl"))
 

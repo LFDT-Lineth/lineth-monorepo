@@ -86,7 +86,7 @@ func BuildSharedRandomnessSystem(sys *wiop.System) (SharedRandomnessSystem, erro
 		cell, pos := sys.LookupPublicInputByTag(messagebus.SharedRandomnessSeedContributionPI, i)
 		if pos < 0 {
 			return SharedRandomnessSystem{}, fmt.Errorf(
-				"codegen: BuildSharedRandomnessSystem: missing contribution-%d public input, "+
+				"BuildSharedRandomnessSystem: missing contribution-%d public input, "+
 					"despite a SharedRandomnessContributionChecker being registered", i)
 		}
 		out.ContributionRefs = append(out.ContributionRefs, ScalarCellRef{
@@ -100,7 +100,7 @@ func BuildSharedRandomnessSystem(sys *wiop.System) (SharedRandomnessSystem, erro
 	// keeps a malformed System from being emitted in the first place.
 	if len(out.ContributionRefs) != messagebus.NumSharedRandomnessContribution {
 		return SharedRandomnessSystem{}, fmt.Errorf(
-			"codegen: BuildSharedRandomnessSystem: emitted %d contribution refs, want %d",
+			"BuildSharedRandomnessSystem: emitted %d contribution refs, want %d",
 			len(out.ContributionRefs), messagebus.NumSharedRandomnessContribution)
 	}
 

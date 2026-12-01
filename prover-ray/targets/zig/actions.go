@@ -14,7 +14,7 @@ import (
 )
 
 // UnhandledVerifierActionError reports a registered wiop verifier action that
-// the verifier-ray codegen does not translate into any Zig sub-verifier. It
+// this package does not translate into any Zig sub-verifier. It
 // carries the Go type of the offending action so the fix is obvious.
 type UnhandledVerifierActionError struct {
 	// Type is the fully-qualified Go type name of the unhandled action.
@@ -25,7 +25,7 @@ type UnhandledVerifierActionError struct {
 
 func (e *UnhandledVerifierActionError) Error() string {
 	return fmt.Sprintf(
-		"codegen: round %d registers verifier action %s, which the verifier-ray codegen "+
+		"round %d registers verifier action %s, which the Zig codegen "+
 			"does not emit — the check it enforces would be SILENTLY DROPPED. Add a Zig "+
 			"sub-verifier + codegen for it, or extend AssertAllVerifierActionsHandled's "+
 			"allowlist only if it is genuinely lowered to already-emitted constraints.",
@@ -34,7 +34,7 @@ func (e *UnhandledVerifierActionError) Error() string {
 
 // AssertAllVerifierActionsHandled fails CLOSED: it walks every verifier action
 // registered on `sys` and returns an UnhandledVerifierActionError for any action
-// whose enforced check the verifier-ray codegen does not translate into a Zig
+// whose enforced check this package does not translate into a Zig
 // sub-verifier.
 //
 // This exists because each Build*System pass filters for ONLY its own action
@@ -42,8 +42,8 @@ func (e *UnhandledVerifierActionError) Error() string {
 // all `continue` past unrecognized actions). Without this guard a protocol that
 // registers an action the codegen does not translate would compile to a Zig
 // verifier that never enforces that boundary identity — a SOUNDNESS hole where
-// a false statement is accepted. Callers assembling a CompiledSystem MUST
-// invoke this before emitting; it turns "silently unenforced" into a loud
+// a false statement is accepted. BuildCompiledSystem runs it before building
+// any sub-verifier system, turning "silently unenforced" into a loud
 // generation-time error.
 //
 // The allowlist is the set of actions the Zig verifier DOES enforce:

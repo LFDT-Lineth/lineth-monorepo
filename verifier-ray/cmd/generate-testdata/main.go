@@ -246,10 +246,7 @@ func buildCompiledFixtureCases() ([]fixtureCase, []zigcodegen.CompiledSystem, er
 		if err := compileFullPipeline(sys); err != nil {
 			return fmt.Errorf("compile %s/%s: %w", source, name, err)
 		}
-		// Fail closed on any verifier action the codegen does not know how to emit.
-		if err := zigcodegen.AssertAllVerifierActionsHandled(sys); err != nil {
-			return fmt.Errorf("verifier actions %s/%s: %w", source, name, err)
-		}
+		// BuildCompiledSystem fails closed on any verifier action the codegen does not know how to emit.
 		compiled, err := zigcodegen.BuildCompiledSystem(sys)
 		if err != nil {
 			return fmt.Errorf("build compiled system %s/%s: %w", source, name, err)
@@ -285,9 +282,6 @@ func buildCompiledFixtureCases() ([]fixtureCase, []zigcodegen.CompiledSystem, er
 		if err := compileFullPipeline(sys, pcsOpts...); err != nil {
 			return fmt.Errorf("compile %s/%s: %w", source, name, err)
 		}
-		if err := zigcodegen.AssertAllVerifierActionsHandled(sys); err != nil {
-			return fmt.Errorf("verifier actions %s/%s: %w", source, name, err)
-		}
 		compiled, err := zigcodegen.BuildCompiledSystem(sys)
 		if err != nil {
 			return fmt.Errorf("build compiled system %s/%s: %w", source, name, err)
@@ -319,9 +313,6 @@ func buildCompiledFixtureCases() ([]fixtureCase, []zigcodegen.CompiledSystem, er
 	// buildMessageBusFixtureCase): it skips compileFullPipeline, which would
 	// wrongly compile the already-compiled system a second time.
 	addPrecompiled := func(source, name string, sys *wiop.System, honest, invalid assignFn) error {
-		if err := zigcodegen.AssertAllVerifierActionsHandled(sys); err != nil {
-			return fmt.Errorf("verifier actions %s/%s: %w", source, name, err)
-		}
 		compiled, err := zigcodegen.BuildCompiledSystem(sys)
 		if err != nil {
 			return fmt.Errorf("build compiled system %s/%s: %w", source, name, err)
@@ -468,8 +459,8 @@ func buildCompiledFixtureCases() ([]fixtureCase, []zigcodegen.CompiledSystem, er
 	// only other caller of grandproduct.Compile in this generator). This
 	// exercises CheckResultIsOne and grandproduct.RowLimitAction — the
 	// row-limit action was, until it was exported for the verifier-ray codegen,
-	// unreachable from any fixture, so AssertAllVerifierActionsHandled below is
-	// the first time this allowlist entry is actually exercised end-to-end.
+	// unreachable from any fixture, so BuildCompiledSystem's fail-closed check
+	// is the first time this allowlist entry is actually exercised end-to-end.
 	//
 	// This case carries TWO failing fixtures, exercising two distinct rejection
 	// paths:
@@ -727,9 +718,9 @@ func addMessageBusSharedRandomness(reg func(name string, sys *wiop.System, hones
 }
 
 // buildMessageBusFixtureCase runs the messagebus/SharedRandomness pipeline's
-// own build steps (AssertAllVerifierActionsHandled, BuildCompiledSystem,
-// buildProofFixture) rather than the add() closure's compileFullPipeline,
-// since this system is already fully compiled by
+// own build steps (BuildCompiledSystem, buildProofFixture) rather than the
+// add() closure's compileFullPipeline, since this system is already fully
+// compiled by
 // buildMessageBusSharedRandomnessSystem. The invalid fixture is the honest
 // proof's fixture with exactly one of the 328 shared-randomness contribution
 // public-input cells flipped — zigcodegen.BuildSharedRandomnessSystem's
@@ -738,9 +729,6 @@ func addMessageBusSharedRandomness(reg func(name string, sys *wiop.System, hones
 // view.publicInputs (registration order == statement order, per
 // wiop.System.PublicInputs/LookupPublicInputByTag).
 func buildMessageBusFixtureCase(name string, sys *wiop.System, honest assignFn) (messageBusFixtureCase, error) {
-	if err := zigcodegen.AssertAllVerifierActionsHandled(sys); err != nil {
-		return messageBusFixtureCase{}, fmt.Errorf("verifier actions MessageBus/%s: %w", name, err)
-	}
 	compiled, err := zigcodegen.BuildCompiledSystem(sys)
 	if err != nil {
 		return messageBusFixtureCase{}, fmt.Errorf("build compiled system MessageBus/%s: %w", name, err)

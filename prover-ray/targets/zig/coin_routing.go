@@ -57,7 +57,7 @@ func BuildCoinRouting(sys *wiop.System) (CoinRouting, error) {
 	}
 	if len(out.RoundCoinCounts) > 0 && out.RoundCoinCounts[0] != 0 {
 		return CoinRouting{}, fmt.Errorf(
-			"codegen: round 0 has %d coins; protocol.Spec requires round_coin_counts[0] == 0",
+			"round 0 has %d coins; protocol.Spec requires round_coin_counts[0] == 0",
 			out.RoundCoinCounts[0],
 		)
 	}
@@ -119,7 +119,7 @@ func moduleSizeOf(m *wiop.Module, dynamicIndices map[*wiop.Module]int) (ModuleSi
 	}
 	idx, ok := dynamicIndices[m]
 	if !ok {
-		return ModuleSize{}, fmt.Errorf("codegen: dynamic module %q not found in sys.Modules order", m.Context.Path())
+		return ModuleSize{}, fmt.Errorf("dynamic module %q not found in sys.Modules order", m.Context.Path())
 	}
 	return ModuleSize{Dynamic: true, DynamicIndex: idx}, nil
 }

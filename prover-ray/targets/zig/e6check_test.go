@@ -146,11 +146,12 @@ func TestWriteE6CheckSystemZig(t *testing.T) {
 		Lanes: [recursion.KindE6]ScalarCellRef{{0, 1}, {0, 2}, {0, 3}, {0, 4}, {0, 5}, {0, 6}},
 	}}}
 	var buf bytes.Buffer
-	if err := WriteE6CheckSystemZig(&buf, 3, sys); err != nil {
+	opts := E6CheckZigOptions{EmitImport: true, E6CheckImport: `@import("verifier_ray").query.e6check`}
+	if err := WriteE6CheckSystemZig(&buf, 3, sys, opts); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		`const e6check = @import("../query/e6check.zig");`,
+		`const e6check = @import("verifier_ray").query.e6check;`,
 		`.{ .cell = .{ .round = 0, .index = 9 }, .lanes = .{ .{ .round = 0, .index = 1 }, .{ .round = 0, .index = 2 }, .{ .round = 0, .index = 3 }, .{ .round = 0, .index = 4 }, .{ .round = 0, .index = 5 }, .{ .round = 0, .index = 6 } } },`,
 		`const system_3_e6check = e6check.System{ .checks = &system_3_e6check_checks };`,
 	} {

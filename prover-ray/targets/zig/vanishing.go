@@ -132,7 +132,7 @@ func BuildVanishingSystem(sys *wiop.System, routing CoinRouting) (VanishingSyste
 			if moduleRef.IsDynamic() {
 				idx, ok := dynamicIndices[moduleRef]
 				if !ok {
-					return VanishingSystem{}, fmt.Errorf("codegen: dynamic module %q not found in sys.Modules order",
+					return VanishingSystem{}, fmt.Errorf("dynamic module %q not found in sys.Modules order",
 						moduleRef.Context.Path())
 				}
 				module.Size = ModuleSize{Dynamic: true, DynamicIndex: idx}
@@ -146,12 +146,12 @@ func BuildVanishingSystem(sys *wiop.System, routing CoinRouting) (VanishingSyste
 				n := moduleRef.Size()
 				if n <= 0 || n&(n-1) != 0 {
 					return VanishingSystem{}, fmt.Errorf(
-						"codegen: static vanishing module %q has size %d, which is not a non-zero power of two",
+						"static vanishing module %q has size %d, which is not a non-zero power of two",
 						moduleRef.Context.Path(), n)
 				}
 				if log2 := bits.TrailingZeros(uint(n)); uint64(log2) > field.MaxOrderRoot {
 					return VanishingSystem{}, fmt.Errorf(
-						"codegen: static vanishing module %q has size 2^%d, exceeding the KoalaBear 2-adicity 2^%d",
+						"static vanishing module %q has size 2^%d, exceeding the KoalaBear 2-adicity 2^%d",
 						moduleRef.Context.Path(), log2, field.MaxOrderRoot)
 				}
 				module.Size = ModuleSize{StaticSize: n}

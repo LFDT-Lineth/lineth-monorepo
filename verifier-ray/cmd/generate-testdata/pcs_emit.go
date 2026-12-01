@@ -176,10 +176,9 @@ func elemArrayLiteral(values []field.Element) string {
 // returns the const name.
 func writePcsSystemZig(out *bytes.Buffer, prefix string, sys *zigcodegen.PcsSystem) string {
 	constPrefix := prefix + "_pcs_"
-	_ = zigcodegen.WritePcsSystemZigWithOptions(out, 0, *sys, zigcodegen.PcsZigOptions{
+	_ = zigcodegen.WritePcsSystemZig(out, 0, *sys, zigcodegen.PcsZigOptions{
 		PcsImport:   "pcs",
 		FriImport:   "fri",
-		FieldImport: "field",
 		ConstName:   "system",
 		ConstPrefix: constPrefix,
 		EmitHeader:  false,
