@@ -200,7 +200,7 @@ services:
   prover-v3: # prover compatible with the traces from zkbesu
     container_name: prover-v3
     hostname: prover-v3
-    image: consensys/linea-prover:${LINEA_PROVER_TAG:-1.0.5-20260630-477b0a4}
+    image: consensys/linea-prover:${LINEA_PROVER_TAG:-2.0.0-20261130-7af172a}
     platform: linux/amd64
     # to avoid spinning up on CI for now
     profiles: [ "l2" ]
