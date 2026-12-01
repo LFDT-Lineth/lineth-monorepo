@@ -35,9 +35,9 @@ pub const ModuleSize = union(enum) {
 /// here is small: of the first 200,000 8-byte lanes in the generated .rodata,
 /// 174,867 (87%) held a value that fits in two bytes.
 ///
-/// u16 bounds a module at 65,535 expression nodes. On the real RISC-V system
-/// the widest values are 58,795 (expression indices), 15,235 (claim slots),
-/// 14,354 (witness claim offsets) and 229 (coins), so the bound holds but is
+/// u16 bounds a module at 65,535 expression nodes. Previously measured on the
+/// retired RISC-V arithmetization at 58,795 expression indices, 15,235 claim
+/// slots, 14,354 witness claim offsets and 229 coins, so the bound holds but is
 /// not comfortable: codegen asserts every value fits and names the offending
 /// module rather than truncating. Module sizes are deliberately NOT this type —
 /// see `ModuleSize`.
@@ -64,7 +64,7 @@ pub const Operator = enum {
 /// ({ptr, len}) whatever its element type, which made it the widest arm of
 /// `ExprNode` and pinned the whole union at 32 bytes — so narrowing the index
 /// type alone saved nothing. Two `Index` fields make the union 8 bytes instead,
-/// a 4x cut across the 482,341 nodes the real RISC-V system emits.
+/// a 4x cut across large arithmetizations (~482k nodes on the retired RISC-V system).
 pub const ExprOp = struct {
     operator: Operator,
     lhs: Index,
@@ -149,9 +149,9 @@ pub fn verify(system: System, input: CheckInput) Error!void {
     if (input.quotient_claims.len != system.total_quotient_claims) return error.InvalidClaimCount;
     // A runtime loop over runtime modules. When `system` was comptime and this
     // was an `inline for`, Zig monomorphized verifyModule/verifyBucket/evalExpr
-    // per module and unrolled every constraint into straight-line code — on the
-    // real RISC-V arithmetization that is ~100 modules and 482,341 expression
-    // nodes, and it dominated .text. Nothing here needs comptime: System and
+    // per module and unrolled every constraint into straight-line code — on
+    // large arithmetizations (~100 modules and ~482k expression nodes on the
+    // retired RISC-V system), that dominated .text. Nothing here needs comptime: System and
     // Module are plain data, and every index is already consumed as a runtime
     // value.
     for (system.modules) |module| {
@@ -224,9 +224,9 @@ fn verifyBucket(
     //
     // When `bucket` was comptime, Zig monomorphized a distinct verifyBucket per
     // bucket and `inline for (bucket.vanishings)` unrolled every constraint of
-    // that bucket into straight-line code. On the real RISC-V arithmetization
-    // that produced 85 instantiations totalling ~6.0 MiB of the ~7.9 MiB
-    // .text — enough to push the guest's executable span past elf_to_json's
+    // that bucket into straight-line code. On large arithmetizations (85
+    // instantiations totalling ~6.0 MiB of ~7.9 MiB .text on the retired
+    // RISC-V system), that pushed the guest's executable span past elf_to_json's
     // 2,000,000-record pre-decoding cap and to dominate the interpreted
     // instruction-fetch cost in zkc.
     //
@@ -281,7 +281,7 @@ const EvalCtx = struct {
 // order, into input.node_values, and returns the module's prefix of it.
 //
 // The nodes form a DAG: codegen emits one node per distinct subexpression
-// (see codegen/vanishing.go appendExpr) and a node may be the operand of many
+// (see prover-ray/targets/zig/vanishing.go appendExpr) and a node may be the operand of many
 // parents, across vanishings and buckets. Walking it from each vanishing root
 // as a tree would re-evaluate a shared node once per path to it. A single
 // forward pass evaluates each node exactly once instead, and needs no
@@ -299,8 +299,8 @@ const EvalCtx = struct {
 //
 // The node array and every index are runtime values. When they were comptime
 // (expr_index/op as comptime parameters of a recursive evalExpr), Zig
-// monomorphized one function body per node, which overflowed the stack on the
-// real RISC-V system; a loop over runtime data compiles to one body.
+// monomorphized one function body per node, which overflowed the stack on
+// large systems; a loop over runtime data compiles to one body.
 fn evalExpressions(
     module: Module,
     static_n: u32,

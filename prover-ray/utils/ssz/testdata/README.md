@@ -38,6 +38,21 @@ the spec's reference request
 chunk in place of the blob (`rollup_input_calldata`). `backend/jobadapter` builds
 the input from each request and checks it against these bytes.
 
+It also writes the rollup-aggregation guest input
+(`0x0006 || SSZ(rollup-aggregation private input)`) for the spec's reference
+request
+`rollup_spec/src/rollup_spec/prover_io/testdata/10-18-getZkRollupAggregationProofV1.request.json`
+(`aggregation_input`). `backend/jobadapter` builds the input from the request and
+checks it against these bytes.
+
+It also writes the rollup-aggregation guest output
+(`keccak256(frame) || frame`, `frame = 0x0007 || SSZ(finalization public inputs)`)
+for the public inputs of the spec's reference response
+`rollup_spec/src/rollup_spec/prover_io/testdata/10-18-getZkRollupAggregationProofV1.response.json`
+(`aggregation_output`), and for the same public inputs with messaging-block
+offsets (`aggregation_output_offsets`). `backend` decodes them and checks them
+against that response.
+
 | Fixture | Bytes | SHA-256 |
 | --- | ---: | --- |
 | payload0 | 772 | `1c5f4c6d7824e006abfbc13bb5b766b78a7fc61efe2d1bb3e65912b274d2fe3e` |
@@ -46,6 +61,9 @@ the input from each request and checks it against these bytes.
 | l2_execution_output | 370 | `d16135f2d4662a0cd7cf30a492aff3718602a549948684cb47e3e2eeb361b293` |
 | rollup_input | 132197 | `bc47b47474e44b7825d969da5010b89d49920ff1592ec070ee4511421d7e3cdc` |
 | rollup_input_calldata | 999 | `2459d8aeb97ea9bec83f2a807f4d4b99ca5364985128dd57bf2de608b9c00a88` |
+| aggregation_input | 1028 | `d0de18ebf6ec2d1848d4bd7b62be854e98c0476ee56abed14c185194c32ddac6` |
+| aggregation_output | 486 | `6252e770ac0d47fade99951995979522d26b6a3c2a83baca8157370f28ab1173` |
+| aggregation_output_offsets | 490 | `6fdfaa0cf0ff7c10fe5d8ad86d898fe0f6e272166d4910fccd183c1defc70e68` |
 
 `payload0` and `payload1` cover single-block coordinator fixture inputs.
 `full` additionally covers withdrawals, versioned hashes, extra data, block access

@@ -26,7 +26,7 @@ const primitives = @import("zesu_primitives");
 const ssz_decode = @import("zesu_ssz_decode");
 const zesu_allocator = @import("zesu_allocator");
 const rlp_decode = @import("zesu_rlp_decode");
-const zkvm_accelerators = @import("zkvm_accelerators");
+const zkvm_calls = @import("zkvm_calls");
 const l2_execution_ssz = @import("l2_execution_ssz.zig");
 const guest_common = @import("guest_common");
 const l2_execution_proof = @import("core_serde").l2_execution_proof;
@@ -100,7 +100,7 @@ fn chainConfigHash(chain_config: l2_execution_ssz.ChainConfig, base_fee: u64) [3
         addressToSlot32(sc.builder_deposit_request),
         addressToSlot32(sc.builder_exit_request),
     };
-    return zkvm_accelerators.keccak256Digest(std.mem.asBytes(&words));
+    return zkvm_calls.keccak256Digest(std.mem.asBytes(&words));
 }
 
 /// The EIP-4788 and EIP-2935 contracts are not in `dynamicChainConfigHash`, so pin them to mainnet.
@@ -129,7 +129,7 @@ fn addToForcedTxRollingHash(prev: [32]u8, tx_hash: [32]u8, deadline: u64, from_a
     @memcpy(buf[32..64], &tx_hash);
     @memcpy(buf[64..96], &u64ToSlot32(deadline));
     @memcpy(buf[96..116], &from_address);
-    return zkvm_accelerators.keccak256Digest(&buf);
+    return zkvm_calls.keccak256Digest(&buf);
 }
 
 /// Hash of a list of 32-byte digests (e.g. `l2_l1_messages_hash`'s message-hash preimages). Named
@@ -140,14 +140,7 @@ fn hashDigestList(alloc: std.mem.Allocator, values: []const [32]u8) ![32]u8 {
     const buf = try alloc.alloc(u8, values.len * 32);
     defer alloc.free(buf);
     for (values, 0..) |v, i| @memcpy(buf[i * 32 ..][0..32], &v);
-    return zkvm_accelerators.keccak256Digest(buf);
-}
-
-fn hashAddressList(alloc: std.mem.Allocator, values: []const [20]u8) ![32]u8 {
-    const buf = try alloc.alloc(u8, values.len * 20);
-    defer alloc.free(buf);
-    for (values, 0..) |v, i| @memcpy(buf[i * 20 ..][0..20], &v);
-    return zkvm_accelerators.keccak256Digest(buf);
+    return zkvm_calls.keccak256Digest(buf);
 }
 
 // ─── Witness-backed MPT state reads (mirrors state_transition.py's L2State) ───────────────────────
@@ -269,7 +262,7 @@ fn validateForcedTransactions(
 
     const payload_tx_hashes = try alloc.alloc([32]u8, payload.raw_transactions.len);
     defer alloc.free(payload_tx_hashes);
-    for (payload.raw_transactions, 0..) |raw, i| payload_tx_hashes[i] = zkvm_accelerators.keccak256Digest(raw);
+    for (payload.raw_transactions, 0..) |raw, i| payload_tx_hashes[i] = zkvm_calls.keccak256Digest(raw);
 
     for (forced_transactions) |ftx| {
         if (ftx.number != last_processed_ftx_number.* + 1) return error.ForcedTxOutOfOrder;
@@ -278,7 +271,7 @@ fn validateForcedTransactions(
         const decoded = try tx_decode.decodeTxs(alloc, &.{ftx.signed_tx_rlp.bytes});
         const tx = &decoded[0];
         const from_address = try tx_signing.recoverSender(alloc, tx, chain_id, GUEST_SPEC) orelse return error.ForcedTxSenderRecoveryFailed;
-        const tx_hash = zkvm_accelerators.keccak256Digest(ftx.signed_tx_rlp.bytes);
+        const tx_hash = zkvm_calls.keccak256Digest(ftx.signed_tx_rlp.bytes);
 
         // Rolling hash update for EVERY FTX in the range, regardless of outcome.
         curr_rolling_hash.* = addToForcedTxRollingHash(curr_rolling_hash.*, tx_hash, ftx.deadline, from_address);
@@ -511,7 +504,7 @@ pub fn runL2ExecutionWithEngine(comptime Engine: type, alloc: std.mem.Allocator,
         .end_ftx_rolling_hash = current_ftx_rolling_hash,
         .end_processed_ftx_number = current_last_processed_ftx_number,
         .filtered_addresses = .{ .items = try mergeFilteredAddresses(alloc, &filtered_addresses) },
-        .tx_froms_hash = try hashAddressList(alloc, tx_froms.items),
+        .tx_froms_hash = try l2_execution_proof.txFromsHash(alloc, tx_froms.items),
         .block_count = in.payloads.items.len,
         .l2_messaging_blocks_offsets = .{ .items = try messaging_offsets.toOwnedSlice(alloc) },
     };
@@ -530,7 +523,7 @@ pub const test_api = if (@import("builtin").is_test) struct {
     pub const zesuSystemContractsFn = zesuSystemContracts;
     pub const addToForcedTxRollingHashFn = addToForcedTxRollingHash;
     pub const hashDigestListFn = hashDigestList;
-    pub const hashAddressListFn = hashAddressList;
+    pub const hashAddressListFn = l2_execution_proof.txFromsHash;
     pub const readAccountFn = readAccount;
     pub const scanL2MessageServiceLogsFn = scanL2MessageServiceLogs;
     pub const validateForcedTransactionsFn = validateForcedTransactions;

@@ -73,7 +73,7 @@ fn expectBlob(blob: *const SealedBlob, prev: Hash, stream_bytes: []const u8) !vo
     std.crypto.hash.sha2.Sha256.hash(&blob.kzg_commitment, &digest, .{});
     digest[0] = 0x01;
     try std.testing.expectEqualSlices(u8, &digest, &blob.chunk_hash);
-    try std.testing.expect(blob_kzg.verifyBatch(&.{blob.blob}, &.{blob.kzg_commitment}, &.{blob.kzg_proof}));
+    try std.testing.expect(blob_kzg.verifyBatch(&.{blob.blob}, &.{.{ .data = blob.kzg_commitment }}, &.{.{ .data = blob.kzg_proof }}));
 
     try std.testing.expectEqualSlices(u8, &prev, &blob.prev_data_rolling_hash);
     try std.testing.expectEqualSlices(u8, &keccak(&(prev ++ blob.chunk_hash)), &blob.data_rolling_hash);

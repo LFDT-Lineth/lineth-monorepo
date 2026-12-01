@@ -2,6 +2,15 @@
 
 ### 🚀 Features
 
+- *(riscv-guest)* Zkvm accel refactoring (#4670)
+
+### 🐛 Bug Fixes
+
+- *(riscv-guest)* Hash address lists as abi.encodePacked(address[]) (#4615)
+## [0.1.0] - 2026-11-27
+
+### 🚀 Features
+
 - *(riscv-guest)* L2 execution guest rollup (#3783)
 - *(riscv-guest)* Rollup guest program stub with shared SSZ package (#3894)
 - *(riscv-guest)* Adding fallback precompile implementations (#3931)
@@ -9,6 +18,7 @@
 - *(riscv-guest)* Setting up the release workflow (#4119)
 - *(riscv-guest)* Refactoring to enable further Rollup GP development (#4342)
 - *(docker,misc)* [**breaking**] Harden Dockerfiles — non-root users, digest pinning, re-enable KICS (#4471)
+- *(riscv-guest)* Refactoring for the Aggregation guest program (#4630)
 
 ### 🐛 Bug Fixes
 

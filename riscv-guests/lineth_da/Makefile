@@ -47,16 +47,25 @@ host-lib: fetch-host
 
 # The newest glibc the Linux library may require.
 HOST_LIB_GLIBC_MAX := 2.39
-HOST_LIB_CHECK_DEPS := $(if $(filter Linux,$(shell uname -s)),host-lib)
+HOST_LIB_CHECK_DEPS := $(if $(filter Linux Darwin,$(shell uname -s)),host-lib)
 
 # The Linux library exports the lineth_da_* functions alone and runs on the glibc of the oldest
-# system that loads it; other systems have nothing to check.
+# system that loads it. Zig links a Mach-O library without an export list, so the macOS library also exports the
+# `zkvm_*` providers and the Nim runtime symbols of the Constantine archive; the check holds libzstd,
+# whose visibility the build sets, out of its exports. Other systems have nothing to check.
 host-lib-check: $(HOST_LIB_CHECK_DEPS)
 	@set -eu; \
-	if [ "$$(uname -s)" != "Linux" ]; then echo "host-lib-check: skipped on $$(uname -s), it checks the Linux library"; exit 0; fi; \
-	lib="$(MAKEFILE_DIR)zig-out/lib/liblineth_da.so"; \
-	foreign=$$(nm -D --defined-only "$$lib" | awk '{ print $$3 }' | grep -v '^lineth_da_' || true); \
-	if [ -n "$$foreign" ]; then echo "host-lib-check: exported symbols outside lineth_da_*:" >&2; echo "$$foreign" >&2; exit 1; fi; \
+	case "$$(uname -s)" in \
+	Linux) \
+		lib="$(MAKEFILE_DIR)zig-out/lib/liblineth_da.so"; \
+		foreign=$$(nm -D --defined-only "$$lib" | awk '{ print $$3 }' | grep -v '^lineth_da_' || true) ;; \
+	Darwin) \
+		lib="$(MAKEFILE_DIR)zig-out/lib/liblineth_da.dylib"; \
+		foreign=$$(nm -gU "$$lib" | awk '{ print $$3 }' | grep -E '^_(ZSTD|FSE|HUF|XXH|HIST|ERR)_' || true) ;; \
+	*) echo "host-lib-check: skipped on $$(uname -s)"; exit 0 ;; \
+	esac; \
+	if [ -n "$$foreign" ]; then echo "host-lib-check: unexpected exported symbols:" >&2; echo "$$foreign" >&2; exit 1; fi; \
+	if [ "$$(uname -s)" != "Linux" ]; then echo "host-lib-check: no libzstd exports"; exit 0; fi; \
 	newest=$$(objdump -T "$$lib" | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/^GLIBC_//' | sort -V | tail -n 1); \
 	if [ -n "$$newest" ] && [ "$$(printf '%s\n%s\n' "$$newest" "$(HOST_LIB_GLIBC_MAX)" | sort -V | tail -n 1)" != "$(HOST_LIB_GLIBC_MAX)" ]; then \
 		echo "host-lib-check: the library needs GLIBC_$$newest, newer than GLIBC_$(HOST_LIB_GLIBC_MAX)" >&2; exit 1; \
