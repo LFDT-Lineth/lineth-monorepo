@@ -54,8 +54,18 @@ jobs:
         uses: ./.github/actions/setup-riscv-guests
         with:
           needs-zkevm-fixtures: ${{ inputs.guest == 'l2-execution' }}
+      - name: Install Go
+        uses: ./.github/actions/setup-go
+        with:
+          go-version: "1.27.4"
+          cache-dependency-path: "**/*.sum"
       - name: Verify Program ID staging
         run: zig test riscv-guests/build_common/program_id.zig
+      # Runs first, on the fresh checkout the publish job also starts from.
+      - name: Stage release ELF from a clean checkout
+        env:
+          GUEST: ${{ inputs.guest }}
+        run: make -C riscv-guests release-asset GUEST="$GUEST" RELEASE_VERSION=0.0.0-preflight RELEASE_DIR="$RUNNER_TEMP/preflight-release-assets"
       - name: Test and compile selected guest
         env:
           GUEST: ${{ inputs.guest }}
@@ -97,6 +107,11 @@ jobs:
           fi
       - name: Setup guest toolchain
         uses: ./.github/actions/setup-riscv-guests
+      - name: Install Go
+        uses: ./.github/actions/setup-go
+        with:
+          go-version: "1.27.4"
+          cache-dependency-path: "**/*.sum"
       - name: Stage release ELF
         id: artifact
         env:
