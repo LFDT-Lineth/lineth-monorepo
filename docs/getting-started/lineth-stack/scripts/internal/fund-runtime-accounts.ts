@@ -256,6 +256,9 @@ async function fundBatch(params: {
         value: plan.topUp,
         nonce,
         gasLimit: params.gasLimit,
+        // The quickstart selects legacy gasPrice deliberately. Pin type 0 so
+        // ethers cannot infer an EIP-1559 transaction from the provider.
+        type: 0,
         ...params.fees,
       });
       log(`${params.label} funding ${plan.label}: tx=${tx.hash} nonce=${nonce}`);
@@ -348,7 +351,9 @@ async function main() {
       provider: l1Provider,
       wallet: l1Wallet,
       fees: assertSingleFeeModel({ gasPrice: policyConfig.l1DeployGasPriceWei }),
-      gasLimit: 21000n,
+      // Current Besu estimates a simple L1 value transfer at 204,600 gas.
+      // Keep headroom over that instead of using the legacy 21,000 minimum.
+      gasLimit: 210_000n,
       targets: [
         {
           label: "blob submitter",
