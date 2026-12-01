@@ -227,7 +227,7 @@ fn verifyBucket(
     // that bucket into straight-line code. On large arithmetizations (85
     // instantiations totalling ~6.0 MiB of ~7.9 MiB .text on the retired
     // RISC-V system), that pushed the guest's executable span past elf_to_json's
-    // pre-decoding cap (2,000,000 records at the time, 16,000,000 since) and to 
+    // pre-decoding cap (2,000,000 records at the time, 16,000,000 since) and to
     // dominate the interpreted instruction-fetch cost in zkc.
     //
     // Nothing here needs bucket to be comptime: Bucket/Vanishing are plain data
