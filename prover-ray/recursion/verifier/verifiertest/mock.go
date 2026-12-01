@@ -62,7 +62,7 @@ func (s shape) equal(o shape) bool {
 // Mock is the dev and test [verifier.Verifier]. It runs the child's wiop
 // verifier in Go, on the host, instead of in the machine's instructions:
 //
-//   - Allocate allocates the public inputs, the round commitments and a
+//   - Define allocates the public inputs, the round commitments and a
 //     verdict, instead of the whole proof.
 //   - Assign verifies the proof in Go with its system, then sets the verdict
 //     to the digest of the system's key, the public inputs and the
@@ -74,6 +74,9 @@ func (s shape) equal(o shape) bool {
 // verification and compute the verdict anyway. Never on a production path.
 type Mock struct {
 	shape shape
+	// heights records that Define was given the heights of the child's
+	// modules: Assign then puts the heights of its system in the verdict.
+	heights bool
 }
 
 // NewMock returns the mock verifier of the proofs of the systems of sys's
@@ -85,40 +88,35 @@ func NewMock(sys *wiop.System) (verifier.Verifier, error) {
 	return &Mock{shape: shapeOf(sys)}, nil
 }
 
-// Allocate implements [verifier.Verifier]: the public inputs, the
-// commitments, the verdict.
-func (v *Mock) Allocate(m *recursion.Machine) verifier.ProofCells {
-	cells := make(verifier.ProofCells, 0, len(v.shape.pubs)+v.shape.commitments+1)
-	for _, kind := range v.shape.pubs {
+// Define implements [verifier.Verifier]: it allocates the public inputs, the
+// commitments and the verdict, in that order. The verdict is the digest of
+// the key (its root and heights), the public inputs and the commitments, laid
+// out as Pack does, which [Mock.Assign] computes with poseidon2.MDHasher.
+func (v *Mock) Define(m *recursion.Machine, key verifier.Key) ([]int, error) {
+	if key.Heights != nil && len(key.Heights) != len(v.shape.modules) {
+		return nil, fmt.Errorf("verifier: %d heights, want %d", len(key.Heights), len(v.shape.modules))
+	}
+	v.heights = key.Heights != nil
+	pubs := make([]int, len(v.shape.pubs))
+	for pos, kind := range v.shape.pubs {
 		if kind == recursion.KindE6 {
-			cells = append(cells, m.InputE6())
+			pubs[pos] = m.InputE6()
 		} else {
-			cells = append(cells, m.InputScalar())
+			pubs[pos] = m.InputScalar()
 		}
 	}
-	for range v.shape.commitments + 1 {
-		cells = append(cells, m.InputDigest())
+	items, kinds := []int{key.Root}, []int{recursion.KindDigest}
+	for _, h := range key.Heights {
+		items, kinds = append(items, h), append(kinds, recursion.KindScalar)
 	}
-	return cells
-}
-
-// Define implements [verifier.Verifier]: the verdict is the digest of the
-// key, the public inputs and the commitments, laid out as Pack does, which
-// [Mock.Assign] computes with poseidon2.MDHasher.
-func (v *Mock) Define(m *recursion.Machine, key int, proof verifier.ProofCells) []int {
-	n := len(v.shape.pubs)
-	if len(proof) != n+v.shape.commitments+1 {
-		panic(fmt.Sprintf("verifier: %d proof cells, want %d", len(proof), n+v.shape.commitments+1))
-	}
-	pubs, commitments, verdict := proof[:n], proof[n:n+v.shape.commitments], proof[n+v.shape.commitments]
-	items := append([]int{key}, pubs...)
-	kinds := append([]int{recursion.KindDigest}, v.shape.pubs...)
-	for _, c := range commitments {
-		items = append(items, c)
+	items, kinds = append(items, pubs...), append(kinds, v.shape.pubs...)
+	for range v.shape.commitments {
+		items = append(items, m.InputDigest())
 		kinds = append(kinds, recursion.KindDigest)
 	}
+	verdict := m.InputDigest()
 	verifier.AssertEqDigest(m, m.MDHash(m.Pack(items, kinds)), verdict)
-	return slices.Clone([]int(pubs))
+	return pubs, nil
 }
 
 // Assign implements [verifier.Verifier]: it checks that sys has the mock's
@@ -139,6 +137,11 @@ func (v *Mock) Assign(sys *wiop.System, proof wiop.Proof, pub wiop.PublicInput) 
 	}
 	cells := make([]recursion.Cell, 0, len(pub)+v.shape.commitments+1)
 	elements := append([]field.Element(nil), sys.PrecomputedCommitment[:]...)
+	if v.heights {
+		for _, lg := range verifier.LogHeights(sys) {
+			elements = append(elements, field.NewElement(uint64(lg)))
+		}
+	}
 	for pos, kind := range v.shape.pubs {
 		var c recursion.Cell
 		switch {
