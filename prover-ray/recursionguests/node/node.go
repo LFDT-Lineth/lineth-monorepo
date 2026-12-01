@@ -1,6 +1,7 @@
 // Package node builds, on the recursion machine, a node of the conglomeration
-// tree: a program that verifies the proofs of up to [Arity] children and
-// combines their public inputs. It checks that the children agree on the
+// tree: a program that verifies the proofs of up to [Arity] children
+// ([LeafArity] shard proofs for a leaf program) and combines their public
+// inputs. It checks that the children agree on the
 // values every shard shares (the program VK, the guest output, the shared
 // randomness seed), multiplies their message-bus products, adds their shared
 // randomness contributions, and exposes the result as its own public inputs
@@ -51,9 +52,10 @@
 // height used anywhere in the tree would be in the box the root sees. A leaf
 // node's box is empty: a leaf has no node child.
 //
-// A program has [Arity] slots, each with an active flag, one verifier and the
-// cells of one child's proof, so that one program serves every merge of 1 to
-// [Arity] children. An inactive slot holds a copy of the first child, whose
+// A program has [Arity] slots ([LeafArity] for a leaf program), each with an
+// active flag, one verifier and the cells of one child's proof, so that one
+// program serves every merge of 1 to that many children. An inactive slot
+// holds a copy of the first child, whose
 // proof the verifier checks as any other, so that the verifier needs no gate;
 // its values are left out of the node's. The internal and root programs use a
 // slot's verifier for both kinds of child and select the child key and
@@ -88,9 +90,24 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
 )
 
-// Arity is the number of children of a node program: the most proofs one
-// node of the conglomeration tree merges.
+// Arity is the number of children of an internal or root program: the most
+// node proofs one node of the conglomeration tree merges.
 const Arity = 6
+
+// LeafArity is the number of children of a leaf program: the most shard
+// proofs one leaf node merges. It is smaller than [Arity]: verifying a shard
+// proof in the machine costs several times verifying a node proof, and a
+// program's chips are capped at wiop.ColumnSizeMaxSupported rows (see issue
+// #4405).
+const LeafArity = 3
+
+// numSlots returns the number of children of a program of a kind.
+func numSlots(kind Kind) int {
+	if kind == Leaf {
+		return LeafArity
+	}
+	return Arity
+}
 
 // KeyPI is the tag of the key box of a node proof, its last [NumKey] base
 // public inputs KeyPI_0 … KeyPI_7: the digest of the program key and chip
@@ -431,11 +448,12 @@ func build(
 	// the leaf program (or of the shard system, for a leaf) or, by the leaf
 	// flag, the node key and heights.
 	constKey := m.Const(recursion.Cell(childSys.PrecomputedCommitment))
-	active := make([]int, Arity)
-	leaf := make([]int, Arity)
-	values := make([][]int, Arity)
+	arity := numSlots(kind)
+	active := make([]int, arity)
+	leaf := make([]int, arity)
+	values := make([][]int, arity)
 	numProofCells := 0
-	for c := range Arity {
+	for c := range arity {
 		active[c] = m.InputScalar()
 		if kind != Leaf {
 			leaf[c] = m.InputScalar()
@@ -468,7 +486,7 @@ func build(
 	results := make([]int, len(child))
 	for pos, role := range child {
 		acc := values[0][pos]
-		for c := 1; c < Arity; c++ {
+		for c := 1; c < arity; c++ {
 			v := values[c][pos]
 			switch role.Op {
 			case OpEqual, OpSeed:
@@ -508,7 +526,7 @@ func build(
 	// The key rule of an internal or root node: a node child carries the
 	// node's key box, a leaf child an empty one.
 	if kind != Leaf {
-		for c := range Arity {
+		for c := range arity {
 			for j := range NumKey {
 				v := values[c][len(l)+j]
 				want := m.Select(leaf[c], zero, limbs[j])
@@ -559,14 +577,14 @@ func (p *Program) checkLayout() error {
 	return nil
 }
 
-// Inputs lays key and 1 to [Arity] children out as the program's input
-// cells:
+// Inputs lays key and 1 to [Arity] children ([LeafArity] for a leaf program)
+// out as the program's input cells:
 //
 //   - key, the internal program's key, which node children are verified
 //     under (internal and root programs; a leaf program ignores it);
 //   - the log heights of the program's own chips, which node children are
 //     verified under with key (internal program);
-//   - for each of the [Arity] slots, an active flag (0 or 1), a leaf flag
+//   - for each of the slots, an active flag (0 or 1), a leaf flag
 //     (internal and root programs) and the cells of the child's proof as the
 //     verifier assigns them.
 //
@@ -574,8 +592,9 @@ func (p *Program) checkLayout() error {
 // copies of the first child. It fails on a child whose proof the verifier
 // does not accept.
 func (p *Program) Inputs(key field.Octuplet, children ...Child) ([]recursion.Cell, error) {
-	if len(children) < 1 || len(children) > Arity {
-		return nil, fmt.Errorf("node: %d children, want 1 to %d", len(children), Arity)
+	arity := numSlots(p.Kind)
+	if len(children) < 1 || len(children) > arity {
+		return nil, fmt.Errorf("node: %d children, want 1 to %d", len(children), arity)
 	}
 	// slots[c] is the slot of child c after its active flag: the leaf flag
 	// (internal and root programs) and the proof cells.
@@ -602,7 +621,7 @@ func (p *Program) Inputs(key field.Octuplet, children ...Child) ([]recursion.Cel
 		slots[c] = append(slots[c], proof...)
 	}
 
-	cells := make([]recursion.Cell, 0, 1+Arity*(1+len(slots[0])))
+	cells := make([]recursion.Cell, 0, 1+arity*(1+len(slots[0])))
 	if p.Kind != Leaf {
 		cells = append(cells, recursion.Cell(key))
 	}
@@ -611,7 +630,7 @@ func (p *Program) Inputs(key field.Octuplet, children ...Child) ([]recursion.Cel
 			cells = append(cells, recursion.ScalarCell(field.NewElement(uint64(lg))))
 		}
 	}
-	for c := range Arity {
+	for c := range arity {
 		var active field.Element
 		slot := slots[0]
 		if c < len(children) {
