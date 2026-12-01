@@ -56,7 +56,7 @@ class ExecutionProofGeneratingCoordinator(
   init {
     metricsFacade.createGauge(
       category = LineaMetricsCategory.BATCH,
-      name = "prover.pendingproofs",
+      name = "prover.riscv.execution.pendingproofs",
       description = "Number of l2-execution proof requests waiting for responses",
       measurementSupplier = { proofRequestsInProgress.size },
     )
