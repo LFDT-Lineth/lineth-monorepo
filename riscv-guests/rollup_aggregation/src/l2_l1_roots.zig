@@ -2,7 +2,7 @@
 //! leaves, the last group zero-padded, each group's root the keccak256 fold of its leaves.
 
 const std = @import("std");
-const zkvm_accelerators = @import("zkvm_accelerators");
+const zkvm_calls = @import("zkvm_calls");
 
 const Allocator = std.mem.Allocator;
 
@@ -23,7 +23,7 @@ pub fn build(allocator: Allocator, messages: []align(1) const [32]u8) Allocator.
                 var pair: [64]u8 = undefined;
                 pair[0..32].* = layer[2 * i];
                 pair[32..].* = layer[2 * i + 1];
-                zkvm_accelerators.keccak256(&pair, &layer[i]);
+                zkvm_calls.keccak256(&pair, &layer[i]);
             }
         }
         root.* = layer[0];

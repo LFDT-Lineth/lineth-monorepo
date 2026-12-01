@@ -9,6 +9,7 @@
 - *(riscv-guest)* Setting up the release workflow (#4119)
 - *(riscv-guest)* Refactoring to enable further Rollup GP development (#4342)
 - *(riscv-guest)* Refactoring for the Aggregation guest program (#4630)
+- *(riscv-guest)* Zkvm accel refactoring (#4670)
 
 ### 🐛 Bug Fixes
 

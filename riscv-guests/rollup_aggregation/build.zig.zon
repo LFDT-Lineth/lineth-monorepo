@@ -11,6 +11,7 @@
         // Lineth zkVM accelerator wrappers (sibling path dependency): the io-interface
         // (read_input/write_output) and, through -Dzkvm-provide, the zkvm_* crypto providers.
         .lineth_accelerators = .{ .path = "../../riscv-guests/lineth_accelerators" },
+        .lineth_zkvm_abi = .{ .path = "../../riscv-guests/lineth_zkvm_abi" },
         // Generic riscv-guests utilities (sibling path dependency): the SSZ codec the guest input
         // is decoded with, and the rollup proof wire contract.
         .guest_common = .{ .path = "../../riscv-guests/guest_common" },
