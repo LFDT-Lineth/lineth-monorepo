@@ -93,7 +93,7 @@ gh release download releases/riscv-rollup/v0.1.0-rc1 --pattern 'rollup-v*.elf' -
 LINEA_PROVER_RAY_TAG=local RISCV_PROVER_MODE=dev-zkvm RISCV_ROLLUP_GUEST_ARTIFACTS=$PWD/tmp/rollup-guest make start-env-with-riscv
 ```
 
-`RISCV_GUEST_ARTIFACTS` does the same for the l2-execution guest.
+`RISCV_L2_EXECUTION_GUEST_ARTIFACTS` does the same for the l2-execution guest.
 
 On Apple Silicon, build prover-ray natively and add `LINEA_PROVER_RAY_PLATFORM=linux/arm64`.
 
