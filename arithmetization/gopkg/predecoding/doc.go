@@ -29,7 +29,10 @@
 //     instruction rows;
 //   - encode_inputs.go: EncodeInputs and DecodedProgram.EncodeInputs turn the
 //     blobs and the rows into the interpreter inputs;
-//   - prepare_inputs.go: PrepareInputs runs the three steps in one call;
+//   - prepare_inputs.go: PrepareInputs runs the three steps in one call.
+//     TraceR5InterpreterInputs traces a subset of those inputs through the
+//     compiled R5 binary, and TraceVerificationKey predecodes an ELF and traces
+//     its decoded input;
 //   - utils.go: the options, bitWriter and BitArrayFromBytes, shared by the
 //     files above.
 //
@@ -286,7 +289,9 @@
 // # Proof boundary
 //
 // This package computes interpreter inputs; it does not prove that they match
-// the raw ELF. The optional blobs_executable input is for the separate ZkC
-// proof. WithIncludeExecutable and WithSectionsWriter affect PrepareInputs;
-// Predecode itself returns only instruction_base and decoded.
+// the raw ELF. TraceR5InterpreterInputs and TraceVerificationKey build the trace
+// of those inputs without executing the program, and likewise do not prove that
+// the inputs match the ELF. The optional blobs_executable input is for the
+// separate ZkC proof. WithIncludeExecutable and WithSectionsWriter affect
+// PrepareInputs; Predecode itself returns only instruction_base and decoded.
 package predecoding
