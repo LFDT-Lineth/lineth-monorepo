@@ -179,6 +179,7 @@ type Program struct {
 	// traceCosts are the chips' costs to trace: their columns times their
 	// height
 	traceCosts []int
+	sched      *schedule
 }
 
 // Compile builds the chips' modules, their setup (precomputed) columns,
@@ -214,6 +215,7 @@ func (m *Machine) Compile(opts ...compilers.Option) (*Program, error) {
 		p.traceCosts[i] = mod.mod.Size() * (len(mod.witnessNames) + 1)
 	}
 	p.Bus = bus.mem.build(sys, coinRound)
+	p.sched = m.schedule()
 	p.Tables = bus.tables.build(sys, coinRound)
 	p.P2 = bus.p2.build(sys, coinRound)
 
@@ -236,11 +238,13 @@ type Run struct {
 	tableReads [][]uint64 // by table tag, nil for a table no dynamic path reads
 	dpathRows  [][]dpathRow
 
+	dpathP2 [][][P2Width]field.Element // the permutations of dynamic path i
+
 	// comps are the compressions of the MD hashes and the Merkle paths, in
-	// execution order, which their traces reuse rather than recompute;
+	// program order, which their traces reuse rather than recompute;
 	// mdComp[i] and pathComp[i] are the index in comps of the first of MD
-	// hash i and Merkle path i (see Run.digest). Execute drops them once
-	// the trace is done.
+	// hash i and Merkle path i (the schedule's, see Run.digest). Execute
+	// drops them once the trace is done.
 	comps    []compression
 	mdComp   []int
 	pathComp []int
@@ -267,27 +271,24 @@ func (p *Program) Execute(inputs []Cell) (*Run, error) {
 	if len(inputs) != len(m.inputs) {
 		return nil, fmt.Errorf("Execute: %d inputs, want %d", len(inputs), len(m.inputs))
 	}
-	r := &Run{
-		values: make([]Cell, m.nCells),
-		p2:     make([][P2Width]field.Element, 0, m.numPerms()),
-		comps:  make([]compression, 0, m.numMDBlocks()+m.numPathSteps()),
-	}
 	for i, in := range m.inputs {
 		for k := in.kind; k < CellWidth; k++ {
 			if !inputs[i][k].IsZero() {
 				return nil, fmt.Errorf("Execute: input %d has kind %d but a nonzero lane %d", i, in.kind, k)
 			}
 		}
-		r.values[in.addr] = inputs[i]
 	}
-	for a, v := range m.constVal {
-		r.values[a] = v
-	}
-	for _, in := range m.instrs {
-		if err := m.exec(in, r); err != nil {
-			return nil, err
+	r := p.newRun(inputs)
+	if err := p.execLevels(r); err != nil {
+		// the instructions of a level execute concurrently, and a later
+		// level's may fail first in program order: execute in order for the
+		// error a sequential execution returns
+		if serr := p.execSequential(p.newRun(inputs)); serr != nil {
+			return nil, serr
 		}
+		return nil, err
 	}
+	p.collectP2(r)
 	if err := p.trace(r); err != nil {
 		return nil, err
 	}
@@ -295,6 +296,37 @@ func (p *Program) Execute(inputs []Cell) (*Run, error) {
 	// tamper with the values) computes them again.
 	r.comps, r.mdComp, r.pathComp = nil, nil, nil
 	return r, nil
+}
+
+// newRun returns a run of inputs before execution: the inputs' and the
+// constants' cells set, and the records the instructions fill allocated.
+func (p *Program) newRun(inputs []Cell) *Run {
+	m := p.m
+	r := &Run{
+		values:    make([]Cell, m.nCells),
+		comps:     make([]compression, p.sched.nComps),
+		mdComp:    p.sched.mdComp,
+		pathComp:  p.sched.pathComp,
+		dpathRows: make([][]dpathRow, len(m.dpaths)),
+		dpathP2:   make([][][P2Width]field.Element, len(m.dpaths)),
+	}
+	for i, in := range m.inputs {
+		r.values[in.addr] = inputs[i]
+	}
+	for a, v := range m.constVal {
+		r.values[a] = v
+	}
+	if len(m.dpaths) > 0 {
+		r.tableReads = make([][]uint64, len(m.tables))
+		for _, d := range m.dpaths {
+			for _, t := range []Table{d.Leaves, d.Heights, d.Order, d.Siblings} {
+				if r.tableReads[t.tag] == nil {
+					r.tableReads[t.tag] = make([]uint64, t.n)
+				}
+			}
+		}
+	}
+	return r
 }
 
 // trace computes the chips' witness columns from the cells' values. The chips
