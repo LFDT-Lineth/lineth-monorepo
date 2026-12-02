@@ -84,13 +84,16 @@ make -C prover-ray docker-build IMAGE_TAG=local
 LINEA_PROVER_RAY_TAG=local RISCV_PROVER_MODE=dev-zkvm make start-env-with-riscv
 ```
 
-dev-zkvm also runs the rollup guest, the release pinned by `RISCV_ROLLUP_GUEST_VERSION` in the `Makefile`, and the coordinator then uses the native DA codec.
-To run a rollup guest built from the checkout instead:
+dev-zkvm builds the l2-execution and rollup guests from the checkout, and the coordinator then uses the native DA codec.
+The rollup guest is built natively, so it needs Zig, Nim, clang and Go (see `make -C riscv-guests install-constantine-deps`).
+To run released guests instead, download them and pass their folders:
 
 ```bash
-make -C riscv-guests release-asset GUEST=rollup RELEASE_VERSION=0.0.0-dev RELEASE_DIR=$PWD/tmp/rollup-guest
+gh release download releases/riscv-rollup/v0.1.0-rc1 --pattern 'rollup-v*.elf' --dir tmp/rollup-guest
 LINEA_PROVER_RAY_TAG=local RISCV_PROVER_MODE=dev-zkvm RISCV_ROLLUP_GUEST_ARTIFACTS=$PWD/tmp/rollup-guest make start-env-with-riscv
 ```
+
+`RISCV_GUEST_ARTIFACTS` does the same for the l2-execution guest.
 
 On Apple Silicon, build prover-ray natively and add `LINEA_PROVER_RAY_PLATFORM=linux/arm64`.
 
