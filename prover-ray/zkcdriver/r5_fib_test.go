@@ -42,7 +42,7 @@ func BenchmarkR5Fibonacci(b *testing.B) {
 		// Each shard covers 250K interpreter() invocations = 250K executed
 		// RISC-V instructions (see r5_benchmark_test.go's fixture comment).
 		tracingConfig = vm.DEFAULT_TRACE_CONFIG.
-				WithSharding(vm.NewShardingStrategy("interpreter", instrPerShard)).
+				WithSharding(vm.NewStaticShardingStrategy("interpreter", instrPerShard, instrPerShard)).
 				WithParallelism(true)
 	)
 
