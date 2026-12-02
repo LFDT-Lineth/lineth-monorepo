@@ -29,8 +29,8 @@ fn guestMain() callconv(.c) noreturn {
     zkvm_provide.setAllocator(allocator);
     if (!zkvm_provide.initKzg()) zkvm_io.zkvm_exit(guest_errors.exitCode(error.OutOfMemory));
 
-    var buf_ptr: [*]const u8 = undefined;
-    var buf_size: usize = undefined;
+    var buf_ptr: [*c]const u8 = null;
+    var buf_size: usize = 0;
     zkvm_io.read_input(&buf_ptr, &buf_size);
     const raw_input = buf_ptr[0..buf_size];
 

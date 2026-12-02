@@ -12,6 +12,7 @@
         .build_common = .{ .path = "../build_common" },
         // Lineth zkVM accelerator wrappers.
         .lineth_accelerators = .{ .path = "../lineth_accelerators" },
+        .lineth_zkvm_abi = .{ .path = "../lineth_zkvm_abi" },
         .zlob = .{
             .url = "https://github.com/dmtrKovalenko/zlob/archive/refs/tags/v1.6.5.tar.gz",
             .hash = "zlob-1.6.5-zzE2lWoNCQCFLMTpuNAhGEPVNsyTbftabd_2_A6fEHob",

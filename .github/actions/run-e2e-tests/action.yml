@@ -138,6 +138,31 @@ runs:
         E2E_IMAGE_TAG: ${{ inputs.image_tag }}
       run: make e2e-ci-build-images
 
+    # The guest ELF depends only on riscv-guests/ (its Docker build context), so the
+    # directory's git tree hash keys it: commits that leave it alone reuse main's build.
+    - name: Compute RISC-V guest cache key
+      id: riscv-guest-key
+      if: ${{ inputs.stack == 'riscv' }}
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: echo "tree=$(git rev-parse HEAD:riscv-guests)" >> "$GITHUB_OUTPUT"
+
+    - name: Restore RISC-V guest from cache
+      id: riscv-guest-cache
+      if: ${{ inputs.stack == 'riscv' }}
+      uses: ./.github/actions/cache
+      with:
+        path: ${{ inputs.working-directory }}/tmp/e2e-guest-artifacts
+        key: riscv-guest-l2-execution-${{ steps.riscv-guest-key.outputs.tree }}
+
+    - name: Build RISC-V guest
+      if: ${{ inputs.stack == 'riscv' && steps.riscv-guest-cache.outputs.cache-hit != 'true' }}
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        E2E_STACK: ${{ inputs.stack }}
+      run: make e2e-ci-build-guest
+
     - name: Spin up fresh environment with retry
       shell: bash
       working-directory: ${{ inputs.working-directory }}

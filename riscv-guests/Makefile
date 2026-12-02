@@ -121,7 +121,7 @@ install-constantine-deps:
 	fi
 
 # Formatting reads sources only: `zig fmt` covers every package (guests and the non-guest
-# build_common, lineth_accelerators, guest_crypto_ctt) without configuring any build. `fmt` rewrites
+# build_common, lineth_zkvm_abi, lineth_accelerators, guest_crypto_ctt) without configuring any build. `fmt` rewrites
 # in place; `fmt-check` only verifies — the same gate CI runs.
 fmt:
 	$(ZIG) fmt $(FMT_EXCLUDES) $(PACKAGES)
