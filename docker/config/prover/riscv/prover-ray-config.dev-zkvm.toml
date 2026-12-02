@@ -5,3 +5,7 @@ guests_dir = "/opt/lineth/prover-ray/guests"
 [execution]
 prover_mode = "dev-zkvm"
 requests_root_dir = "/data/prover/riscv/execution"
+
+[rollup]
+prover_mode = "dev-zkvm"
+requests_root_dir = "/data/prover/riscv/rollup"
