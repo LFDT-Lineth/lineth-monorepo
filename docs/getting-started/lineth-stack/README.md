@@ -500,12 +500,13 @@ Compose project prefix), not unrelated Docker resources. Use
 `./scripts/reset.sh --forget-deployer` only when you intentionally want a new
 generated Sepolia deployer.
 
-> **Upgrading from a Postgres-17 quickstart:** Postgres 18 and the new
-> `/var/lib/postgresql` mounts do not migrate existing Postgres 17 data. Before
-> starting the updated stack, back up any data you need, then run
+> **Upgrading any existing quickstart:** Run `./scripts/reset.sh` before
+> starting this version, not only when upgrading from Postgres 17. Current
+> images run services as UID 1000, so older volumes can contain root-owned
+> `/data/prover` files. Postgres 18 also uses `/var/lib/postgresql` rather than
+> the old `/var/lib/postgresql/data` mount. Back up anything you need, then run
 > `./scripts/reset.sh` from this directory to clear the old quickstart chain and
-> database state. This is a fresh quickstart reset, not an in-place database
-> upgrade.
+> database state. This is a fresh quickstart reset, not an in-place upgrade.
 
 In `L1_MODE=local`, `./scripts/reset.sh` also removes the quickstart local L1
 data volume. If you manually run `docker compose down -v`, local L1 state is

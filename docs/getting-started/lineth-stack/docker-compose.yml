@@ -41,6 +41,9 @@ networks:
 volumes:
   lineth-local-dev:
     name: "lineth-stack-local-dev"
+    # l2-node-besu is expected to mount this volume first: its image supplies
+    # /data owned by UID 1000, which fresh volumes inherit. If startup ordering
+    # changes, chown /data before coordinator or prover writes to it.
   lineth-stack-local-l1-data:
     name: "lineth-stack-local-l1-data"
   lineth-logs:

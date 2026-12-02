@@ -1072,7 +1072,7 @@ check_reuse_guardrails() {
     && grep -q 'Runtime funding: L2 batch' "$fund_runtime_accounts" \
     && grep -q 'getTransactionCount(.*"pending"' "$fund_runtime_accounts" \
     && grep -q 'Promise.all' "$fund_runtime_accounts" \
-    && grep -q 'gasLimit: 210_000n' "$fund_runtime_accounts" \
+    && grep -q 'params.provider.estimateGas' "$fund_runtime_accounts" \
     && grep -q 'buildSepoliaPolicyConfig' "$fund_runtime_accounts" \
     && grep -q 'l2GasPriceWei' "$fund_runtime_accounts" \
     && grep -q 'fund-runtime-accounts.ts' "$deploy_contracts" \
