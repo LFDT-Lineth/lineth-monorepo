@@ -84,17 +84,18 @@ make -C prover-ray docker-build IMAGE_TAG=local
 LINEA_PROVER_RAY_TAG=local RISCV_PROVER_MODE=dev-zkvm make start-env-with-riscv
 ```
 
-`RISCV_PROVER_MODE=dev-zkvm-rollup` also runs the rollup guest, and the coordinator then uses the native DA codec.
-The Docker guest build cannot build the rollup guest, so build both guests first and pass their folder:
+dev-zkvm builds the l2-execution and rollup guests from the checkout, and the coordinator then uses the native DA codec.
+The rollup guest is built natively, so it needs Zig, Nim, clang and Go (see `make -C riscv-guests install-constantine-deps`).
+To run released guests instead, download them and pass their folders:
 
 ```bash
-make -C verifier-ray generate-devmode-system # the rollup guest compiles this generated file
-make -C riscv-guests release-asset GUEST=l2-execution RELEASE_VERSION=0.0.0-dev RELEASE_DIR=$PWD/tmp/guests
-make -C riscv-guests release-asset GUEST=rollup RELEASE_VERSION=0.0.0-dev RELEASE_DIR=$PWD/tmp/guests
-LINEA_PROVER_RAY_TAG=local RISCV_PROVER_MODE=dev-zkvm-rollup RISCV_GUEST_ARTIFACTS=$PWD/tmp/guests make start-env-with-riscv
+gh release download releases/riscv-rollup/v0.1.0-rc1 --pattern 'rollup-v*.elf' --dir tmp/rollup-guest
+LINEA_PROVER_RAY_TAG=local RISCV_PROVER_MODE=dev-zkvm RISCV_ROLLUP_GUEST_ARTIFACTS=$PWD/tmp/rollup-guest make start-env-with-riscv
 ```
+
+`RISCV_L2_EXECUTION_GUEST_ARTIFACTS` does the same for the l2-execution guest.
 
 On Apple Silicon, build prover-ray natively and add `LINEA_PROVER_RAY_PLATFORM=linux/arm64`.
 
-CI runs this suite on pushes to `main` only, in dev-zkvm with prover-ray and the guest built from the commit.
-The guest ELF is cached by the `riscv-guests/` tree hash, so commits that leave the guest alone reuse the last build.
+CI runs this suite on pushes to `main` only, in dev-zkvm with prover-ray and the guests built from the commit.
+Each guest ELF is cached by its inputs (`riscv-guests/`, plus `verifier-ray/` and its generated devmode system for the rollup guest), so commits that leave a guest alone reuse the last build.

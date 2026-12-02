@@ -14,12 +14,18 @@ const context = createTestContext();
 const client = context.l2PublicClient({ type: L2RpcEndpoint.Sequencer });
 // prover-ray (root) writes owner-only files, so read them inside its container; the host user can't.
 const PROVER_CONTAINER = "prover-ray";
-const executionDir = "/data/prover/riscv/execution";
+const PIPELINE_DIRS = {
+  execution: "/data/prover/riscv/execution",
+  rollup: "/data/prover/riscv/rollup",
+} as const;
+type Pipeline = keyof typeof PIPELINE_DIRS;
 const execFileAsync = promisify(execFile);
 
 // Must match the prover-ray config mounted by `make start-env-with-riscv`.
 const proverMode = process.env.RISCV_PROVER_MODE ?? "dev-mock";
 const proofTimeoutMs = proverMode === "dev-zkvm" ? 20 * 60_000 : 2 * 60_000;
+// conflation.rollup.deadline in coordinator-config-riscv.toml, plus proving.
+const rollupTimeoutMs = proofTimeoutMs + 5 * 60_000;
 const BATCH_STATUS_PROVEN = 2;
 
 // Together these execute every EVM opcode and precompile.
@@ -45,7 +51,7 @@ type ExecutionRequest = {
   };
 };
 
-type ExecutionResponse = {
+type ProofResponse = {
   proverVersion: string;
   startBlockNumber: number;
   proof: Hex;
@@ -60,32 +66,33 @@ type ExecutionResponse = {
 };
 
 type Batch = { startBlockNumber: number; endBlockNumber: number; status: number };
+type Rollup = { startBlockNumber: number; endBlockNumber: number };
 
-async function queryBatches(): Promise<Batch[]> {
+async function queryCoordinatorDb(sql: string): Promise<number[][]> {
   const { stdout } = await execFileAsync(
     "docker",
-    [
-      "exec",
-      "postgres",
-      "psql",
-      "-U",
-      "postgres",
-      "-d",
-      "linea_coordinator",
-      "-tAF,",
-      "-c",
-      "SELECT start_block_number, end_block_number, status FROM batches ORDER BY start_block_number",
-    ],
+    ["exec", "postgres", "psql", "-U", "postgres", "-d", "linea_coordinator", "-tAF,", "-c", sql],
     { timeout: 10_000 },
   );
   return stdout
     .trim()
     .split("\n")
     .filter((line) => line.length > 0)
-    .map((line) => {
-      const [startBlockNumber, endBlockNumber, status] = line.split(",").map(Number);
-      return { startBlockNumber, endBlockNumber, status };
-    });
+    .map((line) => line.split(",").map(Number));
+}
+
+async function queryBatches(): Promise<Batch[]> {
+  const rows = await queryCoordinatorDb(
+    "SELECT start_block_number, end_block_number, status FROM batches ORDER BY start_block_number",
+  );
+  return rows.map(([startBlockNumber, endBlockNumber, status]) => ({ startBlockNumber, endBlockNumber, status }));
+}
+
+async function queryProvenRollups(): Promise<Rollup[]> {
+  const rows = await queryCoordinatorDb(
+    "SELECT start_block_number, end_block_number FROM riscv_rollups ORDER BY start_block_number",
+  );
+  return rows.map(([startBlockNumber, endBlockNumber]) => ({ startBlockNumber, endBlockNumber }));
 }
 
 const FAILURE_SUFFIX = /\.failure\.\d+$/;
@@ -107,24 +114,26 @@ async function proverExec(script: string, path: string): Promise<string> {
   return stdout;
 }
 
-async function readdirIfExists(subdir: string): Promise<string[]> {
-  const stdout = await proverExec('if [ -d "$1" ]; then ls -1A "$1"; fi', posix.join(executionDir, subdir));
+async function readdirIfExists(pipeline: Pipeline, subdir: string): Promise<string[]> {
+  const stdout = await proverExec('if [ -d "$1" ]; then ls -1A "$1"; fi', posix.join(PIPELINE_DIRS[pipeline], subdir));
   return stdout.split("\n").filter((name) => name.length > 0);
 }
 
-async function readExecutionFile(subdir: string, name: string): Promise<string> {
-  return proverExec('cat "$1"', posix.join(executionDir, subdir, name));
+async function readProverFile(pipeline: Pipeline, subdir: string, name: string): Promise<string> {
+  return proverExec('cat "$1"', posix.join(PIPELINE_DIRS[pipeline], subdir, name));
 }
 
 async function throwOnProverFailure(): Promise<void> {
-  const failed = (await readdirIfExists("requests-done")).filter((name) => FAILURE_SUFFIX.test(name));
-  if (failed.length === 0) return;
+  for (const pipeline of Object.keys(PIPELINE_DIRS) as Pipeline[]) {
+    const failed = (await readdirIfExists(pipeline, "requests-done")).filter((name) => FAILURE_SUFFIX.test(name));
+    if (failed.length === 0) continue;
 
-  const responseName = failed[0].replace(FAILURE_SUFFIX, "");
-  const response = await readExecutionFile("responses", responseName).catch(() => "<no response body>");
-  throw new ProverFailureError(
-    `prover-ray failed ${failed.length} request(s), first ${failed[0]}: ${response.slice(0, 2_000)}`,
-  );
+    const responseName = failed[0].replace(FAILURE_SUFFIX, "");
+    const response = await readProverFile(pipeline, "responses", responseName).catch(() => "<no response body>");
+    throw new ProverFailureError(
+      `prover-ray failed ${failed.length} ${pipeline} request(s), first ${failed[0]}: ${response.slice(0, 2_000)}`,
+    );
+  }
 }
 
 // prover-ray moves answered requests to requests-done/ with a .success or .failure.<n> suffix.
@@ -132,7 +141,7 @@ async function awaitArchivedRequest(blockNumber: bigint): Promise<string> {
   const archived = await awaitUntil(
     async () => {
       await throwOnProverFailure();
-      return (await readdirIfExists("requests-done")).find((name) => {
+      return (await readdirIfExists("execution", "requests-done")).find((name) => {
         const match = /^(\d+)-(\d+)-.*getZkL2ExecutionProof\.json\.success$/.exec(name);
         return match !== null && BigInt(match[1]) <= blockNumber && BigInt(match[2]) >= blockNumber;
       });
@@ -148,12 +157,45 @@ async function queryBatchesOrThrowOnProverFailure(): Promise<Batch[]> {
   return queryBatches();
 }
 
+async function expectProvenRollup(rollup: Rollup) {
+  const prefix = `${rollup.startBlockNumber}-${rollup.endBlockNumber}-`;
+  const archivedName = (await readdirIfExists("rollup", "requests-done")).find(
+    (name) => name.startsWith(prefix) && name.endsWith("getZkRollupProofV1.json.success"),
+  );
+  if (!archivedName) throw new Error(`No proven rollup request for blocks ${prefix.slice(0, -1)}`);
+
+  const response: ProofResponse = JSON.parse(
+    await readProverFile("rollup", "responses", archivedName.replace(/\.success$/, "")),
+  );
+  expect(response).not.toHaveProperty("error");
+  expect(response).toMatchObject({
+    proverVersion: `riscv-local-${proverMode}`,
+    startBlockNumber: rollup.startBlockNumber,
+    publicInputs: { endBlockNumber: rollup.endBlockNumber },
+    programVk: zeroHash,
+    proof: proverMode === "dev-mock" ? stringToHex("dev-proof:dev-mock") : expect.stringMatching(/^0x[0-9a-f]+$/),
+  });
+
+  if (proverMode === "dev-zkvm") {
+    const [parentBlock, endBlock] = await Promise.all([
+      client.getBlock({ blockNumber: BigInt(rollup.startBlockNumber - 1) }),
+      client.getBlock({ blockNumber: BigInt(rollup.endBlockNumber) }),
+    ]);
+    expect(response.publicInputs).toMatchObject({
+      parentBlockHash: parentBlock.hash,
+      endBlockHash: endBlock.hash,
+      endBlockTimestamp: Number(endBlock.timestamp),
+      blockCount: rollup.endBlockNumber - rollup.startBlockNumber + 1,
+    });
+  }
+}
+
 async function expectProvenBatch(receipt: TransactionReceipt) {
   const archivedName = await awaitArchivedRequest(receipt.blockNumber);
   expect(archivedName).toMatch(/\.success$/);
   const fileName = archivedName.replace(/\.success$/, "");
 
-  const request: ExecutionRequest = JSON.parse(await readExecutionFile("requests-done", archivedName));
+  const request: ExecutionRequest = JSON.parse(await readProverFile("execution", "requests-done", archivedName));
   const { startBlockNumber, endBlockNumber } = request.metadata;
   expect(request.guestProgramId).toMatch(/^0x[0-9a-f]{64}$/i);
   expect(request.proofRequest.chainConfig).toMatchObject({ chainId: context.getL2ChainId(), forkName: "Amsterdam" });
@@ -167,7 +209,7 @@ async function expectProvenBatch(receipt: TransactionReceipt) {
   );
   expect(input.executionWitness.codes.length).toBeGreaterThan(0);
 
-  const response: ExecutionResponse = JSON.parse(await readExecutionFile("responses", fileName));
+  const response: ProofResponse = JSON.parse(await readProverFile("execution", "responses", fileName));
   expect(response).not.toHaveProperty("error");
   expect(response).toMatchObject({
     proverVersion: `riscv-local-${proverMode}`,
@@ -249,5 +291,35 @@ describe(`RISC-V execution proving (${proverMode})`, () => {
       await throwOnProverFailure();
     },
     proofTimeoutMs + 60_000,
+  );
+
+  it(
+    "proves a contiguous chain of rollups of whole batches from genesis",
+    async () => {
+      // The head is at or past the opcode tester blocks of the first test.
+      const targetBlockNumber = Number(await client.getBlockNumber());
+      const rollups = await awaitUntil(
+        async () => {
+          await throwOnProverFailure();
+          return queryProvenRollups();
+        },
+        (rows) => (rows.at(-1)?.endBlockNumber ?? 0) >= targetBlockNumber,
+        { timeoutMs: rollupTimeoutMs, pollingIntervalMs: 2_000, shouldRetry: retryUnlessProverFailed },
+      );
+      const batchEnds = (await queryBatches()).map((batch) => batch.endBlockNumber);
+      expect(rollups[0].startBlockNumber).toBe(1);
+      rollups.forEach((rollup, index) => {
+        expect(batchEnds).toContain(rollup.endBlockNumber);
+        if (index > 0) {
+          expect(rollup.startBlockNumber).toBe(rollups[index - 1].endBlockNumber + 1);
+        }
+      });
+
+      for (const rollup of rollups) {
+        await expectProvenRollup(rollup);
+      }
+      await throwOnProverFailure();
+    },
+    rollupTimeoutMs + 60_000,
   );
 });
