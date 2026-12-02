@@ -137,21 +137,22 @@ func (c mdChip) define(m *module, bus *Bus) error {
 }
 
 func (c mdChip) trace(cs *cols, r *Run) error {
-	for _, x := range []string{mdSt, mdB, mdD} {
-		cs.declareLanes(x, CellWidth)
-	}
-	row := 0
-	for _, d := range c.m.mds {
-		st := r.values[d.init]
-		for _, b := range d.blocks {
-			blk := r.values[b]
-			next := compressCell(st, blk)
-			cs.setCell(mdSt, row, st)
-			cs.setCell(mdB, row, blk)
-			cs.setCell(mdD, row, next)
-			st = next
-			row++
+	cst, cb, cd := cs.lanes(mdSt, CellWidth), cs.lanes(mdB, CellWidth), cs.lanes(mdD, CellWidth)
+	mds := c.m.mds
+	starts := rowStarts(len(mds), func(i int) int { return len(mds[i].blocks) })
+	cs.forEachStarts(starts, func(start, stop int) {
+		for i := start; i < stop; i++ {
+			st := r.values[mds[i].init]
+			for k, b := range mds[i].blocks {
+				row := starts[i] + k
+				blk := r.values[b]
+				next := compressCell(st, blk)
+				cst.setCell(row, st)
+				cb.setCell(row, blk)
+				cd.setCell(row, next)
+				st = next
+			}
 		}
-	}
+	})
 	return nil
 }

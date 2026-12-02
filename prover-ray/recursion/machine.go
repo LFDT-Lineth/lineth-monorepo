@@ -1,9 +1,11 @@
 package recursion
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils/parallel"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers"
 )
@@ -133,8 +135,8 @@ func (m *Machine) recordFunc(f func(r *Run) error) {
 // chip is one module of the machine: setup fills its setup columns (from the
 // program), define its constraints and bus accesses (setup columns are
 // precomputed columns, declared before define), trace its witness columns
-// (from an execution). Chips are traced in the order of Machine.chips, so a
-// chip may use what an earlier one recorded in the Run.
+// (from an execution). Chips are traced concurrently: trace reads the Run,
+// which only the execution writes, and writes its own columns only.
 type chip interface {
 	name() string
 	rows() int
@@ -174,6 +176,9 @@ type Program struct {
 	m       *Machine
 	modules []*module // the chips with rows, in Machine.chips order
 	chips   []chip
+	// traceCosts are the chips' costs to trace: their columns times their
+	// height
+	traceCosts []int
 }
 
 // Compile builds the chips' modules, their setup (precomputed) columns,
@@ -203,6 +208,10 @@ func (m *Machine) Compile(opts ...compilers.Option) (*Program, error) {
 		}
 		p.modules = append(p.modules, mod)
 		p.chips = append(p.chips, c)
+	}
+	p.traceCosts = make([]int, len(p.modules))
+	for i, mod := range p.modules {
+		p.traceCosts[i] = mod.mod.Size() * (len(mod.witnessNames) + 1)
 	}
 	p.Bus = bus.mem.build(sys, coinRound)
 	p.Tables = bus.tables.build(sys, coinRound)
@@ -272,17 +281,22 @@ func (p *Program) Execute(inputs []Cell) (*Run, error) {
 	return r, nil
 }
 
-// trace computes the chips' witness columns from the cells' values.
+// trace computes the chips' witness columns from the cells' values. The chips
+// trace concurrently, the largest first: a trace only reads the Run
+// (execution records what the chips need), and writes its own columns. Each
+// chip splits its rows over its share of the CPUs, proportional to its cost.
 func (p *Program) trace(r *Run) error {
-	r.witness = r.witness[:0]
-	for i, c := range p.chips {
+	r.witness = make([]*cols, len(p.chips))
+	errs := make([]error, len(p.chips))
+	parallel.ExecuteLargestFirst(p.traceCosts, func(i, workers int) {
 		w := newCols(p.modules[i].mod.Size())
-		if err := c.trace(w, r); err != nil {
-			return fmt.Errorf("chip %s: %w", c.name(), err)
+		w.workers = workers
+		if err := p.chips[i].trace(w, r); err != nil {
+			errs[i] = fmt.Errorf("chip %s: %w", p.chips[i].name(), err)
 		}
-		r.witness = append(r.witness, w)
-	}
-	return nil
+		r.witness[i] = w
+	})
+	return errors.Join(errs...)
 }
 
 // exec computes the cells an instruction writes.
