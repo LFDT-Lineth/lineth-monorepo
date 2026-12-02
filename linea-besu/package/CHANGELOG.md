@@ -1,3 +1,12 @@
+## [unreleased]
+
+### 🚀 Features
+
+- *(deps)* Upgrade teku lib version to 26.11.1 (#4649)
+
+### ⚙️ Miscellaneous Tasks
+
+- *(misc)* Ci jvm test config fix (#4638)
 ## [3.0.0] - 2026-11-26
 
 ### 🚀 Features

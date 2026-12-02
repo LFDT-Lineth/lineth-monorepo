@@ -22,7 +22,7 @@ class ConflationServiceImpl(
   private val log: Logger = LogManager.getLogger(ConflationServiceImpl::class.java),
 ) :
   ConflationService {
-  private var listener: ConflationHandler = ConflationHandler { SafeFuture.completedFuture<Unit>(null) }
+  private var listener: ConflationHandler = NOOP_HANDLER
   private val blocksInProgress: MutableList<Block> = mutableListOf()
 
   data class PayloadAndBlockCounters(
@@ -140,7 +140,14 @@ class ConflationServiceImpl(
     }
   }
 
+  /** Sets the single handler of conflated batches; a second call fails instead of silently replacing the first. */
+  @Synchronized
   override fun onConflatedBatch(consumer: ConflationHandler) {
+    check(listener === NOOP_HANDLER) { "a conflated batch handler is already set" }
     this.listener = consumer
+  }
+
+  private companion object {
+    val NOOP_HANDLER = ConflationHandler { SafeFuture.completedFuture<Unit>(null) }
   }
 }

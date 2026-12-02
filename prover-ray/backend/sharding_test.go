@@ -37,7 +37,10 @@ func shardedTestCore(t *testing.T, shardSize uint64) (*Core, [32]byte) {
 
 	c, err := New(Config{CircuitBinPath: binPath, GuestsDir: dir, ShardSize: shardSize})
 	require.NoError(t, err)
-	c.merger, err = conglomeration.NewRecursionMerger(c.sys, verifiertest.NewMock, wioptest.TestingCompileOptions()...)
+	merger, err := conglomeration.NewRecursionMerger(c.sys, verifiertest.NewMock, wioptest.TestingCompileOptions()...)
+	require.NoError(t, err)
+	c.merger = merger
+	c.root, err = merger.NewRoot(wioptest.TestingCompileOptions()...)
 	require.NoError(t, err)
 	return c, id
 }
@@ -86,7 +89,7 @@ func TestRunProve_ShardIndexes(t *testing.T) {
 }
 
 // TestRunProve_SeveralLeafNodes proves a trace of more than
-// RecursionTreeArity shards over the real shard layout, so that the reducer
+// RecursionLeafArity shards over the real shard layout, so that the reducer
 // merges in the background and the root is over several leaf nodes. The
 // internal program needs more than RecursionTreeArity leaf nodes (see
 // conglomeration.TestRecursionMerger_Reduce).
@@ -94,7 +97,7 @@ func TestRunProve_SeveralLeafNodes(t *testing.T) {
 	c, id := shardedTestCore(t, 40)
 	node, numShards, err := runProveShards(t, context.Background(), c, id)
 	require.NoError(t, err)
-	require.Greater(t, numShards, uint(conglomeration.RecursionTreeArity), "the trace should need more than one leaf merge")
+	require.Greater(t, numShards, uint(conglomeration.RecursionLeafArity), "the trace should need more than one leaf merge")
 	coverage := make([]uint, numShards)
 	for i := range coverage {
 		coverage[i] = uint(i)
@@ -103,11 +106,11 @@ func TestRunProve_SeveralLeafNodes(t *testing.T) {
 	requireRoot(t, c, node)
 }
 
-// requireRoot checks that node is a root of c's recursion merger: its proof
+// requireRoot checks that node is a root proof of c's recursion root: its proof
 // verifies and every bus handle balances.
 func requireRoot(t *testing.T, c *Core, node conglomeration.Node) {
 	t.Helper()
-	require.NoError(t, c.merger.(*conglomeration.RecursionMerger).VerifyRoot(node), "the root proof should verify")
+	require.NoError(t, c.root.(*conglomeration.RecursionRoot).Verify(node), "the root proof should verify")
 	for h, p := range messagebus.GetProducts(c.sys, node.Pub) {
 		diff := p.Sub(field.ElemOne())
 		require.True(t, diff.IsZero(), "bus handle %d should balance at the root", h)

@@ -1,13 +1,33 @@
 package lineth.coordinator.app.conflation
 
+import io.vertx.core.Vertx
+import linea.clients.L2ExecutionProverClientV1
+import linea.clients.RollupAggregationProverClientV1
+import linea.clients.RollupProverClientV1
 import linea.domain.toBlockParameter
 import linea.ethapi.EthApiClient
+import linea.kotlin.toInstantFromEpochSeconds
+import lineth.conflation.calculators.BlobTriggerCalculator
+import lineth.conflation.calculators.BlobTriggerCalculatorByTargetBlockNumbers
+import lineth.conflation.calculators.RollupTriggerCalculator
+import lineth.conflation.calculators.RollupTriggerCalculatorByConflationCount
+import lineth.conflation.calculators.RollupTriggerCalculatorByDataLimit
+import lineth.conflation.calculators.RollupTriggerCalculatorByGas
+import lineth.conflation.calculators.RollupTriggerCalculatorByTargetBlockNumbers
+import lineth.conflation.calculators.RollupTriggerCalculatorByTxCount
+import lineth.coordination.riscv.RiscvCutoverStatus
+import lineth.coordinator.config.v2.ConflationConfig
 import lineth.coordinator.config.v2.ForcedTransactionsConfig
 import lineth.coordinator.config.v2.L1SubmissionConfig
 import lineth.persistence.AggregationsRepository
 import lineth.persistence.BatchesRepository
 import lineth.persistence.BlobsRepository
+import lineth.persistence.RiscvRollupsDao
+import lineth.persistence.conflation.RiscvRollupsPostgresDao
+import net.consensys.linea.async.AsyncRetryer
 import tech.pegasys.teku.infrastructure.async.SafeFuture
+import kotlin.time.Duration
+import kotlin.time.Instant
 
 object ConflationAppHelper {
   /**
@@ -85,15 +105,195 @@ object ConflationAppHelper {
       }
   }
 
+  /** Blob cut-offs of the rollup stage, besides the blob deadline. */
+  fun rollupBlobTriggers(config: ConflationConfig.Rollup): List<BlobTriggerCalculator> =
+    buildList {
+      if (config.blobTargetEndBlocks.isNotEmpty()) {
+        add(
+          BlobTriggerCalculatorByTargetBlockNumbers(config.blobTargetEndBlocks),
+        )
+      }
+    }
+
   /**
-   * Returns the block number of the last block processed by the RISC-V proof pipeline
+   * Rollup cut-offs of the rollup stage, besides the rollup deadline. Rollups end at the aggregation target end blocks,
+   * as batches do, so an aggregation can end there.
+   */
+  fun rollupTriggers(
+    config: ConflationConfig.Rollup,
+    aggregationTargetEndBlockNumbers: Set<ULong>,
+  ): List<RollupTriggerCalculator> =
+    buildList {
+      config.conflationsLimit?.let { add(RollupTriggerCalculatorByConflationCount(it.toInt())) }
+      if (aggregationTargetEndBlockNumbers.isNotEmpty()) {
+        add(RollupTriggerCalculatorByTargetBlockNumbers(aggregationTargetEndBlockNumbers))
+      }
+      config.dataLimit?.let { add(RollupTriggerCalculatorByDataLimit(it)) }
+      config.gasLimit?.let { add(RollupTriggerCalculatorByGas(it)) }
+      config.txCountLimit?.let { add(RollupTriggerCalculatorByTxCount(it)) }
+    }
+
+  /**
+   * Checks the config a rollup stage needs; without a rollup stage there is nothing to check. A rollup stage requires:
+   * 1. DB schema [RiscvRollupsPostgresDao.MIN_DB_SCHEMA_VERSION] or later, which has the rollup tables and each
+   *    batch's proof index hash;
+   * 2. the RISC-V cutover timestamp;
+   * 3. before the cutover is crossed, ConflationAppV2 pausing at the cutover until L1 has finalized every pre-RISC-V
+   *    block, so no RISC-V rollup exists until then. A restart before that takes the pre-RISC-V path, whose cleanup
+   *    deletes RISC-V batches but not rollups, which would be left built on deleted batches.
+   */
+  fun validateRiscvRollupTransition(
+    rollupConfigured: Boolean,
+    dbSchemaVersion: Int,
+    riscvCutoverConfigured: Boolean,
+    riscvCutoverCrossed: Boolean,
+    waitTargetBlockL1Finalization: Boolean,
+  ) {
+    if (!rollupConfigured) return
+
+    require(dbSchemaVersion >= RiscvRollupsPostgresDao.MIN_DB_SCHEMA_VERSION) {
+      "conflation.rollup requires database.schema-version >= ${RiscvRollupsPostgresDao.MIN_DB_SCHEMA_VERSION}: " +
+        "the rollup tables and each batch's proof index hash are stored from that version on"
+    }
+    require(riscvCutoverConfigured) {
+      "conflation.rollup requires conflation.riscv-starting-block-timestamp-inclusive"
+    }
+    if (!riscvCutoverCrossed) {
+      require(waitTargetBlockL1Finalization) {
+        "conflation.rollup before the RISC-V cutover requires " +
+          "conflation.proof-aggregation.wait-target-block-l1-finalization=true"
+      }
+    }
+  }
+
+  /**
+   * Completes once L1 has finalized the last pre-RISC-V block, polling [latestL1FinalizedBlock] every
+   * [pollingInterval]. L1 cannot finalize a RISC-V block before the RISC-V pipeline has proven one, so finding one
+   * instead is an error.
+   */
+  fun awaitLastPreRiscvBlockFinalized(
+    vertx: Vertx,
+    pollingInterval: Duration,
+    riscvCutoverTimestamp: Instant,
+    latestL1FinalizedBlock: () -> ULong,
+    l2EthClient: EthApiClient,
+  ): SafeFuture<RiscvCutoverStatus.LastPreRiscvBlockFinalized> =
+    AsyncRetryer.retry<RiscvCutoverStatus>(
+      vertx = vertx,
+      backoffDelay = pollingInterval,
+      stopRetriesPredicate = { it !is RiscvCutoverStatus.NotReached },
+    ) {
+      l2EthClient.ethGetBlockByNumberTxHashes(latestL1FinalizedBlock().toBlockParameter()).thenCompose { finalized ->
+        RiscvCutoverStatus.resolve(
+          lastFinalizedBlock = finalized.number,
+          lastFinalizedBlockTimestamp = finalized.timestamp.toInstantFromEpochSeconds(),
+          riscvCutoverTimestamp = riscvCutoverTimestamp,
+          l2EthClient = l2EthClient,
+        )
+      }
+    }.thenApply { status ->
+      status as? RiscvCutoverStatus.LastPreRiscvBlockFinalized
+        ?: throw IllegalStateException("expected L1 to finalize the last pre-RISC-V block, but got $status")
+    }
+
+  /**
+   * Where the RISC-V pipeline resumes after the cutover, all from the same last finalized block:
+   * - conflation after the highest consecutive persisted batch from the last finalized block + 1, so already proven
+   *   batches are kept;
+   * - the rollup stage after the highest consecutive rollup row from the last finalized block + 1;
+   * - aggregation at the last finalized block, as there is no RISC-V aggregation yet.
+   * Each falls back to the last finalized block when nothing follows it. [rollupsDao] is null on a DB schema without the
+   * rollup tables, where no rollup can exist.
    */
   fun getLastRiscvProcessedBlocks(
     lastFinalizedBlock: ULong,
+    batchesRepository: BatchesRepository,
+    rollupsDao: RiscvRollupsDao?,
     l2EthClient: EthApiClient,
-  ): SafeFuture<LastProcessedBlocks> {
-    return l2EthClient.ethGetBlockByNumberTxHashes(lastFinalizedBlock.toBlockParameter())
-      .thenApply { LastProcessedBlocks(lastConflatedBlock = it, lastAggregatedBlock = it) }
+  ): SafeFuture<RiscvLastProcessedBlocks> {
+    val lastConflatedBlock = batchesRepository
+      .findHighestConsecutiveEndBlockNumberFromBlockNumber(lastFinalizedBlock.toLong() + 1)
+      .thenCompose { highestEnd ->
+        l2EthClient.ethGetBlockByNumberTxHashes((highestEnd?.toULong() ?: lastFinalizedBlock).toBlockParameter())
+      }
+    val lastAggregatedBlock = l2EthClient.ethGetBlockByNumberTxHashes(lastFinalizedBlock.toBlockParameter())
+    val lastRollupEndBlockNumber = resumeRiscvRollupFrom(rollupsDao, lastFinalizedBlock)
+    return SafeFuture.collectAll(lastConflatedBlock, lastAggregatedBlock)
+      .thenCombine(lastRollupEndBlockNumber) { blocks, lastRollupEnd ->
+        RiscvLastProcessedBlocks(
+          lastConflatedBlock = blocks.first(),
+          lastAggregatedBlock = blocks.last(),
+          lastRollupEndBlockNumber = lastRollupEnd,
+        )
+      }
+  }
+
+  /**
+   * End block of the last consecutive RISC-V rollup row from the last finalized block + 1, or the last finalized block
+   * if there is none or there is no [rollupsDao].
+   */
+  internal fun resumeRiscvRollupFrom(
+    rollupsDao: RiscvRollupsDao?,
+    lastFinalizedBlock: ULong,
+  ): SafeFuture<ULong> {
+    if (rollupsDao == null) return SafeFuture.completedFuture(lastFinalizedBlock)
+    return rollupsDao
+      .findHighestConsecutiveRollupFromBlockNumber(lastFinalizedBlock + 1UL)
+      .thenApply { it?.endBlockNumber ?: lastFinalizedBlock }
+  }
+
+  /**
+   * Deletes what the RISC-V pipeline will rebuild: batches after [lastConflatedBlockNumber], rollup rows after
+   * [lastRollupEndBlockNumber] and aggregations after [lastAggregatedBlockNumber]. Each stage is built from the one
+   * before it, so this fails without deleting anything unless
+   * [lastAggregatedBlockNumber] <= [lastRollupEndBlockNumber] <= [lastConflatedBlockNumber]. Without a [rollupsDao]
+   * (a DB schema without the rollup tables) there are no rollup rows to delete.
+   */
+  fun cleanupRiscvDbDataAfterBlockNumbers(
+    lastConflatedBlockNumber: ULong,
+    lastRollupEndBlockNumber: ULong,
+    lastAggregatedBlockNumber: ULong,
+    batchesRepository: BatchesRepository,
+    rollupsDao: RiscvRollupsDao?,
+    aggregationsRepository: AggregationsRepository,
+  ): SafeFuture<*> {
+    if (lastRollupEndBlockNumber > lastConflatedBlockNumber) {
+      return SafeFuture.failedFuture<Unit>(
+        IllegalStateException(
+          "last rollup ends at block $lastRollupEndBlockNumber, after the last persisted batch " +
+            "$lastConflatedBlockNumber: rollups are only built from persisted batches",
+        ),
+      )
+    }
+    if (lastAggregatedBlockNumber > lastRollupEndBlockNumber) {
+      return SafeFuture.failedFuture<Unit>(
+        IllegalStateException(
+          "last aggregation ends at block $lastAggregatedBlockNumber, after the last rollup " +
+            "$lastRollupEndBlockNumber: aggregations are only built from persisted rollups",
+        ),
+      )
+    }
+    return SafeFuture.allOf(
+      batchesRepository.deleteBatchesAfterBlockNumber((lastConflatedBlockNumber + 1UL).toLong()),
+      rollupsDao?.deleteRollupsAfterBlockNumber(lastRollupEndBlockNumber + 1UL) ?: SafeFuture.completedFuture(0),
+      aggregationsRepository.deleteAggregationsAfterBlockNumber((lastAggregatedBlockNumber + 1UL).toLong()),
+    )
+  }
+
+  /** Removes the RISC-V prover request files past each stage's resume point. */
+  fun cleanupRiscvProverRequests(
+    l2ExecutionProverClient: L2ExecutionProverClientV1,
+    rollupProverClient: RollupProverClientV1,
+    rollupAggregationProverClient: RollupAggregationProverClientV1,
+    lastConflatedBlockNumber: ULong,
+    lastRollupEndBlockNumber: ULong,
+    lastAggregatedBlockNumber: ULong,
+  ): SafeFuture<*> {
+    return SafeFuture.allOf(
+      l2ExecutionProverClient.removeRequests((lastConflatedBlockNumber + 1UL).toLong()),
+      rollupProverClient.removeRequests((lastRollupEndBlockNumber + 1UL).toLong()),
+      rollupAggregationProverClient.removeRequests((lastAggregatedBlockNumber + 1UL).toLong()),
+    )
   }
 
   fun cleanupDbDataAfterBlockNumbers(

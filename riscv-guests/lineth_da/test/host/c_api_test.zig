@@ -21,13 +21,13 @@ const dictionary = lineth_da.dictionary_v2025_04_21;
 fn expectSameLayout(comptime C: type, comptime Z: type) !void {
     try std.testing.expectEqual(@sizeOf(C), @sizeOf(Z));
     try std.testing.expectEqual(@alignOf(C), @alignOf(Z));
-    const c_fields = @typeInfo(C).@"struct".fields;
-    const z_fields = @typeInfo(Z).@"struct".fields;
-    try std.testing.expectEqual(c_fields.len, z_fields.len);
-    inline for (c_fields, z_fields) |c_field, z_field| {
-        try std.testing.expectEqualStrings(c_field.name, z_field.name);
-        try std.testing.expectEqual(@offsetOf(C, c_field.name), @offsetOf(Z, z_field.name));
-        try std.testing.expectEqual(@sizeOf(c_field.type), @sizeOf(z_field.type));
+    const c_info = @typeInfo(C).@"struct";
+    const z_info = @typeInfo(Z).@"struct";
+    try std.testing.expectEqual(c_info.field_names.len, z_info.field_names.len);
+    inline for (c_info.field_names, c_info.field_types, z_info.field_names, z_info.field_types) |c_name, c_type, z_name, z_type| {
+        try std.testing.expectEqualStrings(c_name, z_name);
+        try std.testing.expectEqual(@offsetOf(C, c_name), @offsetOf(Z, z_name));
+        try std.testing.expectEqual(@sizeOf(c_type), @sizeOf(z_type));
     }
 }
 
@@ -54,15 +54,15 @@ test "the header and the library agree on the constants and the statuses" {
         .{ c.LINETH_DA_ERR_OUT_OF_MEMORY, Status.out_of_memory },
         .{ c.LINETH_DA_ERR_INTERNAL, Status.internal },
     };
-    inline for (statuses) |pair| try std.testing.expectEqual(pair[0], @intFromEnum(pair[1]));
+    inline for (statuses) |pair| try std.testing.expectEqual(pair[0], @backingInt(pair[1]));
 }
 
 fn expectSameSignature(comptime name: []const u8) !void {
     const c_fn = @typeInfo(@TypeOf(@field(c, name))).@"fn";
     const z_fn = @typeInfo(@TypeOf(@field(c_api, name))).@"fn";
-    try std.testing.expectEqual(c_fn.params.len, z_fn.params.len);
-    inline for (c_fn.params, z_fn.params) |c_param, z_param| {
-        try std.testing.expectEqual(@sizeOf(c_param.type.?), @sizeOf(z_param.type.?));
+    try std.testing.expectEqual(c_fn.param_types.len, z_fn.param_types.len);
+    inline for (c_fn.param_types, z_fn.param_types) |c_param, z_param| {
+        try std.testing.expectEqual(@sizeOf(c_param.?), @sizeOf(z_param.?));
     }
     try std.testing.expectEqual(@sizeOf(c_fn.return_type orelse void), @sizeOf(z_fn.return_type orelse void));
 }
@@ -74,16 +74,16 @@ fn isFunction(comptime T: type, comptime name: []const u8) bool {
 test "the header declares every function the library exports, with its signature" {
     @setEvalBranchQuota(1_000_000);
     var declared: usize = 0;
-    inline for (@typeInfo(c).@"struct".decls) |decl| {
-        if (comptime isFunction(c, decl.name)) {
-            try expectSameSignature(decl.name);
+    inline for (@typeInfo(c).@"struct".decl_names) |name| {
+        if (comptime isFunction(c, name)) {
+            try expectSameSignature(name);
             declared += 1;
         }
     }
     var exported: usize = 0;
-    inline for (@typeInfo(c_api).@"struct".decls) |decl| {
-        if (comptime isFunction(c_api, decl.name)) {
-            try std.testing.expect(@hasDecl(c, decl.name));
+    inline for (@typeInfo(c_api).@"struct".decl_names) |name| {
+        if (comptime isFunction(c_api, name)) {
+            try std.testing.expect(@hasDecl(c, name));
             exported += 1;
         }
     }

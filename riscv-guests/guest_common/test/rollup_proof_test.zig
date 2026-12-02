@@ -3,6 +3,7 @@
 
 const std = @import("std");
 
+const ssz = @import("guest_common").ssz;
 const rollup_proof = @import("core_serde").rollup_proof;
 
 fn repeat32(byte: u8) [32]u8 {
@@ -53,10 +54,10 @@ fn withEmptyLists(pi: rollup_proof.RollupPublicInput) rollup_proof.RollupPublicI
 }
 
 fn expectPublicInputsEqual(want: rollup_proof.RollupPublicInput, got: rollup_proof.RollupPublicInput) !void {
-    inline for (std.meta.fields(rollup_proof.RollupPublicInput)) |field| {
-        const want_field = @field(want, field.name);
-        const got_field = @field(got, field.name);
-        switch (@typeInfo(field.type)) {
+    inline for (comptime std.meta.fieldNames(rollup_proof.RollupPublicInput), comptime std.meta.fieldTypes(rollup_proof.RollupPublicInput)) |field_name, field_type| {
+        const want_field = @field(want, field_name);
+        const got_field = @field(got, field_name);
+        switch (@typeInfo(field_type)) {
             .@"struct" => {
                 try std.testing.expectEqual(want_field.items.len, got_field.items.len);
                 for (want_field.items, got_field.items) |w, g| {
@@ -88,6 +89,27 @@ test "public inputs decode to what was encoded, including empty lists" {
         const bytes = try rollup_proof.encodePublicInputs(alloc, pi);
         try expectPublicInputsEqual(pi, try rollup_proof.decodePublicInputs(alloc, bytes));
     }
+}
+
+test "a verifiable proof decodes to what was encoded" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+
+    const verifiable: rollup_proof.VerifiableRollupProof = .{
+        .proof = .{
+            .public_inputs = samplePublicInputs(),
+            .start_block_number = 1000501,
+            .proof = .{ .bytes = "proof image" },
+        },
+        .program_vk = repeat32(0x77),
+    };
+    const bytes = try ssz.encode(rollup_proof.VerifiableRollupProof, alloc, verifiable);
+    const decoded = try ssz.decode(rollup_proof.VerifiableRollupProof, alloc, bytes);
+    try expectPublicInputsEqual(verifiable.proof.public_inputs, decoded.proof.public_inputs);
+    try std.testing.expectEqual(verifiable.proof.start_block_number, decoded.proof.start_block_number);
+    try std.testing.expectEqualSlices(u8, verifiable.proof.proof.bytes, decoded.proof.proof.bytes);
+    try std.testing.expectEqualSlices(u8, &verifiable.program_vk, &decoded.program_vk);
 }
 
 test "output is the commitment to its frame followed by the frame: the rollup output schema id and the public inputs" {
@@ -126,12 +148,12 @@ test "hashPublicInputs commits to every field of the public inputs" {
     const alloc = std.testing.allocator;
     const hash = try rollup_proof.hashPublicInputs(alloc, samplePublicInputs());
 
-    inline for (std.meta.fields(rollup_proof.RollupPublicInput)) |field| {
+    inline for (comptime std.meta.fieldNames(rollup_proof.RollupPublicInput), comptime std.meta.fieldTypes(rollup_proof.RollupPublicInput)) |field_name, field_type| {
         var changed = samplePublicInputs();
-        switch (@typeInfo(field.type)) {
-            .int => @field(changed, field.name) += 1,
-            .array => @field(changed, field.name)[0] ^= 1,
-            .@"struct" => @field(changed, field.name).items = @field(changed, field.name).items[1..],
+        switch (@typeInfo(field_type)) {
+            .int => @field(changed, field_name) += 1,
+            .array => @field(changed, field_name)[0] ^= 1,
+            .@"struct" => @field(changed, field_name).items = @field(changed, field_name).items[1..],
             else => @compileError("unhandled public-input field type"),
         }
         const changed_hash = try rollup_proof.hashPublicInputs(alloc, changed);
