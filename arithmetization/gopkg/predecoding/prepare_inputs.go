@@ -58,20 +58,25 @@ func prepareInputs(
 	return inputs, nil
 }
 
-func ProgramVerificationKey[F field.Element[F]](elfBytes []byte, tracingConfig vm.TraceConfig, options ...Option) (trace.Shard[F], error) {
-	program, err := Load(bytes.NewReader(elfBytes))
-	if err != nil {
-		return nil, err
-	}
-	decoded, err := Predecode(program, options...)
-	if err != nil {
-		return nil, err
-	}
+//
+func TraceVerificationKey[F field.Element[F]](inputs map[string]bit.Array, tracingConfig vm.TraceConfig) (trace.Shard[F], error) {
 	bin, err := embedded.CompiledBinaryFile()
 	if err != nil {
 		return nil, err
 	}
-	return bin.TraceInputs(map[string]bit.Array{
-		"decoded": decoded, 
-	}, tracingConfig)
+	return bin.TraceInputs(inputs, tracingConfig)
+}
+
+// 
+func TraceDecodeModule[F field.Element[F]](elfBytes []byte, tracingConfig vm.TraceConfig, decodeOptions ...Option) (trace.Shard[F], error) {
+	program, err := Load(bytes.NewReader(elfBytes))
+	if err != nil {
+		return nil, err
+	}
+	decoded, err := Predecode(program, decodeOptions...)
+	if err != nil {
+		return nil, err
+	}
+	inputs := map[string]bit.Array{"decoded": decoded}
+	return TraceVerificationKey(inputs, tracingConfig)
 }
