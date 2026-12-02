@@ -22,7 +22,8 @@ fn read_instruction_from_blobs(pc:Address) -> (instruction:Instruction) {
                 return
             }
         }
-        internal_offset = internal_offset + blob_size
+        // blobs_data is indexed by u32 word and every blob size is a multiple of 4
+        internal_offset = internal_offset + (blob_size / 4)
     }
 }
 
@@ -47,7 +48,9 @@ fn load_instruction_word_padded(data_offset:Length, in_blob:Length, blob_size:Le
     // }
 
     // Here we expect padding has already been done, so we just need to reverse the bytes to the get the instruction
-    b0, b1, b2, b3 = blobs_data[data_offset + in_blob]
+    // data_offset is a word index into blobs_data, in_blob is a byte offset into the blob
+    // A blobs_data word holds the bytes in memory order, first byte most significant.
+    b0::b1::b2::b3 = blobs_data[data_offset + (in_blob / 4)]
 
     instruction = (b0 as Instruction) | ((b1 as Instruction) << 8) | ((b2 as Instruction) << 16) | ((b3 as Instruction) << 24)
 }
