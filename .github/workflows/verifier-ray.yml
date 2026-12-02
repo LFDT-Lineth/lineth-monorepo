@@ -39,7 +39,7 @@ permissions:
 
 env:
   GO_VERSION: '1.27.4'
-  ZIG_VERSION: '0.16.0'
+  ZIG_VERSION: '0.17.1'
 
 concurrency:
   group: verifier-ray-${{ github.workflow }}-${{ github.ref }}

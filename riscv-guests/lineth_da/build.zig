@@ -52,8 +52,7 @@ pub fn build(b: *std.Build) void {
 
     // All guests target the same freestanding rv64im profile.
     const target = common.standardGuestTarget(b);
-    // Keep `-Doptimize` exposed to dependency consumers and default to ReleaseSmall.
-    const optimize = b.option(std.builtin.OptimizeMode, "optimize", "Optimization mode (default: ReleaseSmall)") orelse .ReleaseSmall;
+    const optimize = common.standardGuestOptimize(b);
 
     // ── Package module for consumers ─────────────────────────────────────
     const zstd = Zstd.init(b, target, optimize);
@@ -80,12 +79,12 @@ const Zstd = struct {
 
     /// Translates `zstd.h`, with the declarations of its static-linking section, and `zstd_errors.h`.
     /// The memory hooks are compiled at `optimize`.
-    fn init(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) Zstd {
+    fn init(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) Zstd {
         const source = b.dependency("zstd", .{});
         const translated = b.addTranslateC(.{
             .root_source_file = b.addWriteFiles().add("zstd_c.h", "#include <zstd.h>\n#include <zstd_errors.h>\n"),
             .target = target,
-            .optimize = .Debug,
+            .optimize = .debug,
         });
         translated.addIncludePath(source.path("lib"));
         translated.defineCMacro("ZSTD_STATIC_LINKING_ONLY", null);
@@ -115,7 +114,7 @@ const PackageVariant = struct {
 fn zesuFor(
     b: *std.Build,
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     keccak_memo: bool,
 ) *std.Build.Dependency {
     if (keccak_memo) return b.dependency("zesu", .{
@@ -137,7 +136,7 @@ fn zesuFor(
 fn packageImports(
     b: *std.Build,
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     zstd: Zstd,
     keccak_memo: bool,
 ) []const Import {
@@ -160,7 +159,7 @@ fn packageImports(
 fn hostPackage(
     b: *std.Build,
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     zstd: Zstd,
     variant: PackageVariant,
 ) *std.Build.Module {
@@ -175,7 +174,7 @@ fn addEncoder(
     b: *std.Build,
     public: bool,
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     zstd: Zstd,
     c_flags: []const []const u8,
 ) *std.Build.Module {
@@ -196,25 +195,23 @@ fn addEncoder(
 /// The native tests run on the host: a freestanding riscv64 target has no OS to run a
 /// `std.testing` binary against. The test-side pieces (`support`), the zstd encoder
 /// (`zstd_encoder`) and the reader of the EF fixtures' blocks (`ef_blocks`) are modules of the
-/// package for the tests of its consumers; they are compiled at the package's `optimize`, where
-/// ReleaseSmall becomes ReleaseSafe. When the package itself is built for a native target, the
-/// encoder shares its libzstd declarations and memory hooks, which one compilation can hold only
-/// once.
+/// package for the tests of its consumers; they are compiled at the package's `optimize`. When the
+/// package itself is built for a native target, the encoder shares its libzstd declarations and
+/// memory hooks, which one compilation can hold only once.
 fn addHostBuild(
     b: *std.Build,
     package_zstd: Zstd,
     package_target: std.Build.ResolvedTarget,
-    package_optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     zkevm_fixtures: ?std.Build.LazyPath,
 ) void {
     addHostLib(b);
 
     const target = b.resolveTargetQuery(.{});
-    const optimize: std.builtin.OptimizeMode = if (package_optimize == .ReleaseSmall) .ReleaseSafe else package_optimize;
     const zstd = if (package_target.result.os.tag == .freestanding) Zstd.init(b, target, optimize) else package_zstd;
-    const package = hostPackage(b, target, .Debug, zstd, .{});
+    const package = hostPackage(b, target, .debug, zstd, .{});
     // The host layer's tests compress from several threads, so they run on zesu without its keccak memo.
-    const host_package = hostPackage(b, target, .Debug, zstd, .{ .keccak_memo = false });
+    const host_package = hostPackage(b, target, .debug, zstd, .{ .keccak_memo = false });
 
     const encoder = addEncoder(b, true, target, optimize, zstd, &.{});
 
@@ -280,7 +277,7 @@ fn addHostBuild(
     const header = b.addTranslateC(.{
         .root_source_file = b.path("include/lineth_da.h"),
         .target = target,
-        .optimize = .Debug,
+        .optimize = .debug,
     });
     const host_tests = common.addTests(b, test_step, .{
         .target = target,
@@ -309,7 +306,7 @@ const SharedModules = struct {
     zstd_frames: *std.Build.Module,
     support: *std.Build.Module,
     ef_blocks: *std.Build.Module,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
 
     /// The test-side modules that read `package`, which are one per instance of it: the conflations
     /// of real blocks, and the chunks of a DA stream.
@@ -350,11 +347,11 @@ fn addKzgReferences(
 ) void {
     const c_kzg = b.lazyDependency("c_kzg_4844", .{}) orelse return;
     const paths = b.addOptions();
-    paths.addOptionPath("tests_dir", c_kzg.path("tests"));
+    paths.addOptionPathDirectory("tests_dir", c_kzg.path("tests"));
     const reference_vectors = b.createModule(.{
         .root_source_file = b.path("test/support/reference_vectors.zig"),
         .target = target,
-        .optimize = .Debug,
+        .optimize = .debug,
         .imports = &.{.{ .name = "c_kzg_paths", .module = paths.createModule() }},
     });
     for (tests) |compile| compile.root_module.addImport("reference_vectors", reference_vectors);
@@ -371,7 +368,7 @@ fn linkHostCrypto(crypto: ?common.HostCrypto, artifacts: []const std.StringHashM
 fn kzgProverModule(
     b: *std.Build,
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     crypto: ?common.HostCrypto,
 ) *std.Build.Module {
     const kzg_prover = b.createModule(.{
@@ -401,12 +398,12 @@ fn addReferenceTests(
         return none;
     };
 
-    const package = hostPackage(b, target, .ReleaseSafe, zstd, .{});
+    const package = hostPackage(b, target, .safe, zstd, .{});
     const readers = shared.readersOf(b, target, package);
-    const zesu = zesuFor(b, target, .ReleaseSafe, true);
+    const zesu = zesuFor(b, target, .safe, true);
     return common.addTests(b, test_step, .{
         .target = target,
-        .optimize = .ReleaseSafe,
+        .optimize = .safe,
         .imports = &.{
             .{ .name = "lineth_da", .module = package },
             .{ .name = "ef_fixtures", .module = fixturesModule(b, fixtures) },
@@ -444,7 +441,7 @@ fn addPackageSources(b: *std.Build, package: *std.Build.Module, zstd: Zstd, c_fl
 fn hostModule(
     b: *std.Build,
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     package: *std.Build.Module,
     encoder: *std.Build.Module,
     kzg_prover: *std.Build.Module,
@@ -467,7 +464,7 @@ fn hostModule(
 fn fixturesModule(b: *std.Build, fixtures: ?std.Build.LazyPath) *std.Build.Module {
     const paths = b.addOptions();
     if (fixtures) |dir| {
-        paths.addOptionPath("amsterdam_blocks", dir.path(b, "blockchain_tests/for_amsterdam"));
+        paths.addOptionPathDirectory("amsterdam_blocks", dir.path(b, "blockchain_tests/for_amsterdam"));
     } else {
         paths.addOption([]const u8, "amsterdam_blocks", "");
     }
@@ -488,7 +485,7 @@ fn addHostLib(b: *std.Build) void {
         query.glibc_version = .{ .major = 2, .minor = 39, .patch = 0 };
     }
     const target = b.resolveTargetQuery(query);
-    const optimize: std.builtin.OptimizeMode = .ReleaseSafe;
+    const optimize: std.lang.Optimize = .safe;
     const crypto = common.HostCrypto.forTarget(b, target, .{}) orelse return;
 
     // Its zesu is built without the keccak memo: compressors that run on several threads hash concurrently.
