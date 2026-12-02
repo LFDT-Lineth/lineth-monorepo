@@ -160,4 +160,8 @@ open class Web3JLineaValidiumSmartContractClientReadOnly(
       .stateRootHashes(lineaL2BlockNumber.toBigInteger()).sendAsync()
       .toSafeFuture()
   }
+
+  override fun currentFinalizedShnarf(blockParameter: BlockParameter): SafeFuture<ByteArray> {
+    return contractClientAtBlock(blockParameter).currentFinalizedShnarf().sendAsync().toSafeFuture()
+  }
 }

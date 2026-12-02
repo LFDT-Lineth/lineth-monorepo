@@ -218,7 +218,6 @@ class ConflationParsingTest {
     val toml =
       """
       [conflation.rollup]
-      genesis-data-rolling-hash = "0x${"11".repeat(32)}"
       da-codec = "fake-v1"
       polling-interval = "PT2S"
       max-conflations-to-feed-per-tick = 50
@@ -235,7 +234,6 @@ class ConflationParsingTest {
 
     assertThat(rollup).isEqualTo(
       ConflationConfig.Rollup(
-        genesisDataRollingHash = ByteArray(32) { 0x11 },
         daCodec = "fake-v1",
         pollingInterval = 2.seconds,
         maxConflationsToFeedPerTick = 50u,
@@ -251,24 +249,23 @@ class ConflationParsingTest {
   }
 
   @Test
-  fun `should default the rollup section to the fake codec without limits`() {
+  fun `should default the rollup section to the real codec without limits`() {
     val toml =
       """
       [conflation.rollup]
-      genesis-data-rolling-hash = "0x${"00".repeat(32)}"
       """.trimIndent()
 
     assertThat(parseConfig<WrapperConfig>(toml).conflation.rollup!!.reified())
-      .isEqualTo(ConflationConfig.Rollup(genesisDataRollingHash = ByteArray(32)))
+      .isEqualTo(ConflationConfig.Rollup(daCodec = "v0.1.0"))
     assertThat(parseConfig<WrapperConfig>("[conflation]").conflation.rollup).isNull()
   }
 
   @Test
-  fun `should reject a genesis data rolling hash that is not 32 bytes`() {
+  fun `should reject a rollup section that feeds no conflations per tick`() {
     val toml =
       """
       [conflation.rollup]
-      genesis-data-rolling-hash = "0x1234"
+      max-conflations-to-feed-per-tick = 0
       """.trimIndent()
 
     assertThrows<IllegalArgumentException> {

@@ -486,8 +486,8 @@
         "type": "String",
         "section": false,
         "required": false,
-        "default": "fake-v1",
-        "description": "DA stream codec version.",
+        "default": "v0.1.0",
+        "description": "DA stream codec version: `v0.1.0`, or `fake-v1` for the pure-Kotlin stand-in used in tests.",
         "example": null,
         "deprecated": false,
         "replacement": null
@@ -519,16 +519,6 @@
         "default": null,
         "description": "Maximum gas used in a rollup. Omit for no limit.",
         "example": "300000000",
-        "deprecated": false,
-        "replacement": null
-      },
-      "conflation.rollup.genesis-data-rolling-hash": {
-        "type": "ByteArray",
-        "section": false,
-        "required": true,
-        "default": null,
-        "description": "Data rolling hash the RISC-V DA stream starts from at the cutover (32-byte hex).",
-        "example": "0x0000000000000000000000000000000000000000000000000000000000000000",
         "deprecated": false,
         "replacement": null
       },

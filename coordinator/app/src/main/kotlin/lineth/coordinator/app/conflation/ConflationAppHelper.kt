@@ -4,7 +4,6 @@ import io.vertx.core.Vertx
 import linea.clients.L2ExecutionProverClientV1
 import linea.clients.RollupAggregationProverClientV1
 import linea.clients.RollupProverClientV1
-import linea.domain.BlockWithTxHashes
 import linea.domain.toBlockParameter
 import linea.ethapi.EthApiClient
 import linea.kotlin.toInstantFromEpochSeconds
@@ -16,6 +15,7 @@ import lineth.conflation.calculators.RollupTriggerCalculatorByDataLimit
 import lineth.conflation.calculators.RollupTriggerCalculatorByGas
 import lineth.conflation.calculators.RollupTriggerCalculatorByTargetBlockNumbers
 import lineth.conflation.calculators.RollupTriggerCalculatorByTxCount
+import lineth.coordination.riscv.RiscvCutoverStatus
 import lineth.coordinator.config.v2.ConflationConfig
 import lineth.coordinator.config.v2.ForcedTransactionsConfig
 import lineth.coordinator.config.v2.L1SubmissionConfig
@@ -105,21 +105,6 @@ object ConflationAppHelper {
       }
   }
 
-  /**
-   * Whether L1 has finalized every pre-RISC-V block, so only the RISC-V pipeline has work left: the last finalized
-   * block is at or after the cutover, or it is the last pre-RISC-V block (the next block is at or after the cutover).
-   */
-  fun isRiscvCutoverFinalized(
-    lastFinalizedBlock: ULong,
-    lastFinalizedBlockTimestamp: Instant,
-    riscvCutoverTimestamp: Instant,
-    l2EthClient: EthApiClient,
-  ): SafeFuture<Boolean> {
-    if (lastFinalizedBlockTimestamp >= riscvCutoverTimestamp) return SafeFuture.completedFuture(true)
-    return l2EthClient.ethFindBlockByNumberTxHashes((lastFinalizedBlock + 1UL).toBlockParameter())
-      .thenApply { next -> next != null && next.timestamp.toInstantFromEpochSeconds() >= riscvCutoverTimestamp }
-  }
-
   /** Blob cut-offs of the rollup stage, besides the blob deadline. */
   fun rollupBlobTriggers(config: ConflationConfig.Rollup): List<BlobTriggerCalculator> =
     buildList {
@@ -182,30 +167,34 @@ object ConflationAppHelper {
   }
 
   /**
-   * Completes with the last L1 finalized block once L1 has finalized every pre-RISC-V block (see
-   * [isRiscvCutoverFinalized]), polling [latestL1FinalizedBlock] every [pollingInterval].
+   * Completes once L1 has finalized the last pre-RISC-V block, polling [latestL1FinalizedBlock] every
+   * [pollingInterval]. L1 cannot finalize a RISC-V block before the RISC-V pipeline has proven one, so finding one
+   * instead is an error.
    */
-  fun awaitRiscvCutoverFinalized(
+  fun awaitLastPreRiscvBlockFinalized(
     vertx: Vertx,
     pollingInterval: Duration,
     riscvCutoverTimestamp: Instant,
     latestL1FinalizedBlock: () -> ULong,
     l2EthClient: EthApiClient,
-  ): SafeFuture<BlockWithTxHashes> =
-    AsyncRetryer.retry<BlockWithTxHashes?>(
+  ): SafeFuture<RiscvCutoverStatus.LastPreRiscvBlockFinalized> =
+    AsyncRetryer.retry<RiscvCutoverStatus>(
       vertx = vertx,
       backoffDelay = pollingInterval,
-      stopRetriesPredicate = { it != null },
+      stopRetriesPredicate = { it !is RiscvCutoverStatus.NotReached },
     ) {
       l2EthClient.ethGetBlockByNumberTxHashes(latestL1FinalizedBlock().toBlockParameter()).thenCompose { finalized ->
-        isRiscvCutoverFinalized(
+        RiscvCutoverStatus.resolve(
           lastFinalizedBlock = finalized.number,
           lastFinalizedBlockTimestamp = finalized.timestamp.toInstantFromEpochSeconds(),
           riscvCutoverTimestamp = riscvCutoverTimestamp,
           l2EthClient = l2EthClient,
-        ).thenApply { done -> finalized.takeIf { done } }
+        )
       }
-    }.thenApply { it!! }
+    }.thenApply { status ->
+      status as? RiscvCutoverStatus.LastPreRiscvBlockFinalized
+        ?: throw IllegalStateException("expected L1 to finalize the last pre-RISC-V block, but got $status")
+    }
 
   /**
    * Where the RISC-V pipeline resumes after the cutover, all from the same last finalized block:
