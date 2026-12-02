@@ -337,33 +337,34 @@ func (c merkleChip) define(m *module, bus *Bus) error {
 }
 
 func (c merkleChip) trace(cs *cols, r *Run) error {
-	cs.declare(merkleB, merkleIdx, merkleF, merkleX, merkleB0)
-	for _, x := range []string{merkleCur, merkleS, merkleOut} {
-		cs.declareLanes(x, CellWidth)
-	}
-	row := 0
-	for _, p := range c.m.paths {
-		b0 := r.values[p.index][0].Uint64() & 1
-		for k, pr := range p.walk(r) {
-			st := p.steps[k]
-			fv := field.One()
-			if pr.b == 1 && !st.inj && p.gens != nil {
-				fv = p.gens[st.lvl]
+	b, idx, f, x, cb0 := cs.get(merkleB), cs.get(merkleIdx), cs.get(merkleF), cs.get(merkleX), cs.get(merkleB0)
+	cur, s, out := cs.lanes(merkleCur, CellWidth), cs.lanes(merkleS, CellWidth), cs.lanes(merkleOut, CellWidth)
+	paths := c.m.paths
+	starts := rowStarts(len(paths), func(i int) int { return len(paths[i].steps) })
+	cs.forEachStarts(starts, func(start, stop int) {
+		for i := start; i < stop; i++ {
+			p := paths[i]
+			b0 := r.values[p.index][0].Uint64() & 1
+			for k, pr := range p.walk(r) {
+				row := starts[i] + k
+				st := p.steps[k]
+				f[row].SetOne()
+				if pr.b == 1 && !st.inj && p.gens != nil {
+					f[row] = p.gens[st.lvl]
+				}
+				b[row].SetUint64(pr.b)
+				idx[row].SetUint64(pr.idx)
+				x[row] = pr.x
+				cb0[row].SetUint64(b0)
+				cur.setCell(row, pr.cur)
+				s.setCell(row, pr.op)
+				out.setCell(row, pr.out)
 			}
-			cs.set(merkleB, row, pr.b)
-			cs.set(merkleIdx, row, pr.idx)
-			cs.setElem(merkleF, row, fv)
-			cs.setElem(merkleX, row, pr.x)
-			cs.set(merkleB0, row, b0)
-			cs.setCell(merkleCur, row, pr.cur)
-			cs.setCell(merkleS, row, pr.op)
-			cs.setCell(merkleOut, row, pr.out)
-			row++
 		}
-	}
+	})
 	// padding rows: b = 0, so f = 1 (g is 0 there)
-	for ; row < cs.n; row++ {
-		cs.set(merkleF, row, 1)
+	for row := starts[len(paths)]; row < cs.n; row++ {
+		f[row].SetOne()
 	}
 	return nil
 }
