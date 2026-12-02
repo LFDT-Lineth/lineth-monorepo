@@ -8,7 +8,7 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/trace"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/bit"
 	"github.com/LFDT-Lineth/zkc/pkg/util/field"
-	"github.com/LFDT-Lineth/zkc/pkg/vm"
+	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm"
 )
 
 // PrepareInputs maps and predecodes a guest ELF and adds input data using the
