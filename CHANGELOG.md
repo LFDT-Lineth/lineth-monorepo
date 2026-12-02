@@ -61,6 +61,7 @@
 - *(coordinator)* JVM side of the compression lib (#4585)
 - *(coordinator)* Move startup DB cleanup to the conflation orchestrator, with a RISC-V path (#4449)
 - *(deps)* Upgrade teku lib version to 26.11.1 (#4649)
+- *(coordinator)* Wire the RISC-V rollup stage into ConflationAppV2 (#4530)
 
 ### 🐛 Bug Fixes
 
