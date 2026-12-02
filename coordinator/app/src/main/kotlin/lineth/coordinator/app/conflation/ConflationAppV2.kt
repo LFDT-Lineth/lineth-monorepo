@@ -2,10 +2,13 @@ package lineth.coordinator.app.conflation
 
 import io.vertx.core.Vertx
 import linea.LongRunningService
+import linea.da.RollupResumePoint
 import linea.domain.Batch
 import linea.domain.Block
 import linea.domain.BlockCounters
+import linea.domain.BlocksConflation
 import linea.ethapi.EthApiClient
+import linea.ethapi.extensions.ethGetBlocksByNumberRangeFullTxs
 import linea.ethapi.systemContracts
 import linea.ftx.ForcedTransactionsApp
 import linea.kotlin.encodeHex
@@ -18,20 +21,32 @@ import linea.web3j.ethapi.validateLinethBlock
 import lineth.conflation.ConflationService
 import lineth.conflation.calculators.CalculatorsFactory
 import lineth.conflation.calculators.GlobalBlockConflationCalculator
+import lineth.coordination.SimpleCompositeSafeFutureHandler
 import lineth.coordination.blockcreation.BlockCreated
 import lineth.coordination.blockcreation.BlockCreationListener
 import lineth.coordination.proofcreation.BatchProofHandlerImpl
+import lineth.coordination.riscv.da.FakeDaCompressorFactory
+import lineth.coordination.riscv.da.FakeDaStreamFactory
 import lineth.coordination.riscv.execution.ExecutionProofGeneratingCoordinator
 import lineth.coordination.riscv.execution.L2ExecutionProofHandler
 import lineth.coordination.riscv.execution.L2ExecutionRequestBuilderImpl
+import lineth.coordination.riscv.rollup.L2BlocksFetcher
+import lineth.coordination.riscv.rollup.RollupProofGeneratingCoordinator
+import lineth.coordination.riscv.rollup.RollupProofPersistenceHandler
+import lineth.coordination.riscv.rollup.RollupProofPoller
 import lineth.coordinator.blockcreation.BlockCreationMonitor
 import lineth.coordinator.blockcreation.LastProvenBlockNumberProviderSync
 import lineth.coordinator.blockcreation.TargetCheckpointPauseController
 import lineth.coordinator.clients.prover.ProverClientFactory
+import lineth.coordinator.config.v2.ConflationConfig
 import lineth.coordinator.config.v2.CoordinatorConfig
+import lineth.coordinator.config.v2.RiscvProverConfig
+import lineth.da.DaCodecVersion
+import lineth.da.ZigDaFactory
 import lineth.encoding.BlockRLPEncoder
 import lineth.persistence.BatchesRepository
 import lineth.persistence.ForcedTransactionsDao
+import lineth.persistence.RiscvRollupsDao
 import net.consensys.linea.async.toSafeFuture
 import net.consensys.linea.async.toSafeFutureNonNull
 import net.consensys.linea.metrics.MetricsFacade
@@ -42,6 +57,13 @@ import java.util.concurrent.Callable
 import java.util.concurrent.CompletableFuture
 import kotlin.time.Duration
 import kotlin.time.Instant
+
+/** What the rollup stage needs, present only when `conflation.rollup` is set. */
+data class RollupStageDependencies(
+  val config: ConflationConfig.Rollup,
+  val rollupsDao: RiscvRollupsDao,
+  val resumePointSupplier: () -> SafeFuture<RollupResumePoint>,
+)
 
 /**
  * Monitors L2 blocks starting from the RISC-V cutover
@@ -63,6 +85,7 @@ class ConflationAppV2(
   private val lastProvenBlockNumberProvider: LastProvenBlockNumberProviderSync,
   private val targetCheckpointPauseController: TargetCheckpointPauseController,
   private val lastProcessedBlocks: LastProcessedBlocks,
+  private val rollupStageDependencies: RollupStageDependencies?,
 ) : LongRunningService {
 
   private val log = LogManager.getLogger(ConflationAppV2::class.java)
@@ -91,7 +114,14 @@ class ConflationAppV2(
     blockValidator = ::validateLinethBlock,
   )
 
-  private val executionPipeline: ExecutionPipeline = configs.proversConfig.let { riscvProversConfig ->
+  private val riscvProverConfig: RiscvProverConfig =
+    configs.proversConfig.currentProver.riscvConfig ?: configs.proversConfig.nextProver?.riscvConfig!!
+
+  // Batches and rollups both end at these blocks, so an aggregation can end there.
+  private val aggregationTargetEndBlockNumbers: Set<ULong> =
+    configs.conflation.proofAggregation.targetEndBlocks?.toSet() ?: emptySet()
+
+  private val executionPipeline: ExecutionPipeline = configs.proversConfig.let {
     val blocksPerBatch = requireNotNull(configs.conflation.blocksLimit) {
       "conflation.blocksLimit must be set when riscv is enabled"
     }
@@ -107,7 +137,7 @@ class ConflationAppV2(
       safeBlockNumberProvider = forcedTransactionsApp.conflationSafeBlockNumberProvider,
       extraSyncCalculators = emptyList(),
       timestampBasedHardForks = configs.conflation.proofAggregation.timestampBasedHardForks,
-      aggregationTargetEndBlockNumbers = configs.conflation.proofAggregation.targetEndBlocks?.toSet() ?: emptySet(),
+      aggregationTargetEndBlockNumbers = aggregationTargetEndBlockNumbers,
     )
     val conflationCalculator = riscvCalculators.conflationCalculator
     val conflationService = riscvCalculators.conflationService
@@ -145,15 +175,68 @@ class ConflationAppV2(
       vertx = vertx,
       config = ExecutionProofGeneratingCoordinator.Config(
         conflationAndProofGenerationRetryBackoffDelay = configs.conflation.l2RequestRetries.backoffDelay,
-        executionProofPollingInterval =
-        (riscvProversConfig.currentProver.riscvConfig ?: riscvProversConfig.nextProver?.riscvConfig!!)
-          .l2Execution.pollingInterval,
+        executionProofPollingInterval = riscvProverConfig.l2Execution.pollingInterval,
       ),
       metricsFacade = metricsFacade,
     )
-    conflationService.onConflatedBatch(coordinator::handleConflatedBatch)
-
     ExecutionPipeline(conflationCalculator, conflationService, coordinator)
+  }
+
+  private val rollupStage: RollupStage? = rollupStageDependencies?.let { dependencies ->
+    val (rollupConfig, rollupsDao, resumePointSupplier) = dependencies
+    val daCodecVersion = DaCodecVersion.entries.find { it.version == rollupConfig.daCodec }
+      ?: throw IllegalArgumentException(
+        "unsupported conflation.rollup.da-codec=${rollupConfig.daCodec}, " +
+          "supported: ${DaCodecVersion.entries.map { it.version }}",
+      )
+    val rollupProverClient = proverClientFactory.rollupProverClient()
+    val rollupProofPoller = RollupProofPoller(
+      rollupProverClient = rollupProverClient,
+      rollupProofHandler = RollupProofPersistenceHandler(rollupsDao),
+      vertx = vertx,
+      config = RollupProofPoller.Config(pollingInterval = riscvProverConfig.rollup.pollingInterval),
+      metricsFacade = metricsFacade,
+    )
+    val coordinator = RollupProofGeneratingCoordinator(
+      rollupProverClient = rollupProverClient,
+      batchesRepository = batchesRepository,
+      resumePointSupplier = resumePointSupplier,
+      rollupProofPoller = rollupProofPoller,
+      // The same L2 node conflation reads, so the blocks encode exactly as the conflated blocks did.
+      l2BlocksFetcher = L2BlocksFetcher(l2EthClient::ethGetBlocksByNumberRangeFullTxs),
+      daCompressorFactory = when (daCodecVersion) {
+        DaCodecVersion.FAKE -> FakeDaCompressorFactory()
+        DaCodecVersion.V1 -> ZigDaFactory.bundled
+      },
+      daStreamFactory = when (daCodecVersion) {
+        DaCodecVersion.FAKE -> FakeDaStreamFactory()
+        DaCodecVersion.V1 -> ZigDaFactory.bundled
+      },
+      blobTriggers = ConflationAppHelper.rollupBlobTriggers(rollupConfig),
+      rollupTriggers = ConflationAppHelper.rollupTriggers(rollupConfig, aggregationTargetEndBlockNumbers),
+      blockEncoder = BlockRLPEncoder::encode,
+      config = RollupProofGeneratingCoordinator.Config(
+        pollingInterval = rollupConfig.pollingInterval,
+        daCodecVersion = daCodecVersion,
+        chainId = chainId,
+        blobDeadline = rollupConfig.blobDeadline,
+        rollupDeadline = rollupConfig.deadline,
+        maxConflationsToFeedPerTick = rollupConfig.maxConflationsToFeedPerTick.toInt(),
+      ),
+      vertx = vertx,
+    )
+    RollupStage(coordinator, rollupProofPoller)
+  }
+
+  init {
+    // The conflation service has a single handler, so it fans out to every stage that consumes conflations.
+    val conflationHandler: (BlocksConflation) -> SafeFuture<*> = SimpleCompositeSafeFutureHandler(
+      listOfNotNull(
+        executionPipeline.executionProofCoordinator::handleConflatedBatch,
+        rollupStage?.coordinator?.let { it::handleConflatedBatch },
+      ),
+    )
+    executionPipeline.conflationService.onConflatedBatch(conflationHandler)
   }
 
   // When pipeline is active, on the first block we initialize the calculator's lastBlockNumber
@@ -235,6 +318,7 @@ class ConflationAppV2(
         targetCheckpointPauseController = targetCheckpointPauseController,
       )
     return executionPipeline.executionProofCoordinator.start()
+      .thenCompose { rollupStage?.start() ?: SafeFuture.completedFuture(Unit) }
       .thenCompose { blockCreationMonitor!!.start() }
       .thenPeek { log.info("ConflationAppV2 started with startingPoint={}", startingPoint) }
   }
@@ -242,8 +326,18 @@ class ConflationAppV2(
   override fun stop(): CompletableFuture<Unit> {
     val monitorStop = blockCreationMonitor?.stop() ?: SafeFuture.completedFuture(Unit)
     val coordinatorStop = executionPipeline.executionProofCoordinator.stop().toSafeFuture()
-    return SafeFuture.allOf(monitorStop, coordinatorStop)
+    val rollupStageStop = rollupStage?.stop() ?: SafeFuture.completedFuture(Unit)
+    return SafeFuture.allOf(monitorStop, coordinatorStop, rollupStageStop)
       .thenApply { log.info("ConflationAppV2 stopped") }
+  }
+
+  private class RollupStage(
+    val coordinator: RollupProofGeneratingCoordinator,
+    val proofPoller: RollupProofPoller,
+  ) {
+    fun start(): SafeFuture<Unit> = proofPoller.start().thenCompose { coordinator.start() }
+
+    fun stop(): SafeFuture<Unit> = coordinator.stop().thenCompose { proofPoller.stop() }
   }
 
   private data class ExecutionPipeline(
