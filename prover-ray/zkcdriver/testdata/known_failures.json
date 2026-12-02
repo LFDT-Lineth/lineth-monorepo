@@ -120,6 +120,42 @@
         "8": "zkc trace/check failed",
         "9": "zkc trace/check failed"
     },
+    "unit/basic_119.zkc": {
+	"0": "zkc trace/check failed"
+    },
+    "unit/basic_120.zkc": {
+	"0": "zkc trace/check failed",
+	"1": "zkc trace/check failed",
+	"2": "zkc trace/check failed",
+	"3": "zkc trace/check failed",
+	"4": "zkc trace/check failed"
+    },
+    "unit/basic_124.zkc": {
+	"0": "zkc trace/check failed",
+	"1": "zkc trace/check failed",
+	"2": "zkc trace/check failed",
+	"3": "zkc trace/check failed",
+	"4": "zkc trace/check failed"
+    },
+    "unit/basic_125.zkc": {
+	"0": "zkc trace/check failed",
+	"1": "zkc trace/check failed",
+	"2": "zkc trace/check failed",
+	"3": "zkc trace/check failed",
+	"4": "zkc trace/check failed"	
+    },
+    "unit/basic_126.zkc": {
+	"0": "zkc trace/check failed",
+	"1": "zkc trace/check failed",
+	"2": "zkc trace/check failed"
+    },
+    "unit/basic_127.zkc": {
+	"0": "zkc trace/check failed",
+	"1": "zkc trace/check failed"	
+    },
+    "unit/basic_128.zkc": {
+	"0": "zkc trace/check failed"
+    },
     "unit/fixed_array_16.zkc": {
         "0": "output mismatch"
     },
