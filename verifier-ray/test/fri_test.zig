@@ -8,8 +8,9 @@ const poseidon2 = verifier_ray.crypto.poseidon2;
 const merkle = verifier_ray.crypto.merkle;
 const fri = verifier_ray.query.fri;
 
-// Merkle cases are generated live from prover-ray's exported Tree/Branch API
-// (see testdata/generate/fri/main.go); regenerate via `make generate-testdata`.
+// Merkle shape-check tests below are hand-written; full Merkle-branch and
+// input-tree authentication against live prover-ray trees is exercised end to
+// end by verifier_test.zig and proof_image_test.zig.
 //
 // Fold cases are FROZEN (test/fri_fold_cases.zig), not generated: prover-ray's
 // FRI internals (Level/quotientColumn/EvalsAt) changed shape in a way that
@@ -25,7 +26,7 @@ const fri = verifier_ray.query.fri;
 // drift -- see the file header of fri_fold_cases.zig. Follow-up: restore
 // real generation once quotientColumn/Level's construction is exported.
 
-// ─── crypto.merkle: vectors from prover-ray's exported Tree API ────────────
+// ─── crypto.merkle: hand-written shape checks ─────────────────────────────
 
 fn toDigest(o: [8]u32) poseidon2.Digest {
     var out: poseidon2.Digest = undefined;

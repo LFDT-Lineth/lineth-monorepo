@@ -1,0 +1,21 @@
+.{
+    .name = .lineth_zkvm_abi,
+    .version = "0.0.0",
+    .fingerprint = 0x26711f70ff0e9ef9,
+    .minimum_zig_version = "0.16.0",
+    .dependencies = .{
+        // Shared build helpers (pinned toolchain + the common freestanding rv64im guest target).
+        .build_common = .{ .path = "../build_common" },
+        // The standard zkVM C interface: zkvm_accelerators.h and zkvm_io.h.
+        .zkvm_standards = .{
+            .url = "https://github.com/eth-act/zkvm-standards/archive/f433d48d56e8a454a06c24f6c8a02f7156d9bfe1.tar.gz",
+            .hash = "N-V-__8AAHd0AQDm6WwMmAitIEbPyeNmtWioQahkI9TlK7oX",
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "include", // The C interface: the zkVM ABI
+        "src", // Slice-based calls over the interface
+    },
+}

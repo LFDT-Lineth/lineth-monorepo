@@ -42,8 +42,8 @@ fn guestMain() callconv(.c) noreturn {
     const allocator = fba.allocator();
     @import("zkvm_provide").setAllocator(allocator);
 
-    var buf_ptr: [*]const u8 = undefined;
-    var buf_size: usize = undefined;
+    var buf_ptr: [*c]const u8 = null;
+    var buf_size: usize = 0;
     lineth_accel.read_input(&buf_ptr, &buf_size);
     const raw_input = buf_ptr[0..buf_size];
 

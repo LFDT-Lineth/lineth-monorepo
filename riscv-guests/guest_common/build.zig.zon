@@ -6,9 +6,10 @@
     .dependencies = .{
         // Shared build helpers (pinned toolchain + the common freestanding rv64im guest target).
         .build_common = .{ .path = "../build_common" },
-        // The accelerator calls the shared code hashes through and, for the native tests, the
-        // zkvm_* providers they resolve to.
+        // The zkvm_* providers the native tests link.
         .lineth_accelerators = .{ .path = "../lineth_accelerators" },
+        // The zkVM calls the shared code hashes through.
+        .lineth_zkvm_abi = .{ .path = "../lineth_zkvm_abi" },
         // A generic SSZ serialize/deserialize library over plain Zig structs; pinned to the v0.0.11 tag.
         .ssz = .{
             .url = "https://github.com/blockblaz/ssz.zig/archive/refs/tags/v0.0.11.tar.gz",

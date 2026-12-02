@@ -7,7 +7,7 @@
 
 const std = @import("std");
 const ssz = @import("guest_common").ssz;
-const zkvm_accelerators = @import("zkvm_accelerators");
+const zkvm_calls = @import("zkvm_calls");
 const output_frame = @import("output_frame.zig");
 
 pub const OUTPUT_SCHEMA_ID: u16 = 0x0003;
@@ -86,7 +86,7 @@ pub fn txFromsHash(alloc: std.mem.Allocator, froms: []const [20]u8) std.mem.Allo
         @memcpy(word[12..], &from);
     }
     var digest: [32]u8 = undefined;
-    zkvm_accelerators.keccak256(std.mem.sliceAsBytes(buf), &digest);
+    zkvm_calls.keccak256(std.mem.sliceAsBytes(buf), &digest);
     return digest;
 }
 
