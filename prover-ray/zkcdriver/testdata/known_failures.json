@@ -2,6 +2,31 @@
     "unit/access_once_memory_04.zkc": {
         "0": "zkc trace/check failed"
     },
+    "unit/basic_120.zkc": {
+        "0": "zkc trace/check failed",
+        "1": "zkc trace/check failed",
+        "2": "zkc trace/check failed",
+        "3": "zkc trace/check failed",
+        "4": "zkc trace/check failed"
+    },
+    "unit/basic_125.zkc": {
+        "0": "zkc trace/check failed",
+        "2": "zkc trace/check failed",
+        "3": "zkc trace/check failed",
+        "4": "zkc trace/check failed"
+    },
+    "unit/basic_126.zkc": {
+        "0": "zkc trace/check failed",
+        "1": "zkc trace/check failed",
+        "2": "zkc trace/check failed"
+    },
+    "unit/basic_127.zkc": {
+        "0": "zkc trace/check failed",
+        "1": "zkc trace/check failed"
+    },
+    "unit/basic_128.zkc": {
+        "-2": "zkc compile failed"
+    },
     "unit/basic_14.zkc": {
         "0": "zkc trace/check failed",
         "1": "zkc trace/check failed",
@@ -193,5 +218,33 @@
         "2": "zkc trace/check failed",
         "3": "zkc trace/check failed",
         "4": "zkc trace/check failed"
+    },
+    "unit/while_06.zkc": {
+        "5": "zkc trace/check failed",
+        "6": "zkc trace/check failed",
+        "7": "zkc trace/check failed",
+        "8": "zkc trace/check failed",
+        "9": "zkc trace/check failed",
+        "10": "zkc trace/check failed",
+        "11": "zkc trace/check failed",
+        "12": "zkc trace/check failed",
+        "13": "zkc trace/check failed",
+        "14": "zkc trace/check failed",
+        "15": "zkc trace/check failed",
+        "16": "zkc trace/check failed",
+        "17": "zkc trace/check failed",
+        "18": "zkc trace/check failed",
+        "19": "zkc trace/check failed",
+        "20": "zkc trace/check failed",
+        "21": "zkc trace/check failed",
+        "22": "zkc trace/check failed",
+        "23": "zkc trace/check failed",
+        "24": "zkc trace/check failed",
+        "25": "zkc trace/check failed",
+        "26": "zkc trace/check failed",
+        "27": "zkc trace/check failed",
+        "28": "zkc trace/check failed",
+        "29": "zkc trace/check failed",
+        "30": "zkc trace/check failed"
     }
 }

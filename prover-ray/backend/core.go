@@ -24,6 +24,7 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/messagebus"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/risc5"
+	"github.com/LFDT-Lineth/zkc/pkg/util"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/bit"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm"
 	"github.com/sirupsen/logrus"
@@ -480,7 +481,19 @@ func (c *Core) programVK(pub wiop.PublicInput) [32]byte {
 func executeGuest(
 	binf *zkcdriver.BinaryFile, inputs map[string]bit.Array, schema uint16, gogen bool,
 ) (bit.Array, error) {
-	output, errs := binf.Execute(inputs, vm.DEFAULT_EXECUTION_CONFIG.WithGoGen(gogen))
+	cfg := vm.DEFAULT_EXECUTION_CONFIG
+	if gogen {
+		// One manager per execution, as before zkc v1.2.38: the binary is
+		// compiled for this run and removed after it.
+		manager := vm.NewGoGenManager()
+		defer func() {
+			if err := manager.Close(); err != nil {
+				logrus.Errorf("releasing the gogen binary: %v", err)
+			}
+		}()
+		cfg = cfg.WithGoGen(util.Some(manager))
+	}
+	output, errs := binf.Execute(inputs, cfg)
 	return classifyGuestOutput(output, errs, schema)
 }
 

@@ -11,6 +11,7 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils"
 	"github.com/LFDT-Lineth/zkc/pkg/ir/air"
 	"github.com/LFDT-Lineth/zkc/pkg/schema"
+	"github.com/LFDT-Lineth/zkc/pkg/schema/constraint"
 	"github.com/LFDT-Lineth/zkc/pkg/schema/register"
 	"github.com/LFDT-Lineth/zkc/pkg/util/field/koalabear"
 )
@@ -431,6 +432,19 @@ func (s *schemaScanner) scanConstraints() {
 	}
 }
 
+// portTable returns the table of a bus port: its columns, filtered by its
+// selector when it has one. Without a selector, every row is a message.
+func (s *schemaScanner) portTable(port constraint.Vector) wiop.Table {
+	cols := make([]*wiop.ColumnView, len(port.Registers))
+	for i := range cols {
+		cols[i] = s.compColumnByCorsetID(port.Module, port.Registers[i]).View()
+	}
+	if !port.HasSelector() {
+		return wiop.NewTable(cols...)
+	}
+	return wiop.NewFilteredTable(s.compColumnByCorsetID(port.Module, port.Selector.Unwrap()).View(), cols...)
+}
+
 // addCsInComp adds a corset constraint into the [wiop.System]
 func (s *schemaScanner) addConstraintInComp(name string, corsetCS schema.Constraint[koalabear.Element]) {
 
@@ -441,27 +455,14 @@ func (s *schemaScanner) addConstraintInComp(name string, corsetCS schema.Constra
 		// given module (including a selector) which determine the message being
 		// received.
 		for _, recvPort := range cs.Receives {
-
-			cols := make([]*wiop.ColumnView, len(recvPort.Registers))
-			for i := range cols {
-				cols[i] = s.compColumnByCorsetID(recvPort.Module, recvPort.Registers[i]).View()
-			}
-			table := wiop.NewFilteredTable(s.compColumnByCorsetID(recvPort.Module, recvPort.Selector).View(), cols...)
-
-			s.Sys.NewMessageBusReceive(s.Sys.Context.Childf("bus-%v", name), "0", name, table)
+			s.Sys.NewMessageBusReceive(s.Sys.Context.Childf("bus-%v", name), "0", name, s.portTable(recvPort))
 		}
 
 		// Iterate send ports, each of which identifies a set of columns in a
 		// given module (including a selector) which determine the message being
 		// sent.
 		for _, sendPort := range cs.Sends {
-			cols := make([]*wiop.ColumnView, len(sendPort.Registers))
-			for i := range cols {
-				cols[i] = s.compColumnByCorsetID(sendPort.Module, sendPort.Registers[i]).View()
-			}
-			table := wiop.NewFilteredTable(s.compColumnByCorsetID(sendPort.Module, sendPort.Selector).View(), cols...)
-
-			s.Sys.NewMessageBusSend(s.Sys.Context.Childf("bus-%v", name), "0", name, table)
+			s.Sys.NewMessageBusSend(s.Sys.Context.Childf("bus-%v", name), "0", name, s.portTable(sendPort))
 		}
 
 	case *air.LookupConstraint[koalabear.Element]:
