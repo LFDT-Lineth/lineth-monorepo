@@ -94,5 +94,5 @@ LINEA_PROVER_RAY_TAG=local RISCV_PROVER_MODE=dev-zkvm RISCV_ROLLUP_GUEST_ARTIFAC
 
 On Apple Silicon, build prover-ray natively and add `LINEA_PROVER_RAY_PLATFORM=linux/arm64`.
 
-CI runs this suite on pushes to `main` only, in dev-zkvm with prover-ray and the l2-execution guest built from the commit, and the pinned rollup guest release.
-The l2-execution ELF is cached by the `riscv-guests/` tree hash, so commits that leave the guest alone reuse the last build.
+CI runs this suite on pushes to `main` only, in dev-zkvm with prover-ray and the guests built from the commit.
+Each guest ELF is cached by its inputs (`riscv-guests/`, plus `verifier-ray/` and its generated devmode system for the rollup guest), so commits that leave a guest alone reuse the last build.
