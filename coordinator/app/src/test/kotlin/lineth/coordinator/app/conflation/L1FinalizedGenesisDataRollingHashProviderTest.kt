@@ -13,7 +13,7 @@ class L1FinalizedGenesisDataRollingHashProviderTest {
   private val genesisTime = Instant.parse("2026-10-01T00:00:00Z")
   private val contractClient = FakeLinethRollupSmartContractClient().also {
     it.setFinalizedBlock(99UL)
-    it.finalizedShnarf = ByteArray(32) { 0x22 }
+    it.currentDataRollingHash = ByteArray(32) { 0x22 }
   }
 
   /** The cutover status of an L2 chain whose block n has timestamp genesis + n seconds, with the cutover at 100. */
@@ -27,14 +27,14 @@ class L1FinalizedGenesisDataRollingHashProviderTest {
     ).get() as RiscvCutoverStatus.LastPreRiscvBlockFinalized
 
   @Test
-  fun `the shnarf L1 finalized with the last pre-RISC-V block is returned`() {
+  fun `the data rolling hash L1 finalized with the last pre-RISC-V block is returned`() {
     val provider = L1FinalizedGenesisDataRollingHashProvider(contractClient, lastPreRiscvBlockFinalized(99UL))
 
     assertThat(provider.getGenesisDataRollingHash().get()).isEqualTo(ByteArray(32) { 0x22 })
   }
 
   @Test
-  fun `a shnarf L1 finalized with another block is rejected`() {
+  fun `a data rolling hash L1 finalized with another block is rejected`() {
     val provider = L1FinalizedGenesisDataRollingHashProvider(contractClient, lastPreRiscvBlockFinalized(98UL))
 
     assertThatThrownBy { provider.getGenesisDataRollingHash().get() }

@@ -190,7 +190,7 @@ open class Web3JLinethRollupSmartContractClientReadOnly(
       .toSafeFuture()
   }
 
-  override fun currentFinalizedShnarf(blockParameter: BlockParameter): SafeFuture<ByteArray> {
+  override fun currentDataRollingHash(blockParameter: BlockParameter): SafeFuture<ByteArray> {
     return getVersion()
       .thenCompose { version ->
         when (version) {
@@ -198,7 +198,7 @@ open class Web3JLinethRollupSmartContractClientReadOnly(
           LinethRollupContractVersion.V7,
           LinethRollupContractVersion.V8,
           -> contractClientV8AtBlock(blockParameter).currentFinalizedShnarf()
-          LinethRollupContractVersion.V9 -> contractClientV9AtBlock(blockParameter).currentFinalizedShnarf_DEPRECATED()
+          LinethRollupContractVersion.V9 -> contractClientV9AtBlock(blockParameter).currentDataRollingHash()
         }
           .sendAsync()
           .toSafeFuture()
