@@ -52,8 +52,7 @@ pub fn build(b: *std.Build) void {
 
     // All guests target the same freestanding rv64im profile.
     const target = common.standardGuestTarget(b);
-    // Keep `-Doptimize` exposed to dependency consumers and default to `fast`.
-    const optimize = b.option(std.lang.Optimize, "optimize", "Optimization mode (default: fast)") orelse .fast;
+    const optimize = common.standardGuestOptimize(b);
 
     // ── Package module for consumers ─────────────────────────────────────
     const zstd = Zstd.init(b, target, optimize);

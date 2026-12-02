@@ -10,11 +10,7 @@ pub fn build(b: *std.Build) void {
     // Same freestanding rv64im ZkC profile as every guest (shared helper); a consumer that passes
     // its own target via b.dependency overrides this default.
     const target = common.standardGuestTarget(b);
-    // Use b.option directly (not standardOptimizeOption) so the `-Doptimize` enum option stays
-    // exposed — consumers set it through `b.dependency(..., .{ .optimize = ... })` — while still
-    // defaulting to `fast`. (standardOptimizeOption with preferred_optimize_mode would swap
-    // `-Doptimize` for `-Drelease`, breaking the dependency pass-through.)
-    const optimize = b.option(std.lang.Optimize, "optimize", "Optimization mode (default: fast)") orelse .fast;
+    const optimize = common.standardGuestOptimize(b);
 
     const shared = Shared.init(b, target, optimize);
     const guest_common = b.addModule("guest_common", .{

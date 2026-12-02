@@ -39,10 +39,8 @@ pub fn build(b: *std.Build) void {
         common.standardGuestTarget(b)
     else
         b.standardTargetOptions(.{});
-    // The R5 optimize mode is a plain `-Doptimize` (default `fast`) so that a package that
-    // depends on this one can pass it through `b.dependency`.
     const optimize = if (r5)
-        b.option(std.lang.Optimize, "optimize", "Optimization mode (default: fast)") orelse .fast
+        common.standardGuestOptimize(b)
     else
         b.standardOptimizeOption(.{});
     const strip = b.option(bool, "strip", "Omit debug symbols") orelse (r5 or optimize == .small);

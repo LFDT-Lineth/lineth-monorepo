@@ -90,7 +90,7 @@ build-release: $(DEVMODE_SYSTEM)
 	$(ZIG_BUILD) --release=small -Dstrip=true
 
 build-r5: $(DEVMODE_SYSTEM)
-	$(ZIG_BUILD) -Dstrip=true -Dr5=true -Ddisable-accelerators=$(DISABLE_ACCELERATORS)
+	$(ZIG_BUILD) --release=small -Dstrip=true -Dr5=true -Ddisable-accelerators=$(DISABLE_ACCELERATORS)
 
 run: $(DEVMODE_SYSTEM) $(PROOF_IMAGE)
 	$(ZIG_BUILD) run -Dinput-path="$(PROOF_IMAGE)"
@@ -159,7 +159,7 @@ zkc-verify-passing:
 	$(MAKE) zkc-verify
 
 zkc-verify-failing: $(DEVMODE_SYSTEM) $(PROOF_IMAGE)
-	$(ZIG_BUILD) -Dstrip=true -Dr5=true \
+	$(ZIG_BUILD) --release=small -Dstrip=true -Dr5=true \
 		-Dembedded-input=invalid -Dembedded-spec=$(EMBEDDED_SPEC) \
 		-Ddisable-accelerators=$(DISABLE_ACCELERATORS)
 	$(ELF_TO_JSON) "$(abspath $(R5_BIN))" $(IN_BYTES) > $(R5_JSON)
@@ -177,7 +177,7 @@ zkc-trace: zkc-build
 	$(ZKC) trace --stats -r -v "$(abspath $(R5_JSON))" "$(abspath $(ZKC_MAIN))"
 
 profile-zkc-case: $(DEVMODE_SYSTEM) $(PROOF_IMAGE)
-	@$(ZIG_BUILD) -Dstrip=true -Dr5=true \
+	@$(ZIG_BUILD) --release=small -Dstrip=true -Dr5=true \
 		-Dembedded-input=$(EMBEDDED_INPUT) -Dembedded-spec=$(EMBEDDED_SPEC) \
 		-Dverifier-profiling=true -Dr5-marks=true
 	$(ELF_TO_JSON) "$(abspath $(R5_BIN))" $(IN_BYTES) > $(R5_JSON)
