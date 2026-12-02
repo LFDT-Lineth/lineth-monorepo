@@ -4,16 +4,19 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/embedded"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/jobadapter"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/jobadapter/subprocess"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/config"
+	minimal_elf "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/minimal-elf"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -293,6 +296,30 @@ func TestRun_DispatchesProgramID(t *testing.T) {
 	err := run([]string{"program-id"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "--elf is required", "run must route program-id to its own command, not the adapter")
+}
+
+// TestRunProgramVK checks that program-vk prints the program VK of a full-mode
+// Core over the same circuit bin, from the ELF and the bin alone.
+func TestRunProgramVK(t *testing.T) {
+	dir := t.TempDir()
+	binF, err := embedded.CompiledBinaryFile()
+	require.NoError(t, err)
+	bin, err := binF.MarshalBinary()
+	require.NoError(t, err)
+	binPath := filepath.Join(dir, "circuit.bin")
+	require.NoError(t, os.WriteFile(binPath, bin, 0o600))
+	elf, _ := minimal_elf.AllInOneElfProgram()
+	elfPath := filepath.Join(dir, "guest.elf")
+	require.NoError(t, os.WriteFile(elfPath, elf, 0o600))
+
+	core, err := backend.New(backend.Config{CircuitBinPath: binPath, GuestsDir: dir})
+	require.NoError(t, err)
+	want, err := core.ProgramVK(elf)
+	require.NoError(t, err)
+
+	var out bytes.Buffer
+	require.NoError(t, runProgramVK([]string{"--circuit-bin", binPath, "--elf", elfPath}, &out))
+	assert.Equal(t, fmt.Sprintf("0x%x\n", want[:]), out.String())
 }
 
 func TestPipelineFor_GuestsDir(t *testing.T) {

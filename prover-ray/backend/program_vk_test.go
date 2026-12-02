@@ -39,12 +39,21 @@ func TestProgramVK(t *testing.T) {
 		assert.Equal(t, vk, risc5.GetProgramVK(c.sys, otherPub))
 	})
 
+	t.Run("from the ELF alone", func(t *testing.T) {
+		got, err := c.ProgramVK(elf)
+		require.NoError(t, err)
+		assert.Equal(t, c.programVK(pub), got)
+	})
+
 	t.Run("other program on the same Core", func(t *testing.T) {
 		otherElf, _ := minimal_elf.OutputELF(risc5.NumGuestPublicOutputs)
 		otherID := writeGuest(t, dir, otherElf)
 		_, otherPub, err := proveJob(c, Job{GuestProgramID: otherID})
 		require.NoError(t, err)
 		assert.NotEqual(t, vk, risc5.GetProgramVK(c.sys, otherPub), "each job must prove the guest named by its own ID")
+		got, err := c.ProgramVK(otherElf)
+		require.NoError(t, err)
+		assert.Equal(t, c.programVK(otherPub), got)
 	})
 
 	t.Run("forged", func(t *testing.T) {

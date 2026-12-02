@@ -37,13 +37,20 @@ func AssignFromTraceShard(
 		messagebus.AssignSharedRandomnessSeed(run, sharedRandomness)
 	}
 
-	assignShardRound(run, shard, schema, run.System.Rounds[ProgramRound])
+	AssignProgramRound(run, shard, schema)
 
 	// The rest of the trace, if any, is assigned by [assignTraceRoundAction]
 	// once the runtime reaches [Settings.TraceRound]. The shard is kept in the
 	// runtime, which is proper to each proof, and not in the action, which is
 	// shared by all the proofs over the system.
 	run.SetState(traceShardStateKey, shard)
+}
+
+// AssignProgramRound assigns the [ProgramRound] columns from the shard, whose
+// other modules may be empty (see [ZkCDriver.TraceProgram]). It is all the
+// assignment the commitment to [ProgramRound] needs, in a proof or without one.
+func AssignProgramRound(run *wiop.Runtime, shard Shard, schema air.Schema[koalabear.Element]) {
+	assignShardRound(run, shard, schema, run.System.Rounds[ProgramRound])
 }
 
 // traceShardStateKey is the [wiop.Runtime] state key under which
@@ -103,7 +110,6 @@ func assignShardRound(
 					var (
 						sys         = run.System
 						columnIDMap = sys.Annotations[corsetColumnMapAnnotationKey].(map[string]wiop.ObjectID)
-						col         = trMod.Column(uint(id))
 						moduleName  = trMod.Name()
 						name        = qualifiedCorsetName(moduleName, trMod.Descriptor().Columns[id].Name)
 					)
@@ -116,6 +122,9 @@ func assignShardRound(
 					if wCol.Round() != round {
 						continue
 					}
+					// Read after the round check: a shard of the program
+					// modules alone has no data for the others.
+					col := trMod.Column(uint(id))
 
 					// Use unsafe cast to avoid per-element Bytes()/SetBytes()
 					// round-trip.

@@ -7,7 +7,10 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/messagebus"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver"
+	"github.com/LFDT-Lineth/zkc/pkg/ir/air"
+	"github.com/LFDT-Lineth/zkc/pkg/util/field/koalabear"
 	"github.com/sirupsen/logrus"
 )
 
@@ -59,6 +62,24 @@ func programCommitment(rt *wiop.Runtime) field.Octuplet {
 			zkcdriver.ProgramRound)
 	}
 	return rt.Commitments[zkcdriver.ProgramRound]
+}
+
+// ComputeProgramVK returns the program VK of the guest whose program modules
+// are in shard, without a proof: it assigns [zkcdriver.ProgramRound] and runs
+// the prover actions of that round, as a proof does. sys must be the compiled
+// system the proofs are made over, since the commitment depends on it.
+func ComputeProgramVK(sys *wiop.System, shard zkcdriver.Shard, schema air.Schema[koalabear.Element]) field.Octuplet {
+	rt := wiop.NewRuntime(sys)
+	// The seed cells are in the program round. They are not committed, so
+	// their value does not change the program VK.
+	if messagebus.HasSharedRandomness(sys) {
+		messagebus.AssignSharedRandomnessSeed(rt, field.Octuplet{})
+	}
+	zkcdriver.AssignProgramRound(rt, shard, schema)
+	for _, a := range sys.Rounds[zkcdriver.ProgramRound].ProverActions {
+		a.Run(rt)
+	}
+	return programCommitment(rt)
 }
 
 // programVKCell returns the public-input cell carrying limb i of the program

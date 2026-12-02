@@ -2,6 +2,7 @@ package zkcdriver
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"time"
 
@@ -217,6 +218,21 @@ func (a *ZkCDriver) TryTraceZkcInputs(preRead *PreReadInputs) (trace.LazyTrace[k
 	logrus.Infof("[bootstrapper] tracing: %v", time.Since(tracingStart))
 
 	return expandedTrace.Unwrap(), nil
+}
+
+// TraceProgram returns the shard holding the [ProgramRound] module alone,
+// traced from the guest inputs without running the guest. The module has the
+// rows and the padding it has in every shard of [ZkCDriver.TryTraceZkcInputs].
+// As there, the driver's System must be compiled before tracing.
+func (a *ZkCDriver) TraceProgram(inputs map[string]bit.Array) (Shard, error) {
+	program, ok := inputs[programModule]
+	if !ok {
+		return Shard{}, fmt.Errorf("zkcdriver: TraceProgram: no %q input", programModule)
+	}
+	return a.BinaryFile.TraceInputs(
+		map[string]bit.Array{programModule: program},
+		PadToMinSizes(a.TracingConfig, a.system),
+	)
 }
 
 // AssignTraceShard assigns arithmetization columns using a pre-read trace.

@@ -476,6 +476,26 @@ func (c *Core) programVK(pub wiop.PublicInput) [32]byte {
 	return field.OctupletToBytes(risc5.GetProgramVK(c.sys, pub))
 }
 
+// ProgramVK returns the program VK of the guest ELF, in the layout of
+// [Result.ProgramVK], from the ELF alone: it takes no guest input, runs no
+// guest and makes no proof. It is the program VK of every proof this Core
+// makes for that guest. Only full mode commits to the program.
+func (c *Core) ProgramVK(elf []byte) ([32]byte, error) {
+	if c.mode != ProverModeFull {
+		return [32]byte{}, fmt.Errorf("prover mode %q does not commit to the program", c.mode)
+	}
+	g, err := parseGuest(elf)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	shard, err := c.driver.TraceProgram(g.decoded.EncodeInputs())
+	if err != nil {
+		return [32]byte{}, fmt.Errorf("tracing the program: %w", err)
+	}
+	vk := risc5.ComputeProgramVK(c.sys, shard, c.driver.BinaryFile.AirConstraints())
+	return field.OctupletToBytes(vk), nil
+}
+
 // executeGuest runs the guest under zkc Execute (the no-trace path), with gogen
 // or the interpreter, and returns its validated output, framed with schema.
 func executeGuest(

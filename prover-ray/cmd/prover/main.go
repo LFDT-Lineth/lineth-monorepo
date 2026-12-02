@@ -3,6 +3,7 @@
 //	prover --config <toml>                                 watch the queues, prove each request
 //	prover prove --config <toml> --in <req> --out <resp>   prove one request, exit with a code
 //	prover program-id --elf <guest ELF>                    print the guest Program ID
+//	prover program-vk --circuit-bin <bin> --elf <guest ELF>  print the guest program VK
 //
 // Config is a TOML file (--config or CONFIG_FILE). The queue adapter runs each
 // request in a "prover prove" child. --in and --out also accept "-" for stdin
@@ -42,6 +43,9 @@ func run(args []string) error {
 	}
 	if len(args) > 0 && args[0] == "program-id" {
 		return runProgramID(args[1:], os.Stdout)
+	}
+	if len(args) > 0 && args[0] == "program-vk" {
+		return runProgramVK(args[1:], os.Stdout)
 	}
 	return runAdapter(args)
 }
@@ -395,5 +399,38 @@ func runProgramID(args []string, out io.Writer) error {
 	}
 	id := guests.ProgramID(elf)
 	_, err = fmt.Fprintf(out, "0x%x\n", id[:])
+	return err
+}
+
+// runProgramVK prints the program VK of a guest ELF: the 32 bytes of
+// [backend.Result.ProgramVK], 0x-prefixed. It reads the ELF and the circuit
+// bin only: it takes no guest input, runs no guest and makes no proof. The
+// result is the program VK of the proofs of a full-mode prover built from the
+// same sources and given the same circuit bin.
+func runProgramVK(args []string, out io.Writer) error {
+	fs := flag.NewFlagSet("prover program-vk", flag.ContinueOnError)
+	elfPath := fs.String("elf", "", "guest ELF to compute the program VK of (required)")
+	binPath := fs.String("circuit-bin", "", "compiled RISC-V VM circuit the prover proves with (required)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *elfPath == "" || *binPath == "" {
+		return fmt.Errorf("--elf and --circuit-bin are required")
+	}
+	elf, err := os.ReadFile(*elfPath)
+	if err != nil {
+		return fmt.Errorf("reading guest ELF: %w", err)
+	}
+	// The ELF is given, not looked up by Program ID: the guests folder is only
+	// there because a full-mode Core needs one.
+	core, err := backend.New(backend.Config{CircuitBinPath: *binPath, GuestsDir: filepath.Dir(*elfPath)})
+	if err != nil {
+		return fmt.Errorf("building prover core: %w", err)
+	}
+	vk, err := core.ProgramVK(elf)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(out, "0x%x\n", vk[:])
 	return err
 }
