@@ -35,8 +35,8 @@ pub const SystemContracts = struct {
     /// without this codec depending on it.
     pub fn from(src: anytype) SystemContracts {
         var out: SystemContracts = undefined;
-        inline for (std.meta.fields(SystemContracts)) |field| {
-            @field(out, field.name) = @field(src, field.name);
+        inline for (comptime std.meta.fieldNames(SystemContracts)) |field_name| {
+            @field(out, field_name) = @field(src, field_name);
         }
         return out;
     }

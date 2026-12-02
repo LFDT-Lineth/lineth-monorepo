@@ -116,8 +116,8 @@ fn checkFixedSystemContracts(sc: l2_execution_ssz.SystemContracts) !void {
 /// The range-level system contracts in zesu's own type (same fields, same order).
 fn zesuSystemContracts(sc: l2_execution_ssz.SystemContracts) input.SystemContracts {
     var out: input.SystemContracts = .{};
-    inline for (std.meta.fields(l2_execution_ssz.SystemContracts)) |field| {
-        @field(out, field.name) = @field(sc, field.name);
+    inline for (comptime std.meta.fieldNames(l2_execution_ssz.SystemContracts)) |field_name| {
+        @field(out, field_name) = @field(sc, field_name);
     }
     return out;
 }
