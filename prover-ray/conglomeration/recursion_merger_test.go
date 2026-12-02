@@ -3,23 +3,31 @@ package conglomeration
 import (
 	"testing"
 
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/fri"
 	multisethashing "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/multiset_hashing"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursion/verifier/verifiertest"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursionguests/node"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/messagebus"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/wioptest"
 	"github.com/stretchr/testify/require"
 )
 
 const errGoVerify = "verifying the proof in Go"
 
-func newTestRecursionMerger(t *testing.T, sys *wiop.System) *RecursionMerger {
+// newTestRecursionMerger returns the recursion merger over sys and a root
+// over it, all compiled with the testing options.
+func newTestRecursionMerger(t *testing.T, sys *wiop.System) (*RecursionMerger, *RecursionRoot) {
 	t.Helper()
-	merger, err := NewRecursionMerger(sys, verifiertest.NewMock, wioptest.TestingCompileOptions()...)
+	opts := wioptest.TestingCompileOptions()
+	merger, err := NewRecursionMerger(sys, verifiertest.NewMock, opts...)
 	require.NoError(t, err)
-	return merger
+	root, err := merger.NewRoot(opts...)
+	require.NoError(t, err)
+	return merger, root
 }
 
 // requireMerged checks that n is a merged node over sys covering coverage,
@@ -46,7 +54,7 @@ func requireMerged(t *testing.T, merger *RecursionMerger, program *node.Program,
 // children whose proof does not verify.
 func TestRecursionMerger_Merge(t *testing.T) {
 	sys := testSystem(false)
-	merger := newTestRecursionMerger(t, sys)
+	merger, finalizer := newTestRecursionMerger(t, sys)
 
 	t.Run("lifted shard", func(t *testing.T) {
 		n, err := merger.Merge([]Node{shardNode(sys, 3, elem(5))})
@@ -90,7 +98,7 @@ func TestRecursionMerger_Merge(t *testing.T) {
 	stolen.Proof = merged.Proof
 	lifted, err := merger.Merge([]Node{shardNode(sys, 0, elem(1))})
 	require.NoError(t, err)
-	root, err := merger.Finalize([]Node{lifted}, 1)
+	root, err := finalizer.Finalize([]Node{lifted}, 1)
 	require.NoError(t, err)
 	cases := []struct {
 		name     string
@@ -126,7 +134,7 @@ func TestRecursionMerger_Merge(t *testing.T) {
 // is attempted (the root program's own rejection is node.TestNew_Rejects).
 func TestRecursionMerger_Finalize(t *testing.T) {
 	sys := testSystem(false)
-	merger := newTestRecursionMerger(t, sys)
+	merger, finalizer := newTestRecursionMerger(t, sys)
 	inv := elem(7).Inverse()
 	balanced, err := merger.Merge([]Node{shardNode(sys, 0, elem(7)), shardNode(sys, 1, inv)})
 	require.NoError(t, err)
@@ -158,13 +166,13 @@ func TestRecursionMerger_Finalize(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			root, err := merger.Finalize(tc.children, tc.numShards)
+			root, err := finalizer.Finalize(tc.children, tc.numShards)
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)
 				return
 			}
 			require.NoError(t, err)
-			require.NoError(t, merger.VerifyRoot(root), "the root proof should verify")
+			require.NoError(t, finalizer.Verify(root), "the root proof should verify")
 			requireElemEqual(t, elem(1), messagebus.GetProducts(sys, root.Pub)[0], "the root should expose a balanced bus")
 			box, err := node.KeyBoxOf(root.Pub)
 			require.NoError(t, err)
@@ -179,7 +187,7 @@ func TestRecursionMerger_Finalize(t *testing.T) {
 // node.TestNew_Seed).
 func TestRecursionMerger_SharedRandomness(t *testing.T) {
 	sys := testSystem(true)
-	merger := newTestRecursionMerger(t, sys)
+	merger, finalizer := newTestRecursionMerger(t, sys)
 	a := multisethashing.Hash(field.Octuplet{field.NewElement(1)})
 	b := multisethashing.Hash(field.Octuplet{field.NewElement(2)})
 	sum := multisethashing.Combine(a, b)
@@ -189,13 +197,13 @@ func TestRecursionMerger_SharedRandomness(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, sum, messagebus.GetSharedRandomnessContribution(sys, n.Pub), "the contributions should add up")
 	require.Equal(t, gamma, messagebus.GetSharedRandomnessSeed(sys, n.Pub), "the seed should be propagated")
-	_, err = merger.Finalize([]Node{n}, 2)
+	_, err = finalizer.Finalize([]Node{n}, 2)
 	require.NoError(t, err, "a seed derived from the contributions should finalize")
 	la, err := merger.Merge([]Node{seededShardNode(sys, 0, gamma, a)})
 	require.NoError(t, err)
 	lb, err := merger.Merge([]Node{seededShardNode(sys, 1, gamma, b)})
 	require.NoError(t, err)
-	_, err = merger.Finalize([]Node{la, lb}, 2)
+	_, err = finalizer.Finalize([]Node{la, lb}, 2)
 	require.NoError(t, err, "the root merge should add the children's contributions before deriving the seed")
 
 	_, err = merger.Merge([]Node{seededShardNode(sys, 0, gamma, a), seededShardNode(sys, 1, field.Octuplet{}, b)})
@@ -203,7 +211,7 @@ func TestRecursionMerger_SharedRandomness(t *testing.T) {
 
 	lifted, err := merger.Merge([]Node{seededShardNode(sys, 0, gamma, a)})
 	require.NoError(t, err)
-	_, err = merger.Finalize([]Node{lifted}, 1)
+	_, err = finalizer.Finalize([]Node{lifted}, 1)
 	require.ErrorContains(t, err, "not derived from the shards' contributions")
 }
 
@@ -215,7 +223,7 @@ func TestRecursionMerger_SharedRandomness(t *testing.T) {
 // the contributions.
 func TestRecursionMerger_Reduce(t *testing.T) {
 	sys := testSystem(true)
-	merger := newTestRecursionMerger(t, sys)
+	merger, finalizer := newTestRecursionMerger(t, sys)
 	const numShards = RecursionTreeArity*RecursionLeafArity + 1
 	contributions := make([]multisethashing.MSetHash, numShards)
 	sum := multisethashing.Identity()
@@ -236,10 +244,10 @@ func TestRecursionMerger_Reduce(t *testing.T) {
 		product = product.Mul(bus)
 	}
 
-	last := func(children []Node) (Node, error) { return merger.Finalize(children, numShards) }
+	last := func(children []Node) (Node, error) { return finalizer.Finalize(children, numShards) }
 	root, err := reduceWith(merger, 2, last, nodes...)
 	require.NoError(t, err)
-	require.NoError(t, merger.VerifyRoot(root), "the root proof should verify")
+	require.NoError(t, finalizer.Verify(root), "the root proof should verify")
 	coverage := make([]uint, numShards)
 	for i := range coverage {
 		coverage[i] = uint(i)
@@ -251,4 +259,46 @@ func TestRecursionMerger_Reduce(t *testing.T) {
 	box, err := node.KeyBoxOf(root.Pub)
 	require.NoError(t, err)
 	require.Equal(t, merger.internal.KeyBox(), box, "the root should expose the internal program's box")
+}
+
+// TestRecursionMerger_RootOptions checks that roots of one merger take the
+// compiler options of their own external target verifiers, which
+// size-obliviousness excludes: each root finalizes and verifies the same
+// internal node of the merger's tree.
+func TestRecursionMerger_RootOptions(t *testing.T) {
+	sys := testSystem(false)
+	merger, _ := newTestRecursionMerger(t, sys)
+	inv := elem(7).Inverse()
+	balanced, err := merger.Merge([]Node{shardNode(sys, 0, elem(7)), shardNode(sys, 1, inv)})
+	require.NoError(t, err, "the leaf merge should prove")
+	third, err := merger.Merge([]Node{shardNode(sys, 2, elem(1))})
+	require.NoError(t, err, "the lifted shard should prove")
+	internal, err := merger.Merge([]Node{balanced, third})
+	require.NoError(t, err, "the internal merge should prove")
+
+	cases := []struct {
+		name string
+		opts []compilers.Option
+	}{
+		{name: "zig", opts: []compilers.Option{compilers.ConfigurePCS(
+			pcs.WithColumnElision(), pcs.WithOptimalMerkleCap(), pcs.WithFRINumQueries(2),
+		)}},
+		{name: "gnark", opts: []compilers.Option{compilers.ConfigurePCS(
+			pcs.WithMerkleHash(fri.MerkleHashBNPacked), pcs.WithFRINumQueries(2),
+		)}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			finalizer, err := merger.NewRoot(tc.opts...)
+			require.NoError(t, err, "the root should compile with the target options")
+			root, err := finalizer.Finalize([]Node{internal}, 3)
+			require.NoError(t, err, "the root should finalize")
+			require.NoError(t, finalizer.Verify(root), "the root proof should verify")
+			require.NoError(t, finalizer.System().Verify(root.Proof, root.Pub), "the root proof should verify against System")
+			requireElemEqual(t, elem(1), messagebus.GetProducts(sys, root.Pub)[0], "the root should expose a balanced bus")
+			box, err := node.KeyBoxOf(root.Pub)
+			require.NoError(t, err, "the root should expose a key box")
+			require.Equal(t, merger.internal.KeyBox(), box, "the root should expose the internal program's box")
+		})
+	}
 }
