@@ -6,6 +6,8 @@
     .dependencies = .{
         // Shared build helpers (pinned toolchain + the common freestanding rv64im guest target).
         .build_common = .{ .path = "../build_common" },
+        // The C interface the providers define.
+        .lineth_zkvm_abi = .{ .path = "../lineth_zkvm_abi" },
         // Fetched for -Dzkvm-provide: the zesu crypto backend and the Constantine archive that the
         // zkvm_* providers are built from.
         .zesu = .{
@@ -19,6 +21,5 @@
         "build.zig",
         "build.zig.zon",
         "src", // Zig wrapper modules (compiled into the rv64im guest)
-        "include", // C interface headers for guest programs
     },
 }

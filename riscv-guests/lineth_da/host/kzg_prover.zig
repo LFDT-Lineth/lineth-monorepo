@@ -5,6 +5,7 @@ const std = @import("std");
 
 /// Constantine's own declarations, translated from its headers.
 const c = @import("constantine_c");
+const abi = @import("zkvm_abi");
 
 pub const blob_len = 4096 * 32;
 pub const point_len = 48;
@@ -39,11 +40,8 @@ pub const Opening = struct {
     proof: [point_len]u8,
 };
 
-/// The embedded KZG context the host providers export.
-extern fn lineth_zkvm_kzg_context() ?*const anyopaque;
-
 fn sharedContext() Error!*const c.ctt_eth_kzg_context {
-    const ctx = lineth_zkvm_kzg_context() orelse return error.ContextUnavailable;
+    const ctx = abi.lineth_zkvm_kzg_context() orelse return error.ContextUnavailable;
     return @ptrCast(ctx);
 }
 
