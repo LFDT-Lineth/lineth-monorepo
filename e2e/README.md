@@ -40,7 +40,7 @@ Variable meanings:
 
 - `LOCAL_L1_GENESIS`: optional absolute/relative path override for local L1 genesis file.
 - `LOCAL_L2_GENESIS`: optional absolute/relative path override for local L2 genesis file.
-- `LOCAL_L2_RPC_URL`: optional local L2 RPC override (`test:riscv:local` uses the sequencer).
+- `LOCAL_L2_RPC_URL`: optional local L2 RPC override.
 - `LOG_LEVEL`: optional logger level (for example `debug`, `info`, `warn`, `error`).
 
 ## Run tests

@@ -11,7 +11,8 @@ import { createTestContext } from "./config/setup";
 import type { Hex, TransactionReceipt } from "viem";
 
 const context = createTestContext();
-const client = context.l2PublicClient({ type: L2RpcEndpoint.Sequencer });
+// Transactions go through the RPC node, as users send them.
+const client = context.l2PublicClient({ type: L2RpcEndpoint.BesuNode });
 // prover-ray (root) writes owner-only files, so read them inside its container; the host user can't.
 const PROVER_CONTAINER = "prover-ray";
 const executionDir = "/data/prover/riscv/execution";
