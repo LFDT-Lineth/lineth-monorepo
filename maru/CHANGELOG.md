@@ -1,3 +1,8 @@
+## [unreleased]
+
+### 🚀 Features
+
+- *(deps)* Upgrade teku lib version to 26.11.1 (#4649)
 ## [2.0.0] - 2026-11-26
 
 ### 🚀 Features
