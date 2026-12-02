@@ -4,7 +4,11 @@ import (
 	"bytes"
 	"maps"
 
+	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/embedded"
+	"github.com/LFDT-Lineth/zkc/pkg/trace"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/bit"
+	"github.com/LFDT-Lineth/zkc/pkg/util/field"
+	"github.com/LFDT-Lineth/zkc/pkg/vm"
 )
 
 // PrepareInputs maps and predecodes a guest ELF and adds input data using the
@@ -52,4 +56,22 @@ func prepareInputs(
 	}
 	maps.Copy(inputs, decoded.EncodeInputs())
 	return inputs, nil
+}
+
+func ProgramVerificationKey[F field.Element[F]](elfBytes []byte, tracingConfig vm.TraceConfig, options ...Option) (trace.Shard[F], error) {
+	program, err := Load(bytes.NewReader(elfBytes))
+	if err != nil {
+		return nil, err
+	}
+	decoded, err := Predecode(program, options...)
+	if err != nil {
+		return nil, err
+	}
+	bin, err := embedded.CompiledBinaryFile()
+	if err != nil {
+		return nil, err
+	}
+	return bin.TraceInputs(map[string]bit.Array{
+		"decoded": decoded, 
+	}, tracingConfig)
 }
