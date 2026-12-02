@@ -239,7 +239,8 @@ type Run struct {
 	// comps are the compressions of the MD hashes and the Merkle paths, in
 	// execution order, which their traces reuse rather than recompute;
 	// mdComp[i] and pathComp[i] are the index in comps of the first of MD
-	// hash i and Merkle path i (see Run.digest).
+	// hash i and Merkle path i (see Run.digest). Execute drops them once
+	// the trace is done.
 	comps    []compression
 	mdComp   []int
 	pathComp []int
@@ -290,6 +291,9 @@ func (p *Program) Execute(inputs []Cell) (*Run, error) {
 	if err := p.trace(r); err != nil {
 		return nil, err
 	}
+	// Prove does not read the compressions; a later re-trace (tests that
+	// tamper with the values) computes them again.
+	r.comps, r.mdComp, r.pathComp = nil, nil, nil
 	return r, nil
 }
 
