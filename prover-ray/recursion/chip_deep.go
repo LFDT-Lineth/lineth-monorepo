@@ -347,7 +347,7 @@ func (c deepChip) trace(cs *cols, r *Run) error {
 		}
 		return n
 	})
-	forEach(len(deeps), starts[len(deeps)], func(start, stop int) {
+	cs.forEachStarts(starts, func(start, stop int) {
 		for i := start; i < stop; i++ {
 			c.traceInst(deeps[i], starts[i], cx, cal, chIn, ch, r)
 		}

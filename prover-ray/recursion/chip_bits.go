@@ -153,7 +153,7 @@ func (c bitsChip) define(m *module, bus *Bus) error {
 func (c bitsChip) trace(cs *cols, r *Run) error {
 	b, w, rr, v, inv := cs.get(bitsB), cs.get(bitsW), cs.get(bitsR), cs.get(bitsV), cs.get(bitsInv)
 	insts := c.m.bits
-	forEach(len(insts), len(insts)*BitsWidth, func(start, stop int) {
+	cs.forEach(len(insts), len(insts)*BitsWidth, func(start, stop int) {
 		for k := start; k < stop; k++ {
 			inst := insts[k]
 			x := r.values[inst.v][0].Uint64()

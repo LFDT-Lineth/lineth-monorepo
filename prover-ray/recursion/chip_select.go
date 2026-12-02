@@ -96,7 +96,7 @@ func (c selectChip) trace(cs *cols, r *Run) error {
 	bit := cs.get(selectBit)
 	a, b, out := cs.lanes(selectA, CellWidth), cs.lanes(selectB, CellWidth), cs.lanes(selectOut, CellWidth)
 	sels := c.m.selects
-	forEach(len(sels), len(sels), func(start, stop int) {
+	cs.forEach(len(sels), len(sels), func(start, stop int) {
 		for row := start; row < stop; row++ {
 			s := sels[row]
 			bit[row] = r.values[s.bit][0]

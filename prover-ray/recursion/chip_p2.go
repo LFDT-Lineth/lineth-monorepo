@@ -61,7 +61,7 @@ func (c p2Chip) trace(cs *cols, r *Run) error {
 	var zero [P2Width]field.Element
 	padding := make([]field.Element, len(p2Cols))
 	p2Trace(zero, padding)
-	forEach(cs.n, cs.n, func(start, stop int) {
+	cs.forEach(cs.n, cs.n, func(start, stop int) {
 		vals := make([]field.Element, len(p2Cols))
 		for row := start; row < stop; row++ {
 			v := padding

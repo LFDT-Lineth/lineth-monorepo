@@ -2,6 +2,7 @@ package recursion
 
 import (
 	"fmt"
+	"sort"
 	"strconv"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
@@ -13,13 +14,17 @@ import (
 // the program) or its witness columns (from an execution). names lists the
 // columns in declaration order, so that the setup columns are created in a
 // deterministic order.
+//
+// workers is the number of goroutines a trace may split its rows over: the
+// chip's share of the CPUs (see [Program.trace]).
 type cols struct {
-	n     int
-	vals  map[string][]field.Element
-	names []string
+	n       int
+	vals    map[string][]field.Element
+	names   []string
+	workers int
 }
 
-func newCols(n int) *cols { return &cols{n: n, vals: map[string][]field.Element{}} }
+func newCols(n int) *cols { return &cols{n: n, vals: map[string][]field.Element{}, workers: 1} }
 
 func (c *cols) declare(names ...string) {
 	for _, n := range names {
@@ -85,18 +90,52 @@ func (l laneCols) setCell(row int, v Cell) {
 func (l laneCols) setE6(row int, x field.Ext) { l.setCell(row, E6Cell(x)) }
 
 // minParallelRows is the height under which a chip traces its rows in the
-// calling goroutine: below it, the workers cost more than the rows. A
-// variable for the tests to force either path.
-var minParallelRows = 1 << 10
+// calling goroutine: below it, the workers cost more than the rows.
+const minParallelRows = 1 << 10
 
-// forEach runs fill over the items [0, n), split into contiguous ranges on
-// GOMAXPROCS goroutines when the rows they fill (rows) are worth it.
-func forEach(n, rows int, fill func(start, stop int)) {
+// forceTraceTasks, when positive, is the number of ranges every trace splits
+// its rows into, whatever their number and the chip's workers: for the tests
+// to force the sequential (1) or the parallel path.
+var forceTraceTasks = 0
+
+// tasks returns the number of ranges to split a trace of the given rows into.
+func (c *cols) tasks(rows int) int {
+	if forceTraceTasks > 0 {
+		return forceTraceTasks
+	}
 	if rows < minParallelRows {
+		return 1
+	}
+	return c.workers
+}
+
+// forEach runs fill over the items [0, n), split into contiguous ranges on the
+// chip's workers when the rows they fill (rows, the same for every item) are
+// worth it.
+func (c *cols) forEach(n, rows int, fill func(start, stop int)) {
+	parallel.ExecuteWithNbTasks(n, c.tasks(rows), fill)
+}
+
+// forEachStarts runs fill over the instances [0, n) whose first rows are
+// starts (n+1 entries, from [rowStarts]), split into contiguous ranges of
+// about as many rows each: a range takes the instances that start in its
+// rows, found by binary search.
+func (c *cols) forEachStarts(starts []int, fill func(start, stop int)) {
+	n, rows := len(starts)-1, starts[len(starts)-1]
+	tasks := c.tasks(rows)
+	if tasks <= 1 || rows == 0 {
 		fill(0, n)
 		return
 	}
-	parallel.Execute(n, fill)
+	parallel.ExecuteWithNbTasks(rows, tasks, func(lo, hi int) {
+		a, b := sort.SearchInts(starts[:n], lo), n
+		if hi < rows {
+			b = sort.SearchInts(starts[:n], hi)
+		}
+		if a < b {
+			fill(a, b)
+		}
+	})
 }
 
 // rowStarts returns the first row of each of n instances whose row counts

@@ -66,7 +66,12 @@ const (
 	opMulAddChain // args = init, as..., bs...
 )
 
+// addE6 records an E6 instruction. Its first row must not chain the previous
+// row's o (hor = acc = 0): the trace computes the instructions independently.
 func (m *Machine) addE6(kind int, args []int, out int, rows ...e6Row) int {
+	if rows[0].hor != 0 || rows[0].acc != 0 {
+		panic("recursion: an E6 instruction's first row must not read o[-1]")
+	}
 	m.e6Insts = append(m.e6Insts, e6Inst{kind: kind, args: args, out: out, rows: rows})
 	m.record(instrE6, len(m.e6Insts)-1)
 	return out
@@ -281,9 +286,9 @@ func (c e6Chip) trace(cs *cols, r *Run) error {
 	a, b, o := cs.lanes(e6A, KindE6), cs.lanes(e6B, KindE6), cs.lanes(e6O, KindE6)
 	insts := c.m.e6Insts
 	starts := rowStarts(len(insts), func(i int) int { return len(insts[i].rows) })
-	// an instruction's first row reads no o[−1] (hor and acc chain its own
-	// rows only), so the instructions trace independently
-	forEach(len(insts), starts[len(insts)], func(start, stop int) {
+	// an instruction's first row reads no o[−1] (addE6 checks it), so the
+	// instructions trace independently
+	cs.forEachStarts(starts, func(start, stop int) {
 		for i := start; i < stop; i++ {
 			var prev field.Ext
 			for k, er := range insts[i].rows {

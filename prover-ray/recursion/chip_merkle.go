@@ -341,7 +341,7 @@ func (c merkleChip) trace(cs *cols, r *Run) error {
 	cur, s, out := cs.lanes(merkleCur, CellWidth), cs.lanes(merkleS, CellWidth), cs.lanes(merkleOut, CellWidth)
 	paths := c.m.paths
 	starts := rowStarts(len(paths), func(i int) int { return len(paths[i].steps) })
-	forEach(len(paths), starts[len(paths)], func(start, stop int) {
+	cs.forEachStarts(starts, func(start, stop int) {
 		for i := start; i < stop; i++ {
 			p := paths[i]
 			b0 := r.values[p.index][0].Uint64() & 1

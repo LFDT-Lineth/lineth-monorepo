@@ -140,7 +140,7 @@ func (c mdChip) trace(cs *cols, r *Run) error {
 	cst, cb, cd := cs.lanes(mdSt, CellWidth), cs.lanes(mdB, CellWidth), cs.lanes(mdD, CellWidth)
 	mds := c.m.mds
 	starts := rowStarts(len(mds), func(i int) int { return len(mds[i].blocks) })
-	forEach(len(mds), starts[len(mds)], func(start, stop int) {
+	cs.forEachStarts(starts, func(start, stop int) {
 		for i := start; i < stop; i++ {
 			st := r.values[mds[i].init]
 			for k, b := range mds[i].blocks {

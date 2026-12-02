@@ -219,7 +219,7 @@ func (c lookupChip) define(m *module, bus *Bus) error {
 func (c lookupChip) trace(cs *cols, r *Run) error {
 	idx, v := cs.get(lookupIdx), cs.lanes(lookupV, CellWidth)
 	lookups := c.m.lookups
-	forEach(len(lookups), len(lookups), func(start, stop int) {
+	cs.forEach(len(lookups), len(lookups), func(start, stop int) {
 		for row := start; row < stop; row++ {
 			l := lookups[row]
 			idx[row] = r.values[l.idx][0]

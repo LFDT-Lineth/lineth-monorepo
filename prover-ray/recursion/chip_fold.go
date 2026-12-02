@@ -142,7 +142,7 @@ func (c foldChip) trace(cs *cols, r *Run) error {
 	al, t := cs.lanes(foldAl, KindE6), cs.lanes(foldT, KindE6)
 	folds := c.m.folds
 	starts := rowStarts(len(folds), func(i int) int { return len(folds[i].rounds) })
-	forEach(len(folds), starts[len(folds)], func(start, stop int) {
+	cs.forEachStarts(starts, func(start, stop int) {
 		for i := start; i < stop; i++ {
 			xi := r.values[folds[i].xInv][0]
 			for k, fr := range folds[i].rounds {

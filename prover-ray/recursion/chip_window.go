@@ -280,7 +280,7 @@ func (c windowChip) define(m *module, bus *Bus) error {
 func (c windowChip) trace(cs *cols, r *Run) error {
 	p, q, it := cs.lanes(windowP, CellWidth), cs.lanes(windowQ, CellWidth), cs.lanes(windowI, CellWidth)
 	windows := c.m.windows
-	forEach(len(windows), len(windows), func(start, stop int) {
+	cs.forEach(len(windows), len(windows), func(start, stop int) {
 		for row := start; row < stop; row++ {
 			w := windows[row]
 			p.setCell(row, r.values[w.p])

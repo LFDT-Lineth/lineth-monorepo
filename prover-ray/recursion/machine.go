@@ -176,9 +176,9 @@ type Program struct {
 	m       *Machine
 	modules []*module // the chips with rows, in Machine.chips order
 	chips   []chip
-	// traceOrder lists the chips by decreasing cost to trace: their columns
-	// times their height
-	traceOrder []int
+	// traceCosts are the chips' costs to trace: their columns times their
+	// height
+	traceCosts []int
 }
 
 // Compile builds the chips' modules, their setup (precomputed) columns,
@@ -209,11 +209,10 @@ func (m *Machine) Compile(opts ...compilers.Option) (*Program, error) {
 		p.modules = append(p.modules, mod)
 		p.chips = append(p.chips, c)
 	}
-	costs := make([]int, len(p.modules))
+	p.traceCosts = make([]int, len(p.modules))
 	for i, mod := range p.modules {
-		costs[i] = mod.mod.Size() * (len(mod.witnessNames) + 1)
+		p.traceCosts[i] = mod.mod.Size() * (len(mod.witnessNames) + 1)
 	}
-	p.traceOrder = parallel.OrderDesc(costs)
 	p.Bus = bus.mem.build(sys, coinRound)
 	p.Tables = bus.tables.build(sys, coinRound)
 	p.P2 = bus.p2.build(sys, coinRound)
@@ -283,15 +282,15 @@ func (p *Program) Execute(inputs []Cell) (*Run, error) {
 }
 
 // trace computes the chips' witness columns from the cells' values. The chips
-// trace concurrently: a trace only reads the Run (execution records what the
-// chips need), and writes its own columns.
+// trace concurrently, the largest first: a trace only reads the Run
+// (execution records what the chips need), and writes its own columns. Each
+// chip splits its rows over its share of the CPUs, proportional to its cost.
 func (p *Program) trace(r *Run) error {
 	r.witness = make([]*cols, len(p.chips))
 	errs := make([]error, len(p.chips))
-	// the largest modules first, so that they start on the first workers
-	parallel.ExecuteDynamic(len(p.chips), func(k int) {
-		i := p.traceOrder[k]
+	parallel.ExecuteLargestFirst(p.traceCosts, func(i, workers int) {
 		w := newCols(p.modules[i].mod.Size())
+		w.workers = workers
 		if err := p.chips[i].trace(w, r); err != nil {
 			errs[i] = fmt.Errorf("chip %s: %w", p.chips[i].name(), err)
 		}

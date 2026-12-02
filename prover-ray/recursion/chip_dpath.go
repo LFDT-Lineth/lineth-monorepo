@@ -331,7 +331,7 @@ func (c dpathChip) trace(cs *cols, r *Run) error {
 	cur, op, out := cs.lanes(dpathCur, CellWidth), cs.lanes(dpathOp, CellWidth), cs.lanes(dpathOut, CellWidth)
 	n := len(c.m.dpaths)
 	starts := rowStarts(n, func(i int) int { return len(r.dpathRows[i]) })
-	forEach(n, starts[n], func(start, stop int) {
+	cs.forEachStarts(starts, func(start, stop int) {
 		for i := start; i < stop; i++ {
 			for k, dr := range r.dpathRows[i] {
 				row := starts[i] + k
