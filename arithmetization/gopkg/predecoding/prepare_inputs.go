@@ -7,6 +7,7 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/embedded"
 	"github.com/LFDT-Lineth/zkc/pkg/trace"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/bit"
+	"github.com/LFDT-Lineth/zkc/pkg/util/field"
 	"github.com/LFDT-Lineth/zkc/pkg/util/field/koalabear"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm"
 )
@@ -70,30 +71,27 @@ func prepareInputs(
 // - "blob_data"
 // - "instruction_base"
 // eg: inputs = map[string]bit.Array{"decoded": decoded}
-func TraceR5InterpreterInputs(inputs map[string]bit.Array, tracingConfig vm.TraceConfig) (trace.Shard[koalabear.Element], error) {
-	bin, err := embedded.CompiledBinaryFile()
+func TraceR5InterpreterInputs[F field.Element[F], W vm.Word[W]](inputs map[string]bit.Array, tracingConfig vm.TraceConfig) (trace.Shard[F], error) {
+	bin, err := embedded.CompileBinaryFile[F, W]()
 	if err != nil {
-		return trace.Shard[koalabear.Element]{}, err
+		return trace.Shard[F]{}, err
 	}
 	return bin.TraceInputs(inputs, tracingConfig)
 }
 
-// TraceVerificationKey predecodes the ELF and traces only its decoded instruction
-// table. The other interpreter inputs are omitted.
-// - decodeOptions are the options for the predecoding step
-// eg: default max decoded records is 16_000_000 but can be overridden with WithMaxDecodedRecords
-// - tracingConfig is the configuration for the tracing step
-// eg: default tracing config is vm.DEFAULT_TRACE_CONFIG
-func TraceVerificationKey(elfBytes []byte, tracingConfig vm.TraceConfig, decodeOptions ...Option) (trace.Shard[koalabear.Element], error) {
+// TraceVerificationKeyFor predecodes the ELF and traces only its decoded
+// instruction table for field element F and tracing word W. W must be wide
+// enough to hold elements of F. The other interpreter inputs are left empty.
+func TraceVerificationKeyFor[F field.Element[F], W vm.Word[W]](elfBytes []byte, tracingConfig vm.TraceConfig, decodeOptions ...Option) (trace.Shard[F], error) {
 	// Load the ELF file
 	program, err := Load(bytes.NewReader(elfBytes))
 	if err != nil {
-		return trace.Shard[koalabear.Element]{}, err
+		return trace.Shard[F]{}, err
 	}
 	// Predecode the ELF file
 	decoded, err := Predecode(program, decodeOptions...)
 	if err != nil {
-		return trace.Shard[koalabear.Element]{}, err
+		return trace.Shard[F]{}, err
 	}
 	// Prepare the inputs. EncodeInputs packs the decoded rows into the bit
 	// array the interpreter's decoded ROM expects.
@@ -101,5 +99,11 @@ func TraceVerificationKey(elfBytes []byte, tracingConfig vm.TraceConfig, decodeO
 		DecodedInput: decoded.EncodeInputs()[DecodedInput],
 	}
 	// Trace the inputs through the compiled R5 binary
-	return TraceR5InterpreterInputs(inputs, tracingConfig)
+	return TraceR5InterpreterInputs[F, W](inputs, tracingConfig)
+}
+
+// TraceVerificationKey is [TraceVerificationKeyFor]
+// instantiated with [koalabear.Element] and [vm.Uint32].
+func TraceVerificationKey(elfBytes []byte, tracingConfig vm.TraceConfig, decodeOptions ...Option) (trace.Shard[koalabear.Element], error) {
+	return TraceVerificationKeyFor[koalabear.Element, vm.Uint32](elfBytes, tracingConfig, decodeOptions...)
 }
