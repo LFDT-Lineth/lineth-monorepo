@@ -1,5 +1,5 @@
-github.com/LFDT-Lineth/lineth-monorepo/arithmetization v0.0.0-20261202145611-5c06319721f9 h1:JGBpvBTYqYqG+fyDzrDV4Lsx13zgYEmvNd+FuEM+Sdo=
-github.com/LFDT-Lineth/lineth-monorepo/arithmetization v0.0.0-20261202145611-5c06319721f9/go.mod h1:Vo/bJsza3EFIjFYMXReLrkJYgRJLXcwkX3LuQalycjM=
+github.com/LFDT-Lineth/lineth-monorepo/arithmetization v0.0.0-20261202135753-0649f1b0280a h1:R8hezDj6JzaFB8erDp703R3H08Ay/ZUlL1BJSkPCTuA=
+github.com/LFDT-Lineth/lineth-monorepo/arithmetization v0.0.0-20261202135753-0649f1b0280a/go.mod h1:Vo/bJsza3EFIjFYMXReLrkJYgRJLXcwkX3LuQalycjM=
 github.com/LFDT-Lineth/zkc v1.2.38 h1:M1700dbIbRu+Efy34QuMPH1ob6XqWE2Zvz+OAbgMJLk=
 github.com/LFDT-Lineth/zkc v1.2.38/go.mod h1:VbcIr1KkeSaKe/ax+ZYIOly0Pcs6azyek5xaYkJzP0A=
 github.com/benbjohnson/clock v1.1.0 h1:Q92kusRqC1XV2MjkWETPvjJVqKetz1OzxZB7mHJLju8=
