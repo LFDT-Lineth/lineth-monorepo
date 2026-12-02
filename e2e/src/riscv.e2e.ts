@@ -296,8 +296,8 @@ describe(`RISC-V execution proving (${proverMode})`, () => {
   it(
     "proves a contiguous chain of rollups of whole batches from genesis",
     async () => {
-      // The last proven batch holds the opcode tester transactions of the first test.
-      const targetBlockNumber = (await queryBatches()).at(-1)!.endBlockNumber;
+      // The head is at or past the opcode tester blocks of the first test.
+      const targetBlockNumber = Number(await client.getBlockNumber());
       const rollups = await awaitUntil(
         async () => {
           await throwOnProverFailure();
@@ -315,7 +315,9 @@ describe(`RISC-V execution proving (${proverMode})`, () => {
         }
       });
 
-      await expectProvenRollup(rollups.find((rollup) => rollup.endBlockNumber >= targetBlockNumber)!);
+      for (const rollup of rollups) {
+        await expectProvenRollup(rollup);
+      }
       await throwOnProverFailure();
     },
     rollupTimeoutMs + 60_000,
