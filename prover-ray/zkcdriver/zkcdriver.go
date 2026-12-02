@@ -103,7 +103,9 @@ func NewZkCDriver(sys *wiop.System, settings Settings, bin io.Reader) *ZkCDriver
 	// per shard; each shard is then traced on demand from its checkpoint.
 	tracingConfig := vm.DEFAULT_TRACE_CONFIG
 	if settings.ShardSize > 0 {
-		tracingConfig = tracingConfig.WithSharding(vm.NewStaticShardingStrategy(ShardFunction, settings.ShardSize, settings.ShardSize))
+		tracingConfig = tracingConfig.WithSharding(
+			vm.NewStaticShardingStrategy(ShardFunction, settings.ShardSize, settings.ShardSize),
+		)
 	}
 	// Construct the driver
 	return &ZkCDriver{
