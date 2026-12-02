@@ -68,7 +68,7 @@ fn main<registers, ram>() {
         // That means we read and write chunks of 4 bytes for blob_size/4 times
         for j:Length = 0; j < (blob_size / 4); j = j + 1 {
             printf "Attempting to write at address %x value %x\n", blob_offset + (j as Address), blobs_data[internal_offset + j]
-            write_32(blob_offset + (j as Address), blobs_data[internal_offset + j] )
+            write_32(blob_offset + (j * 4 as Address), blobs_data[internal_offset + j] )
         }
         internal_offset = internal_offset + (blob_size / 4)
     }
