@@ -7,7 +7,7 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/embedded"
 	"github.com/LFDT-Lineth/zkc/pkg/trace"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/bit"
-	"github.com/LFDT-Lineth/zkc/pkg/util/field"
+	"github.com/LFDT-Lineth/zkc/pkg/util/field/koalabear"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm"
 )
 
@@ -70,10 +70,10 @@ func prepareInputs(
 // - "blob_data"
 // - "instruction_base"
 // eg: inputs = map[string]bit.Array{"decoded": decoded}
-func TraceR5InterpreterInputs[F field.Element[F]](inputs map[string]bit.Array, tracingConfig vm.TraceConfig) (trace.Shard[F], error) {
+func TraceR5InterpreterInputs(inputs map[string]bit.Array, tracingConfig vm.TraceConfig) (trace.Shard[koalabear.Element], error) {
 	bin, err := embedded.CompiledBinaryFile()
 	if err != nil {
-		return nil, err
+		return trace.Shard[koalabear.Element]{}, err
 	}
 	return bin.TraceInputs(inputs, tracingConfig)
 }
@@ -84,19 +84,22 @@ func TraceR5InterpreterInputs[F field.Element[F]](inputs map[string]bit.Array, t
 // eg: default max decoded records is 16_000_000 but can be overridden with WithMaxDecodedRecords
 // - tracingConfig is the configuration for the tracing step
 // eg: default tracing config is vm.DEFAULT_TRACE_CONFIG
-func TraceVerificationKey[F field.Element[F]](elfBytes []byte, tracingConfig vm.TraceConfig, decodeOptions ...Option) (trace.Shard[F], error) {
+func TraceVerificationKey(elfBytes []byte, tracingConfig vm.TraceConfig, decodeOptions ...Option) (trace.Shard[koalabear.Element], error) {
 	// Load the ELF file
 	program, err := Load(bytes.NewReader(elfBytes))
 	if err != nil {
-		return nil, err
+		return trace.Shard[koalabear.Element]{}, err
 	}
 	// Predecode the ELF file
 	decoded, err := Predecode(program, decodeOptions...)
 	if err != nil {
-		return nil, err
+		return trace.Shard[koalabear.Element]{}, err
 	}
-	// Prepare the inputs
-	inputs := map[string]bit.Array{"decoded": decoded}
+	// Prepare the inputs. EncodeInputs packs the decoded rows into the bit
+	// array the interpreter's decoded ROM expects.
+	inputs := map[string]bit.Array{
+		DecodedInput: decoded.EncodeInputs()[DecodedInput],
+	}
 	// Trace the inputs through the compiled R5 binary
 	return TraceR5InterpreterInputs(inputs, tracingConfig)
 }
