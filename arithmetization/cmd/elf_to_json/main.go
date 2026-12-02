@@ -74,6 +74,7 @@ Options:
 	if err != nil {
 		return err
 	}
+	program.Blobs = padLastBlob(program.Blobs, noopBytes[:])
 	input, err := parseInput(args[1])
 	if err != nil {
 		return fmt.Errorf("error: %w", err)
@@ -85,6 +86,10 @@ Options:
 
 	additional, err := inputBlobs(inputOffset, input)
 	if err != nil {
+		return err
+	}
+	additional = padLastBlob(additional, []byte{0, 0, 0, 0})
+	if err := checkWordSizedBlobs(program.Blobs, additional); err != nil {
 		return err
 	}
 	decodeOptions, err := decodeOptionsFromEnv()
@@ -174,6 +179,60 @@ func parseHexInput(argument string) ([]byte, error) {
 
 func inputBlobs(offset uint64, input inputBytes) ([]predecoding.Blob, error) {
 	return predecoding.NewData(offset, input.data, input.options...)
+}
+
+// wordSize is the size in bytes of the u32 words that main.zkc copies from
+// blobs_data into RAM.
+const wordSize = 4
+
+// noopBytes is the little-endian encoding of the RISC-V NOP instruction
+// addi x0, x0, 0 (0x00000013).
+var noopBytes = [wordSize]byte{0x13, 0x00, 0x00, 0x00}
+
+// padLastBlob returns blobs with the blob at the highest address extended to a
+// multiple of wordSize bytes, using the leading bytes of filler. Addresses are
+// unchanged, so the padding only adds bytes after the end of that blob. The
+// padded blob gets a fresh data slice; the input slices are not modified.
+func padLastBlob(blobs []predecoding.Blob, filler []byte) []predecoding.Blob {
+	if len(blobs) == 0 {
+		return blobs
+	}
+	last := 0
+	for i, blob := range blobs {
+		if blob.Address >= blobs[last].Address {
+			last = i
+		}
+	}
+	remainder := len(blobs[last].Data) % wordSize
+	if remainder == 0 {
+		return blobs
+	}
+	padded := slices.Clone(blobs)
+	data := make([]byte, 0, len(blobs[last].Data)+wordSize-remainder)
+	data = append(data, blobs[last].Data...)
+	padded[last].Data = append(data, filler[:wordSize-remainder]...)
+	return padded
+}
+
+// checkWordSizedBlobs rejects any blob whose size is not a multiple of
+// wordSize. main.zkc copies each blob into RAM as blob_size/4 u32 words and
+// indexes blobs_data by word, so a shorter blob would drop its trailing bytes
+// and shift the words of every following blob.
+func checkWordSizedBlobs(groups ...[]predecoding.Blob) error {
+	for _, blobs := range groups {
+		for _, blob := range blobs {
+			if len(blob.Data)%wordSize != 0 {
+				return fmt.Errorf(
+					"memory blob %q at %#x has %d bytes, not a multiple of %d",
+					blob.Name,
+					blob.Address,
+					len(blob.Data),
+					wordSize,
+				)
+			}
+		}
+	}
+	return nil
 }
 
 func parseInputOffset(arguments []string) (uint64, error) {

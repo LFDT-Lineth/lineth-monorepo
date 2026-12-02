@@ -191,3 +191,63 @@ func mustDecodeHex(t *testing.T, value string) bit.Array {
 	}
 	return predecoding.BitArrayFromBytes(decoded...)
 }
+
+func TestPadLastBlobPadsOnlyHighestAddressBlob(t *testing.T) {
+	text := []byte{1, 2, 3, 4}
+	tail := []byte{5, 6, 7, 8, 9}
+	blobs := []predecoding.Blob{
+		{Address: 0x2000, Data: tail},
+		{Address: 0x1000, Data: text},
+	}
+	got := padLastBlob(blobs, noopBytes[:])
+
+	if got[0].Address != 0x2000 || !bytes.Equal(got[0].Data, []byte{5, 6, 7, 8, 9, 0x13, 0x00, 0x00}) {
+		t.Fatalf("padded last blob = %#x %x, want NOP-byte padding", got[0].Address, got[0].Data)
+	}
+	if got[1].Address != 0x1000 || !bytes.Equal(got[1].Data, text) {
+		t.Fatalf("other blob = %#x %x, want unchanged", got[1].Address, got[1].Data)
+	}
+	if !bytes.Equal(blobs[0].Data, []byte{5, 6, 7, 8, 9}) {
+		t.Fatalf("input blob modified: %x", blobs[0].Data)
+	}
+}
+
+func TestPadLastBlobKeepsAlignedAndEmpty(t *testing.T) {
+	if got := padLastBlob(nil, noopBytes[:]); len(got) != 0 {
+		t.Fatalf("padLastBlob(nil) = %#v, want empty", got)
+	}
+	aligned := []predecoding.Blob{{Address: 0x1000, Data: []byte{1, 2, 3, 4}}}
+	if got := padLastBlob(aligned, noopBytes[:]); !bytes.Equal(got[0].Data, []byte{1, 2, 3, 4}) {
+		t.Fatalf("padLastBlob(aligned) = %x, want unchanged", got[0].Data)
+	}
+}
+
+func TestPadInputKeepsLengthPrefix(t *testing.T) {
+	blobs, err := inputBlobs(0x1000, inputBytes{
+		data:    []byte{1, 2, 3},
+		options: []predecoding.DataOption{predecoding.WithLengthPrefix()},
+	})
+	if err != nil {
+		t.Fatalf("inputBlobs() error = %v", err)
+	}
+	blobs = padLastBlob(blobs, []byte{0, 0, 0, 0})
+	if !bytes.Equal(blobs[0].Data, []byte{3, 0, 0, 0, 0, 0, 0, 0}) {
+		t.Fatalf("length prefix = %x, want original length 3", blobs[0].Data)
+	}
+	if !bytes.Equal(blobs[1].Data, []byte{1, 2, 3, 0}) {
+		t.Fatalf("payload = %x, want zero padding", blobs[1].Data)
+	}
+	if err := checkWordSizedBlobs(blobs); err != nil {
+		t.Fatalf("checkWordSizedBlobs() error = %v", err)
+	}
+}
+
+func TestCheckWordSizedBlobsRejectsUnalignedBlob(t *testing.T) {
+	err := checkWordSizedBlobs(
+		[]predecoding.Blob{{Address: 0x1000, Data: []byte{1, 2}, Name: ".rodata"}},
+		[]predecoding.Blob{{Address: 0x2000, Data: []byte{1, 2, 3, 4}}},
+	)
+	if err == nil || !strings.Contains(err.Error(), ".rodata") {
+		t.Fatalf("checkWordSizedBlobs() error = %v, want .rodata size error", err)
+	}
+}
