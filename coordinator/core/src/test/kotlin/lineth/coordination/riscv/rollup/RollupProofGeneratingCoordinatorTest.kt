@@ -33,6 +33,8 @@ import lineth.vertx.vertxTestOptions
 import net.consensys.FakeFixedClock
 import net.consensys.linea.async.get
 import net.consensys.linea.traces.TracesCountersV5
+import org.apache.logging.log4j.LogManager
+import org.apache.logging.log4j.Logger
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
@@ -40,6 +42,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
@@ -133,6 +136,7 @@ class RollupProofGeneratingCoordinatorTest {
     blobTriggers: List<BlobTriggerCalculator> = emptyList(),
     rollupDeadline: Duration? = null,
     resumePointSupplier: () -> SafeFuture<RollupResumePoint> = { SafeFuture.completedFuture(resumePoint) },
+    log: Logger = LogManager.getLogger(RollupProofGeneratingCoordinator::class.java),
   ): RollupProofGeneratingCoordinator =
     RollupProofGeneratingCoordinator(
       rollupProverClient = proverClient,
@@ -156,6 +160,7 @@ class RollupProofGeneratingCoordinatorTest {
       ),
       vertx = vertx,
       clock = clock,
+      log = log,
     )
 
   /** Delivers the proofs of all tracked requests to the handler and returns their contexts, in request order. */
@@ -243,9 +248,11 @@ class RollupProofGeneratingCoordinatorTest {
   }
 
   @Test
-  fun `a failed resume point request is retried on the next tick`() {
+  fun `a failed resume point request is logged and retried on the next tick`() {
     var attempts = 0
+    val log = mock<Logger>()
     val coordinator = createCoordinator(
+      log = log,
       blobTriggers = listOf(BlobTriggerCalculatorByTargetBlockNumbers(setOf(1UL))),
       resumePointSupplier = {
         attempts++
@@ -258,7 +265,9 @@ class RollupProofGeneratingCoordinatorTest {
     )
     prove(a)
 
-    assertThatThrownBy { coordinator.action().get() }.hasMessageContaining("L1 unavailable")
+    coordinator.action().get()
+    verify(log).error("rollup stage not started, resume point failed, retrying: errorMessage={}", "L1 unavailable")
+    assertThat(requests).isEmpty()
     coordinator.action().get()
     assertThat(attempts).isEqualTo(2)
     assertThat(requests).hasSize(1)

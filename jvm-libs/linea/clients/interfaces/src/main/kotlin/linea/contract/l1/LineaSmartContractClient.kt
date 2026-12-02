@@ -59,10 +59,11 @@ interface LineaSmartContractClientReadOnly {
   fun blockStateRootHash(blockParameter: BlockParameter, lineaL2BlockNumber: ULong): SafeFuture<ByteArray>
 
   /**
-   * Shnarf of the last finalized block: the genesis shnarf until the first finalization. From V9 on, the slot keeps the
-   * shnarf of the last pre-RISC-V finalized block until the first RISC-V finalization overwrites it.
+   * Data rolling hash of the last finalized block, the parent the next finalization must continue from. Before V9 it is
+   * the finalized shnarf; the V9 upgrade carries that shnarf over as the data rolling hash, and RISC-V finalizations
+   * advance it.
    */
-  fun currentFinalizedShnarf(blockParameter: BlockParameter): SafeFuture<ByteArray>
+  fun currentDataRollingHash(blockParameter: BlockParameter): SafeFuture<ByteArray>
 }
 
 interface LinethRollupSmartContractClientReadOnly :
