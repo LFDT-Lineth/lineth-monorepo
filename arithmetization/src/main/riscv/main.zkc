@@ -63,7 +63,7 @@ fn main<registers, ram>() {
         blob_offset, blob_size = blobs_offset_and_size[i]
         printf "blobs_offset_and_size[%d] == %x :: %x\n", i, blob_offset, blob_size
         for j:Length = 0; j<blob_size; j = j + 4 {
-            write_32(blob_offset + (j as Address), blobs_data[internal_offset + j] :: blobs_data[internal_offset + j + 1] :: blobs_data[internal_offset + j + 2] :: blobs_data[internal_offset + j + 3] )
+            write_32(blob_offset + (j as Address), blobs_data[internal_offset + j] )
         }
         internal_offset = internal_offset + blob_size
     }
