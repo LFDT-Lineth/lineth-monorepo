@@ -29,43 +29,51 @@ clean-environment:
 		docker volume rm linea-local-dev linea-logs || true; # ignore failure if volumes do not exist already
 		docker image prune -f || true;
 
-.PHONY: start-env-with-riscv
+.PHONY: start-env-with-riscv download-riscv-rollup-guest
 
 RISCV_PROVER_MODE ?= dev-mock
 export RISCV_PROVER_MODE
 # dev-zkvm guest ELF source dir (e.g. release assets); empty builds it from riscv-guests.
-# dev-zkvm-rollup needs it, with both the l2-execution and the rollup ELF: the Docker
-# guest build cannot build the rollup guest, which depends on verifier-ray. Build them with
-# `make -C riscv-guests release-asset GUEST=<guest> RELEASE_VERSION=0.0.0-dev RELEASE_DIR=<dir>`.
 RISCV_GUEST_ARTIFACTS ?=
+# dev-zkvm rollup guest ELF source dir; defaults to the pinned release, since the Docker
+# guest build cannot build the rollup guest (it depends on verifier-ray).
+RISCV_ROLLUP_GUEST_VERSION := 0.1.0-rc1
+RISCV_ROLLUP_GUEST_PROGRAM_ID := c88151a3c74ac90e0225b6f0ca7df75a66db656224f54f975f4da1be99808812
+RISCV_ROLLUP_GUEST_ARTIFACTS ?= $(CURDIR)/tmp/riscv-guest-releases/rollup-v$(RISCV_ROLLUP_GUEST_VERSION)
 RISCV_COMPOSE_FILE = docker/compose-tracing-v2.yml -f docker/compose-riscv.yml$(if $(OVERRIDE_COMPOSE_FILE), -f $(abspath $(OVERRIDE_COMPOSE_FILE)))
 
 start-env-with-riscv:
 	@test -f docker/config/prover/riscv/prover-ray-config.$(RISCV_PROVER_MODE).toml || \
-		{ echo "Unsupported RISCV_PROVER_MODE=$(RISCV_PROVER_MODE) (expected dev-mock, dev-zkvm or dev-zkvm-rollup)"; exit 1; }
-	@case "$(RISCV_PROVER_MODE)" in dev-zkvm*) [ -n "$(LINEA_PROVER_RAY_TAG)" ] || { \
-		echo "$(RISCV_PROVER_MODE) needs a prover-ray image with guest lookup: build one (make -C prover-ray docker-build) and set LINEA_PROVER_RAY_TAG"; exit 1; };; esac
-	@if [ "$(RISCV_PROVER_MODE)" = dev-zkvm-rollup ] && [ -z "$(RISCV_GUEST_ARTIFACTS)" ]; then \
-		echo "dev-zkvm-rollup needs RISCV_GUEST_ARTIFACTS with the l2-execution and rollup ELFs"; exit 1; \
+		{ echo "Unsupported RISCV_PROVER_MODE=$(RISCV_PROVER_MODE) (expected dev-mock or dev-zkvm)"; exit 1; }
+	@if [ "$(RISCV_PROVER_MODE)" = dev-zkvm ] && [ -z "$(LINEA_PROVER_RAY_TAG)" ]; then \
+		echo "dev-zkvm needs a prover-ray image with guest lookup: build one (make -C prover-ray docker-build) and set LINEA_PROVER_RAY_TAG"; exit 1; \
 	fi
+	@if [ "$(RISCV_PROVER_MODE)" = dev-zkvm ]; then $(MAKE) download-riscv-rollup-guest; fi
 	$(MAKE) start-env COMPOSE_FILE="$(RISCV_COMPOSE_FILE)" \
 		L1_CONTRACT_VERSION=9 LINETH_PROTOCOL_CONTRACTS_ONLY=true \
 		LINETH_L1_CONTRACT_DEPLOYMENT_TARGET=deploy-lineth-rollup-v9-stub \
 		DEPLOY_FORCED_TRANSACTION_GATEWAY=false
 	# The coordinator needs the deployed L1 contract, so it starts last. dev-zkvm
-	# stages the guest and gives the coordinator its Program ID. dev-zkvm-rollup
-	# also stages the rollup guest, which checks real blobs, so the coordinator
-	# uses the native DA codec.
-	case "$(RISCV_PROVER_MODE)" in dev-zkvm*) \
+	# stages both guests and gives the coordinator their Program IDs. The rollup guest
+	# checks real blobs, so the coordinator uses the native DA codec.
+	if [ "$(RISCV_PROVER_MODE)" = dev-zkvm ]; then \
 		R5_L2_EXECUTION_PROGRAM_ID=$$(prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(RISCV_GUEST_ARTIFACTS),"$(RISCV_GUEST_ARTIFACTS)")) || exit 1; \
-		export R5_L2_EXECUTION_PROGRAM_ID;; \
-	esac; \
-	if [ "$(RISCV_PROVER_MODE)" = dev-zkvm-rollup ]; then \
-		R5_ROLLUP_PROGRAM_ID=$$(GUEST=rollup prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests "$(RISCV_GUEST_ARTIFACTS)") || exit 1; \
-		export R5_ROLLUP_PROGRAM_ID R5_ROLLUP_DA_CODEC=v0.1.0; \
+		R5_ROLLUP_PROGRAM_ID=$$(GUEST=rollup prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests "$(RISCV_ROLLUP_GUEST_ARTIFACTS)") || exit 1; \
+		export R5_L2_EXECUTION_PROGRAM_ID R5_ROLLUP_PROGRAM_ID R5_ROLLUP_DA_CODEC=v0.1.0; \
 	fi; \
 	COMPOSE_PROFILES=l1,l2,riscv docker compose -f $(RISCV_COMPOSE_FILE) up -d --no-deps --wait --wait-timeout 600 prover-ray coordinator
 	$(MAKE) deploy-l2-evm-opcode-tester
+
+# Skipped when RISCV_ROLLUP_GUEST_ARTIFACTS already has a rollup ELF.
+download-riscv-rollup-guest:
+	@set -e; dir="$(RISCV_ROLLUP_GUEST_ARTIFACTS)"; \
+	if ls "$$dir"/rollup-v*.elf >/dev/null 2>&1; then exit 0; fi; \
+	elf="rollup-v$(RISCV_ROLLUP_GUEST_VERSION)-$(RISCV_ROLLUP_GUEST_PROGRAM_ID).elf"; \
+	mkdir -p "$$dir"; \
+	curl --fail --location --silent --show-error --retry 3 -o "$$dir/$$elf.part" \
+		"https://github.com/LFDT-Lineth/lineth-monorepo/releases/download/releases/riscv-rollup/v$(RISCV_ROLLUP_GUEST_VERSION)/$$elf"; \
+	mv "$$dir/$$elf.part" "$$dir/$$elf"; \
+	echo "Downloaded $$elf into $$dir"
 
 ##
 ## CI e2e entry points, used by .github/actions/run-e2e-tests.

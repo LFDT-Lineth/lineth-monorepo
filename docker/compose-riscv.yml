@@ -65,7 +65,7 @@ services:
     environment:
       COORDINATOR_CONFIG_FILES: config/coordinator-config.toml config/coordinator-config-riscv.toml
       config__override__prover__l2_execution__program_id: *riscv-execution-program-id
-      # Set by start-env-with-riscv in dev-zkvm-rollup, where the rollup guest needs real blobs.
+      # Set by start-env-with-riscv in dev-zkvm, where the rollup guest needs real blobs.
       config__override__prover__rollup__program_id: ${R5_ROLLUP_PROGRAM_ID:-0x0000000000000000000000000000000000000000000000000000000000000000}
       config__override__conflation__rollup__da_codec: ${R5_ROLLUP_DA_CODEC:-fake-v1}
     volumes:
