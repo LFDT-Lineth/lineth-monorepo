@@ -235,6 +235,15 @@ type Run struct {
 	// the rows of dynamic path i: both depend on the execution.
 	tableReads [][]uint64 // by table tag, nil for a table no dynamic path reads
 	dpathRows  [][]dpathRow
+
+	// comps are the compressions of the MD hashes and the Merkle paths, in
+	// execution order, which their traces reuse rather than recompute;
+	// mdComp[i] and pathComp[i] are the index in comps of the first of MD
+	// hash i and Merkle path i (see Run.digest). Execute drops them once
+	// the trace is done.
+	comps    []compression
+	mdComp   []int
+	pathComp []int
 }
 
 // Value returns the value of the cell at addr.
@@ -258,7 +267,11 @@ func (p *Program) Execute(inputs []Cell) (*Run, error) {
 	if len(inputs) != len(m.inputs) {
 		return nil, fmt.Errorf("Execute: %d inputs, want %d", len(inputs), len(m.inputs))
 	}
-	r := &Run{values: make([]Cell, m.nCells)}
+	r := &Run{
+		values: make([]Cell, m.nCells),
+		p2:     make([][P2Width]field.Element, 0, m.numPerms()),
+		comps:  make([]compression, 0, m.numMDBlocks()+m.numPathSteps()),
+	}
 	for i, in := range m.inputs {
 		for k := in.kind; k < CellWidth; k++ {
 			if !inputs[i][k].IsZero() {
@@ -278,6 +291,9 @@ func (p *Program) Execute(inputs []Cell) (*Run, error) {
 	if err := p.trace(r); err != nil {
 		return nil, err
 	}
+	// Prove does not read the compressions; a later re-trace (tests that
+	// tamper with the values) computes them again.
+	r.comps, r.mdComp, r.pathComp = nil, nil, nil
 	return r, nil
 }
 
@@ -320,10 +336,10 @@ func (m *Machine) exec(in instr, r *Run) error {
 	case instrLookup:
 		return m.execLookup(m.lookups[in.idx], r)
 	case instrMD:
-		m.execMD(m.mds[in.idx], r)
+		m.execMD(in.idx, r)
 		return nil
 	case instrPath:
-		return m.execPath(m.paths[in.idx], r)
+		return m.execPath(in.idx, r)
 	case instrDPath:
 		return m.execDPath(in.idx, r)
 	case instrDeep:
