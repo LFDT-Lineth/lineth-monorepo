@@ -28,9 +28,9 @@ var roles = map[wiop.PublicInputTag]node.Op{
 // merge: it picks the program by the children's kind, checks their coverage,
 // shape and agreement, and proves with the program, whose checks a violation
 // fails at verification. The programs verify the children with the in-machine
-// verifier the caller chooses: verifier.New in production, which fails until
-// the wiop verifier is written in the machine's instructions, and
-// verifiertest.NewMock in dev and test, under which the merger is not sound.
+// verifier the caller chooses: verifier.New in production, the wiop verifier
+// in the machine's instructions, or verifiertest.NewMock in dev and test,
+// under which the merger is not sound.
 //
 // Merge is safe for concurrent use, as [Reducer] requires.
 type RecursionMerger struct {
