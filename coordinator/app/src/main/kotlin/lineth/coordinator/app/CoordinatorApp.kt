@@ -284,6 +284,7 @@ class CoordinatorApp(
     aggregationsRepository = aggregationsRepository,
     forcedTransactionsDao = forcedTransactionsDao,
     lastFinalizedBlock = lastFinalizedBlock,
+    l1ContractClient = finalizationMonitorClient,
     configs = configs,
     metricsFacade = micrometerMetricsFacade,
     httpJsonRpcClientFactory = httpJsonRpcClientFactory,
