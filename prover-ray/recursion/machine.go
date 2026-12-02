@@ -279,7 +279,7 @@ func (p *Program) Execute(inputs []Cell) (*Run, error) {
 		}
 	}
 	r := p.newRun(inputs)
-	if err := p.execLevels(r); err != nil {
+	if err := p.execLevels(r); errors.Is(err, errLevel) {
 		// the instructions of a level execute concurrently, and a later
 		// level's may fail first in program order: execute in order for the
 		// error a sequential execution returns
@@ -287,8 +287,11 @@ func (p *Program) Execute(inputs []Cell) (*Run, error) {
 			return nil, serr
 		}
 		return nil, err
+	} else if err != nil {
+		return nil, err
 	}
 	p.collectP2(r)
+	r.dpathP2 = nil // in r.p2 now
 	if err := p.trace(r); err != nil {
 		return nil, err
 	}

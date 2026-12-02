@@ -1,6 +1,7 @@
 package recursion
 
 import (
+	"runtime"
 	"testing"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
@@ -8,9 +9,21 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestExecLevels: the levels executed concurrently, every level in chunks of
-// one instruction, give the run of a sequential execution, on the outer
-// program of the size-oblivious verifier (every chip has rows).
+// parallelSchedule makes p's schedule cut every level of several instructions
+// into several chunks, on at least two workers, so that execLevels executes
+// on its concurrent path. It restores the schedule and GOMAXPROCS after t.
+func parallelSchedule(t *testing.T, p *Program) {
+	t.Helper()
+	procs, cost, sched := runtime.GOMAXPROCS(max(2, runtime.GOMAXPROCS(0))), minParallelCost, p.sched
+	t.Cleanup(func() { runtime.GOMAXPROCS(procs); minParallelCost, p.sched = cost, sched })
+	minParallelCost = 1
+	p.sched = p.m.schedule()
+	require.GreaterOrEqual(t, p.sched.maxChunks, 2, "a level executes in chunks")
+}
+
+// TestExecLevels: the levels executed concurrently, every level of several
+// instructions in several chunks, give the run of a sequential execution, on
+// the outer program of the size-oblivious verifier (every chip has rows).
 func TestExecLevels(t *testing.T) {
 	s := newObliviousSystem(t)
 	o := s.outer(t)
@@ -18,16 +31,12 @@ func TestExecLevels(t *testing.T) {
 	in, err := o.v.Inputs(c.proof, c.pub)
 	require.NoError(t, err)
 
-	defer func(n int, sched *schedule) { minParallelCost, o.p.sched = n, sched }(minParallelCost, o.p.sched)
-	minParallelCost = 1
-	o.p.sched = o.p.m.schedule()
-	parallelLevels := 0
-	for _, lv := range o.p.sched.levels {
-		if len(lv.cuts) > 2 {
-			parallelLevels++
+	parallelSchedule(t, o.p)
+	for l, lv := range o.p.sched.levels {
+		if len(lv.instrs) > 1 {
+			require.Greater(t, len(lv.cuts), 2, "level %d executes in chunks", l)
 		}
 	}
-	require.Equal(t, len(o.p.sched.levels), parallelLevels, "every level executes in chunks")
 	require.Less(t, len(o.p.sched.levels), len(o.p.m.instrs)/4, "the levels group instructions")
 
 	got := o.p.newRun(in)
@@ -49,7 +58,8 @@ func TestExecLevels(t *testing.T) {
 
 // TestExecLevelsError: a failing execution returns the error of a sequential
 // one, the first in program order, though a later instruction of a lower
-// level fails too.
+// level fails too: inline (one chunk), and on the concurrent path, whose
+// workers stop at the failing level.
 func TestExecLevelsError(t *testing.T) {
 	m := &Machine{}
 	a := m.InputScalar()
@@ -62,6 +72,12 @@ func TestExecLevelsError(t *testing.T) {
 	m.Lookup(tab, b)
 	p, err := m.Compile(testPCSOpts...)
 	require.NoError(t, err)
-	_, err = p.Execute([]Cell{ScalarCell(field.NewElement(7)), ScalarCell(field.NewElement(9))})
-	require.ErrorContains(t, err, "index 3 out of a table of 2 entries")
+	in := []Cell{ScalarCell(field.NewElement(7)), ScalarCell(field.NewElement(9))}
+	_, err = p.Execute(in)
+	require.ErrorContains(t, err, "index 3 out of a table of 2 entries", "inline")
+
+	parallelSchedule(t, p)
+	require.ErrorIs(t, p.execLevels(p.newRun(in)), errLevel, "concurrent")
+	_, err = p.Execute(in)
+	require.ErrorContains(t, err, "index 3 out of a table of 2 entries", "concurrent")
 }

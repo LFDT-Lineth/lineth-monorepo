@@ -2,6 +2,7 @@ package recursion
 
 import (
 	"errors"
+	"fmt"
 	"runtime"
 	"sync/atomic"
 
@@ -168,37 +169,46 @@ func (m *Machine) cost(in instr) int {
 }
 
 // schedule computes the program's schedule. An instruction's level is above
-// the levels of the last writers of the cells it reads (and of a table's
-// cells), and of the last writers and readers of the cells it writes, so
-// that every cell holds, when an instruction reads or writes it, what it
-// holds then in program order. An instruction of unknown accesses has a
-// level of its own, above every earlier one, and below every later one.
+// the levels of the writers of the cells it reads (and of a table's cells).
+// The memory is write-once: an instruction writes cells it allocated, never
+// one already written, so a write waits on no earlier read or write. An
+// instruction of unknown accesses has a level of its own, above every earlier
+// one, and below every later one.
 func (m *Machine) schedule() *schedule {
 	s := &schedule{}
 
-	lastW := make([]int32, m.nCells) // level of a cell's last writer
-	lastR := make([]int32, m.nCells) // highest level of its readers since
+	// lastW[a] is the level of cell a's writer, 0 for an input, a constant or
+	// a cell no instruction wrote yet. tabW[tag] is the highest level of the
+	// writers of a table's cells, computed when an instruction first reads
+	// it (-1 until then): its cells are written by then.
+	lastW := make([]int32, m.nCells)
 	tabW := make([]int32, len(m.tables))
-	tabR := make([]int32, len(m.tables))
-	tablesOf := make(map[int][]int)
-	for tag, t := range m.tables {
-		for _, a := range t.src {
-			tablesOf[a] = append(tablesOf[a], tag)
-		}
+	for tag := range tabW {
+		tabW[tag] = -1
 	}
+	var writes []int // the cells the instruction writes
 
 	lvl := make([]int32, len(m.instrs))
 	var top, floor int32 // the highest level so far, the last barrier's
 	for i, in := range m.instrs {
 		l := floor
+		writes = writes[:0]
 		known := m.access(in,
 			func(a int) { l = max(l, lastW[a]) },
-			func(tag int) { l = max(l, tabW[tag]) },
-			func(a int) {
-				l = max(l, lastW[a], lastR[a])
-				for _, tag := range tablesOf[a] {
-					l = max(l, tabR[tag])
+			func(tag int) {
+				if tabW[tag] < 0 {
+					tabW[tag] = 0
+					for _, a := range m.tables[tag].src {
+						tabW[tag] = max(tabW[tag], lastW[a])
+					}
 				}
+				l = max(l, tabW[tag])
+			},
+			func(a int) {
+				if lastW[a] != 0 {
+					panic(fmt.Sprintf("schedule: instruction %d writes cell %d, written already", i, a))
+				}
+				writes = append(writes, a)
 			})
 		l++
 		if !known {
@@ -207,15 +217,9 @@ func (m *Machine) schedule() *schedule {
 		}
 		lvl[i] = l
 		top = max(top, l)
-		m.access(in,
-			func(a int) { lastR[a] = max(lastR[a], l) },
-			func(tag int) { tabR[tag] = max(tabR[tag], l) },
-			func(a int) {
-				lastW[a] = l
-				for _, tag := range tablesOf[a] {
-					tabW[tag] = max(tabW[tag], l)
-				}
-			})
+		for _, a := range writes {
+			lastW[a] = l
+		}
 	}
 
 	// the instructions of every level, in program order
@@ -298,9 +302,14 @@ var errLevel = errors.New("an instruction failed")
 // concurrently. Its workers live through the execution, and wait at the end of
 // every level (spinning, as most levels are short) for its last chunk: a
 // goroutine started per level would wait to be scheduled longer than most
-// levels take. It returns errLevel if an instruction fails: the error of a
-// sequential execution may be another instruction's, of a later level.
+// levels take. With one worker, it executes in program order and returns the
+// first error. Else it returns errLevel if an instruction fails: the error of
+// a sequential execution may be another instruction's, of a later level.
 func (p *Program) execLevels(r *Run) error {
+	workers := min(runtime.GOMAXPROCS(0), p.sched.maxChunks)
+	if workers <= 1 {
+		return p.execSequential(r)
+	}
 	m, levels := p.m, p.sched.levels
 	var failed atomic.Bool
 	var panicked atomic.Pointer[any]
@@ -318,50 +327,38 @@ func (p *Program) execLevels(r *Run) error {
 			}
 		}
 	}
-
-	workers := min(runtime.GOMAXPROCS(0), p.sched.maxChunks)
-	if workers <= 1 {
+	next := make([]atomic.Int32, len(levels))  // the next chunk to execute
+	done := make([]atomic.Int32, len(levels))  // the chunks executed
+	over := make([]chan struct{}, len(levels)) // closed when a level is done
+	for l := range over {
+		over[l] = make(chan struct{})
+	}
+	parallel.ExecuteWithNbTasks(workers, workers, func(_, _ int) {
 		for l := range levels {
-			for c := range int32(len(levels[l].cuts) - 1) {
-				if chunk(&levels[l], c); failed.Load() {
+			lv := &levels[l]
+			n := int32(len(lv.cuts) - 1)
+			for c := next[l].Add(1) - 1; c < n; c = next[l].Add(1) - 1 {
+				if !failed.Load() {
+					chunk(lv, c)
+				}
+				if done[l].Add(1) == n {
+					close(over[l])
+				}
+			}
+			// spin for the short levels, most of them; then sleep, not to
+			// hold the CPUs of the ones still executing (and of the race
+			// detector, whose atomics are slow)
+			for spin := 0; done[l].Load() < n; spin++ {
+				if spin == spinWait {
+					<-over[l]
 					break
 				}
 			}
-		}
-	} else {
-		next := make([]atomic.Int32, len(levels))  // the next chunk to execute
-		done := make([]atomic.Int32, len(levels))  // the chunks executed
-		over := make([]chan struct{}, len(levels)) // closed when a level is done
-		for l := range over {
-			over[l] = make(chan struct{})
-		}
-		parallel.ExecuteWithNbTasks(workers, workers, func(_, _ int) {
-			for l := range levels {
-				lv := &levels[l]
-				n := int32(len(lv.cuts) - 1)
-				for c := next[l].Add(1) - 1; c < n; c = next[l].Add(1) - 1 {
-					if !failed.Load() {
-						chunk(lv, c)
-					}
-					if done[l].Add(1) == n {
-						close(over[l])
-					}
-				}
-				// spin for the short levels, most of them; then sleep, not to
-				// hold the CPUs of the ones still executing (and of the race
-				// detector, whose atomics are slow)
-				for spin := 0; done[l].Load() < n; spin++ {
-					if spin == spinWait {
-						<-over[l]
-						break
-					}
-				}
-				if failed.Load() {
-					return
-				}
+			if failed.Load() {
+				return
 			}
-		})
-	}
+		}
+	})
 	if e := panicked.Load(); e != nil {
 		panic(*e)
 	}
