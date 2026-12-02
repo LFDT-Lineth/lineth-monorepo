@@ -74,7 +74,6 @@ Options:
 	if err != nil {
 		return err
 	}
-	program.Blobs = padLastBlob(program.Blobs, noopBytes[:])
 	input, err := parseInput(args[1])
 	if err != nil {
 		return fmt.Errorf("error: %w", err)
@@ -88,7 +87,10 @@ Options:
 	if err != nil {
 		return err
 	}
-	additional = padLastBlob(additional, []byte{0, 0, 0, 0})
+	// main.zkc copies blobs into RAM as u32 words: pad the last program blob and
+	// the last input blob, and require every other blob to be word-sized already.
+	program.Blobs = padLastBlob(program.Blobs)
+	additional = padLastBlob(additional)
 	if err := checkWordSizedBlobs(program.Blobs, additional); err != nil {
 		return err
 	}
@@ -185,15 +187,19 @@ func inputBlobs(offset uint64, input inputBytes) ([]predecoding.Blob, error) {
 // blobs_data into RAM.
 const wordSize = 4
 
-// noopBytes is the little-endian encoding of the RISC-V NOP instruction
-// addi x0, x0, 0 (0x00000013).
-var noopBytes = [wordSize]byte{0x13, 0x00, 0x00, 0x00}
+// Padding bytes. noopBytes is the RISC-V NOP addi x0, x0, 0 (0x00000013) in
+// memory order.
+var (
+	noopBytes = [wordSize]byte{0x13, 0x00, 0x00, 0x00}
+	zeroBytes = [wordSize]byte{}
+)
 
-// padLastBlob returns blobs with the blob at the highest address extended to a
-// multiple of wordSize bytes, using the leading bytes of filler. Addresses are
-// unchanged, so the padding only adds bytes after the end of that blob. The
-// padded blob gets a fresh data slice; the input slices are not modified.
-func padLastBlob(blobs []predecoding.Blob, filler []byte) []predecoding.Blob {
+// padLastBlob returns blobs with the blob at the highest address padded to a
+// multiple of wordSize bytes: with NOP bytes when the blob is executable, and
+// with zeros otherwise, since the bytes after a data section may belong to a
+// zero-initialized .bss that is not loaded. Addresses are unchanged, so only
+// bytes after the end of that blob are added. blobs is not modified.
+func padLastBlob(blobs []predecoding.Blob) []predecoding.Blob {
 	if len(blobs) == 0 {
 		return blobs
 	}
@@ -203,14 +209,16 @@ func padLastBlob(blobs []predecoding.Blob, filler []byte) []predecoding.Blob {
 			last = i
 		}
 	}
-	remainder := len(blobs[last].Data) % wordSize
-	if remainder == 0 {
+	missing := (wordSize - len(blobs[last].Data)%wordSize) % wordSize
+	if missing == 0 {
 		return blobs
 	}
+	filler := zeroBytes
+	if blobs[last].Executable {
+		filler = noopBytes
+	}
 	padded := slices.Clone(blobs)
-	data := make([]byte, 0, len(blobs[last].Data)+wordSize-remainder)
-	data = append(data, blobs[last].Data...)
-	padded[last].Data = append(data, filler[:wordSize-remainder]...)
+	padded[last].Data = slices.Concat(blobs[last].Data, filler[:missing])
 	return padded
 }
 

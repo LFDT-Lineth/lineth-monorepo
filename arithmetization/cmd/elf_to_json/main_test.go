@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -192,33 +193,39 @@ func mustDecodeHex(t *testing.T, value string) bit.Array {
 	return predecoding.BitArrayFromBytes(decoded...)
 }
 
-func TestPadLastBlobPadsOnlyHighestAddressBlob(t *testing.T) {
-	text := []byte{1, 2, 3, 4}
-	tail := []byte{5, 6, 7, 8, 9}
-	blobs := []predecoding.Blob{
-		{Address: 0x2000, Data: tail},
-		{Address: 0x1000, Data: text},
+func TestPadLastBlob(t *testing.T) {
+	tests := []struct {
+		name       string
+		executable bool
+		data       []byte
+		want       []byte
+	}{
+		{name: "executable gets NOP bytes", executable: true, data: []byte{1, 2, 3, 4, 5}, want: []byte{1, 2, 3, 4, 5, 0x13, 0x00, 0x00}},
+		{name: "data gets zeros", data: []byte{1, 2, 3}, want: []byte{1, 2, 3, 0}},
+		{name: "aligned is unchanged", executable: true, data: []byte{1, 2, 3, 4}, want: []byte{1, 2, 3, 4}},
 	}
-	got := padLastBlob(blobs, noopBytes[:])
-
-	if got[0].Address != 0x2000 || !bytes.Equal(got[0].Data, []byte{5, 6, 7, 8, 9, 0x13, 0x00, 0x00}) {
-		t.Fatalf("padded last blob = %#x %x, want NOP-byte padding", got[0].Address, got[0].Data)
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			first := []byte{9, 9}
+			data := slices.Clone(test.data)
+			blobs := []predecoding.Blob{
+				{Address: 0x2000, Data: data, Executable: test.executable},
+				{Address: 0x1000, Data: first},
+			}
+			got := padLastBlob(blobs)
+			if got[0].Address != 0x2000 || !bytes.Equal(got[0].Data, test.want) {
+				t.Fatalf("last blob = %#x %x, want %#x %x", got[0].Address, got[0].Data, 0x2000, test.want)
+			}
+			if got[1].Address != 0x1000 || !bytes.Equal(got[1].Data, first) {
+				t.Fatalf("other blob = %#x %x, want unchanged", got[1].Address, got[1].Data)
+			}
+			if !bytes.Equal(blobs[0].Data, test.data) {
+				t.Fatalf("input blob modified: %x", blobs[0].Data)
+			}
+		})
 	}
-	if got[1].Address != 0x1000 || !bytes.Equal(got[1].Data, text) {
-		t.Fatalf("other blob = %#x %x, want unchanged", got[1].Address, got[1].Data)
-	}
-	if !bytes.Equal(blobs[0].Data, []byte{5, 6, 7, 8, 9}) {
-		t.Fatalf("input blob modified: %x", blobs[0].Data)
-	}
-}
-
-func TestPadLastBlobKeepsAlignedAndEmpty(t *testing.T) {
-	if got := padLastBlob(nil, noopBytes[:]); len(got) != 0 {
+	if got := padLastBlob(nil); len(got) != 0 {
 		t.Fatalf("padLastBlob(nil) = %#v, want empty", got)
-	}
-	aligned := []predecoding.Blob{{Address: 0x1000, Data: []byte{1, 2, 3, 4}}}
-	if got := padLastBlob(aligned, noopBytes[:]); !bytes.Equal(got[0].Data, []byte{1, 2, 3, 4}) {
-		t.Fatalf("padLastBlob(aligned) = %x, want unchanged", got[0].Data)
 	}
 }
 
@@ -230,7 +237,7 @@ func TestPadInputKeepsLengthPrefix(t *testing.T) {
 	if err != nil {
 		t.Fatalf("inputBlobs() error = %v", err)
 	}
-	blobs = padLastBlob(blobs, []byte{0, 0, 0, 0})
+	blobs = padLastBlob(blobs)
 	if !bytes.Equal(blobs[0].Data, []byte{3, 0, 0, 0, 0, 0, 0, 0}) {
 		t.Fatalf("length prefix = %x, want original length 3", blobs[0].Data)
 	}
