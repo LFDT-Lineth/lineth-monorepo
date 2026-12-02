@@ -155,6 +155,17 @@ func (m *Machine) chips() []chip {
 	}, m.extra...)
 }
 
+// ChipRows returns the rows every chip uses so far, by chip name, before the
+// padding to a power of two that [Machine.Compile] applies. A chip with no rows
+// gets no module.
+func (m *Machine) ChipRows() map[string]int {
+	rows := make(map[string]int)
+	for _, c := range m.chips() {
+		rows[c.name()] = c.rows()
+	}
+	return rows
+}
+
 // height returns the number of rows of a chip's module: a power of two, at
 // least 4.
 func height(n int) int {
@@ -261,8 +272,22 @@ func (r *Run) Witness(p *Program, chip, name string) []field.Element {
 }
 
 // Execute runs the program on inputs (one cell per Input, in order) and
-// traces the witness.
+// traces the witness: [Program.Exec], then [Program.Trace].
 func (p *Program) Execute(inputs []Cell) (*Run, error) {
+	r, err := p.Exec(inputs)
+	if err != nil {
+		return nil, err
+	}
+	if err := p.Trace(r); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+// Exec runs the program on inputs (one cell per Input, in order): it computes
+// every cell's value, but not the witness columns, which [Program.Trace]
+// computes before [Program.Prove].
+func (p *Program) Exec(inputs []Cell) (*Run, error) {
 	m := p.m
 	if len(inputs) != len(m.inputs) {
 		return nil, fmt.Errorf("Execute: %d inputs, want %d", len(inputs), len(m.inputs))
@@ -288,13 +313,18 @@ func (p *Program) Execute(inputs []Cell) (*Run, error) {
 			return nil, err
 		}
 	}
+	return r, nil
+}
+
+// Trace computes the chips' witness columns of an execution by [Program.Exec].
+func (p *Program) Trace(r *Run) error {
 	if err := p.trace(r); err != nil {
-		return nil, err
+		return err
 	}
 	// Prove does not read the compressions; a later re-trace (tests that
 	// tamper with the values) computes them again.
 	r.comps, r.mdComp, r.pathComp = nil, nil, nil
-	return r, nil
+	return nil
 }
 
 // trace computes the chips' witness columns from the cells' values. The chips

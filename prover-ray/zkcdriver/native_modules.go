@@ -14,6 +14,9 @@ import (
 
 const (
 	nativeMulmod = "mulmod_"
+	// nativeHint prefixes native functions the prover leaves unconstrained:
+	// their results must be checked by the caller.
+	nativeHint = "hint_"
 
 	nativeMulmodLeft      = "lhsL'"
 	nativeMulmodRight     = "rhsL'"
@@ -22,7 +25,7 @@ const (
 	nativeMulmodQuotient  = "quotient'"
 )
 
-func (s *schemaScanner) defineNativeModule(mod schema.Module[koalabear.Element]) error {
+func (s *schemaScanner) defineNativeModule(mod schema.Module[koalabear.Element], referenced map[string]struct{}) error {
 	modName := mod.Name()
 	if after, found := strings.CutPrefix(modName, nativeMulmod); found {
 		if err := s.defineNativeMulmod(mod, after); err != nil {
@@ -30,7 +33,34 @@ func (s *schemaScanner) defineNativeModule(mod schema.Module[koalabear.Element])
 		}
 		return nil
 	}
+	if strings.HasPrefix(modName, nativeHint) {
+		s.defineNativeHint(mod, referenced)
+		return nil
+	}
 	return fmt.Errorf("unknown native module %s", modName)
+}
+
+// defineNativeHint registers a wiop column for every referenced register of a
+// native hint module (the inputs and outputs its callers look up) without
+// adding any constraint. The module is genuinely unconstrained: callers must
+// check what it returns.
+func (s *schemaScanner) defineNativeHint(mod schema.Module[koalabear.Element], referenced map[string]struct{}) {
+	modName := mod.Name()
+	moduleWIOP := s.Sys.NewDynamicModule(
+		s.Sys.Context.Childf("module-native-%s", modName),
+		wiop.PaddingDirectionRight,
+	)
+	for _, reg := range mod.Registers() {
+		colQualifiedName := qualifiedCorsetName(modName, reg.Name())
+		if _, ok := referenced[colQualifiedName]; !ok {
+			continue
+		}
+		col := moduleWIOP.NewColumn(
+			s.Sys.Context.Childf("col-native-%s", colQualifiedName),
+			s.Sys.Rounds[s.TraceRound],
+		)
+		s.ColumnIDs[colQualifiedName] = col.Context.ID
+	}
 }
 
 func (s *schemaScanner) defineNativeMulmod(mod schema.Module[koalabear.Element], after string) error {
