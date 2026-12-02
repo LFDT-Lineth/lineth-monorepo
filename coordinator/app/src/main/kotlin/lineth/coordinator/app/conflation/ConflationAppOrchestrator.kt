@@ -63,6 +63,16 @@ class ConflationAppOrchestrator(
   private val zkStateClient: StateManagerV1JsonRpcClient,
   private val tracesClients: TracesClients,
   private val proverClientFactoryBuilder: ProverClientFactoryBuilder = ProverClientFactoryBuilder.FILE_BASED,
+  /**
+   * Builds the RISC-V app's L2 clients, only when ConflationAppV2 is built. Only tests provide it, to use fake clients;
+   * production keeps the default, which builds the real clients from the conflation config.
+   */
+  private val riscvL2Clients: () -> RiscvL2Clients = { RiscvL2Clients.create(vertx, configs.conflation) },
+  /**
+   * Builds ConflationAppV1 before the RISC-V cutover. Only tests provide it, to replace ConflationAppV1; production
+   * leaves it null, which builds the real one.
+   */
+  private val conflationAppV1Factory: ConflationAppV1Factory? = null,
 ) : LongRunningService {
 
   private val log = LogManager.getLogger(ConflationAppOrchestrator::class.java)
@@ -312,6 +322,18 @@ class ConflationAppOrchestrator(
   private val conflationAppV1: LongRunningService = if (riscvCutoverCrossed()) {
     DisabledService("conflation-app-v1")
   } else {
+    (conflationAppV1Factory ?: ConflationAppV1Factory(::createConflationAppV1)).create(
+      ConflationAppV1Factory.Inputs(
+        lastProcessedBlocks = lastProcessedBlocks,
+        proverClientFactory = proverClientFactory,
+        forcedTransactionsApp = forcedTransactionsApp,
+        targetCheckpointPauseController = targetCheckpointPauseControllerV1,
+        lastProvenBlockNumberProvider = lastProvenBlockNumberProvider,
+      ),
+    )
+  }
+
+  private fun createConflationAppV1(inputs: ConflationAppV1Factory.Inputs): LongRunningService =
     ConflationAppV1(
       vertx = vertx,
       clock = clock,
@@ -321,18 +343,17 @@ class ConflationAppOrchestrator(
       forcedTransactionsDao = forcedTransactionsDao,
       configs = configs,
       metricsFacade = metricsFacade,
-      proverClientFactory = proverClientFactory,
+      proverClientFactory = inputs.proverClientFactory,
       httpJsonRpcClientFactory = httpJsonRpcClientFactory,
       l2EthClient = l2EthClient,
       zkStateClient = zkStateClient,
       tracesClients = tracesClients,
-      forcedTransactionsApp = forcedTransactionsApp,
-      lastProcessedBlocks = lastProcessedBlocks,
-      targetCheckpointPauseController = targetCheckpointPauseControllerV1,
-      lastProvenBlockNumberProviderSync = lastProvenBlockNumberProvider,
-      lastestL1FinalizedBlockProviderSync = lastProvenBlockNumberProvider,
+      forcedTransactionsApp = inputs.forcedTransactionsApp,
+      lastProcessedBlocks = inputs.lastProcessedBlocks,
+      targetCheckpointPauseController = inputs.targetCheckpointPauseController,
+      lastProvenBlockNumberProviderSync = inputs.lastProvenBlockNumberProvider,
+      lastestL1FinalizedBlockProviderSync = inputs.lastProvenBlockNumberProvider,
     )
-  }
 
   private val conflationAppV2: LongRunningService =
     if (configs.conflation.riscvStartingBlockTimestampInclusive != null) {
@@ -349,6 +370,7 @@ class ConflationAppOrchestrator(
         targetCheckpointPauseController = targetCheckpointPauseControllerV2,
         lastProcessedBlocks = lastProcessedBlocks,
         rollupStageDependencies = rollupStageDependencies,
+        l2Clients = riscvL2Clients(),
       )
     } else {
       DisabledService("conflation-app-v2")
