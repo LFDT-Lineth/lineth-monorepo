@@ -59,7 +59,8 @@ flowchart TD
   class applyOptions,Load,NewData,predecode,encodeInputs,DPEncode done
 ```
 
-`TraceVerificationKey` loads the ELF, predecodes it, and traces only the
+`TraceVerificationKey` is the KoalaBear, `vm.Uint32` wrapper.
+`TraceVerificationKeyFor` loads the ELF, predecodes it, and traces only the
 `decoded` input. `TraceR5InterpreterInputs` traces whichever input memories
 the caller put in the map. Calls into `embedded` and `zkc` are not drawn.
 
@@ -75,11 +76,12 @@ flowchart TD
     Predecode
   end
 
-  TraceVerificationKey --> Load
-  TraceVerificationKey --> Predecode
-  TraceVerificationKey --> TraceR5InterpreterInputs
+  TraceVerificationKey --> TraceVerificationKeyFor
+  TraceVerificationKeyFor --> Load
+  TraceVerificationKeyFor --> Predecode
+  TraceVerificationKeyFor --> TraceR5InterpreterInputs
 
-  class TraceVerificationKey,TraceR5InterpreterInputs done
+  class TraceVerificationKey,TraceVerificationKeyFor,TraceR5InterpreterInputs done
   class Load,Predecode done
 ```
 
