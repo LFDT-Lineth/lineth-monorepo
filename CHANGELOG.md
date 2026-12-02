@@ -60,6 +60,7 @@
 - *(coordinator)* Switch the RISC-V rollup coordinator to the DA stream (#4380)
 - *(coordinator)* JVM side of the compression lib (#4585)
 - *(coordinator)* Move startup DB cleanup to the conflation orchestrator, with a RISC-V path (#4449)
+- *(deps)* Upgrade teku lib version to 26.11.1 (#4649)
 
 ### 🐛 Bug Fixes
 
