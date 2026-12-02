@@ -10,6 +10,7 @@ import io.netty.buffer.ByteBuf
 import io.netty.buffer.ByteBufUtil
 import maru.serialization.SerDe
 import org.apache.logging.log4j.LogManager
+import tech.pegasys.teku.infrastructure.async.SafeFuture
 import tech.pegasys.teku.networking.p2p.peer.NodeId
 import tech.pegasys.teku.networking.p2p.rpc.RpcRequestHandler
 import tech.pegasys.teku.networking.p2p.rpc.RpcStream
@@ -24,6 +25,7 @@ class MaruIncomingRpcRequestHandler<
   private val peerLookup: PeerLookup,
 ) : RpcRequestHandler {
   private val log = LogManager.getLogger(this.javaClass)
+  private val streamClosed = SafeFuture<Void>()
 
   override fun active(
     nodeId: NodeId,
@@ -46,6 +48,7 @@ class MaruIncomingRpcRequestHandler<
         callback = MaruRpcResponseCallback(
           rpcStream = rpcStream,
           messageSerializer = responseMessageSerDe,
+          streamClosed = streamClosed,
         ),
       )
     } ?: { log.trace("Ignoring message of type {} because peer has been disconnected", message.type) }
@@ -61,5 +64,6 @@ class MaruIncomingRpcRequestHandler<
     nodeId: NodeId,
     rpcStream: RpcStream,
   ) {
+    streamClosed.complete(null)
   }
 }

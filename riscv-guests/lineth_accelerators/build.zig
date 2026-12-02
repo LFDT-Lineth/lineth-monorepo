@@ -1,27 +1,29 @@
-//! Lineth zkVM accelerator wrappers, packaged as a reusable Zig module.
+//! Lineth zkVM accelerator wrappers and the providers of the zkVM C interface, packaged as a
+//! reusable Zig module.
 //!
-//! Exposes the `lineth_accelerators` module: thin wrappers that issue the custom RISC-V
-//! instructions the Lineth prover accelerates plus the standard runtime helpers (zkvm_exit).
-//! The matching C interface headers live under include/.
-//!
+//! The interface itself, its headers and the calls over it live in `lineth_zkvm_abi`; this package
+//! defines the symbols. The `lineth_accelerators` module holds the wrappers that issue the custom
+//! RISC-V instructions the Lineth prover accelerates plus the standard runtime helpers (zkvm_exit,
+//! read_input, write_output), each declared with exactly the type of its header declaration.
 //! Consumers add a path dependency in their build.zig.zon and import the module, passing the
 //! target/optimize they build for (every guest builds the freestanding rv64im ZkC profile), e.g.
 //!   const dep = b.dependency("lineth_accelerators", .{ .target = target, .optimize = optimize });
 //!   some_module.addImport("lineth_zkvm_accel", dep.module("lineth_accelerators"));
 //!
-//! `-Dzkvm-provide=true` additionally exposes the crypto surface zesu's extern backend needs:
-//! `zkvm_provide` (defines every `zkvm_*` symbol, linking the Constantine archive for the target),
-//! `guest_crypto` (the Zig bindings to that archive) and `secp256k1_std`. `-Dkeccak-accel=true`
-//! makes `zkvm_provide` export the prover-accelerated keccak instead of the standard Zig one, and
-//! `-Dsecp256k1-backend` selects its secp256k1 provider: `constantine` (default) or `std`. zesu and
-//! Constantine are lazy dependencies behind `-Dzkvm-provide`, fetched and built only for consumers
-//! that pass it. A consumer that opts in takes every module from the same dependency instance:
+//! `-Dzkvm-provide=true` additionally exposes the crypto surface zesu's extern backend needs, for
+//! the program's final link: `zkvm_provide` (defines every `zkvm_*` symbol, linking the Constantine
+//! archive for the target), `guest_crypto` (the Zig bindings to that archive) and `secp256k1_std`.
+//! `-Dkeccak-accel=true` makes `zkvm_provide` export the prover-accelerated keccak instead of the
+//! standard Zig one, and `-Dsecp256k1-backend` selects its secp256k1 provider: `constantine`
+//! (default) or `std`. The provider instance is the one place these choices take effect: the build
+//! fails when they reach an instance without `-Dzkvm-provide`. The provider instance also exposes
+//! `constantine_c`, Constantine's own C declarations translated for its target, which type every
+//! call into the archive. zesu and Constantine are lazy dependencies behind `-Dzkvm-provide`,
+//! fetched and built only for consumers that pass it:
 //!   const dep = b.dependency("lineth_accelerators", .{ .target = target, .optimize = optimize, .@"zkvm-provide" = true });
 
 const std = @import("std");
 const common = @import("build_common");
-
-const Secp256k1Backend = enum { std, constantine };
 
 pub fn build(b: *std.Build) void {
     common.requireZigVersion();
@@ -35,16 +37,24 @@ pub fn build(b: *std.Build) void {
     // `-Doptimize` for `-Drelease`, breaking the dependency pass-through.)
     const optimize = b.option(std.builtin.OptimizeMode, "optimize", "Optimization mode (default: ReleaseSmall)") orelse .ReleaseSmall;
     const zkvm_provide = b.option(bool, "zkvm-provide", "Expose the zkvm_provide, guest_crypto and secp256k1_std modules (fetches zesu, builds Constantine)") orelse false;
-    const keccak_accel = b.option(bool, "keccak-accel", "zkvm_provide exports the arithmetization keccak wrapper instead of standard zig keccak (default: unaccelerated)") orelse false;
-    const secp256k1_backend = b.option(Secp256k1Backend, "secp256k1-backend", "zkvm_provide's secp256k1 ecrecover/verify provider: constantine (default) or std") orelse .constantine;
+    const crypto = common.CryptoOptions.parseIfSet(b);
+
+    const zkvm_abi = common.zkvmAbi(b, target).module("zkvm_abi");
 
     const accelerators = b.addModule("lineth_accelerators", .{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
         .optimize = optimize,
+        .imports = &.{.{ .name = "zkvm_abi", .module = zkvm_abi }},
     });
 
-    if (zkvm_provide) addCryptoProviders(b, accelerators, target, optimize, keccak_accel, secp256k1_backend);
+    if (zkvm_provide) {
+        addCryptoProviders(b, accelerators, zkvm_abi, target, optimize, crypto orelse .{});
+    } else if (crypto != null) {
+        std.process.fatal("lineth_accelerators: -Dkeccak-accel and -Dsecp256k1-backend " ++
+            "configure zkvm_provide and apply with -Dzkvm-provide=true only; set them on the instance whose " ++
+            "zkvm_provide the program links", .{});
+    }
 }
 
 /// The `zkvm_provide`, `guest_crypto` and `secp256k1_std` modules for `target`. The freestanding
@@ -56,10 +66,10 @@ pub fn build(b: *std.Build) void {
 fn addCryptoProviders(
     b: *std.Build,
     accelerators: *std.Build.Module,
+    zkvm_abi: *std.Build.Module,
     target: std.Build.ResolvedTarget,
     optimize: std.builtin.OptimizeMode,
-    keccak_accel: bool,
-    secp256k1_backend: Secp256k1Backend,
+    crypto: common.CryptoOptions,
 ) void {
     const is_guest = target.result.os.tag == .freestanding;
 
@@ -80,9 +90,9 @@ fn addCryptoProviders(
     });
 
     const provide_options = b.addOptions();
-    provide_options.addOption(bool, "keccak_accel", keccak_accel);
+    provide_options.addOption(bool, "keccak_accel", crypto.keccak_accel);
     provide_options.addOption(bool, "is_guest", is_guest);
-    provide_options.addOption(Secp256k1Backend, "secp256k1_backend", secp256k1_backend);
+    provide_options.addOption(common.Secp256k1Backend, "secp256k1_backend", crypto.secp256k1_backend);
 
     const provide = b.addModule("zkvm_provide", .{
         .root_source_file = b.path("src/zkvm_provide.zig"),
@@ -90,6 +100,7 @@ fn addCryptoProviders(
         .optimize = optimize,
         .link_libc = if (is_guest) null else true,
         .imports = &.{
+            .{ .name = "zkvm_abi", .module = zkvm_abi },
             .{ .name = "lineth_zkvm_accel", .module = accelerators },
             .{ .name = "zesu_crypto_backend", .module = zesu_crypto_backend },
             .{ .name = "guest_crypto", .module = guest_crypto },
@@ -111,10 +122,27 @@ fn addCryptoProviders(
 
     const constantine = b.lazyDependency("guest_crypto_ctt", .{}) orelse return;
     const archive_name = if (is_guest) "riscv_staticlib" else "host_staticlib";
-    // The archives exist once Constantine is fetched.
+    // The archives and the headers exist once Constantine is fetched.
     const archive = constantine.builder.named_lazy_paths.get(archive_name) orelse return;
+    const include = constantine.builder.named_lazy_paths.get("include") orelse return;
     provide.addObjectFile(archive);
     b.addNamedLazyPath("zkvm_provide_archive", archive);
+
+    // The calls into the archive are typed by Constantine's own headers, for `target`. The module is
+    // published for the native modules that call the archive's prover.
+    const translated = b.addTranslateC(.{
+        .root_source_file = b.addWriteFiles().add(
+            "constantine_c.h",
+            "#include <constantine/protocols/ethereum_evm_precompiles.h>\n#include <constantine/protocols/ethereum_eip4844_kzg.h>\n",
+        ),
+        .target = target,
+        .optimize = .Debug,
+        .link_libc = is_guest == false,
+    });
+    translated.addIncludePath(include);
+    const constantine_c = translated.createModule();
+    guest_crypto.addImport("constantine_c", constantine_c);
+    b.modules.put(b.allocator, b.dupe("constantine_c"), constantine_c) catch @panic("OOM");
 }
 
 /// One of zesu's C-free precompile implementations, behind `zesu_crypto_backend`.

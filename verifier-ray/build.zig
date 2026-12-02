@@ -28,37 +28,13 @@ pub fn build(b: *std.Build) void {
     // The `embedded-input` option is used to embed the input file into the binary to avoid needing to pass it in at runtime as we don't have
     // input serialization yet. This is only used for execution target, not for any test fixtures or library.
     const embedded_input = b.option(EmbeddedInputType, "embedded-input", "Embed the input file into the binary") orelse EmbeddedInputType.none;
-    // The `aggregator` option builds the two-proof aggregator entry point: the
-    // guest (or native binary) expects an aggregator pair image (two proofs) as
-    // input, verifies both, and checks their public-input consistency.
-    const aggregator = b.option(bool, "aggregator", "Build the two-proof aggregator entry point") orelse false;
-    // The aggregator always reads its pair image from the input region; an
-    // embedded single-proof fixture would be silently ignored.
-    if (aggregator and embedded_input != EmbeddedInputType.none)
-        @panic("'-Daggregator=true' cannot be combined with '-Dembedded-input'");
     const test_filter = b.option([]const u8, "test-filter", "Skip tests that do not match this filter");
     const test_filters: []const []const u8 = if (test_filter) |f| &.{f} else &.{};
-    const riscv_system_path = b.option(
-        []const u8,
-        "riscv-system",
-        "Path to the generated RISC-V verifier system Zig source",
-    ) orelse @panic("'-Driscv-system=<path>' is required");
-    if (riscv_system_path.len == 0) @panic("'-Driscv-system=<path>' must not be empty");
-    const riscv_system_source: std.Build.LazyPath = if (std.fs.path.isAbsolute(riscv_system_path))
-        .{ .cwd_relative = riscv_system_path }
-    else
-        b.path(riscv_system_path);
     const input_path = b.option(
         []const u8,
         "input-path",
         "Path to the single proof image for the native smoke runner",
-    ) orelse "testdata/riscv_proof_image.bin";
-    const pair_input_path = b.option(
-        []const u8,
-        "pair-input-path",
-        "Path to the aggregator pair proof image for the native smoke runner",
-    ) orelse "testdata/riscv_proof_pair_image.bin";
-
+    ) orelse "testdata/devmode_proof_image.bin";
     const target = if (r5)
         common.standardGuestTarget(b)
     else
@@ -66,8 +42,10 @@ pub fn build(b: *std.Build) void {
     // TODO: consider adding a "release" option that sets optimize to ReleaseFast instead of ReleaseSmall.
     // For R5 the ReleaseFast optimization causes 2x binary size increase but 1/3 reduction in execution time, so it may be worth having if the binary size is not a concern.
     // For native execution we don't really care about the difference between ReleaseSmall and ReleaseFast, so we can just use ReleaseSmall for the optimized native build.
+    // The R5 optimize mode is a plain `-Doptimize` (default ReleaseSmall) so that a package that
+    // depends on this one can pass it through `b.dependency`.
     const optimize = if (r5)
-        b.standardOptimizeOption(.{ .preferred_optimize_mode = .ReleaseSmall })
+        b.option(std.builtin.OptimizeMode, "optimize", "Optimization mode (default: ReleaseSmall)") orelse .ReleaseSmall
     else
         b.standardOptimizeOption(.{});
     const strip = b.option(bool, "strip", "Omit debug symbols") orelse (r5 or optimize == .ReleaseSmall);
@@ -95,32 +73,6 @@ pub fn build(b: *std.Build) void {
     profiling_opts.addOption(bool, "is_r5_marks", r5_marks_arg);
     verifier_mod.addOptions("profiling_config", profiling_opts);
 
-    const test_vectors_mod = b.addModule("test_vectors", .{
-        .root_source_file = b.path("testdata/generated/vectors.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
-    const test_vanishing_mod = b.addModule("test_vanishing", .{
-        .root_source_file = b.path("testdata/generated/vanishing.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{
-            .{ .name = "verifier_ray", .module = verifier_mod },
-        },
-    });
-    const test_fri_vectors_mod = b.addModule("test_fri_vectors", .{
-        .root_source_file = b.path("testdata/generated/fri.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
-    const test_pcs_vectors_mod = b.addModule("test_pcs_vectors", .{
-        .root_source_file = b.path("testdata/generated/pcs.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{
-            .{ .name = "verifier_ray", .module = verifier_mod },
-        },
-    });
     // The full-pipeline verify fixtures (PCS-enabled), exposed to tests so the
     // integration tests can drive verifier.verify against real proofs.
     const test_verify_mod = b.addModule("test_verify", .{
@@ -132,17 +84,8 @@ pub fn build(b: *std.Build) void {
         },
     });
 
-    // The generated production system for the recursive single-proof
-    // verifier bootstrap (verifier-ray/codegen/generate-riscv-system), smoke-
-    // tested by test/riscv_system_test.zig.
-    const riscv_system_mod = b.addModule("riscv_system", .{
-        .root_source_file = riscv_system_source,
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{
-            .{ .name = "verifier_ray", .module = verifier_mod },
-        },
-    });
+    // The generated devmode system (cmd/devmode-proof): the
+    // system the smoke runner and the recursive verifier verify.
     const devmode_system_mod = b.addModule("devmode_system", .{
         .root_source_file = b.path("testdata/generated/devmode_system.zig"),
         .target = target,
@@ -158,9 +101,7 @@ pub fn build(b: *std.Build) void {
     embedded_data_opts.addOption(bool, "invalid_input", embedded_input == EmbeddedInputType.invalid);
 
     const main_opts = b.addOptions();
-    main_opts.addOption(bool, "aggregator", aggregator);
     main_opts.addOption([]const u8, "input_path", input_path);
-    main_opts.addOption([]const u8, "pair_input_path", pair_input_path);
     const embedded_data_mod = b.addModule("embedded_data", .{
         .root_source_file = b.path("testdata/generated/verify.zig"),
         .target = target,
@@ -180,7 +121,7 @@ pub fn build(b: *std.Build) void {
             .{ .name = "embedded_data", .module = embedded_data_mod },
             .{ .name = "embedded_data_config", .module = embedded_data_opts.createModule() },
             .{ .name = "main_config", .module = main_opts.createModule() },
-            .{ .name = "riscv_system", .module = riscv_system_mod },
+            .{ .name = "devmode_system", .module = devmode_system_mod },
         },
     });
 
@@ -206,17 +147,12 @@ pub fn build(b: *std.Build) void {
                 .root_source_file = b.path("test/all.zig"),
                 .target = target,
                 .optimize = optimize,
-                // riscv_proof_image_test.zig privately maps and rebases a
+                // proof_image_test.zig privately maps and rebases a
                 // Go-produced image, which needs mmap from libc.
                 .link_libc = true,
                 .imports = &.{
                     .{ .name = "verifier_ray", .module = verifier_mod },
-                    .{ .name = "test_vectors", .module = test_vectors_mod },
-                    .{ .name = "test_vanishing", .module = test_vanishing_mod },
-                    .{ .name = "test_fri_vectors", .module = test_fri_vectors_mod },
-                    .{ .name = "test_pcs_vectors", .module = test_pcs_vectors_mod },
                     .{ .name = "test_verify", .module = test_verify_mod },
-                    .{ .name = "riscv_system", .module = riscv_system_mod },
                     .{ .name = "devmode_system", .module = devmode_system_mod },
                 },
             }),

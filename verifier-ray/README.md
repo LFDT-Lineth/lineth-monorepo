@@ -6,26 +6,35 @@ The Zig library under `src/` is independent from `prover-ray` at runtime. Go tes
 
 ## Documentation
 
-- `docs/system-codegen.md` explains how compiled prover-ray systems are extracted and rendered as comptime Zig verifier data.
 - `docs/global-constraint.md` explains how the vanishing polynomial/global constraint check is asserted.
-- `docs/vanishing-pcs-integration-notes.md` tracks assumptions to revisit when PCS/FRI verification is wired in.
-- `docs/verifier-profiling.md` explains how to profile the R5 verifier path through zkc.
 
 ## Testdata Generation
 
-Generated fixtures are checked into git and live in:
+The end-to-end fixtures are checked into git:
 
 ```text
-testdata/generated/vectors.zig
-testdata/generated/vanishing.zig
 testdata/generated/verify.zig
-testdata/generated/riscv_system.zig
 ```
 
-The generator is in:
+The devmode system and its proof image, and the proof image of one
+`verify.zig` case (`image_case_index`, read by `test/proof_image_test.zig`),
+are generated, not committed (see `.gitignore`):
 
 ```text
-testdata/generate/
+testdata/generated/devmode_system.zig
+testdata/devmode_proof_image.bin
+testdata/fixture_proof_image.bin
+```
+
+verifier-ray verifies the roots of the proving pipeline (the devmode system
+now, the recursion root next), never an R5 shard proof, so it does not
+generate the RISC-V system.
+
+The generators are in:
+
+```text
+cmd/generate-testdata/  verify.zig and fixture_proof_image.bin
+cmd/devmode-proof/      devmode_system.zig and devmode_proof_image.bin
 ```
 
 Regenerate all generated Zig fixtures from local prover-ray references with:
@@ -42,10 +51,11 @@ Run the Zig test suite with:
 make test-zig
 ```
 
-Run Go codegen tests with:
+Run the Go tests (the generators in `cmd/`, and `abicheck`, which checks `src/proof_abi.zig`
+against the prover-ray encoder) with:
 
 ```bash
-make test-codegen
+make test-go
 ```
 
 Run both with:
@@ -74,15 +84,15 @@ Build the Lineth R5 zkVM executable:
 make build-r5
 ```
 
-The native and R5 executable targets currently run the smoke-test entry point in `src/main.zig`. Binary smoke-test inputs live in:
+The native and R5 executable targets currently run the smoke-test entry point in `src/main.zig`, which verifies a proof of the devmode system. The binary smoke-test input is:
 
 ```text
-testdata/riscv_proof_image.bin
+testdata/devmode_proof_image.bin
 ```
 
 ## Running Example Programs
 
-Run the native executable against the generated honest proof image (`make generate-testdata` produces it; `make run` generates it if missing):
+Run the native executable against the generated honest devmode proof image (`make generate-testdata` produces it; `make run` generates it if missing):
 
 ```bash
 make run
@@ -97,10 +107,11 @@ make run-failing-expected
 
 `run-failing` is expected to exit non-zero. `run-failing-expected` wraps it and succeeds only when the failure happens.
 
-Run through `zkc` against the generated honest proof image:
+Run through `zkc` against the generated honest devmode proof image, or trace that run and print its statistics:
 
 ```bash
 make zkc-verify
+make zkc-trace
 ```
 
 Run the negative embedded-fixture check:
@@ -124,6 +135,5 @@ Or run them by area:
 
 ```bash
 make fmt-zig
-make fmt-codegen
-make fmt-testdata-generate
+make fmt-go
 ```

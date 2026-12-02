@@ -3,7 +3,6 @@ package recursion
 import (
 	"fmt"
 	"math/rand/v2"
-	"sort"
 	"testing"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/fri"
@@ -28,17 +27,6 @@ type dpathValues struct {
 	root    Cell
 }
 
-// canonicalOrder returns the groups by decreasing height, equal heights by
-// increasing index.
-func canonicalOrder(heights []int) []int {
-	order := make([]int, len(heights))
-	for g := range order {
-		order[g] = g
-	}
-	sort.SliceStable(order, func(a, b int) bool { return heights[order[a]] > heights[order[b]] })
-	return order
-}
-
 // dpRand is a source of random cells.
 type dpRand struct{ *rand.Rand }
 
@@ -60,7 +48,7 @@ func (r dpRand) cell() Cell {
 func dpathTree(t *testing.T, heights []int, seed uint64) dpathValues {
 	t.Helper()
 	rnd := dpRand{rand.New(rand.NewPCG(seed, 31))}
-	order := canonicalOrder(heights)
+	order := canonical(heights)
 	top := heights[order[0]]
 	digests := make([][]Cell, len(heights))
 	for g, h := range heights {
@@ -110,7 +98,7 @@ func dpathTree(t *testing.T, heights []int, seed uint64) dpathValues {
 		}
 	}
 	if top > 0 {
-		require.NoError(t, branch.AuthenticateToCap(i, []field.Octuplet{field.Octuplet(level[0][0])}),
+		require.NoError(t, branch.AuthenticateToCap(fri.MerkleHashKoalaBear, i, []field.Octuplet{field.Octuplet(level[0][0])}),
 			"the test's tree must be ray's")
 	}
 
@@ -229,7 +217,7 @@ func groupedTable(logSizes []int, seed uint64) fri.MultiSizeTable {
 // the path, which a commitment of that group alone gives.
 func groupedValues(t *testing.T, table fri.MultiSizeTable, logSizes []int, s uint64) dpathValues {
 	t.Helper()
-	tree := table.Merkleize()
+	tree := table.Merkleize(fri.MerkleHashKoalaBear)
 	top := len(table) - 2 // the bottom's pairs
 	i := int(s >> (dpH - top))
 	v := dpathValues{heights: make([]int, len(logSizes)), sibs: make([]Cell, dpH), index: s, root: Cell(tree.Root())}
@@ -245,9 +233,9 @@ func groupedValues(t *testing.T, table fri.MultiSizeTable, logSizes []int, s uin
 		}
 		alone := make(fri.MultiSizeTable, size+1)
 		alone[size] = fri.SizedTable{Base: table[size].Base[col : col+g+1], Groups: []fri.GroupShape{{BaseWidth: g + 1}}}
-		v.leaves = append(v.leaves, Cell(alone.Merkleize().OpenBranch(i>>(top-l)).Leaf))
+		v.leaves = append(v.leaves, Cell(alone.Merkleize(fri.MerkleHashKoalaBear).OpenBranch(i>>(top-l)).Leaf))
 	}
-	v.order = canonicalOrder(v.heights)
+	v.order = canonical(v.heights)
 	branch := tree.OpenBranch(i)
 	for h := 1; h <= top; h++ {
 		v.sibs[h-1] = Cell(branch.Siblings[h-1])

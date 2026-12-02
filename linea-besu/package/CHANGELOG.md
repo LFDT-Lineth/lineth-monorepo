@@ -1,5 +1,28 @@
 ## [unreleased]
 
+### 🚀 Features
+
+- *(deps)* Upgrade teku lib version to 26.11.1 (#4649)
+
+### ⚙️ Miscellaneous Tasks
+
+- *(misc)* Ci jvm test config fix (#4638)
+## [3.0.0] - 2026-11-26
+
+### 🚀 Features
+
+- *(docker,misc)* [**breaking**] Harden Dockerfiles — non-root users, digest pinning, re-enable KICS (#4471)
+
+### ⚙️ Miscellaneous Tasks
+
+- *(misc)* Apply a shared Vert.x options file to all test JVMs (#4604)
+- *(linea-besu)* Update docker base image version digest for cve fix (#4617)
+## [2.4.0] - 2026-11-19
+
+### 🚀 Features
+
+- *(linea-besu)* Update to 26.11.1 (#4532)
+
 ### 🐛 Bug Fixes
 
 - *(tracer)* Adapt reference tests to Besu block processor API (#4328)
