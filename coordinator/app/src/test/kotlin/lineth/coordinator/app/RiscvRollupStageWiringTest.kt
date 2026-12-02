@@ -1,35 +1,22 @@
 package lineth.coordinator.app
 
 import io.vertx.core.Vertx
-import linea.domain.BlockParameter
-import linea.domain.createBlock
-import linea.domain.toBlockWithRandomTxHashes
 import linea.ethapi.EthApiClient
-import lineth.conflation.calculators.BlobTriggerCalculatorByTargetBlockNumbers
-import lineth.conflation.calculators.RollupTriggerCalculatorByConflationCount
-import lineth.conflation.calculators.RollupTriggerCalculatorByDataLimit
-import lineth.conflation.calculators.RollupTriggerCalculatorByGas
-import lineth.conflation.calculators.RollupTriggerCalculatorByTargetBlockNumbers
-import lineth.conflation.calculators.RollupTriggerCalculatorByTxCount
-import lineth.coordinator.app.conflation.ConfigRiscvGenesisDataRollingHashProvider
-import lineth.coordinator.app.conflation.ConflationAppHelper.awaitRiscvCutoverFinalized
-import lineth.coordinator.app.conflation.ConflationAppHelper.isRiscvCutoverFinalized
-import lineth.coordinator.app.conflation.ConflationAppHelper.rollupBlobTriggers
-import lineth.coordinator.app.conflation.ConflationAppHelper.rollupTriggers
+import linea.ethapi.FakeEthApiClient
+import lineth.coordinator.app.conflation.ConflationAppHelper.awaitLastPreRiscvBlockFinalized
 import lineth.coordinator.app.conflation.ConflationAppHelper.validateRiscvRollupTransition
-import lineth.coordinator.config.v2.ConflationConfig
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.awaitility.Awaitility.await
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
-import org.mockito.Mockito.mock
-import org.mockito.kotlin.any
-import org.mockito.kotlin.whenever
-import tech.pegasys.teku.infrastructure.async.SafeFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlin.time.toJavaDuration
 
 class RiscvRollupStageWiringTest {
   private val genesisTime = Instant.parse("2026-10-01T00:00:00Z")
@@ -47,147 +34,88 @@ class RiscvRollupStageWiringTest {
   )
 
   /** An L2 chain whose block n has timestamp genesis + n seconds, up to [headBlock]. */
-  private fun l2Chain(headBlock: ULong): EthApiClient {
-    val l2EthClient = mock<EthApiClient>()
-    fun block(number: ULong) = createBlock(number = number, timestamp = timestampOf(number))
-    whenever(l2EthClient.ethFindBlockByNumberTxHashes(any())).thenAnswer {
-      val number = (it.arguments[0] as BlockParameter.BlockNumber).number
-      SafeFuture.completedFuture(if (number <= headBlock) block(number).toBlockWithRandomTxHashes() else null)
-    }
-    whenever(l2EthClient.ethGetBlockByNumberTxHashes(any())).thenAnswer {
-      val number = (it.arguments[0] as BlockParameter.BlockNumber).number
-      SafeFuture.completedFuture(block(number).toBlockWithRandomTxHashes())
-    }
-    return l2EthClient
-  }
-
-  private fun cutoverFinalized(lastFinalizedBlock: ULong, l2EthClient: EthApiClient = l2Chain(200UL)): Boolean =
-    isRiscvCutoverFinalized(lastFinalizedBlock, timestampOf(lastFinalizedBlock), cutover, l2EthClient).get()
+  private fun l2Chain(headBlock: ULong): EthApiClient =
+    FakeEthApiClient(genesisTimestamp = genesisTime, blockTime = 1.seconds).also { it.setLatestBlockTag(headBlock) }
 
   @Test
-  fun `the cutover is finalized from the last pre-RISC-V block on`() {
-    assertThat(cutoverFinalized(cutoverBlock - 2UL)).isFalse()
-    assertThat(cutoverFinalized(cutoverBlock - 1UL)).`as`("last pre-RISC-V block").isTrue()
-    assertThat(cutoverFinalized(cutoverBlock)).isTrue()
-    assertThat(cutoverFinalized(cutoverBlock + 50UL)).isTrue()
-  }
-
-  @Test
-  fun `the cutover is not finalized while the cutover block does not exist yet`() {
-    assertThat(cutoverFinalized(cutoverBlock - 1UL, l2Chain(headBlock = cutoverBlock - 1UL))).isFalse()
-  }
-
-  @Test
-  fun `waiting for the cutover completes once L1 finalizes the last pre-RISC-V block`() {
+  fun `waiting completes once L1 finalizes the last pre-RISC-V block`() {
     val latestFinalized = AtomicLong(50)
-    val finalized = awaitRiscvCutoverFinalized(
+    val polls = AtomicInteger(0)
+    val finalized = awaitLastPreRiscvBlockFinalized(
       vertx = vertx,
       pollingInterval = 10.milliseconds,
       riscvCutoverTimestamp = cutover,
-      latestL1FinalizedBlock = { latestFinalized.get().toULong() },
+      latestL1FinalizedBlock = {
+        polls.incrementAndGet()
+        latestFinalized.get().toULong()
+      },
       l2EthClient = l2Chain(200UL),
     )
 
-    Thread.sleep(100)
+    // A second poll proves the wait retried after seeing an earlier L1 finalized block, rather than finishing or
+    // stopping; advancing L1 before any poll would let the wait succeed on its first read.
+    await().atMost(5.seconds.toJavaDuration()).until { polls.get() >= 2 }
     assertThat(finalized).isNotDone()
 
     latestFinalized.set((cutoverBlock - 1UL).toLong())
-    assertThat(finalized.get(5, TimeUnit.SECONDS).number).isEqualTo(cutoverBlock - 1UL)
+    assertThat(finalized.get(5, TimeUnit.SECONDS).block).isEqualTo(cutoverBlock - 1UL)
   }
 
   @Test
-  fun `a rollup stage requires DB schema 5, the cutover config and, before the cutover, the L1 finalization wait`() {
-    validateRiscvRollupTransition(
-      rollupConfigured = false,
-      dbSchemaVersion = 5,
-      riscvCutoverConfigured = false,
-      riscvCutoverCrossed = false,
-      waitTargetBlockL1Finalization = false,
-    )
-    validateRiscvRollupTransition(
-      rollupConfigured = true,
-      dbSchemaVersion = 5,
-      riscvCutoverConfigured = true,
-      riscvCutoverCrossed = true,
-      waitTargetBlockL1Finalization = false,
-    )
-    validateRiscvRollupTransition(
-      rollupConfigured = true,
-      dbSchemaVersion = 5,
-      riscvCutoverConfigured = true,
-      riscvCutoverCrossed = false,
-      waitTargetBlockL1Finalization = true,
+  fun `finding a finalized RISC-V block while waiting for the last pre-RISC-V block is an error`() {
+    val finalized = awaitLastPreRiscvBlockFinalized(
+      vertx = vertx,
+      pollingInterval = 10.milliseconds,
+      riscvCutoverTimestamp = cutover,
+      latestL1FinalizedBlock = { cutoverBlock + 1UL },
+      l2EthClient = l2Chain(200UL),
     )
 
+    assertThatThrownBy { finalized.get(5, TimeUnit.SECONDS) }
+      .hasMessageContaining("expected L1 to finalize the last pre-RISC-V block")
+  }
+
+  private fun validate(
+    rollupConfigured: Boolean = true,
+    dbSchemaVersion: Int = 5,
+    riscvCutoverConfigured: Boolean = true,
+    riscvCutoverCrossed: Boolean = true,
+    waitTargetBlockL1Finalization: Boolean = false,
+  ) = validateRiscvRollupTransition(
+    rollupConfigured = rollupConfigured,
+    dbSchemaVersion = dbSchemaVersion,
+    riscvCutoverConfigured = riscvCutoverConfigured,
+    riscvCutoverCrossed = riscvCutoverCrossed,
+    waitTargetBlockL1Finalization = waitTargetBlockL1Finalization,
+  )
+
+  @Test
+  fun `without a rollup stage nothing is required`() {
+    validate(rollupConfigured = false, dbSchemaVersion = 4, riscvCutoverConfigured = false, riscvCutoverCrossed = false)
+  }
+
+  @Test
+  fun `a rollup stage past the cutover needs no L1 finalization wait`() {
+    validate(riscvCutoverCrossed = true, waitTargetBlockL1Finalization = false)
+  }
+
+  @Test
+  fun `a rollup stage before the cutover requires the L1 finalization wait`() {
+    validate(riscvCutoverCrossed = false, waitTargetBlockL1Finalization = true)
+    assertThatThrownBy { validate(riscvCutoverCrossed = false, waitTargetBlockL1Finalization = false) }
+      .hasMessageContaining("wait-target-block-l1-finalization=true")
+  }
+
+  @Test
+  fun `a rollup stage requires the RISC-V cutover config`() {
     assertThatThrownBy {
-      validateRiscvRollupTransition(
-        rollupConfigured = true,
-        dbSchemaVersion = 5,
-        riscvCutoverConfigured = true,
-        riscvCutoverCrossed = false,
-        waitTargetBlockL1Finalization = false,
-      )
-    }.hasMessageContaining("wait-target-block-l1-finalization=true")
-    assertThatThrownBy {
-      validateRiscvRollupTransition(
-        rollupConfigured = true,
-        dbSchemaVersion = 5,
-        riscvCutoverConfigured = false,
-        riscvCutoverCrossed = false,
-        waitTargetBlockL1Finalization = true,
-      )
+      validate(riscvCutoverConfigured = false, riscvCutoverCrossed = false, waitTargetBlockL1Finalization = true)
     }.hasMessageContaining("riscv-starting-block-timestamp-inclusive")
-    assertThatThrownBy {
-      validateRiscvRollupTransition(
-        rollupConfigured = true,
-        dbSchemaVersion = 4,
-        riscvCutoverConfigured = true,
-        riscvCutoverCrossed = true,
-        waitTargetBlockL1Finalization = false,
-      )
-    }.hasMessageContaining("conflation.rollup requires database.schema-version >= 5")
-    validateRiscvRollupTransition(
-      rollupConfigured = false,
-      dbSchemaVersion = 4,
-      riscvCutoverConfigured = true,
-      riscvCutoverCrossed = true,
-      waitTargetBlockL1Finalization = false,
-    )
   }
 
   @Test
-  fun `the configured limits and the aggregation target end blocks become rollup and blob triggers`() {
-    val full = ConflationConfig.Rollup(
-      genesisDataRollingHash = ByteArray(32),
-      blobTargetEndBlocks = setOf(10UL),
-      conflationsLimit = 5u,
-      dataLimit = 1000UL,
-      gasLimit = 2000UL,
-      txCountLimit = 3000UL,
-    )
-
-    assertThat(
-      rollupBlobTriggers(full),
-    ).hasExactlyElementsOfTypes(BlobTriggerCalculatorByTargetBlockNumbers::class.java)
-    assertThat(rollupTriggers(full, aggregationTargetEndBlockNumbers = setOf(20UL))).hasExactlyElementsOfTypes(
-      RollupTriggerCalculatorByConflationCount::class.java,
-      RollupTriggerCalculatorByTargetBlockNumbers::class.java,
-      RollupTriggerCalculatorByDataLimit::class.java,
-      RollupTriggerCalculatorByGas::class.java,
-      RollupTriggerCalculatorByTxCount::class.java,
-    )
-
-    val minimal = ConflationConfig.Rollup(genesisDataRollingHash = ByteArray(32))
-    assertThat(rollupBlobTriggers(minimal)).isEmpty()
-    assertThat(rollupTriggers(minimal, aggregationTargetEndBlockNumbers = emptySet())).isEmpty()
-  }
-
-  @Test
-  fun `the genesis data rolling hash comes from config`() {
-    val hash = ByteArray(32) { 0x22 }
-
-    assertThat(ConfigRiscvGenesisDataRollingHashProvider(hash).getGenesisDataRollingHash().get()).isEqualTo(hash)
-    assertThatThrownBy { ConfigRiscvGenesisDataRollingHashProvider(ByteArray(31)) }
-      .hasMessageContaining("must be 32 bytes")
+  fun `a rollup stage requires DB schema 5`() {
+    assertThatThrownBy { validate(dbSchemaVersion = 4) }
+      .hasMessageContaining("conflation.rollup requires database.schema-version >= 5")
   }
 }

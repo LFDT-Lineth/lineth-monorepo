@@ -58,6 +58,9 @@ class FakeLinethRollupSmartContractClient(
   LinethRollupSmartContractClientReadOnlyFinalizedStateProvider by finalizedStateProvider {
 
   val messageRollingHashes: MutableMap<ULong, ByteArray> = ConcurrentHashMap(_messageRollingHashes)
+
+  @get:Synchronized @set:Synchronized
+  var finalizedShnarf: ByteArray = ByteArray(32)
   val finalizedBlocks: MutableMap<ULong, FinalizedBlock> = ConcurrentHashMap()
 
   init {
@@ -110,4 +113,7 @@ class FakeLinethRollupSmartContractClient(
     val stateRootHash = finalizedBlocks[lineaL2BlockNumber]?.stateRootHash ?: ByteArray(32)
     return SafeFuture.completedFuture(stateRootHash)
   }
+
+  override fun currentFinalizedShnarf(blockParameter: BlockParameter): SafeFuture<ByteArray> =
+    SafeFuture.completedFuture(finalizedShnarf)
 }

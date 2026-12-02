@@ -88,6 +88,8 @@ dependencies {
   testImplementation testFixtures(project(':coordinator:persistence'))
   testImplementation testFixtures(project(':coordinator:core-interfaces'))
   testImplementation testFixtures(project(':jvm-libs:generic:vertx-helper'))
+  testImplementation testFixtures(project(':jvm-libs:linea:clients:interfaces'))
+  testImplementation testFixtures(project(':jvm-libs:linea:clients:linea-contract-clients'))
 
   testImplementation project(':coordinator:ethereum:test-utils')
   testImplementation "io.vertx:vertx-junit5"

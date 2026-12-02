@@ -38,6 +38,7 @@ import lineth.coordinator.blockcreation.BlockCreationMonitor
 import lineth.coordinator.blockcreation.LastProvenBlockNumberProviderSync
 import lineth.coordinator.blockcreation.TargetCheckpointPauseController
 import lineth.coordinator.clients.prover.ProverClientFactory
+import lineth.coordinator.config.v2.ConflationConfig
 import lineth.coordinator.config.v2.CoordinatorConfig
 import lineth.coordinator.config.v2.RiscvProverConfig
 import lineth.da.DaCodecVersion
@@ -56,6 +57,13 @@ import java.util.concurrent.Callable
 import java.util.concurrent.CompletableFuture
 import kotlin.time.Duration
 import kotlin.time.Instant
+
+/** What the rollup stage needs, present only when `conflation.rollup` is set. */
+data class RollupStageDependencies(
+  val config: ConflationConfig.Rollup,
+  val rollupsDao: RiscvRollupsDao,
+  val resumePointSupplier: () -> SafeFuture<RollupResumePoint>,
+)
 
 /**
  * Monitors L2 blocks starting from the RISC-V cutover
@@ -77,8 +85,7 @@ class ConflationAppV2(
   private val lastProvenBlockNumberProvider: LastProvenBlockNumberProviderSync,
   private val targetCheckpointPauseController: TargetCheckpointPauseController,
   private val lastProcessedBlocks: LastProcessedBlocks,
-  private val riscvRollupsDao: RiscvRollupsDao?,
-  private val rollupResumePointSupplier: (() -> SafeFuture<RollupResumePoint>)?,
+  private val rollupStageDependencies: RollupStageDependencies?,
 ) : LongRunningService {
 
   private val log = LogManager.getLogger(ConflationAppV2::class.java)
@@ -175,12 +182,8 @@ class ConflationAppV2(
     ExecutionPipeline(conflationCalculator, conflationService, coordinator)
   }
 
-  private val rollupStage: RollupStage? = configs.conflation.rollup?.let { rollupConfig ->
-    // ConflationAppHelper.validateRiscvRollupTransition requires the schema with the rollup tables
-    val rollupsDao = requireNotNull(riscvRollupsDao) { "conflation.rollup is set but there is no rollups DAO" }
-    val resumePointSupplier = requireNotNull(rollupResumePointSupplier) {
-      "conflation.rollup is set but no rollup resume point supplier was provided"
-    }
+  private val rollupStage: RollupStage? = rollupStageDependencies?.let { dependencies ->
+    val (rollupConfig, rollupsDao, resumePointSupplier) = dependencies
     val daCodecVersion = DaCodecVersion.entries.find { it.version == rollupConfig.daCodec }
       ?: throw IllegalArgumentException(
         "unsupported conflation.rollup.da-codec=${rollupConfig.daCodec}, " +

@@ -57,6 +57,12 @@ interface LineaSmartContractClientReadOnly {
    * The [lineaL2BlockNumber] parameter name is kept for backwards compatibility.
    */
   fun blockStateRootHash(blockParameter: BlockParameter, lineaL2BlockNumber: ULong): SafeFuture<ByteArray>
+
+  /**
+   * Shnarf of the last finalized block: the genesis shnarf until the first finalization. From V9 on, the slot keeps the
+   * shnarf of the last pre-RISC-V finalized block until the first RISC-V finalization overwrites it.
+   */
+  fun currentFinalizedShnarf(blockParameter: BlockParameter): SafeFuture<ByteArray>
 }
 
 interface LinethRollupSmartContractClientReadOnly :

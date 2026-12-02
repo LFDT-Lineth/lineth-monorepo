@@ -38,8 +38,7 @@ data class ConflationConfig(
 ) : FeatureToggle {
   /** RISC-V rollup stage: the DA stream, blob and rollup cut-offs, and rollup proof requests. */
   data class Rollup(
-    val genesisDataRollingHash: ByteArray,
-    val daCodec: String = "fake-v1",
+    val daCodec: String = "v0.1.0",
     val pollingInterval: Duration = 1.seconds,
     val maxConflationsToFeedPerTick: UInt = 100u,
     val blobDeadline: Duration? = null,
@@ -51,28 +50,9 @@ data class ConflationConfig(
     val txCountLimit: ULong? = null,
   ) {
     init {
-      require(genesisDataRollingHash.size == 32) {
-        "genesisDataRollingHash must be 32 bytes, got ${genesisDataRollingHash.size}"
-      }
       require(maxConflationsToFeedPerTick > 0u) { "maxConflationsToFeedPerTick must be > 0" }
       require(conflationsLimit == null || conflationsLimit > 0u) { "conflationsLimit must be > 0" }
     }
-
-    override fun equals(other: Any?): Boolean =
-      this === other ||
-        (
-          other is Rollup &&
-            genesisDataRollingHash.contentEquals(other.genesisDataRollingHash) &&
-            fields() == other.fields()
-          )
-
-    override fun hashCode(): Int = 31 * genesisDataRollingHash.contentHashCode() + fields().hashCode()
-
-    private fun fields(): List<Any?> =
-      listOf(
-        daCodec, pollingInterval, maxConflationsToFeedPerTick, blobDeadline, blobTargetEndBlocks,
-        conflationsLimit, deadline, dataLimit, gasLimit, txCountLimit,
-      )
   }
 
   data class BlobCompression(

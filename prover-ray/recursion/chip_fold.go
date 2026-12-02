@@ -137,22 +137,24 @@ func (c foldChip) define(m *module, bus *Bus) error {
 }
 
 func (c foldChip) trace(cs *cols, r *Run) error {
-	cs.declare(foldXi)
-	for _, x := range []string{foldP, foldQ, foldAl, foldT} {
-		cs.declareLanes(x, KindE6)
-	}
-	row := 0
-	for _, f := range c.m.folds {
-		xi := r.values[f.xInv][0]
-		for _, fr := range f.rounds {
-			cs.setE6(foldP, row, CellE6(r.values[fr.P]))
-			cs.setE6(foldQ, row, CellE6(r.values[fr.Q]))
-			cs.setE6(foldAl, row, CellE6(r.values[fr.Alpha]))
-			cs.setE6(foldT, row, CellE6(r.values[fr.Target]))
-			cs.setElem(foldXi, row, xi)
-			xi.Square(&xi)
-			row++
+	xis := cs.get(foldXi)
+	p, q := cs.lanes(foldP, KindE6), cs.lanes(foldQ, KindE6)
+	al, t := cs.lanes(foldAl, KindE6), cs.lanes(foldT, KindE6)
+	folds := c.m.folds
+	starts := rowStarts(len(folds), func(i int) int { return len(folds[i].rounds) })
+	cs.forEachStarts(starts, func(start, stop int) {
+		for i := start; i < stop; i++ {
+			xi := r.values[folds[i].xInv][0]
+			for k, fr := range folds[i].rounds {
+				row := starts[i] + k
+				p.setE6(row, CellE6(r.values[fr.P]))
+				q.setE6(row, CellE6(r.values[fr.Q]))
+				al.setE6(row, CellE6(r.values[fr.Alpha]))
+				t.setE6(row, CellE6(r.values[fr.Target]))
+				xis[row] = xi
+				xi.Square(&xi)
+			}
 		}
-	}
+	})
 	return nil
 }

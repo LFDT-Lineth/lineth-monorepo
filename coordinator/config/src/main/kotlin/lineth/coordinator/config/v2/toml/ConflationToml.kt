@@ -220,12 +220,10 @@ data class ConflationToml(
 
   data class RollupToml(
     @param:ConfigDoc(
-      description = "Data rolling hash the RISC-V DA stream starts from at the cutover (32-byte hex).",
-      example = "0x0000000000000000000000000000000000000000000000000000000000000000",
+      description = "DA stream codec version: `v0.1.0`, or `fake-v1` for the pure-Kotlin stand-in used in tests.",
+      default = "v0.1.0",
     )
-    val genesisDataRollingHash: ByteArray,
-    @param:ConfigDoc(description = "DA stream codec version.", default = "fake-v1")
-    val daCodec: String = "fake-v1",
+    val daCodec: String = "v0.1.0",
     @param:ConfigDoc(description = "Interval between rollup stage ticks.", default = "PT1S")
     val pollingInterval: Duration = 1.seconds,
     @param:ConfigDoc(
@@ -268,13 +266,8 @@ data class ConflationToml(
     @param:ConfigDoc(description = "Maximum number of transactions in a rollup. Omit for no limit.", example = "10000")
     val txCountLimit: ULong? = null,
   ) {
-    override fun equals(other: Any?): Boolean = other is RollupToml && reified() == other.reified()
-
-    override fun hashCode(): Int = reified().hashCode()
-
     fun reified(): ConflationConfig.Rollup =
       ConflationConfig.Rollup(
-        genesisDataRollingHash = genesisDataRollingHash,
         daCodec = daCodec,
         pollingInterval = pollingInterval,
         maxConflationsToFeedPerTick = maxConflationsToFeedPerTick,
