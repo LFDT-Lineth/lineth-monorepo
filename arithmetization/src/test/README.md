@@ -9,7 +9,7 @@ The executable, the JSON and the disassembled file live in `asm/bin/` for assemb
 ## Requirements
 
 - `riscv64-unknown-elf-gcc (>= 15)` — for assembly programs and Zig
-- `zig (>= 0.16.0)` — for Zig programs
+- `zig (>= 0.17.1)` — for Zig programs
 - `cargo (>= 1.88.0)` — for Rust programs
 - nightly `rustc (>= rustc 1.88.0)` — for Rust programs
 - `go (>= 1.26.1)` — to convert ELF to JSON

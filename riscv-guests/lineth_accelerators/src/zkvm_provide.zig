@@ -90,7 +90,7 @@ fn sha256(data: [*c]const u8, len: usize, output: [*c]abi.zkvm_sha256_hash) call
 }
 fn ripemd160(data: [*c]const u8, len: usize, output: [*c]abi.zkvm_ripemd160_hash) callconv(.c) abi.zkvm_status {
     const hash = zesu_crypto_backend.ripemd160(data[0..len]);
-    output.*.data = [_]u8{0} ** 32;
+    output.*.data = @splat(0);
     @memcpy(output.*.data[12..32], &hash);
     return abi.ZKVM_EOK;
 }
@@ -119,14 +119,14 @@ fn verifyP256(msg: *const [32]u8, sig: *const [64]u8, pubkey: *const [64]u8) !bo
 
     // EIP-7951 accepts message hashes that reduce to zero. Zig's generic ECDSA verifier rejects
     // those hashes, so compute the standard verification equation directly.
-    const z = P256.scalar.Scalar.fromBytes48([_]u8{0} ** 16 ++ msg.*, .big);
+    const z = P256.scalar.Scalar.fromBytes48(@as([16]u8, @splat(0)) ++ msg.*, .big);
     const s_inv = s.invert();
     const scalar_1 = z.mul(s_inv).toBytes(.little);
     const scalar_2 = r.mul(s_inv).toBytes(.little);
     const point = if (z.isZero()) P256.identityElement else P256.basePoint.mulPublic(scalar_1, .little) catch return false;
     const sum = point.add(public_key.mulPublic(scalar_2, .little) catch return false);
     const x = sum.affineCoordinates().x.toBytes(.big);
-    const computed_r = P256.scalar.Scalar.fromBytes48([_]u8{0} ** 16 ++ x, .big);
+    const computed_r = P256.scalar.Scalar.fromBytes48(@as([16]u8, @splat(0)) ++ x, .big);
     return r.equivalent(computed_r);
 }
 fn modexp(base: [*c]const u8, base_len: usize, exp: [*c]const u8, exp_len: usize, modulus: [*c]const u8, mod_len: usize, output: [*c]u8) callconv(.c) abi.zkvm_status {

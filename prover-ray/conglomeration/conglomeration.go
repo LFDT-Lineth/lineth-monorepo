@@ -68,9 +68,9 @@ const (
 	RecursionLeafArity = node.LeafArity
 )
 
-// Merger performs the merge steps of the conglomeration tree and the root
-// finalisation. A [Reducer] calls Merge from several goroutines at a time, so
-// Merge must be safe for concurrent use.
+// Merger performs the merge steps of the conglomeration tree. A [Reducer]
+// calls Merge from several goroutines at a time, so Merge must be safe for
+// concurrent use.
 type Merger interface {
 	// Merge verifies children of the same [Kind], 1 to [RecursionLeafArity]
 	// shard proofs or up to [RecursionTreeArity] merged nodes, and returns
@@ -82,6 +82,11 @@ type Merger interface {
 	// inputs every shard shares: the program VK, the guest output and, when
 	// the system has one, the shared randomness seed γ.
 	Merge(children []Node) (Node, error)
+}
+
+// Finalizer performs the root merge of the tree of a [Merger], for one target
+// verifier of the root proof: one Merger can have several Finalizers.
+type Finalizer interface {
 	// Finalize is the root merge, the last merge of the tree: it verifies 1
 	// to [RecursionTreeArity] [Merged] nodes as Merge does and runs the root
 	// checks on their parent, which covers all numShards shards: its coverage
@@ -115,7 +120,7 @@ func checkChildren(children []Node) error {
 	return nil
 }
 
-// checkRoot checks the child count and kinds of [Merger.Finalize].
+// checkRoot checks the child count and kinds of [Finalizer.Finalize].
 func checkRoot(children []Node) error {
 	if len(children) < 1 || len(children) > RecursionTreeArity {
 		return fmt.Errorf("finalizing %d nodes, want 1 to %d", len(children), RecursionTreeArity)
@@ -177,7 +182,7 @@ const DefaultMaxInFlightMerges = 1
 // rather than merge fewer. Only [Reducer.Close], once nothing more can
 // arrive, merges the fewer nodes left: the shard proofs first (a lone one is
 // lifted), then the merged nodes, so only the last merge of each kind has
-// fewer children. The last merge is the root merge, [Merger.Finalize], when
+// fewer children. The last merge is the root merge, [Finalizer.Finalize], when
 // the node covers all the shards: the root is the last node of the tree, not
 // a node over it.
 type Reducer struct {

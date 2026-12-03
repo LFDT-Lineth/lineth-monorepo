@@ -15,6 +15,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import java.util.stream.Stream
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
@@ -210,6 +211,66 @@ class ConflationParsingTest {
     )
     assertThat(domainConfigMinimal.riscvStartingBlockTimestampInclusive).isNull()
     assertThat(domainConfigMinimal.l2EngineEndpoint).isNull()
+  }
+
+  @Test
+  fun `should parse and reify the rollup section`() {
+    val toml =
+      """
+      [conflation.rollup]
+      da-codec = "fake-v1"
+      polling-interval = "PT2S"
+      max-conflations-to-feed-per-tick = 50
+      blob-deadline = "PT10M"
+      blob-target-end-blocks = [100, 200]
+      conflations-limit = 10
+      deadline = "PT30M"
+      data-limit = 786432
+      gas-limit = 300000000
+      tx-count-limit = 10000
+      """.trimIndent()
+
+    val rollup = parseConfig<WrapperConfig>(toml).conflation.rollup!!.reified()
+
+    assertThat(rollup).isEqualTo(
+      ConflationConfig.Rollup(
+        daCodec = "fake-v1",
+        pollingInterval = 2.seconds,
+        maxConflationsToFeedPerTick = 50u,
+        blobDeadline = 10.minutes,
+        blobTargetEndBlocks = setOf(100UL, 200UL),
+        conflationsLimit = 10u,
+        deadline = 30.minutes,
+        dataLimit = 786432UL,
+        gasLimit = 300000000UL,
+        txCountLimit = 10000UL,
+      ),
+    )
+  }
+
+  @Test
+  fun `should default the rollup section to the real codec without limits`() {
+    val toml =
+      """
+      [conflation.rollup]
+      """.trimIndent()
+
+    assertThat(parseConfig<WrapperConfig>(toml).conflation.rollup!!.reified())
+      .isEqualTo(ConflationConfig.Rollup(daCodec = "v0.1.0"))
+    assertThat(parseConfig<WrapperConfig>("[conflation]").conflation.rollup).isNull()
+  }
+
+  @Test
+  fun `should reject a rollup section that feeds no conflations per tick`() {
+    val toml =
+      """
+      [conflation.rollup]
+      max-conflations-to-feed-per-tick = 0
+      """.trimIndent()
+
+    assertThrows<IllegalArgumentException> {
+      parseConfig<WrapperConfig>(toml).conflation.rollup!!.reified()
+    }
   }
 
   @Test

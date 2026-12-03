@@ -20,8 +20,14 @@ fail() {
 if [ -z "$SRC" ]; then
     SRC="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/stage-guest.XXXXXX")"
     trap 'rm -rf "$SRC"' EXIT
-    make -C "$SCRIPT_DIR/../../riscv-guests" docker-artifacts GUEST="$GUEST" OUT="$SRC" \
-        DOCKER="${DOCKER:-docker}" >&2
+    if [ "$GUEST" = rollup ]; then
+        # Built natively: the Docker guest build cannot build the rollup guest (it depends on verifier-ray).
+        make -C "$SCRIPT_DIR/../../riscv-guests" release-asset GUEST="$GUEST" RELEASE_VERSION=0.0.0-dev \
+            RELEASE_DIR="$SRC" >&2
+    else
+        make -C "$SCRIPT_DIR/../../riscv-guests" docker-artifacts GUEST="$GUEST" OUT="$SRC" \
+            DOCKER="${DOCKER:-docker}" >&2
+    fi
 fi
 
 shopt -s nullglob

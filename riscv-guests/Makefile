@@ -45,7 +45,7 @@ release-asset:
 
 # release-asset in Docker (see Dockerfile), used by prover-ray CI and e2e.
 # sha256 of zig-x86_64-linux-<.zigversion>.tar.xz (minisign-verified); update with .zigversion.
-ZIG_LINUX_X64_SHA256 := 70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00
+ZIG_LINUX_X64_SHA256 := 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
 DOCKER ?= docker
 OUT ?= $(RELEASE_DIR)
 docker-artifacts:
