@@ -26,6 +26,20 @@ typedef struct {
     uint32_t claim[6];
 } KbDeepPoint;
 
+// A column of a Lagrange evaluation: n base words, or n gnark E6 values
+// (AoS, 6 words each).
+typedef struct {
+    const uint32_t* ptr;
+    uint32_t isExt;
+    uint32_t pad;
+} KbEvalCol;
+
+int kb_lagrange_weights(uint32_t* w, uint32_t n, uint32_t omega, uint32_t one, const uint32_t* z, int s);
+int kb_inner_products(const KbEvalCol* cols, int ncols, const uint32_t* w, uint32_t n, uint32_t* partials, int bpc,
+                      int s);
+int kb_fold(const uint32_t* layer, uint32_t* next, uint32_t half, int logHalf, uint32_t genInv, uint32_t inv2,
+            uint32_t one, const uint32_t* alpha, int s);
+int kb_ext_leaves(const uint32_t* layer, uint32_t* leaves, uint32_t n, int s);
 int kb_gather_rows(const uint32_t* code, uint64_t colStride, int ncols, const uint32_t* rows, int nrows, uint32_t* out,
                    int s);
 int kb_deep_combine(const KbDeepCol* cols, int ncols, uint32_t n, uint32_t* g, int s);

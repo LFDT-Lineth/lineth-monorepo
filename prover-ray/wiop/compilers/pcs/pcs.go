@@ -868,6 +868,49 @@ func (a *commitRoundAction) Run(rt *wiop.Runtime) {
 	st := a.c.commitVectors(a.round, runtimeSizeOf(rt), vectors, manifest)
 	rt.Commitments[a.round.ID] = st.Tree.Root()
 	rt.SetState(committedStateKey(a.round.ID), st)
+	if st.Device != nil {
+		rt.SetState(deviceColumnsKey(a.round.ID), a.c.deviceColumns(a.round, runtimeSizeOf(rt), vectors, manifest, st.Device))
+	}
+}
+
+func deviceColumnsKey(roundID int) string {
+	return fmt.Sprintf("pcs/deviceColumns/%d", roundID)
+}
+
+// deviceColumns locates every committed column of round in the commit's
+// device codewords, in the order of commitVectors.
+func (c *compiled) deviceColumns(
+	round *wiop.Round, sizeOf moduleSizeFunc, vectors []paddedColumn, manifest ColumnManifest, dev fri.DeviceCodewords,
+) map[wiop.ObjectID]fri.DeviceColumn {
+	order, _ := committedLayout(round, sizeOf, manifest, c.moduleGroups)
+	type key struct {
+		size  int
+		isExt bool
+	}
+	next := map[key]int{}
+	out := make(map[wiop.ObjectID]fri.DeviceColumn, len(order))
+	for _, i := range order {
+		v := &vectors[i]
+		k := key{v.sizeIndex, v.isExt}
+		out[round.Columns[i].Context.ID] = fri.DeviceColumn{Codewords: dev, SizeLog2: v.sizeIndex, IsExt: v.isExt,
+			Index: next[k], Len: dev.CodewordLen(v.sizeIndex)}
+		next[k]++
+	}
+	return out
+}
+
+// DeviceColumn returns where the commit backend holds the committed column
+// col, written down to its power-of-two size, when its round was committed
+// to device memory (see [fri.DeviceCodewords]) and not released yet. It is
+// for the GPU prover paths, which then read the column there instead of
+// uploading it.
+func DeviceColumn(rt *wiop.Runtime, col *wiop.Column) (fri.DeviceColumn, bool) {
+	v, ok := rt.GetState(deviceColumnsKey(col.Round().ID))
+	if !ok || v == nil {
+		return fri.DeviceColumn{}, false
+	}
+	dc, ok := v.(map[wiop.ObjectID]fri.DeviceColumn)[col.Context.ID]
+	return dc, ok
 }
 
 // openingProverAction batches every committed round and produces the FRI opening
@@ -894,6 +937,7 @@ func (c *compiled) releaseCommittedStates(rt *wiop.Runtime) {
 		if v, ok := rt.GetState(key); ok && v != nil {
 			v.(*fri.CommitterState).Release()
 			rt.SetState(key, nil)
+			rt.SetState(deviceColumnsKey(b.Round.ID), nil)
 		}
 	}
 }

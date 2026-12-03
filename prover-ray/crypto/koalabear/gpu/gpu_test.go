@@ -231,3 +231,31 @@ func TestNTTPairs(t *testing.T) {
 		buf.Free()
 	}
 }
+
+// TestPrefixSum checks the device prefix sum on columns across the block and
+// level boundaries of its scan (1024 and 1024² words), three columns at a time
+// with a stride longer than a column.
+func TestPrefixSum(t *testing.T) {
+	rng := rand.New(rand.NewPCG(5, 6))
+	for _, n := range []int{1, 2, 1023, 1024, 1025, 1 << 20, 1<<20 + 1, 1<<21 + 7, 1 << 22} {
+		const ncols = 3
+		stride := n + 5
+		host := make([]field.Element, ncols*stride)
+		for i := range host {
+			host[i] = field.PseudoRand(rng)
+		}
+		b := Alloc(len(host))
+		b.UploadElements(host)
+		PrefixSum(b, stride, ncols, n)
+		got := make([]field.Element, len(host))
+		b.Download(unsafe.Slice((*uint32)(unsafe.Pointer(&got[0])), len(got)))
+		b.Free()
+		want := slices.Clone(host)
+		for c := range ncols {
+			for i := 1; i < n; i++ {
+				want[c*stride+i].Add(&want[c*stride+i], &want[c*stride+i-1])
+			}
+		}
+		require.Equal(t, want, got, "n %d", n)
+	}
+}

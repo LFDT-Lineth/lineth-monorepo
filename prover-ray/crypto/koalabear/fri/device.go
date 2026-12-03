@@ -2,8 +2,10 @@ package fri
 
 import (
 	"math/bits"
+	"slices"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/consensys/gnark-crypto/field/koalabear/fft"
 )
 
 // DeviceCodewords is the codewords of a commit kept by a [CommitBackend] in
@@ -154,4 +156,56 @@ func (st *CommitterState) prefetchRows(logCodewordSize int, queryPositions []int
 		}
 	}
 	st.Device.Prefetch(rows)
+}
+
+// FoldBackend folds layer with alpha as foldLayerInternally does on the
+// layer's domain of inverse generator genInv, into a slice of
+// field.ExtPool, and with tree also returns the nodes of the Merkle tree of
+// the folded layer as buildTreeExt lays them out (heap order, from
+// field.OctupletPool), or declines.
+type FoldBackend func(layer []field.Ext, alpha field.Ext, genInv field.Element, tree bool) (next []field.Ext, nodes []field.Octuplet, ok bool)
+
+var foldBackend FoldBackend
+
+// SetFoldBackend installs b for the FRI folds of the process, once, from an
+// init function, as [SetCommitBackend]. The check flag of [SetDeepBackend]
+// also applies to it.
+func SetFoldBackend(b FoldBackend) {
+	if foldBackend != nil {
+		panic("fri: SetFoldBackend called twice")
+	}
+	foldBackend = b
+}
+
+// foldAndTree is foldLayerInternally, and with tree buildTreeExt of its
+// result, through the fold backend when one takes it.
+func foldAndTree(hash MerkleHash, layer []field.Ext, alpha field.Ext, domain *fft.Domain, tree bool) ([]field.Ext, *Tree) {
+	if foldBackend != nil && hash == MerkleHashKoalaBear {
+		if next, nodes, ok := foldBackend(layer, alpha, domain.GeneratorInv, tree); ok {
+			var t *Tree
+			if tree {
+				t = &Tree{Nodes: nodes, Injections: make([][][]field.Octuplet, bits.TrailingZeros(uint(len(next)))), hash: hash}
+			}
+			if deepCheck {
+				want := foldLayerInternally(layer, alpha, domain)
+				if !slices.Equal(want, next) {
+					panic("fri: the fold backend's layer differs from the CPU's")
+				}
+				if tree {
+					wt := buildTreeExt(hash, want)
+					if !slices.Equal(wt.Nodes, t.Nodes) {
+						panic("fri: the fold backend's layer tree differs from the CPU's")
+					}
+					field.OctupletPool.Put(wt.Nodes)
+				}
+				field.ExtPool.Put(want)
+			}
+			return next, t
+		}
+	}
+	next := foldLayerInternally(layer, alpha, domain)
+	if !tree {
+		return next, nil
+	}
+	return next, buildTreeExt(hash, next)
 }

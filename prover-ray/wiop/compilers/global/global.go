@@ -1131,6 +1131,10 @@ func cosetsToShares(agg []field.Ext, smallDomain *fft.Domain, cosetDomains []*ff
 	return shares
 }
 
+// evalAccel, when set (by the gpu build), self-assigns the LagrangeEval
+// queries of [EvalProverAction] in its place, with the same values.
+var evalAccel func(les []*wiop.LagrangeEval, rt *wiop.Runtime)
+
 // EvalProverAction self-assigns the LagrangeEval queries of every module. It
 // runs in evalRound. The queries are independent, so they run concurrently,
 // largest first.
@@ -1140,6 +1144,10 @@ type EvalProverAction struct {
 
 // Run self-assigns all LagrangeEval queries registered for the modules.
 func (a *EvalProverAction) Run(rt *wiop.Runtime) {
+	if evalAccel != nil {
+		evalAccel(a.lagrangeEvals, rt)
+		return
+	}
 	cost := make([]int, len(a.lagrangeEvals))
 	for i, le := range a.lagrangeEvals {
 		cost[i] = len(le.Polynomials) * le.Polynomials[0].Column.Module.RuntimeSize(rt)

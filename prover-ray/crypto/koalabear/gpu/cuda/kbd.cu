@@ -76,7 +76,109 @@ __global__ void k_deep_points(const uint32_t* g, uint32_t n, int logn, const KbD
     st6(evals, n, pos, acc);
 }
 
+// w[j] = om / (z - om), om = omega^j, six planes n apart; one is 1 in
+// Montgomery form.
+__global__ void k_lagrange_weights(uint32_t* w, uint32_t n, uint32_t omega, uint32_t one, const uint32_t* zp) {
+    uint32_t j = blockIdx.x * blockDim.x + threadIdx.x;
+    if (j >= n) return;
+    uint32_t om = one, x = omega;
+    for (uint32_t e = j; e; e >>= 1) {
+        if (e & 1) om = kb_mul(om, x);
+        x = kb_mul(x, x);
+    }
+    E6 d = ldw6(zp);
+    d.b0.a0 = kb_sub(d.b0.a0, om);
+    st6(w, n, j, e6_scale(e6_inv(d), om));
+}
+
+// partials[(c*bpc + b)*6 + l]: limb l of block b's share of sum_j w[j]*col_c[j].
+#define INNER_T 256
+__global__ void k_inner_products(const KbEvalCol* cols, const uint32_t* w, uint32_t n, uint32_t* partials, int bpc) {
+    __shared__ uint32_t sh[6][INNER_T];
+    const KbEvalCol& c = cols[blockIdx.y];
+    E6 acc = e6_lift(0);
+    for (uint32_t j = blockIdx.x * INNER_T + threadIdx.x; j < n; j += (uint32_t)bpc * INNER_T) {
+        E6 wj = ld6(w, n, j);
+        if (c.isExt) {
+            acc = e6_add(acc, e6_mul(wj, ldw6(c.ptr + 6 * (uint64_t)j)));
+        } else {
+            acc = e6_add(acc, e6_scale(wj, c.ptr[j]));
+        }
+    }
+    uint32_t v[6] = {acc.b0.a0, acc.b0.a1, acc.b1.a0, acc.b1.a1, acc.b2.a0, acc.b2.a1};
+#pragma unroll
+    for (int l = 0; l < 6; l++) sh[l][threadIdx.x] = v[l];
+    __syncthreads();
+    for (int o = INNER_T / 2; o > 0; o >>= 1) {
+        if (threadIdx.x < o) {
+#pragma unroll
+            for (int l = 0; l < 6; l++) sh[l][threadIdx.x] = kb_add(sh[l][threadIdx.x], sh[l][threadIdx.x + o]);
+        }
+        __syncthreads();
+    }
+    if (threadIdx.x < 6) partials[((uint64_t)blockIdx.y * bpc + blockIdx.x) * 6 + threadIdx.x] = sh[threadIdx.x][0];
+}
+
+// One FRI fold of a bit-reversed layer (AoS gnark E6 values):
+// next[j] = (a + b)/2 + alpha (a - b) x^-1 / 2, a = layer[2j], b = layer[2j+1],
+// x^-1 = genInv^bitrev(j) over the half domain.
+__global__ void k_fold(const uint32_t* layer, uint32_t* next, uint32_t half, int logHalf, uint32_t genInv,
+                       uint32_t inv2, uint32_t one, const uint32_t* alphap) {
+    uint32_t j = blockIdx.x * blockDim.x + threadIdx.x;
+    if (j >= half) return;
+    uint32_t e = logHalf == 0 ? 0 : (__brev(j) >> (32 - logHalf));
+    uint32_t xi = one, x = genInv;
+    for (; e; e >>= 1) {
+        if (e & 1) xi = kb_mul(xi, x);
+        x = kb_mul(x, x);
+    }
+    uint32_t tw = kb_mul(xi, inv2);
+    E6 a = ldw6(layer + 12 * (uint64_t)j), b = ldw6(layer + 12 * (uint64_t)j + 6);
+    E6 r = e6_add(e6_scale(e6_add(a, b), inv2), e6_scale(e6_mul(ldw6(alphap), e6_sub(a, b)), tw));
+    uint32_t* o = next + 6 * (uint64_t)j;
+    o[0] = r.b0.a0; o[1] = r.b0.a1; o[2] = r.b1.a0; o[3] = r.b1.a1; o[4] = r.b2.a0; o[5] = r.b2.a1;
+}
+
+// Leaves of a layer tree: the six limbs of each value, then two zeros.
+__global__ void k_ext_leaves(const uint32_t* layer, uint32_t* leaves, uint32_t n) {
+    uint32_t i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+#pragma unroll
+    for (int l = 0; l < 6; l++) leaves[8 * (uint64_t)i + l] = layer[6 * (uint64_t)i + l];
+    leaves[8 * (uint64_t)i + 6] = 0;
+    leaves[8 * (uint64_t)i + 7] = 0;
+}
+
 extern "C" {
+
+int kb_fold(const uint32_t* layer, uint32_t* next, uint32_t half, int logHalf, uint32_t genInv, uint32_t inv2,
+            uint32_t one, const uint32_t* alpha, int s) {
+    k_fold<<<blocks_for(half, 256), 256, 0, kb_stream(s)>>>(layer, next, half, logHalf, genInv, inv2, one, alpha);
+    CKL("k_fold");
+    return 0;
+}
+
+int kb_ext_leaves(const uint32_t* layer, uint32_t* leaves, uint32_t n, int s) {
+    k_ext_leaves<<<blocks_for(n, 256), 256, 0, kb_stream(s)>>>(layer, leaves, n);
+    CKL("k_ext_leaves");
+    return 0;
+}
+
+
+int kb_lagrange_weights(uint32_t* w, uint32_t n, uint32_t omega, uint32_t one, const uint32_t* z, int s) {
+    k_lagrange_weights<<<blocks_for(n, 256), 256, 0, kb_stream(s)>>>(w, n, omega, one, z);
+    CKL("k_lagrange_weights");
+    return 0;
+}
+
+int kb_inner_products(const KbEvalCol* cols, int ncols, const uint32_t* w, uint32_t n, uint32_t* partials, int bpc,
+                      int s) {
+    if (ncols == 0) return 0;
+    k_inner_products<<<dim3(bpc, ncols), INNER_T, 0, kb_stream(s)>>>(cols, w, n, partials, bpc);
+    CKL("k_inner_products");
+    return 0;
+}
+
 
 int kb_gather_rows(const uint32_t* code, uint64_t colStride, int ncols, const uint32_t* rows, int nrows, uint32_t* out,
                    int s) {

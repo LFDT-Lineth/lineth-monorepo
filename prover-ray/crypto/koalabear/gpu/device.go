@@ -5,6 +5,7 @@ package gpu
 /*
 #include "kb.h"
 #include "kbq.h"
+#include "kbd.h"
 */
 import "C"
 
@@ -95,6 +96,26 @@ func (b Buf) DownloadExts(dst []field.Ext) {
 	if len(dst) > 0 {
 		b.Download(unsafe.Slice((*uint32)(unsafe.Pointer(&dst[0])), 6*len(dst)))
 	}
+}
+
+// Copy queues the copy of the first words words of src into dst.
+func Copy(dst, src Buf, words int) {
+	if words > dst.words || words > src.words {
+		panic("gpu: Copy out of range")
+	}
+	if words > 0 {
+		must(C.kb_d2d(dst.ptr, src.ptr, C.size_t(4*words), streamCompute))
+	}
+}
+
+// MemInfo returns the free and total device memory, in bytes.
+func MemInfo() (free, total int) {
+	if err := Init(); err != nil {
+		panic(err)
+	}
+	var f, t C.size_t
+	must(C.kb_mem_info(&f, &t))
+	return int(f), int(t)
 }
 
 // Sync waits for the queued work.
@@ -259,9 +280,17 @@ func (p *Program) Run() int {
 }
 
 // PrefixSum replaces ncols columns of n words, stride apart, by their
-// inclusive prefix sums (n ≤ 2^20).
+// inclusive prefix sums.
 func PrefixSum(b Buf, stride, ncols, n int) {
-	totals := Alloc(ncols * ((n + 1023) / 1024))
+	words := 0
+	for m := n; ; {
+		m = (m + 1023) / 1024
+		words += ncols * m
+		if m <= 1 {
+			break
+		}
+	}
+	totals := Alloc(words)
 	defer totals.Free()
 	must(C.kb_prefix_sum(b.u32(), C.uint64_t(stride), C.int(ncols), C.uint32_t(n), totals.u32(), streamCompute))
 }
@@ -289,5 +318,49 @@ func E6Test(a, b []field.Ext, op int) []field.Ext {
 	must(C.kb_e6_test(da.u32(), db.u32(), do.u32(), C.uint64_t(n), C.int(op), streamCompute))
 	out := make([]field.Ext, n)
 	do.DownloadExts(out)
+	return out
+}
+
+// LagrangeWeights writes w[j] = ω^j / (z − ω^j), j < n, as six planes n
+// apart: the weights of a Lagrange evaluation at z over the domain of
+// generator ω.
+func LagrangeWeights(w Buf, n int, omega field.Element, z field.Ext) {
+	zb := Alloc(6)
+	defer zb.Free()
+	zb.UploadExts([]field.Ext{z})
+	var one field.Element
+	one.SetOne()
+	must(C.kb_lagrange_weights(w.u32(), C.uint32_t(n), C.uint32_t(omega[0]), C.uint32_t(one[0]), zb.u32(), streamCompute))
+}
+
+// InnerProducts returns Σ_j w[j]·col[j], j < n, for every column: n base
+// words, or with isExt n gnark E6 values (6n words); w is six planes n
+// apart.
+func InnerProducts(cols []Buf, isExt []bool, w Buf, n int) []field.Ext {
+	if len(cols) == 0 {
+		return nil
+	}
+	bpc := min(max(n/(256*16), 1), 64)
+	desc := make([]C.KbEvalCol, len(cols))
+	for i, c := range cols {
+		desc[i].ptr = c.u32()
+		if isExt[i] {
+			desc[i].isExt = 1
+		}
+	}
+	dbytes := int(unsafe.Sizeof(C.KbEvalCol{})) * len(desc)
+	dev := Alloc(dbytes/4 + 6*bpc*len(cols))
+	defer dev.Free()
+	dev.Upload(unsafe.Slice((*uint32)(unsafe.Pointer(&desc[0])), dbytes/4))
+	parts := dev.At(dbytes / 4)
+	must(C.kb_inner_products((*C.KbEvalCol)(dev.ptr), C.int(len(cols)), w.u32(), C.uint32_t(n), parts.u32(), C.int(bpc), streamCompute))
+	host := make([]field.Ext, bpc*len(cols))
+	parts.DownloadExts(host)
+	out := make([]field.Ext, len(cols))
+	for i := range cols {
+		for b := range bpc {
+			out[i].Add(&out[i], &host[i*bpc+b])
+		}
+	}
 	return out
 }

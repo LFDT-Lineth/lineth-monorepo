@@ -188,6 +188,25 @@ func (dc *deviceCommit) Row(sizeLog2, row int) fri.RowOpening {
 	return ro
 }
 
+// CommittedPlaintext returns the device copy of the plaintext of a committed
+// column, as [fri.DeviceColumn] locates it in a commit of this backend: the
+// natural-order values written down to the column's size, n = 2^SizeLog2
+// words for a base column, n gnark E6 values (6n words, AoS) for an
+// extension one. ok is false for a commit of another backend. The view is
+// valid until the commit's state is released.
+func CommittedPlaintext(col fri.DeviceColumn) (b Buf, ok bool) {
+	dc, ok := col.Codewords.(*deviceCommit)
+	if !ok || dc.arena.ptr == nil {
+		return Buf{}, false
+	}
+	s := dc.size(col.SizeLog2)
+	off, words := s.stageOff+col.Index*s.n, s.n
+	if col.IsExt {
+		off, words = s.stageOff+s.nBase*s.n+6*s.n*col.Index, 6*s.n
+	}
+	return Buf{ptr: unsafe.Add(dc.arena.ptr, 4*off), words: words}, true
+}
+
 // Release implements [fri.DeviceCodewords].
 func (dc *deviceCommit) Release() {
 	dc.mu.Lock()
@@ -273,7 +292,12 @@ func deepBackend(in *fri.DeepInput) ([]field.Ext, bool) {
 	planar(dbi, in.DenomBaseInv)
 	var runningPtr *C.uint32_t
 	if in.Running != nil {
-		planar(running, in.Running)
+		if src, ok := layers.take(in.Running); ok {
+			AoSToPlanar(src, running, n, n)
+			src.Free()
+		} else {
+			planar(running, in.Running)
+		}
 		runningPtr = running.u32()
 	}
 
@@ -336,9 +360,122 @@ func deepBackend(in *fri.DeepInput) ([]field.Ext, bool) {
 			dbi.u32(), evals.u32(), runningPtr, desc.At((colBytes+ptBytes)/4).u32(), init, streamCompute))
 	}
 	out := field.ExtPool.Get(n)
-	PlanarToAoS(evals, n, aos, n)
-	aos.DownloadExts(out)
+	dev := Alloc(6 * n)
+	PlanarToAoS(evals, n, dev, n)
+	dev.DownloadExts(out)
+	layers.put(out, dev)
 	return out, true
+}
+
+// layerCache keeps the device copies (AoS) of the last few extension
+// vectors the opening computed on the device, the DEEP evaluations and the
+// folded layers, by their host slice, so that the next fold or DEEP
+// combination reads them there instead of uploading them. A sample of the
+// values is checked as well as the address.
+type layerCache struct {
+	mu      sync.Mutex
+	entries []layerEntry
+}
+
+type layerEntry struct {
+	ptr    *field.Ext
+	n      int
+	sample [16]field.Ext
+	dev    Buf
+}
+
+var layers layerCache
+
+func sampleOf(v []field.Ext) (s [16]field.Ext) {
+	for i := range s {
+		s[i] = v[(i*len(v))/len(s)]
+	}
+	return s
+}
+
+func (c *layerCache) put(host []field.Ext, dev Buf) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i := range c.entries {
+		if c.entries[i].ptr == &host[0] {
+			c.entries[i].dev.Free()
+			c.entries = slices.Delete(c.entries, i, i+1)
+			break
+		}
+	}
+	if len(c.entries) == 3 {
+		c.entries[0].dev.Free()
+		c.entries = slices.Delete(c.entries, 0, 1)
+	}
+	c.entries = append(c.entries, layerEntry{ptr: &host[0], n: len(host), sample: sampleOf(host), dev: dev})
+}
+
+// take removes the device copy of host from the cache and returns it, owned
+// by the caller. An entry is used once, by the step right after the one that
+// made it, while its host slice is still held: it cannot have been reused.
+func (c *layerCache) take(host []field.Ext) (Buf, bool) {
+	if len(host) == 0 {
+		return Buf{}, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i, e := range c.entries {
+		if e.ptr == &host[0] && e.n == len(host) && e.sample == sampleOf(host) {
+			c.entries = slices.Delete(c.entries, i, i+1)
+			return e.dev, true
+		}
+	}
+	return Buf{}, false
+}
+
+// foldMinN is the smallest layer folded on the device.
+const foldMinN = 1 << 12
+
+// foldBackend is [fri.FoldBackend] on the device.
+func foldBackend(layer []field.Ext, alpha field.Ext, genInv field.Element, tree bool) ([]field.Ext, []field.Octuplet, bool) {
+	n := len(layer)
+	if n < foldMinN {
+		return nil, nil, false
+	}
+	deepMu.Lock()
+	defer deepMu.Unlock()
+	start := time.Now()
+	half := n / 2
+	src, ok := layers.take(layer)
+	if !ok {
+		src = Alloc(6 * n)
+		src.UploadExts(layer)
+	}
+	defer src.Free()
+	consts := Alloc(6)
+	defer consts.Free()
+	consts.UploadExts([]field.Ext{alpha})
+	var inv2, one field.Element
+	one.SetOne()
+	inv2.SetUint64(2)
+	inv2.Inverse(&inv2)
+	dev := Alloc(6 * half)
+	must(C.kb_fold(src.u32(), dev.u32(), C.uint32_t(half), C.int(bits.TrailingZeros(uint(half))), C.uint32_t(genInv[0]),
+		C.uint32_t(inv2[0]), C.uint32_t(one[0]), consts.u32(), streamCompute))
+	var nodes []field.Octuplet
+	if tree {
+		nn := 2*half - 1
+		nb := Alloc(8 * nn)
+		defer nb.Free()
+		must(C.kb_ext_leaves(dev.u32(), nb.At(8*(half-1)).u32(), C.uint32_t(half), streamCompute))
+		for L := half / 2; L > 0; L /= 2 {
+			must(C.kb_tree_level(nb.u32(), C.uint32_t(L), nil, 0, streamCompute))
+		}
+		nodes = field.OctupletPool.Get(2 * half)[:nn]
+		nb.Download(unsafe.Slice((*uint32)(unsafe.Pointer(&nodes[0])), 8*nn))
+	}
+	next := field.ExtPool.Get(half)
+	dev.DownloadExts(next)
+	layers.put(next, dev)
+	if backendTiming {
+		logrus.Infof("[gpu fold] layer %d, tree %v: %v", n, tree, time.Since(start))
+	}
+	return next, nodes, true
 }
 
 // timedDeepBackend is [deepBackend], timed in timing mode.

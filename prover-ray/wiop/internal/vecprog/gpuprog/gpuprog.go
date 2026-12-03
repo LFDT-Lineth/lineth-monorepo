@@ -148,6 +148,12 @@ type HostLeaves struct {
 	n     int
 	bufs  map[hostKey]gpu.Buf
 	stage gpu.Buf
+	owned map[hostKey]bool
+
+	// Device, when set, returns a device copy of the host table starting at
+	// ptr, written down to n rows (n words for a base table, 6n AoS words for
+	// an extension one), which is then read instead of uploading the table.
+	Device func(ptr unsafe.Pointer, ext bool) (gpu.Buf, bool)
 }
 
 type hostKey struct {
@@ -159,7 +165,9 @@ type hostKey struct {
 }
 
 // NewHostLeaves serves leaves of n rows.
-func NewHostLeaves(n int) *HostLeaves { return &HostLeaves{n: n, bufs: map[hostKey]gpu.Buf{}} }
+func NewHostLeaves(n int) *HostLeaves {
+	return &HostLeaves{n: n, bufs: map[hostKey]gpu.Buf{}, owned: map[hostKey]bool{}}
+}
 
 // Leaf is a [Resolver.Leaf] for program leaves over host tables.
 func (h *HostLeaves) Leaf(nd *vecprog.ExportNode) gpu.Leaf {
@@ -175,6 +183,20 @@ func (h *HostLeaves) Leaf(nd *vecprog.ExportNode) gpu.Leaf {
 	}
 	n := h.n
 	var b gpu.Buf
+	if h.Device != nil {
+		if src, ok := h.Device(k.ptr, ext); ok {
+			if !ext && src.Words() == n {
+				h.bufs[k] = src
+				return gpu.Leaf{Table: src, PlaneStride: n}
+			}
+			if ext && src.Words() == 6*n {
+				b = gpu.Alloc(6 * n)
+				gpu.AoSToPlanar(src, b, n, n)
+				h.bufs[k], h.owned[k] = b, true
+				return gpu.Leaf{Table: b, PlaneStride: n}
+			}
+		}
+	}
 	if !ext {
 		rows := nd.TableBase
 		if nd.Padded {
@@ -201,15 +223,18 @@ func (h *HostLeaves) Leaf(nd *vecprog.ExportNode) gpu.Leaf {
 		b = gpu.Alloc(6 * n)
 		gpu.AoSToPlanar(h.stage, b, n, n)
 	}
-	h.bufs[k] = b
+	h.bufs[k], h.owned[k] = b, true
 	return gpu.Leaf{Table: b, PlaneStride: n}
 }
 
 // Free releases the uploaded tables.
 func (h *HostLeaves) Free() {
 	for k, b := range h.bufs {
-		b.Free()
+		if h.owned[k] {
+			b.Free()
+		}
 		delete(h.bufs, k)
+		delete(h.owned, k)
 	}
 	h.stage.Free()
 }

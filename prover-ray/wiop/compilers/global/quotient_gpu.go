@@ -14,6 +14,7 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/gpu"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/internal/vecprog"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/internal/vecprog/gpuprog"
 	gutils "github.com/consensys/gnark-crypto/utils"
@@ -32,6 +33,7 @@ var (
 func init() {
 	if os.Getenv("PROVER_ACCEL") == "gpu" {
 		quotientAccel = gpuQuotient
+		evalAccel = gpuEval
 		gpuCheck = os.Getenv("PROVER_ACCEL_CHECK") != ""
 		gpuTiming = os.Getenv("PROVER_ACCEL_TIMING") != ""
 	}
@@ -175,6 +177,18 @@ func (q *moduleQuotient) runGPU(rt *wiop.Runtime, sink shareSink) {
 	for c, col := range q.rootCols {
 		cv := rt.GetColumnAssignment(col)
 		dst := T.At(planeOf[c] * nR)
+		// A column committed to the device is read there, written down to
+		// n rows by the commit, as writeColumn* do.
+		if dcol, ok := pcs.DeviceColumn(rt, col); ok && 1<<dcol.SizeLog2 == n {
+			if src, ok := gpu.CommittedPlaintext(dcol); ok {
+				if col.IsExtension {
+					gpu.AoSToPlanar(src, dst, nR, n)
+				} else {
+					gpu.Copy(dst, src, n)
+				}
+				continue
+			}
+		}
 		if col.IsExtension {
 			if hostExt == nil || len(hostExt) < n {
 				hostExt = make([]field.Ext, n)

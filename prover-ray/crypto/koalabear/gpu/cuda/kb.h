@@ -20,6 +20,8 @@ int kb_free(void* p);
 int kb_host_alloc(void** p, size_t bytes);
 int kb_host_free(void* p);
 int kb_memset(void* p, size_t bytes, int s);
+int kb_d2d(void* dst, const void* src, size_t bytes, int s);
+int kb_mem_info(size_t* freeBytes, size_t* totalBytes);
 int kb_h2d(void* dst, const void* src, size_t bytes, int s);
 int kb_d2h(void* dst, const void* src, size_t bytes, int s);
 int kb_h2d_sync(void* dst, const void* src, size_t bytes);

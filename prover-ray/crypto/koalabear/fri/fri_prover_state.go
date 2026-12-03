@@ -128,8 +128,11 @@ func (st *ProverState) Fold(alpha field.Ext) field.Octuplet {
 	// of the values, which is what the queries open.
 	previous := st.running
 	st.running = nil
+	var foldedTree *Tree
 	if primary != nil {
-		st.running = foldLayerInternally(primary, alpha, st.p.domains[j])
+		// The last fold's layer gets no tree: it is checked against the
+		// final polynomial below.
+		st.running, foldedTree = foldAndTree(st.p.MerkleHash, primary, alpha, st.p.domains[j], j+1 < st.p.numRounds())
 		field.ExtPool.Put(primary)
 	}
 	if previous != nil && (primary == nil || &previous[0] != &primary[0]) {
@@ -165,7 +168,7 @@ func (st *ProverState) Fold(alpha field.Ext) field.Octuplet {
 	if st.running == nil {
 		tree = zeroLayerTree{height: int(st.p.LogCodewordSize - j - 1), hash: st.p.MerkleHash}
 	} else {
-		tree = buildTreeExt(st.p.MerkleHash, st.running)
+		tree = foldedTree
 	}
 	st.trees[j+1] = tree
 	root := tree.Root()

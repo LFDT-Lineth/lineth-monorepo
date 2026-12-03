@@ -403,6 +403,11 @@ int kb_free(void* p) { CK(cudaFree(p)); return 0; }
 int kb_host_alloc(void** p, size_t bytes) { CK(cudaHostAlloc(p, bytes, cudaHostAllocDefault)); return 0; }
 int kb_host_free(void* p) { CK(cudaFreeHost(p)); return 0; }
 int kb_memset(void* p, size_t bytes, int s) { CK(cudaMemsetAsync(p, 0, bytes, g_streams[s])); return 0; }
+int kb_d2d(void* dst, const void* src, size_t bytes, int s) {
+    CK(cudaMemcpyAsync(dst, src, bytes, cudaMemcpyDeviceToDevice, g_streams[s]));
+    return 0;
+}
+int kb_mem_info(size_t* freeBytes, size_t* totalBytes) { CK(cudaMemGetInfo(freeBytes, totalBytes)); return 0; }
 
 int kb_h2d(void* dst, const void* src, size_t bytes, int s) {
     CK(cudaMemcpyAsync(dst, src, bytes, cudaMemcpyHostToDevice, g_streams[s]));

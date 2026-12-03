@@ -32,6 +32,7 @@ func init() {
 		backendResident = os.Getenv("PROVER_ACCEL_RESIDENT") != "0"
 		fri.SetCommitBackend(commitBackend)
 		fri.SetDeepBackend(timedDeepBackend, backendCheck)
+		fri.SetFoldBackend(foldBackend)
 	}
 }
 
@@ -93,8 +94,9 @@ func commitBackend(witness fri.MultiSizeTable) (fri.CommitterState, bool) {
 			base += len(witness[i].Base) << i
 			ext += len(witness[i].Ext) << i
 		}
-		logrus.Infof("[gpu commit] base cells %d, ext cells %d: device %v (pack %v), state %v, total %v",
-			base, ext, tm.Total-tm.Pack, tm.Pack, time.Since(back), time.Since(start))
+		free, total := MemInfo()
+		logrus.Infof("[gpu commit] base cells %d, ext cells %d: device %v (pack %v), state %v, total %v; device memory in use %.1f GiB",
+			base, ext, tm.Total-tm.Pack, tm.Pack, time.Since(back), time.Since(start), float64(total-free)/(1<<30))
 	}
 	return st, true
 }

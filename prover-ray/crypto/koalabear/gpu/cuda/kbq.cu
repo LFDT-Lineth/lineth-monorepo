@@ -256,12 +256,6 @@ __global__ void k_scan_blocks(uint32_t* x, uint64_t stride, uint32_t n, uint32_t
     if (i < n) col[i] = v;
     if (threadIdx.x == SCAN_B - 1) totals[blockIdx.y * nblk + blockIdx.x] = v;
 }
-__global__ void k_scan_totals(uint32_t* totals, uint32_t nblk) {
-    __shared__ uint32_t sh[SCAN_B];
-    uint32_t* tc = totals + blockIdx.x * nblk;
-    uint32_t v = block_scan(threadIdx.x < nblk ? tc[threadIdx.x] : 0, sh);
-    if (threadIdx.x < nblk) tc[threadIdx.x] = v;
-}
 __global__ void k_scan_add(uint32_t* x, uint64_t stride, uint32_t n, const uint32_t* totals, uint32_t nblk) {
     uint32_t i = blockIdx.x * SCAN_B + threadIdx.x;
     if (blockIdx.x == 0 || i >= n) return;
@@ -284,14 +278,15 @@ __global__ void k_sub_ramp(uint32_t* z, uint64_t plane, uint32_t n, const uint32
 
 extern "C" {
 
+// Inclusive prefix sums of ncols columns of n words: block scans, then the
+// block totals scanned recursively (their scratch follows them in totals),
+// then added back. totals holds ncols·ceil(n/B) words per level.
 int kb_prefix_sum(uint32_t* x, uint64_t stride, int ncols, uint32_t n, uint32_t* totals, int s) {
     uint32_t nblk = (n + SCAN_B - 1) / SCAN_B;
-    if (nblk > SCAN_B) { kb_fail(cudaErrorInvalidValue, "kb_prefix_sum: column too long"); return 1; }
     k_scan_blocks<<<dim3(nblk, ncols), SCAN_B, 0, kb_stream(s)>>>(x, stride, n, totals, nblk);
     CKL("k_scan_blocks");
     if (nblk > 1) {
-        k_scan_totals<<<ncols, SCAN_B, 0, kb_stream(s)>>>(totals, nblk);
-        CKL("k_scan_totals");
+        if (kb_prefix_sum(totals, nblk, ncols, nblk, totals + (uint64_t)ncols * nblk, s)) return 1;
         k_scan_add<<<dim3(nblk, ncols), SCAN_B, 0, kb_stream(s)>>>(x, stride, n, totals, nblk);
         CKL("k_scan_add");
     }
