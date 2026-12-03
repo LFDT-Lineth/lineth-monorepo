@@ -1,21 +1,23 @@
 #!/usr/bin/env bash
 # Installs what the native guest build is missing: the Zig in .zigversion (into ~/.local), Nim and
-# LLVM (install-constantine-deps), and Go. Run it with `make -C riscv-guests install-deps`, which
-# passes the pinned sha256 of each host's Zig tarball.
+# LLVM (install-constantine-deps), and Go. Steps whose tools are already there are skipped; name
+# steps to run only those. Run it with `make -C riscv-guests install-deps [STEPS=...]`, which puts
+# ~/.local/bin on PATH and passes the pinned sha256 of each host's Zig tarball.
 #
-# Env: ZIG_LINUX_X64_SHA256, ZIG_LINUX_ARM64_SHA256, ZIG_MACOS_ARM64_SHA256, ZIG_MACOS_X64_SHA256
+# Usage: scripts/install-deps.sh [zig] [constantine] [go]   (default: all three)
+# Env:   ZIG_LINUX_X64_SHA256, ZIG_LINUX_ARM64_SHA256, ZIG_MACOS_ARM64_SHA256, ZIG_MACOS_X64_SHA256
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
-export PATH="$HOME/.local/bin:$PATH"
-
 fail() {
     echo "install-deps.sh: $*" >&2
     exit 1
 }
 
 install_zig() {
-    local version="$1" host sha
+    local version host sha
+    version="$(cat "$DIR/.zigversion")"
+    [ "$(zig version 2>/dev/null || true)" != "$version" ] || return 0
     case "$(uname -s)-$(uname -m)" in
         Linux-x86_64) host=x86_64-linux sha="${ZIG_LINUX_X64_SHA256:-}" ;;
         Linux-aarch64) host=aarch64-linux sha="${ZIG_LINUX_ARM64_SHA256:-}" ;;
@@ -23,33 +25,26 @@ install_zig() {
         Darwin-x86_64) host=x86_64-macos sha="${ZIG_MACOS_X64_SHA256:-}" ;;
         *) fail "unsupported host for Zig: $(uname -sm)" ;;
     esac
-    [ -n "$sha" ] || fail "no pinned sha256 for the $host Zig tarball"
-
-    local name="zig-$host-$version"
-    tmp="$(mktemp -d)"
-    trap 'rm -rf "$tmp"' EXIT
-    curl --fail --location --silent --show-error "https://ziglang.org/download/$version/$name.tar.xz" -o "$tmp/zig.tar.xz"
-    local got
-    if command -v sha256sum >/dev/null 2>&1; then got="$(sha256sum "$tmp/zig.tar.xz")"; else got="$(shasum -a 256 "$tmp/zig.tar.xz")"; fi
-    [ "${got%% *}" = "$sha" ] || fail "sha256 mismatch for $name.tar.xz"
-
-    mkdir -p "$HOME/.local/share" "$HOME/.local/bin"
-    rm -rf "${HOME:?}/.local/share/$name"
-    tar -xJf "$tmp/zig.tar.xz" -C "$HOME/.local/share"
-    ln -sfn "$HOME/.local/share/$name/zig" "$HOME/.local/bin/zig"
-    echo "Installed Zig $version: $HOME/.local/bin/zig"
+    [ -n "$sha" ] || fail "no pinned sha256 for the $host Zig tarball (run make -C riscv-guests install-deps)"
+    "$DIR/scripts/install-tarball.sh" "https://ziglang.org/download/$version/zig-$host-$version.tar.xz" \
+        "$sha" "$HOME/.local/zig-$version" zig
 }
 
-zig_version="$(cat "$DIR/.zigversion")"
-[ "$(zig version 2>/dev/null || true)" = "$zig_version" ] || install_zig "$zig_version"
+install_constantine() {
+    make -C "$DIR" --no-print-directory check-constantine-deps 2>/dev/null ||
+        make -C "$DIR" --no-print-directory install-constantine-deps
+}
 
-# Homebrew's LLVM is keg-only, and the guest build looks for it there.
-if ! command -v nim >/dev/null || ! command -v nimble >/dev/null ||
-    ! { command -v llvm-ar >/dev/null || [ -x /opt/homebrew/opt/llvm/bin/llvm-ar ]; }; then
-    make -C "$DIR" --no-print-directory install-constantine-deps
-fi
-
-if ! command -v go >/dev/null; then
+install_go() {
+    command -v go >/dev/null && return 0
     [ "$(uname -s)" = Darwin ] || fail "Go not found: install it from https://go.dev/dl"
     brew install go
-fi
+}
+
+[ $# -gt 0 ] || set -- zig constantine go
+for step in "$@"; do
+    case "$step" in
+        zig | constantine | go) "install_$step" ;;
+        *) fail "unknown step: $step" ;;
+    esac
+done

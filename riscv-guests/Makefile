@@ -17,13 +17,15 @@
 
 GUESTS ?= guest_common lineth_da lineth_recursion l2_execution rollup rollup_aggregation
 ZIG    ?= zig
+# install-deps puts Zig and Nim here; exported for the scripts and sub-makes that recipes run.
+export PATH := $(HOME)/.local/bin:$(PATH)
 
 # Every directory holding a build.zig is a Zig package, so a new package is formatted without
 # touching this file.
 PACKAGES := $(patsubst %/build.zig,%,$(wildcard */build.zig))
 FMT_EXCLUDES := $(foreach p,$(PACKAGES),--exclude $(p)/zig-pkg --exclude $(p)/zig-out --exclude $(p)/.zig-cache)
 
-.PHONY: compile test fetch clean fmt fmt-check help install-constantine-deps install-deps release-check release-asset docker-artifacts
+.PHONY: compile test fetch clean fmt fmt-check help install-constantine-deps check-constantine-deps install-deps release-check release-asset docker-artifacts
 
 # Each common target fans out to every guest's own Makefile.
 compile test fetch clean:
@@ -43,17 +45,16 @@ release-check:
 release-asset:
 	$(MAKE) -C $(GUEST_DIR) release-asset RELEASE_DIR="$(abspath $(RELEASE_DIR))" ZIG="$(ZIG)" RELEASE_VERSION="$(RELEASE_VERSION)"
 
-# sha256 of zig-<arch>-<os>-<.zigversion>.tar.xz (minisign-verified); update with .zigversion.
-ZIG_LINUX_X64_SHA256 := 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
-ZIG_LINUX_ARM64_SHA256 := a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795
-ZIG_MACOS_ARM64_SHA256 := 75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d
-ZIG_MACOS_X64_SHA256 := 9af07b20319fbd0c92ee46ad23e81d6a782b1aaea2cfb8dcbff35f1d2c7ddbb7
+# sha256 of zig-<arch>-<os>-<.zigversion>.tar.xz (minisign-verified), read by scripts/install-deps.sh;
+# update with .zigversion.
+export ZIG_LINUX_X64_SHA256 := 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
+export ZIG_LINUX_ARM64_SHA256 := a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795
+export ZIG_MACOS_ARM64_SHA256 := 75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d
+export ZIG_MACOS_X64_SHA256 := 9af07b20319fbd0c92ee46ad23e81d6a782b1aaea2cfb8dcbff35f1d2c7ddbb7
 
-# Installs what the native guest build is missing (see scripts/install-deps.sh).
+# Installs what the native guest build is missing (see scripts/install-deps.sh); STEPS picks steps.
 install-deps:
-	@ZIG_LINUX_X64_SHA256=$(ZIG_LINUX_X64_SHA256) ZIG_LINUX_ARM64_SHA256=$(ZIG_LINUX_ARM64_SHA256) \
-		ZIG_MACOS_ARM64_SHA256=$(ZIG_MACOS_ARM64_SHA256) ZIG_MACOS_X64_SHA256=$(ZIG_MACOS_X64_SHA256) \
-		$(CURDIR)/scripts/install-deps.sh
+	@$(CURDIR)/scripts/install-deps.sh $(STEPS)
 
 # release-asset in Docker (see Dockerfile), used by prover-ray CI and e2e.
 DOCKER ?= docker
@@ -61,8 +62,6 @@ OUT ?= $(RELEASE_DIR)
 docker-artifacts:
 	@test -n "$(GUEST)" || { echo "GUEST is required (e.g. GUEST=l2-execution)" >&2; exit 1; }
 	$(DOCKER) buildx build --platform linux/amd64 --target artifacts \
-		--build-arg ZIG_VERSION="$$(cat $(CURDIR)/.zigversion)" \
-		--build-arg ZIG_SHA256="$(ZIG_LINUX_X64_SHA256)" \
 		--build-arg GUEST="$(GUEST)" \
 		--build-arg RELEASE_VERSION="$(or $(RELEASE_VERSION),0.0.0-dev)" \
 		--output type=local,dest="$(abspath $(OUT))" \
@@ -82,18 +81,8 @@ install-constantine-deps:
 	mkdir -p "$$HOME/.local/bin"; \
 	tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 	install_nim_tarball() { \
-		tarball="nim-$(NIM_VERSION)-$$1.tar.xz"; \
-		nim_home="$$HOME/.local/nim-$(NIM_VERSION)"; \
-		curl --fail --location --silent --show-error \
-			"https://nim-lang.org/download/$$tarball" -o "$$tmp/$$tarball"; \
-		if command -v sha256sum >/dev/null 2>&1; then got=$$(sha256sum "$$tmp/$$tarball"); \
-		else got=$$(shasum -a 256 "$$tmp/$$tarball"); fi; \
-		got=$${got%% *}; \
-		[ "$$got" = "$$2" ] || { echo "sha256 mismatch for $$tarball: expected $$2, got $$got" >&2; exit 1; }; \
-		rm -rf "$$nim_home"; mkdir -p "$$nim_home"; \
-		tar -xJf "$$tmp/$$tarball" --strip-components=1 -C "$$nim_home"; \
-		ln -sf "$$nim_home/bin/nim" "$$HOME/.local/bin/nim"; \
-		ln -sf "$$nim_home/bin/nimble" "$$HOME/.local/bin/nimble"; \
+		$(CURDIR)/scripts/install-tarball.sh "https://nim-lang.org/download/nim-$(NIM_VERSION)-$$1.tar.xz" "$$2" \
+			"$$HOME/.local/nim-$(NIM_VERSION)" bin/nim bin/nimble; \
 	}; \
 	if [ "$$(uname -s)" = "Darwin" ]; then \
 		command -v brew >/dev/null 2>&1 || { echo "Homebrew not found: https://brew.sh"; exit 1; }; \
@@ -122,13 +111,15 @@ install-constantine-deps:
 			aarch64|arm64) install_nim_tarball linux_arm64 "$(NIM_LINUX_ARM64_SHA256)" ;; \
 			*) echo "unsupported architecture for nim: $$(uname -m)" >&2; exit 1 ;; \
 		esac; \
-	fi; \
-	export PATH="$$HOME/.local/bin:$$PATH"; \
+	fi
+	@$(MAKE) --no-print-directory check-constantine-deps
+
+# Fails unless Nim $(NIM_VERSION), nimble and llvm-ar are on PATH (Homebrew's LLVM is keg-only).
+check-constantine-deps:
+	@set -e; export PATH="$$(brew --prefix llvm 2>/dev/null)/bin:$$PATH"; \
 	command -v nim >/dev/null; command -v nimble >/dev/null; command -v llvm-ar >/dev/null; \
 	nim_version=$$(nim --version | sed -n '1s/.*Version \([0-9][0-9.]*\).*/\1/p'); \
-	if [ "$$nim_version" != "$(NIM_VERSION)" ]; then \
-		echo "Nim $(NIM_VERSION) required, found $$nim_version" >&2; exit 1; \
-	fi
+	[ "$$nim_version" = "$(NIM_VERSION)" ] || { echo "Nim $(NIM_VERSION) required, found $$nim_version" >&2; exit 1; }
 
 # Formatting reads sources only: `zig fmt` covers every package (guests and the non-guest
 # build_common, lineth_zkvm_abi, lineth_accelerators, guest_crypto_ctt) without configuring any build. `fmt` rewrites
