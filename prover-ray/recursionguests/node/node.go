@@ -1,7 +1,7 @@
 // Package node builds, on the recursion machine, a node of the conglomeration
 // tree: a program that verifies the proofs of up to [Arity] children
-// ([LeafArity] shard proofs for a leaf program) and combines their public
-// inputs. It checks that the children agree on the
+// ([LeafArity] shard proofs for a leaf program, [RootArity] nodes for a root
+// program) and combines their public inputs. It checks that the children agree on the
 // values every shard shares (the program VK, the guest output, the shared
 // randomness seed), multiplies their message-bus products, adds their shared
 // randomness contributions, and exposes the result as its own public inputs
@@ -52,7 +52,8 @@
 // height used anywhere in the tree would be in the box the root sees. A leaf
 // node's box is empty: a leaf has no node child.
 //
-// A program has [Arity] slots ([LeafArity] for a leaf program), each with an
+// A program has [Arity] slots ([LeafArity] for a leaf program, [RootArity]
+// for a root program), each with an
 // active flag, one verifier and the cells of one child's proof, so that one
 // program serves every merge of 1 to that many children. An inactive slot
 // holds a copy of the first child, whose
@@ -103,9 +104,14 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
 )
 
-// Arity is the number of children of an internal or root program: the most
-// node proofs one node of the conglomeration tree merges.
+// Arity is the number of children of an internal program: the most node
+// proofs one node of the conglomeration tree merges.
 const Arity = 6
+
+// RootArity is the number of children of a root program: the most node
+// proofs the root merge takes. It is set apart from [Arity]: the root's size
+// is bounded by its target verifier, not by the tree.
+const RootArity = 6
 
 // LeafArity is the number of children of a leaf program: the most shard
 // proofs one leaf node merges. It is smaller than [Arity]: verifying a shard
@@ -116,8 +122,11 @@ const LeafArity = 3
 
 // numSlots returns the number of children of a program of a kind.
 func numSlots(kind Kind) int {
-	if kind == Leaf {
+	switch kind {
+	case Leaf:
 		return LeafArity
+	case Root:
+		return RootArity
 	}
 	return Arity
 }
@@ -621,8 +630,8 @@ func (p *Program) checkLayout() error {
 	return nil
 }
 
-// Inputs lays key and 1 to [Arity] children ([LeafArity] for a leaf program)
-// out as the program's input cells:
+// Inputs lays key and 1 to [Arity] children ([LeafArity] for a leaf program,
+// [RootArity] for a root program) out as the program's input cells:
 //
 //   - key, the internal program's key, which node children are verified
 //     under (internal and root programs; a leaf program ignores it);
