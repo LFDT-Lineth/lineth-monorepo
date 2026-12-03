@@ -142,26 +142,11 @@ func (r *Runner) runL2Execution(ctx context.Context, runReq RunRequest) RunResul
 		return failedRunResult(runReq.ID, FailureCodeInvalidInput, err)
 	}
 
-	if r.mode == backend.ProverModeDevZkVM || r.mode == backend.ProverModeDevPartial {
+	if r.mode != backend.ProverModeDevMock {
 		return r.runL2ExecutionExtended(ctx, runReq, req)
 	}
 
-	// dev-mock accepts ranges and forced transactions (it runs no guest);
-	// dev-zkvm and dev-partial are handled above. full supports a single block
-	// only, today.
-	if r.mode != backend.ProverModeDevMock {
-		if len(req.Payloads) != 1 {
-			return failedRunResult(runReq.ID, FailureCodeInvalidInput, fmt.Errorf(
-				"multi-block requests are not supported (got %d payloads): %w",
-				len(req.Payloads), backend.ErrNotImplemented))
-		}
-		if len(req.Payloads[0].ForcedTransactions) != 0 {
-			return failedRunResult(runReq.ID, FailureCodeInvalidInput, fmt.Errorf(
-				"forced transactions are not supported (got %d): %w",
-				len(req.Payloads[0].ForcedTransactions), backend.ErrNotImplemented))
-		}
-	}
-
+	// dev-mock runs no guest.
 	startBlock := req.Payloads[0].BlockNumber
 	endBlock := req.Payloads[len(req.Payloads)-1].BlockNumber
 	result := r.prover.Prove(ctx, backend.Job{
@@ -193,10 +178,9 @@ func (r *Runner) runRollup(ctx context.Context, runReq RunRequest) RunResult {
 	startBlock := req.L2ExecutionProofs[0].StartBlockNumber
 	endBlock := req.L2ExecutionProofs[len(req.L2ExecutionProofs)-1].PublicInputs.EndBlockNumber
 
-	// dev-zkvm and dev-partial run the rollup guest on this input; the other
-	// modes get none.
+	// Every mode but dev-mock runs the rollup guest on this input.
 	var payload []byte
-	if r.mode == backend.ProverModeDevZkVM || r.mode == backend.ProverModeDevPartial {
+	if r.mode != backend.ProverModeDevMock {
 		in, err := buildRollupInput(req)
 		if err == nil {
 			payload, err = ssz.EncodeRollupInput(in)
@@ -234,10 +218,9 @@ func (r *Runner) runAggregation(ctx context.Context, runReq RunRequest) RunResul
 	startBlock := req.RollupProofs[0].StartBlockNumber
 	endBlock := req.RollupProofs[len(req.RollupProofs)-1].PublicInputs.EndBlockNumber
 
-	// dev-zkvm and dev-partial run the aggregation guest on this input; the
-	// other modes get none.
+	// Every mode but dev-mock runs the aggregation guest on this input.
 	var payload []byte
-	if r.mode == backend.ProverModeDevZkVM || r.mode == backend.ProverModeDevPartial {
+	if r.mode != backend.ProverModeDevMock {
 		in, err := buildAggregationInput(req)
 		if err == nil {
 			payload, err = ssz.EncodeAggregationInput(in)
@@ -264,8 +247,8 @@ func (r *Runner) runAggregation(ctx context.Context, runReq RunRequest) RunResul
 	}
 }
 
-// runL2ExecutionExtended runs the guest on the extended input (dev-zkvm and
-// dev-partial) and shapes the response from the result: the public inputs
+// runL2ExecutionExtended runs the guest on the extended input (every mode but
+// dev-mock) and shapes the response from the result: the public inputs
 // decoded from the guest output and the mode's proof. The guest's end block and
 // block count must match the request. With a native runner set, the guest
 // output must also equal the native runner's --ssz output byte for byte.

@@ -17,14 +17,18 @@ const (
 	// constraint and returns the public inputs from the guest output, with a
 	// devmode proof in place of a real one.
 	ProverModeDevPartial ProverMode = "dev-partial"
-	// ProverModeFull is the real STARK-proving path; blocked.
+	// ProverModeDevFullDummyWrap is full for an aggregation job, but its
+	// final proof: a gnark devmode proof of the root's statement, in place of
+	// the gnark proof of the root proof.
+	ProverModeDevFullDummyWrap ProverMode = "dev-full-dummy-wrap"
+	// ProverModeFull is the real STARK-proving path.
 	ProverModeFull ProverMode = "full"
 )
 
 // Valid reports whether m is a known mode.
 func (m ProverMode) Valid() bool {
 	switch m {
-	case ProverModeDevMock, ProverModeDevZkVM, ProverModeDevPartial, ProverModeFull:
+	case ProverModeDevMock, ProverModeDevZkVM, ProverModeDevPartial, ProverModeDevFullDummyWrap, ProverModeFull:
 		return true
 	default:
 		return false
@@ -34,7 +38,7 @@ func (m ProverMode) Valid() bool {
 // IsDev reports whether m is a non-production mode.
 func (m ProverMode) IsDev() bool {
 	switch m {
-	case ProverModeDevMock, ProverModeDevZkVM, ProverModeDevPartial:
+	case ProverModeDevMock, ProverModeDevZkVM, ProverModeDevPartial, ProverModeDevFullDummyWrap:
 		return true
 	default:
 		return false

@@ -18,10 +18,12 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/devmode"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/guests"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/conglomeration"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/conglomeration/gnarkwrap"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/messagebus"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/proofserialization"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/risc5"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/bit"
@@ -68,6 +70,18 @@ func outputSchemaID(t ProofType) (uint16, error) {
 	return 0, fmt.Errorf("no guest output format for proof type %q: %w", t, ErrNotImplemented)
 }
 
+// TargetOf returns the target verifier of the proofs of type t: verifier-ray,
+// run by the guest of the next layer, or the gnark wrapper circuit for L1.
+func TargetOf(t ProofType) (conglomeration.Target, error) {
+	switch t {
+	case ProofTypeL2Execution, ProofTypeRollup:
+		return conglomeration.TargetZig, nil
+	case ProofTypeRollupAggregation:
+		return conglomeration.TargetGnark, nil
+	}
+	return "", fmt.Errorf("no target verifier for proof type %q: %w", t, ErrNotImplemented)
+}
+
 // Core is the shared proving kernel. Initialize once via [New]; it is
 // safe for concurrent use after that; each [Prove] call gets its own
 // wiop.Runtime.
@@ -79,13 +93,15 @@ type Core struct {
 	guests guests.Store
 
 	// merger runs the merges of the conglomeration tree over the shard
-	// proofs, root its root merge. Both are nil in full until the recursion
-	// machine lands; tests set them, and dev-partial uses
-	// [conglomeration.MockMerger] for both.
+	// proofs, roots its root merge for each target verifier. In full they are
+	// those of tree, which is nil without sharding; dev-partial uses
+	// [conglomeration.MockMerger] for all.
 	merger conglomeration.Merger
-	// for now we store a single root, but after #4666 it is a map
-	// keyed by the target verifier (`map[VerifierTarget]conglomeration.Finalizer`).
-	root conglomeration.Finalizer
+	roots  map[conglomeration.Target]conglomeration.Finalizer
+	tree   *conglomeration.Tree
+	// wrapper makes the proof of an aggregation job from its root proof. nil
+	// in full without [Config.AssetsDir].
+	wrapper rootWrapper
 
 	// binaryFile is the compiled R5 arithmetization, used by dev-zkvm to run the
 	// guest under ZkC Execute (the no-trace path). nil outside dev-zkvm.
@@ -153,17 +169,24 @@ func New(cfg Config) (*Core, error) {
 		return newDevPartial(cfg, mode)
 	}
 
-	binFile, err := os.Open(cfg.CircuitBinPath)
+	return newFull(cfg, mode, conglomeration.ProductionProfile())
+}
+
+// newFull builds a Core that proves the trace: the R5 arithmetization and its
+// public inputs, compiled with the PCS of p and, with sharding, the
+// conglomeration tree over it, with the root of each target of
+// [Config.Targets].
+func newFull(cfg Config, mode ProverMode, p conglomeration.Profile) (*Core, error) {
+	bin, err := circuitBin(cfg.CircuitBinPath)
 	if err != nil {
-		return nil, fmt.Errorf("opening circuit bin %q: %w", cfg.CircuitBinPath, err)
+		return nil, err
 	}
-	defer binFile.Close()
 
 	sys := wiop.NewSystemf(wiopSystemName)
 	sys.NewRound()
 
 	// round 0 is reserved for the idential data, variable data per shard goes to round 1
-	driver := zkcdriver.NewZkCDriver(sys, zkcdriver.Settings{TraceRound: 1, ShardSize: cfg.ShardSize}, binFile)
+	driver := zkcdriver.NewZkCDriver(sys, zkcdriver.Settings{TraceRound: 1, ShardSize: cfg.ShardSize}, bytes.NewReader(bin))
 
 	// Must run after the arithmetization is defined, so the guest_output columns
 	// and the program round exist, and before the compiler passes, which
@@ -173,21 +196,68 @@ func New(cfg Config) (*Core, error) {
 
 	// Shared randomness is off: no preflight computes γ yet. Unsound: the bus
 	// coins then depend on round 0 only, not on the trace.
-	if err := compilers.CompileFull(sys,
-		compilers.ConfigureMessageBus(messagebus.WithoutSharedRandomness()),
-	); err != nil {
+	opts := append([]compilers.Option{compilers.ConfigureMessageBus(messagebus.WithoutSharedRandomness())}, p.Shard...)
+	if err := compilers.CompileFull(sys, opts...); err != nil {
 		return nil, fmt.Errorf("compiling the wiop system: %w", err)
 	}
 
 	risc5.CheckPublicInputs(sys)
 
-	return &Core{
+	c := &Core{
 		cfg:    cfg,
 		mode:   mode,
 		sys:    sys,
 		driver: driver,
 		guests: guests.Store{Dir: cfg.GuestsDir},
-	}, nil
+	}
+	if mode == ProverModeDevFullDummyWrap {
+		c.wrapper = dummyWrapper{}
+	}
+	// Without sharding the single shard's proof is the result: no tree.
+	if cfg.ShardSize == 0 {
+		return c, nil
+	}
+	targets := cfg.Targets
+	if len(targets) == 0 {
+		targets = []conglomeration.Target{conglomeration.TargetZig, conglomeration.TargetGnark}
+	}
+	if c.tree, err = conglomeration.NewTree(sys, p, targets...); err != nil {
+		return nil, fmt.Errorf("compiling the conglomeration tree: %w", err)
+	}
+	c.merger = c.tree.Merger
+	c.roots = map[conglomeration.Target]conglomeration.Finalizer{}
+	for target, root := range c.tree.Roots {
+		c.roots[target] = root
+	}
+	if mode == ProverModeFull && cfg.AssetsDir != "" && c.tree.Roots[conglomeration.TargetGnark] != nil {
+		w, err := c.tree.LoadGnarkWrapper(cfg.AssetsDir)
+		if err != nil {
+			return nil, err
+		}
+		c.wrapper = gnarkWrapper{w}
+	}
+	return c, nil
+}
+
+// circuitBin returns the compiled R5 arithmetization: the file at path, or
+// the embedded one when path is empty.
+func circuitBin(path string) ([]byte, error) {
+	if path != "" {
+		bin, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("opening circuit bin %q: %w", path, err)
+		}
+		return bin, nil
+	}
+	binf, err := embedded.CompiledBinaryFile()
+	if err != nil {
+		return nil, fmt.Errorf("compiling R5 arithmetization: %w", err)
+	}
+	bin, err := binf.MarshalBinary()
+	if err != nil {
+		return nil, fmt.Errorf("encoding R5 arithmetization: %w", err)
+	}
+	return bin, nil
 }
 
 // checkShardIndexes returns a sorted copy of the shard indexes, rejecting
@@ -266,7 +336,9 @@ func newDevPartial(cfg Config, mode ProverMode) (*Core, error) {
 		driver: driver,
 		guests: guests.Store{Dir: cfg.GuestsDir},
 		merger: mock,
-		root:   mock,
+		roots: map[conglomeration.Target]conglomeration.Finalizer{
+			conglomeration.TargetZig: mock, conglomeration.TargetGnark: mock,
+		},
 	}, nil
 }
 
@@ -280,7 +352,7 @@ func (c *Core) Prove(ctx context.Context, job Job) Result {
 		return c.proveDevZkVM(job)
 	case ProverModeDevPartial:
 		return c.proveDevPartial(ctx, job)
-	case ProverModeFull:
+	case ProverModeFull, ProverModeDevFullDummyWrap:
 		return c.proveFull(ctx, job)
 	default:
 		return failResult(job.ID, fmt.Errorf("unknown prover mode %q: %w", c.mode, ErrNotImplemented))
@@ -364,7 +436,7 @@ func (c *Core) proveDevPartial(ctx context.Context, job Job) Result {
 	}
 
 	// Every shard, so that the result is the root.
-	root, _, err := c.runProve(ctx, &zkcdriver.PreReadInputs{Inputs: inputs}, nil)
+	root, _, err := c.runProve(ctx, &zkcdriver.PreReadInputs{Inputs: inputs}, nil, job.Type)
 	if err != nil {
 		return failResult(job.ID, err)
 	}
@@ -602,7 +674,9 @@ func keccak256(b []byte) []byte {
 	return h.Sum(nil)
 }
 
-// proveFull is the real proving path; it is blocked at SerializeProof today.
+// proveFull is the real proving path: it runs the guest, proves its trace and
+// returns the public inputs decoded from its output, with the proof of the
+// root of the conglomeration tree. Payload is the guest input, as in dev-zkvm.
 func (c *Core) proveFull(ctx context.Context, job Job) Result {
 	g, err := c.loadGuest(job.GuestProgramID)
 	if err != nil {
@@ -613,7 +687,13 @@ func (c *Core) proveFull(ctx context.Context, job Job) Result {
 		return failResult(job.ID, fmt.Errorf("building inputs: %w", err))
 	}
 
-	node, numShards, err := c.runProve(ctx, &zkcdriver.PreReadInputs{Inputs: inputs}, job.ShardIndexes)
+	// As in dev-partial: the lazy trace keeps no output.
+	out, pi, err := executeGuestPublicInputs(c.driver.BinaryFile, inputs, job.Type, c.cfg.GoGen)
+	if err != nil {
+		return failResult(job.ID, err)
+	}
+
+	node, numShards, err := c.runProve(ctx, &zkcdriver.PreReadInputs{Inputs: inputs}, job.ShardIndexes, job.Type)
 	if err != nil {
 		return failResult(job.ID, err)
 	}
@@ -622,19 +702,63 @@ func (c *Core) proveFull(ctx context.Context, job Job) Result {
 	if uint(len(node.Coverage)) != numShards {
 		return Result{JobID: job.ID, Status: ResultStatusNode, Node: &node, NumShards: numShards}
 	}
-	//nolint (until SerializeProof implemented)
-	proofBytes, err := SerializeProof(node.Proof, node.Pub)
-	//nolint (whilst SerializeProof unimplemented)
+	proofBytes, programVK, err := c.rootProof(job.Type, node, out[:guestOutputHashSize])
 	if err != nil {
-		return failResult(job.ID, fmt.Errorf("serializing proof: %w", err))
+		return failResult(job.ID, err)
 	}
 
 	return Result{
-		JobID:      job.ID,
-		Status:     ResultStatusOK,
-		ProofBytes: proofBytes,
-		ProgramVK:  c.programVK(node.Pub),
+		JobID:                   job.ID,
+		Status:                  ResultStatusOK,
+		ProofBytes:              proofBytes,
+		PublicInputs:            pi.execution,
+		RollupPublicInputs:      pi.rollup,
+		AggregationPublicInputs: pi.aggregation,
+		GuestOutput:             out,
+		ProgramVK:               programVK,
 	}
+}
+
+// rootProof returns the final proof of a job of type t from root, the root of
+// its conglomeration tree, and the program VK it proves. The guest output
+// hash in the root's statement must be hash. A proof read by a guest is the
+// image of the root proof, for the guest base.
+func (c *Core) rootProof(t ProofType, root conglomeration.Node, hash []byte) ([]byte, [32]byte, error) {
+	target, err := TargetOf(t)
+	if err != nil {
+		return nil, [32]byte{}, err
+	}
+	if c.tree == nil || c.tree.Roots[target] == nil {
+		return nil, [32]byte{}, fmt.Errorf(
+			"no conglomeration root for the %s verifier with shard_size %d: a shard proof is not a final proof",
+			target, c.cfg.ShardSize)
+	}
+	sys := c.tree.Roots[target].System()
+	for i, b := range risc5.GetGuestPublicOutputs(sys, root.Pub) {
+		if got := b.Uint64(); got != uint64(hash[i]) {
+			return nil, [32]byte{}, fmt.Errorf("traced guest output byte %d is %d, the executed one %d", i, got, hash[i])
+		}
+	}
+	programVK := field.OctupletToBytes(risc5.GetProgramVK(sys, root.Pub))
+	if target == conglomeration.TargetGnark {
+		if c.wrapper == nil {
+			return nil, [32]byte{}, errors.New("no gnark wrapper of the root: set assets_dir")
+		}
+		proof, err := c.wrapper.wrap(root)
+		if err != nil {
+			return nil, [32]byte{}, fmt.Errorf("wrapping the root proof: %w", err)
+		}
+		return proof, programVK, nil
+	}
+	input, err := proofserialization.Project(sys, root.Proof, root.Pub)
+	if err != nil {
+		return nil, [32]byte{}, fmt.Errorf("projecting the root proof: %w", err)
+	}
+	img, err := proofserialization.Encode(input, proofserialization.GuestBase)
+	if err != nil {
+		return nil, [32]byte{}, fmt.Errorf("encoding the root proof: %w", err)
+	}
+	return img, programVK, nil
 }
 
 // buildInputs converts a Job's Payload into the guest and memory inputs ZkC
@@ -647,10 +771,9 @@ func (c *Core) buildInputs(job Job, g guestProgram) (map[string]bit.Array, error
 }
 
 // encodeGuestInputs converts a Job's Payload into the guest and memory inputs
-// ZkC expects, without the proving-path single-block check. dev-zkvm passes the
-// whole extended (0x0002) input and lets the guest conflate the range; a
-// conflation disagreement surfaces as a native runner check failure, not
-// silent corruption.
+// ZkC expects. An l2-execution job passes the whole extended (0x0002) input
+// and lets the guest conflate the range; a conflation disagreement surfaces
+// as a native runner check failure, not silent corruption.
 func (c *Core) encodeGuestInputs(job Job, g guestProgram) (map[string]bit.Array, error) {
 	dataBlobs, err := elfmapping.NewData(
 		elfmapping.DefaultInputOrigin,
@@ -679,13 +802,36 @@ func sanityCheckJobs(job Job, shardSize uint64) error {
 			job.StartBlock, job.EndBlock)
 	}
 
-	// Multi-block guest-input conflation is not implemented yet.
-	if job.EndBlock > job.StartBlock {
-		return fmt.Errorf("multi-block job [%d, %d]: %w",
-			job.StartBlock, job.EndBlock, ErrNotImplemented)
-	}
-
 	return nil
+}
+
+// Tree returns the conglomeration tree of full, which the verifier assets are
+// generated from. It is nil without sharding and in the other modes.
+func (c *Core) Tree() *conglomeration.Tree { return c.tree }
+
+// rootWrapper makes the proof L1 reads from a root of the gnark target.
+type rootWrapper interface {
+	wrap(root conglomeration.Node) ([]byte, error)
+}
+
+// gnarkWrapper is the rootWrapper of full: the PLONK proof that the root
+// proof verifies.
+type gnarkWrapper struct{ w *gnarkwrap.Wrapper }
+
+func (g gnarkWrapper) wrap(root conglomeration.Node) ([]byte, error) {
+	return g.w.Prove(root.Proof, root.Pub)
+}
+
+// dummyWrapper is the rootWrapper of dev-full-dummy-wrap: a gnark devmode
+// proof of the root's statement, which says nothing of the root proof.
+type dummyWrapper struct{}
+
+func (dummyWrapper) wrap(root conglomeration.Node) ([]byte, error) {
+	proof, err := devmode.GnarkProve(root.Pub)
+	if err != nil {
+		return nil, err
+	}
+	return devmode.GnarkEncode(proof)
 }
 
 // runProve lazily traces the inputs, proves and verifies the shards of
@@ -700,6 +846,7 @@ func (c *Core) runProve(
 	ctx context.Context,
 	preRead *zkcdriver.PreReadInputs,
 	shardIndexes []uint,
+	t ProofType,
 ) (conglomeration.Node, uint, error) {
 
 	// With sharding, this only runs the fast-mode pass recording one checkpoint
@@ -731,6 +878,17 @@ func (c *Core) runProve(
 		return conglomeration.Node{}, 0, fmt.Errorf("conglomerating %d of %d shards needs the recursion machine: %w",
 			len(indexes), numShards, ErrNotImplemented)
 	}
+	// The root of the job's target verifier, for the last merge.
+	var finalizer conglomeration.Finalizer
+	if isRoot && c.cfg.ShardSize > 0 {
+		target, err := TargetOf(t)
+		if err != nil {
+			return conglomeration.Node{}, 0, err
+		}
+		if finalizer = c.roots[target]; finalizer == nil {
+			return conglomeration.Node{}, 0, fmt.Errorf("this prover has no conglomeration root for the %s verifier", target)
+		}
+	}
 	if needsMerger {
 		logrus.Warnf("Conglomerating %d of %d shards with %T", len(indexes), numShards, c.merger)
 	}
@@ -756,9 +914,9 @@ func (c *Core) runProve(
 	}
 	// The last merge is the root merge when every shard is covered.
 	var last func([]conglomeration.Node) (conglomeration.Node, error)
-	if isRoot && c.cfg.ShardSize > 0 {
+	if finalizer != nil {
 		last = func(children []conglomeration.Node) (conglomeration.Node, error) {
-			return c.root.Finalize(children, numShards)
+			return finalizer.Finalize(children, numShards)
 		}
 	}
 	root, err := reducer.Close(last)
@@ -771,12 +929,9 @@ func (c *Core) runProve(
 // shardSizeHint says what to change when shard i does not fit in a column. A
 // smaller shard_size does not shrink every module: blobs_data follows the
 // block input, and most of ram in shard 0 is there whatever the input
-// (LFDT-Lineth/zkc#2346). Without a merger, as in full today, the trace cannot
-// be split.
+// (LFDT-Lineth/zkc#2346).
 func (c *Core) shardSizeHint(i uint) string {
 	switch {
-	case c.merger == nil:
-		return "this mode cannot split the trace into shards yet"
 	case c.cfg.ShardSize == 0:
 		return "set shard_size to split the trace into shards"
 	case i == 0:
@@ -873,15 +1028,6 @@ func (c *Core) proveShard(shard zkcdriver.Shard) (wiop.Proof, wiop.PublicInput, 
 		return wiop.Proof{}, nil, fmt.Errorf("proof verification: %w", err)
 	}
 	return proof, pub, nil
-}
-
-// SerializeProof encodes a wiop.Proof into the wire bytes the coordinator
-// expects in the "proof" field of the response.
-//
-// Wire format not yet decided.
-// nolint
-func SerializeProof(_ wiop.Proof, _ wiop.PublicInput) ([]byte, error) {
-	return nil, fmt.Errorf("SerializeProof: %w", ErrNotImplemented)
 }
 
 // decodePayload extracts the guest input bytes from a Job's Payload.

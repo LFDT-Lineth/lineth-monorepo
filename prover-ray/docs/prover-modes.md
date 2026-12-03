@@ -19,8 +19,10 @@ The guest is the RISC-V program whose run is proven: the `l2_execution` guest fo
 | `dev-mock` | ready | ready | ready |
 | `dev-zkvm` | ready | ready | ready |
 | `dev-partial` | ready | ready | ready |
-| `dev-full-dummy-wrap` | n/a | n/a | not yet |
-| `full` | not yet | not yet | not yet |
+| `dev-full-dummy-wrap` | n/a | n/a | wired |
+| `full` | wired | wired | not yet |
+
+"Wired" means the prover returns the proof, checked in tests at small parameters only. It has not been run on a real block, and the guests cannot verify a `full` proof yet.
 
 Each guest verifies the proof type of the layer below: a devmode proof below `dev-zkvm` and `dev-partial`, a real proof below `full`. In `dev-zkvm` and `dev-partial`, the rollup guest verifies the devmode proofs of the l2-execution responses, and the aggregation guest those of the rollup responses. The aggregation proof goes to L1, so in these two modes it is a gnark (BN254 PLONK) proof of the devmode statement; `dev-mock` sends marker bytes.
 
@@ -68,13 +70,24 @@ Each guest verifies the proof type of the layer below: a devmode proof below `de
 
 ### dev-full-dummy-wrap (aggregation only)
 
-- The same as `full`.
-- But the final gnark BN254 proof sent to L1 is a dummy one.
+- The same as `full`: the trace is proved and merged by real recursion.
+- But the final gnark BN254 proof sent to L1 is a dummy one: a devmode proof of the guest output hash and the program VK of the root, as in `dev-partial`. It does not verify the root proof.
 
 ### full
 
 - The production path.
 - Real proofs, merged by real recursion.
+- Runs the guest on the same input as `dev-zkvm` and `dev-partial`, and returns the public inputs from its output.
+- Needs `shard_size`: without shards the proof is a shard proof, which the next layer cannot verify.
+- For execution and rollup, the proof is the proof of the conglomeration root itself, in the image format the guest of the next layer reads. The guests are still built to verify the devmode proof, not this one.
+- For aggregation, the proof is a gnark (BN254 PLONK) proof that the root proof verifies, in the layout of the gnark Solidity verifier. It needs `assets_dir`, the folder with the keys of that circuit. This step is tested on a small circuit only: the circuit of a real root is too large for a test, and has not been set up or proved yet.
+
+### Verifier assets
+
+- `prover generate-verifier-assets --config <toml> --target <zig|gnark> --output <dir>` writes what the verifier of a `full` proof needs.
+- `--target zig` writes `full_zig.zig`, the system the rollup and aggregation guests are built with to verify the proofs of the layer below. With `--mode dev-partial` it writes the devmode system, `dev-partial_zig.zig`.
+- `--target gnark` sets the gnark circuit up and writes its keys and its Solidity verifier: the folder to use as `assets_dir`. It needs the KZG SRS files (`--srs-canonical`, `--srs-lagrange`); `--unsafe-srs` is for dev only.
+- The assets follow from the config (`shard_size`): they only match the proofs of a prover with the same config.
 
 ### Native runner check
 
@@ -92,4 +105,4 @@ Each guest verifies the proof type of the layer below: a devmode proof below `de
 - The prover image includes the Go toolchain. Outside the image, when `gogen` is on, the prover does not start if `go` is not on `PATH`. Set `gogen = false` to use the interpreter.
 - The tracing fast pass in `dev-partial` (the checkpoints for the shards) still uses the interpreter.
 
-Sample configs: `prover-ray/config/config-dev-mock.toml`, `config-dev-zkvm.toml`, `config-dev-partial.toml`.
+Sample configs: `prover-ray/config/config-dev-mock.toml`, `config-dev-zkvm.toml`, `config-dev-partial.toml`, `config-full.toml`.

@@ -125,6 +125,6 @@ func proveJob(c *Core, job Job) (wiop.Proof, wiop.PublicInput, error) {
 	if err != nil {
 		return wiop.Proof{}, nil, err
 	}
-	node, _, err := c.runProve(context.Background(), &zkcdriver.PreReadInputs{Inputs: inputs}, job.ShardIndexes)
+	node, _, err := c.runProve(context.Background(), &zkcdriver.PreReadInputs{Inputs: inputs}, job.ShardIndexes, ProofTypeL2Execution)
 	return node.Proof, node.Pub, err
 }

@@ -57,6 +57,18 @@ func TestCheckPipeline_Rejects(t *testing.T) {
 			pipeline{mode: backend.ProverModeDevZkVM, nativeRunnerBin: "no-such-runner-on-path"},
 			"not found in $PATH",
 		},
+		"dev-full-dummy-wrap on execution": {
+			backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevFullDummyWrap, shardSize: 500000},
+			"execution.prover_mode \"dev-full-dummy-wrap\" is not supported yet",
+		},
+		"aggregation in full without assets_dir": {
+			backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeFull, shardSize: 500000},
+			"assets_dir must be set for aggregation.prover_mode \"full\"",
+		},
+		"full without shard_size": {
+			backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeFull},
+			"shard_size must be set for execution.prover_mode \"full\"",
+		},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -95,7 +107,12 @@ func TestCheckPipeline_Accepts(t *testing.T) {
 			backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeDevPartial, shardSize: 500000},
 		},
 		// full is not ready on any layer, but stays startable while it is built.
-		"aggregation in full": {backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeFull}},
+		"aggregation in dev-full-dummy-wrap": {
+			backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeDevFullDummyWrap, shardSize: 500000},
+		},
+		"aggregation in full": {
+			backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeFull, shardSize: 500000, assetsDir: "assets"},
+		},
 		"dev-partial, 10 shard workers": {
 			backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevPartial, shardSize: 500000, shardWorkers: 10},
 		},
@@ -156,7 +173,7 @@ func TestCheckPipeline_Warns(t *testing.T) {
 			"execution.native_runner_bin is ignored in execution.prover_mode \"dev-mock\"",
 		},
 		"native runner in full": {
-			pipeline{mode: backend.ProverModeFull, nativeRunnerBin: runner},
+			pipeline{mode: backend.ProverModeFull, nativeRunnerBin: runner, shardSize: 500000},
 			"execution.native_runner_bin is ignored in execution.prover_mode \"full\"",
 		},
 		"missing native runner in dev-mock": {
@@ -164,7 +181,7 @@ func TestCheckPipeline_Warns(t *testing.T) {
 			"execution.native_runner_bin is ignored in execution.prover_mode \"dev-mock\"",
 		},
 		"missing native runner in full": {
-			pipeline{mode: backend.ProverModeFull, nativeRunnerBin: missing},
+			pipeline{mode: backend.ProverModeFull, nativeRunnerBin: missing, shardSize: 500000},
 			"execution.native_runner_bin is ignored in execution.prover_mode \"full\"",
 		},
 	}

@@ -3,6 +3,8 @@
 //	prover --config <toml>                                 watch the queues, prove each request
 //	prover prove --config <toml> --in <req> --out <resp>   prove one request, exit with a code
 //	prover program-id --elf <guest ELF>                    print the guest Program ID
+//	prover generate-verifier-assets --config <toml> --target <zig|gnark> --output <dir>
+//	                                                       write what the verifier of the proofs needs
 //
 // Config is a TOML file (--config or CONFIG_FILE). The queue adapter runs each
 // request in a "prover prove" child. --in and --out also accept "-" for stdin
@@ -27,6 +29,7 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/jobadapter/filesystem"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/jobadapter/subprocess"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/config"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/conglomeration"
 	"github.com/sirupsen/logrus"
 )
 
@@ -42,6 +45,9 @@ func run(args []string) error {
 	}
 	if len(args) > 0 && args[0] == "program-id" {
 		return runProgramID(args[1:], os.Stdout)
+	}
+	if len(args) > 0 && args[0] == "generate-verifier-assets" {
+		return runGenerateVerifierAssets(args[1:])
 	}
 	return runAdapter(args)
 }
@@ -76,6 +82,7 @@ type pipeline struct {
 	shardWorkers    int
 	gogen           bool
 	guestsDir       string
+	assetsDir       string
 	priority        int
 }
 
@@ -125,23 +132,29 @@ func pipelineFor(cfg *config.Config, t backend.ProofType) (p pipeline, ok bool) 
 			shardWorkers:    cfg.ShardWorkers,
 			gogen:           cfg.GoGen,
 			guestsDir:       cfg.GuestsDir,
+			assetsDir:       cfg.AssetsDir,
 			priority:        2,
 		}, true
 	}
 	return pipeline{}, false
 }
 
-// buildRunner builds the request-to-response runner for one pipeline, backed by an
-// in-process Core.
-func buildRunner(version string, p pipeline) (*jobadapter.Runner, error) {
+// buildRunner builds the request-to-response runner for the pipeline of proof
+// type t, backed by an in-process Core.
+func buildRunner(version string, t backend.ProofType, p pipeline) (*jobadapter.Runner, error) {
+	target, err := backend.TargetOf(t)
+	if err != nil {
+		return nil, err
+	}
 	core, err := backend.New(backend.Config{
 		Mode: p.mode, GuestsDir: p.guestsDir, ShardSize: p.shardSize, ShardWorkers: p.shardWorkers, GoGen: p.gogen,
+		AssetsDir: p.assetsDir, Targets: []conglomeration.Target{target},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("building prover core: %w", err)
 	}
 	opts := []jobadapter.RunnerOption{jobadapter.WithMode(p.mode)}
-	if p.nativeRunnerBin != "" {
+	if p.nativeRunnerBin != "" && modeSettings[p.mode].nativeRunner != ignored {
 		opts = append(opts, jobadapter.WithNativeRunnerBin(p.nativeRunnerBin))
 	}
 	return jobadapter.NewRunner(core, version, opts...)
@@ -292,7 +305,7 @@ func runProve(args []string) error {
 	if _, err := checkPipeline(proofType, p); err != nil {
 		return fmt.Errorf("invalid config %q: %w", path, err)
 	}
-	runner, err := buildRunner(cfg.Version, p)
+	runner, err := buildRunner(cfg.Version, proofType, p)
 	if err != nil {
 		return err
 	}
