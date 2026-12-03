@@ -172,17 +172,18 @@ async function expectProvenRollup(rollup: Rollup) {
   expect(response).toMatchObject({
     proverVersion: `riscv-local-${proverMode}`,
     startBlockNumber: rollup.startBlockNumber,
-    publicInputs: { endBlockNumber: rollup.endBlockNumber },
     programVk: zeroHash,
     proof: proverMode === "dev-mock" ? stringToHex("dev-proof:dev-mock") : expect.stringMatching(/^0x[0-9a-f]+$/),
   });
 
+  // Only the guest computes the rollup public inputs: the embedded proofs carry no end block for dev-mock to copy.
   if (proverMode === "dev-zkvm") {
     const [parentBlock, endBlock] = await Promise.all([
       client.getBlock({ blockNumber: BigInt(rollup.startBlockNumber - 1) }),
       client.getBlock({ blockNumber: BigInt(rollup.endBlockNumber) }),
     ]);
     expect(response.publicInputs).toMatchObject({
+      endBlockNumber: rollup.endBlockNumber,
       parentBlockHash: parentBlock.hash,
       endBlockHash: endBlock.hash,
       endBlockTimestamp: Number(endBlock.timestamp),
