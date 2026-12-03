@@ -244,7 +244,11 @@ class ConflationAppOrchestrator(
         is RiscvCutoverStatus.LastPreRiscvBlockFinalized -> CutoverRollupResumePointProvider(
           rollupsDao = rollupsDao,
           cutover = status,
-          genesisDataRollingHashProvider = L1FinalizedGenesisDataRollingHashProvider(l1ContractClient, status),
+          genesisDataRollingHashProvider = L1FinalizedGenesisDataRollingHashProvider(
+            contractClient = l1ContractClient,
+            cutover = status,
+            l1QueryBlockTag = configs.l1FinalizationMonitor.l1QueryBlockTag,
+          ),
         )
 
         RiscvCutoverStatus.NotReached -> null
@@ -264,7 +268,11 @@ class ConflationAppOrchestrator(
             CutoverRollupResumePointProvider(
               rollupsDao = rollupsDao,
               cutover = cutover,
-              genesisDataRollingHashProvider = L1FinalizedGenesisDataRollingHashProvider(l1ContractClient, cutover),
+              genesisDataRollingHashProvider = L1FinalizedGenesisDataRollingHashProvider(
+                contractClient = l1ContractClient,
+                cutover = cutover,
+                l1QueryBlockTag = configs.l1FinalizationMonitor.l1QueryBlockTag,
+              ),
             ).getResumePoint()
           }
         }

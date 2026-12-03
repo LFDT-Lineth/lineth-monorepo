@@ -14,19 +14,22 @@ import tech.pegasys.teku.infrastructure.async.SafeFuture
  *
  * The data rolling hash is read between two reads of the finalized block number. Finalization only moves forward, so
  * when both reads return the expected block, the hash belongs to it and no RISC-V finalization has advanced it.
+ *
+ * All three reads are at [l1QueryBlockTag], the tag the L1 finalization monitor reads finalization at.
  */
 class L1FinalizedGenesisDataRollingHashProvider(
   private val contractClient: LineaSmartContractClientReadOnly,
   private val cutover: RiscvCutoverStatus.LastPreRiscvBlockFinalized,
+  private val l1QueryBlockTag: BlockParameter,
 ) : RiscvGenesisDataRollingHashProvider {
   private val lastPreRiscvBlock: ULong = cutover.block
 
   private val log = LogManager.getLogger(L1FinalizedGenesisDataRollingHashProvider::class.java)
 
   override fun getGenesisDataRollingHash(): SafeFuture<ByteArray> =
-    contractClient.finalizedL2BlockNumber(BlockParameter.Tag.LATEST).thenCompose { before ->
-      contractClient.currentDataRollingHash(BlockParameter.Tag.LATEST).thenCompose { dataRollingHash ->
-        contractClient.finalizedL2BlockNumber(BlockParameter.Tag.LATEST).thenApply { after ->
+    contractClient.finalizedL2BlockNumber(l1QueryBlockTag).thenCompose { before ->
+      contractClient.currentDataRollingHash(l1QueryBlockTag).thenCompose { dataRollingHash ->
+        contractClient.finalizedL2BlockNumber(l1QueryBlockTag).thenApply { after ->
           check(before == lastPreRiscvBlock && after == lastPreRiscvBlock) {
             "L1 finalized block changed while reading its data rolling hash: expected=$lastPreRiscvBlock " +
               "before=$before after=$after"
