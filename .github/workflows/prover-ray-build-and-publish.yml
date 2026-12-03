@@ -68,7 +68,7 @@ jobs:
           docker_context: prover-ray
           build_contexts: |
             licenses=.
-          push_platforms: linux/amd64
+          requires_qemu: ${{ env.PUSH_IMAGE }}
 
       # Smoke gate on the local (push_image=false) build, against the guest built
       # from this commit. If it fails, the release is blocked before any push.
