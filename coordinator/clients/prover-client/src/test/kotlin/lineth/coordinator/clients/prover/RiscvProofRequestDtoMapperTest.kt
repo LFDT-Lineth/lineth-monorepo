@@ -175,7 +175,7 @@ class RiscvProofRequestDtoMapperTest {
             L2ExecutionProofResponseDto(
               proof = resolved.proof,
               startBlockNumber = resolved.startBlockNumber,
-              publicInputs = resolved.publicInputs,
+              guestOutput = resolved.guestOutput,
               programVk = resolved.programVk,
             )
           },
@@ -250,7 +250,7 @@ class RiscvProofRequestDtoMapperTest {
             RollupProofResponseDto(
               proof = resolved.proof,
               startBlockNumber = resolved.startBlockNumber,
-              publicInputs = resolved.publicInputs,
+              guestOutput = resolved.guestOutput,
               programVk = resolved.programVk,
             )
           },
