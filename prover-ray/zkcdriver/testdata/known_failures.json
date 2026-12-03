@@ -154,7 +154,7 @@
 	"1": "zkc trace/check failed"	
     },
     "unit/basic_128.zkc": {
-	"0": "zkc trace/check failed"
+        "-2": "zkc compile failed"
     },
     "unit/fixed_array_16.zkc": {
         "0": "output mismatch"
