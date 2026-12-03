@@ -152,13 +152,9 @@ func TestRecursionMerger_Finalize(t *testing.T) {
 	require.NoError(t, err)
 	unbalanced, err := merger.Merge([]Node{shardNode(sys, 0, elem(7)), shardNode(sys, 1, elem(7))})
 	require.NoError(t, err)
-	lifted, err := merger.Merge([]Node{shardNode(sys, 0, elem(1))})
-	require.NoError(t, err)
 	third, err := merger.Merge([]Node{shardNode(sys, 2, elem(1))})
 	require.NoError(t, err)
 	internal, err := merger.Merge([]Node{balanced, third})
-	require.NoError(t, err)
-	fourth, err := merger.Merge([]Node{shardNode(sys, 3, elem(1))})
 	require.NoError(t, err)
 
 	cases := []struct {
@@ -169,11 +165,8 @@ func TestRecursionMerger_Finalize(t *testing.T) {
 	}{
 		{name: "balanced node", children: []Node{balanced}, numShards: 2},
 		{name: "internal node", children: []Node{internal}, numShards: 3},
-		{name: "two leaf nodes", children: []Node{balanced, third}, numShards: 3},
-		{name: "internal and leaf nodes", children: []Node{internal, fourth}, numShards: 4},
 		{name: "unbalanced bus", children: []Node{unbalanced}, numShards: 2, wantErr: "does not balance across the shards"},
 		{name: "missing shard", children: []Node{balanced}, numShards: 3, wantErr: "missing shard 2"},
-		{name: "overlapping children", children: []Node{balanced, lifted}, numShards: 2, wantErr: "covered twice"},
 		{name: "shard proof", children: []Node{shardNode(sys, 0, elem(1))}, numShards: 1, wantErr: "want a merged node"},
 	}
 	for _, tc := range cases {
@@ -208,12 +201,6 @@ func TestRecursionMerger_SharedRandomness(t *testing.T) {
 	require.Equal(t, gamma, messagebus.GetSharedRandomnessSeed(sys, n.Pub), "the seed should be propagated")
 	_, err = finalizer.Finalize([]Node{n}, 2)
 	require.NoError(t, err, "a seed derived from the contributions should finalize")
-	la, err := merger.Merge([]Node{seededShardNode(sys, 0, gamma, a)})
-	require.NoError(t, err)
-	lb, err := merger.Merge([]Node{seededShardNode(sys, 1, gamma, b)})
-	require.NoError(t, err)
-	_, err = finalizer.Finalize([]Node{la, lb}, 2)
-	require.NoError(t, err, "the root merge should add the children's contributions before deriving the seed")
 
 	_, err = merger.Merge([]Node{seededShardNode(sys, 0, gamma, a), seededShardNode(sys, 1, field.Octuplet{}, b)})
 	require.ErrorContains(t, err, "have different SharedRandomnessSeed_0")
@@ -227,7 +214,8 @@ func TestRecursionMerger_SharedRandomness(t *testing.T) {
 // TestRecursionMerger_Reduce reduces to a root, through the reducer, enough
 // shards for an internal merge, merges running in the background: six full
 // leaf merges and a lifted shard, an internal node over six of the leaf
-// nodes, then the root over it and the last leaf node (see TestReducer_Last).
+// nodes, one over it and the last leaf node, then the root over that one (see
+// TestReducer_Last).
 // The bus products balance only over all the shards, and γ derives from all
 // the contributions.
 func TestRecursionMerger_Reduce(t *testing.T) {

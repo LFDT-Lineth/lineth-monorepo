@@ -89,9 +89,8 @@ func TestRunProve_ShardIndexes(t *testing.T) {
 
 // TestRunProve_SeveralLeafNodes proves a trace of more than
 // RecursionLeafArity shards over the real shard layout, so that the reducer
-// merges in the background and the root is over several leaf nodes. The
-// internal program needs more than RecursionTreeArity leaf nodes (see
-// conglomeration.TestRecursionMerger_Reduce).
+// merges in the background and the root is over an internal node merging
+// several leaf nodes.
 func TestRunProve_SeveralLeafNodes(t *testing.T) {
 	c, id := shardedTestCore(t, 40)
 	node, numShards, err := runProveShards(t, context.Background(), c, id)
@@ -106,11 +105,15 @@ func TestRunProve_SeveralLeafNodes(t *testing.T) {
 }
 
 // requireRoot checks that node is a root proof of c's recursion root: its proof
-// verifies and it exposes the statement only.
+// verifies and it exposes the statement only, the program VK where the shard
+// system has it, which is where the backend reads it (see Core.programVK).
 func requireRoot(t *testing.T, c *Core, node conglomeration.Node) {
 	t.Helper()
-	require.NoError(t, c.root.(*conglomeration.RecursionRoot).Verify(node), "the root proof should verify")
+	root := c.root.(*conglomeration.RecursionRoot)
+	require.NoError(t, root.Verify(node), "the root proof should verify")
 	require.Len(t, node.Pub, risc5.NumGuestPublicOutputs+risc5.NumProgramVK, "the root should expose the statement only")
+	require.Equal(t, risc5.GetProgramVK(root.System(), node.Pub), risc5.GetProgramVK(c.sys, node.Pub),
+		"the root should expose the program VK where the shard system has it")
 }
 
 // TestRunProve_Sharded_NoMerger_NotImplemented checks that a sharded trace

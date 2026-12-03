@@ -52,8 +52,7 @@
 // height used anywhere in the tree would be in the box the root sees. A leaf
 // node's box is empty: a leaf has no node child.
 //
-// A program has [Arity] slots ([LeafArity] for a leaf program, [RootArity]
-// for a root program), each with an
+// A program has one slot per child it can take, each with an
 // active flag, one verifier and the cells of one child's proof, so that one
 // program serves every merge of 1 to that many children. An inactive slot
 // holds a copy of the first child, whose
@@ -110,8 +109,9 @@ const Arity = 6
 
 // RootArity is the number of children of a root program: the most node
 // proofs the root merge takes. It is set apart from [Arity]: the root's size
-// is bounded by its target verifier, not by the tree.
-const RootArity = 6
+// is bounded by its target verifier, not by the tree. One child makes the
+// smallest root: the root checks over a single node proof.
+const RootArity = 1
 
 // LeafArity is the number of children of a leaf program: the most shard
 // proofs one leaf node merges. It is smaller than [Arity]: verifying a shard
@@ -161,7 +161,8 @@ type Role struct {
 }
 
 // Layout is the public-input layout of a proof, one role per position: of a
-// shard proof (see [LayoutOf]), or of a node proof (see [Layout.WithKey]).
+// shard proof (see [LayoutOf]), of a node proof (see [Layout.WithKey]), or of
+// a root proof (see [Layout.Statement]).
 type Layout []Role
 
 // LayoutOf returns the layout of the proofs of sys, giving the public inputs
@@ -317,7 +318,8 @@ func (p *Program) Key() field.Octuplet { return p.Sys.PrecomputedCommitment }
 // children are verified under the internal program's key and heights: empty
 // for a leaf program, otherwise the digest of that key's limbs followed by
 // those log heights, as the internal program computes it from its inputs. A
-// digest keeps the box at [NumKey] limbs whatever the number of chips.
+// digest keeps the box at [NumKey] limbs whatever the number of chips. A root
+// checks the box and does not publish it.
 func (p *Program) KeyBox() field.Octuplet {
 	if p.Kind == Leaf {
 		return field.Octuplet{}
@@ -451,7 +453,7 @@ func build(
 	// The key box (see the package doc). A node child is verified under a
 	// key, vk, and the heights of its program's chips, nodeH: inputs of the
 	// internal program, which publishes their digest as its box; constants
-	// of the root, the internal program's, whose box it publishes. The root
+	// of the root, the internal program's, whose box it only checks. The root
 	// keeps vk as an input, pinned to the constant. A leaf's box is empty.
 	box, vk := zero, zero
 	var leafH, nodeH []int
@@ -584,7 +586,7 @@ func build(
 		layout = l.Statement()
 	}
 	for pos, role := range l {
-		if kind == Root && role.Op != OpEqual {
+		if !slices.Contains(layout, role) {
 			continue
 		}
 		kind := recursion.KindScalar
@@ -630,8 +632,8 @@ func (p *Program) checkLayout() error {
 	return nil
 }
 
-// Inputs lays key and 1 to [Arity] children ([LeafArity] for a leaf program,
-// [RootArity] for a root program) out as the program's input cells:
+// Inputs lays key and the children, 1 to the program's number of slots,
+// out as the program's input cells:
 //
 //   - key, the internal program's key, which node children are verified
 //     under (internal and root programs; a leaf program ignores it);

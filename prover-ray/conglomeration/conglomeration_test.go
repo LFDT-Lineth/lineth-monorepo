@@ -178,10 +178,9 @@ func TestReducer_Last(t *testing.T) {
 	}{
 		{shards: 1, wantLast: 1},
 		{shards: RecursionLeafArity - 1, wantLast: 1},
-		{shards: RecursionLeafArity + 1, wantLast: 2},
-		{shards: 2*RecursionLeafArity + 1, wantLast: 3},
-		{shards: (RecursionRootArity-1)*RecursionLeafArity + 1, wantLast: RecursionRootArity},
-		{shards: RecursionTreeArity*RecursionLeafArity + 1, wantInternal: []int{RecursionTreeArity}, wantLast: 2},
+		{shards: RecursionLeafArity + 1, wantInternal: []int{2}, wantLast: 1},
+		{shards: 2*RecursionLeafArity + 1, wantInternal: []int{3}, wantLast: 1},
+		{shards: RecursionTreeArity*RecursionLeafArity + 1, wantInternal: []int{RecursionTreeArity, 2}, wantLast: 1},
 	}
 	for _, tc := range cases {
 		t.Run(fmt.Sprintf("%d shards", tc.shards), func(t *testing.T) {
@@ -359,14 +358,12 @@ func TestMockMerger_Finalize(t *testing.T) {
 		wantErr   string
 	}{
 		{name: "complete and balanced", children: []Node{merged(elem(1), 0, 1, 2)}, numShards: 3},
-		{name: "merges the children", children: []Node{merged(elem(1), 1), merged(elem(1), 0, 2)}, numShards: 3},
-		{name: "no child", children: nil, numShards: 1, wantErr: "finalizing 0 nodes, want 1 to 6"},
-		{name: "too many nodes", children: make([]Node, RecursionRootArity+1), numShards: 1, wantErr: "finalizing 7 nodes, want 1 to 6"},
+		{name: "no child", children: nil, numShards: 1, wantErr: "finalizing 0 nodes, want 1 to 1"},
+		{name: "too many nodes", children: make([]Node, RecursionRootArity+1), numShards: 1, wantErr: "finalizing 2 nodes, want 1 to 1"},
 		{name: "missing shard", children: []Node{merged(elem(1), 0, 2)}, numShards: 3, wantErr: "missing shard 1"},
 		{name: "extra shard", children: []Node{merged(elem(1), 0, 1, 2, 3)}, numShards: 3, wantErr: "unexpected shard 3"},
-		{name: "unbalanced bus", children: []Node{merged(elem(2), 0, 1), merged(elem(1), 2)}, numShards: 3, wantErr: "does not balance across the shards"},
-		{name: "overlapping children", children: []Node{merged(elem(1), 0, 1), merged(elem(1), 1, 2)}, numShards: 3, wantErr: "shard 1 is covered twice"},
-		{name: "shard proof", children: []Node{merged(elem(1), 1, 2), shardNode(sys, 0, elem(1))}, numShards: 3, wantErr: "finalizing the shard proof [0], want a merged node"},
+		{name: "unbalanced bus", children: []Node{merged(elem(2), 0, 1, 2)}, numShards: 3, wantErr: "does not balance across the shards"},
+		{name: "shard proof", children: []Node{shardNode(sys, 0, elem(1))}, numShards: 1, wantErr: "finalizing the shard proof [0], want a merged node"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

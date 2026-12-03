@@ -436,7 +436,7 @@ func TestNew_InvalidArguments(t *testing.T) {
 		{name: "no child", program: tr.leaf, children: nil, wantErr: "0 children, want 1 to 3"},
 		{name: "too many shards", program: tr.leaf, children: shards(r, l, node.LeafArity+1), wantErr: "4 children, want 1 to 3"},
 		{name: "too many nodes", program: tr.internal, children: make([]node.Child, node.Arity+1), wantErr: "7 children, want 1 to 6"},
-		{name: "too many root children", program: tr.root, children: make([]node.Child, node.RootArity+1), wantErr: "7 children, want 1 to 6"},
+		{name: "too many root children", program: tr.root, children: make([]node.Child, node.RootArity+1), wantErr: "2 children, want 1 to 1"},
 		{name: "wrong length", program: tr.leaf, children: []node.Child{{Pub: short}}, wantErr: "3 public inputs, want 7"},
 		{name: "shard as a node child", program: tr.internal, children: shards(r, l, 1), wantErr: "7 public inputs, want 15"},
 	}
