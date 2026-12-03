@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Downloads a .tar.xz, checks its sha256, unpacks it into <dir> without its top folder, and links
-# each <bin> (a path inside <dir>) into ~/.local/bin.
+# Installs a toolchain (Zig, Nim) from its release .tar.xz, pinned by sha256: downloads it, checks
+# the sha256, unpacks it into <dir> without its top folder, and links each <bin> (a path inside
+# <dir>) into ~/.local/bin.
 #
-# Usage: scripts/install-tarball.sh <url> <sha256> <dir> <bin>...
+# Usage: scripts/install-pinned-toolchain.sh <url> <sha256> <dir> <bin>...
 set -euo pipefail
 
 url="$1" sha="$2" dir="$3"

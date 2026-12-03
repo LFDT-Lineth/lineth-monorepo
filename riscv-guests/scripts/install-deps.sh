@@ -26,8 +26,8 @@ install_zig() {
         *) fail "unsupported host for Zig: $(uname -sm)" ;;
     esac
     [ -n "$sha" ] || fail "no pinned sha256 for the $host Zig tarball (run make -C riscv-guests install-deps)"
-    "$DIR/scripts/install-tarball.sh" "https://ziglang.org/download/$version/zig-$host-$version.tar.xz" \
-        "$sha" "$HOME/.local/zig-$version" zig
+    "$DIR/scripts/install-pinned-toolchain.sh" \
+        "https://ziglang.org/download/$version/zig-$host-$version.tar.xz" "$sha" "$HOME/.local/zig-$version" zig
 }
 
 install_constantine() {

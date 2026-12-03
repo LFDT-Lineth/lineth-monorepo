@@ -81,7 +81,7 @@ install-constantine-deps:
 	mkdir -p "$$HOME/.local/bin"; \
 	tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 	install_nim_tarball() { \
-		$(CURDIR)/scripts/install-tarball.sh "https://nim-lang.org/download/nim-$(NIM_VERSION)-$$1.tar.xz" "$$2" \
+		$(CURDIR)/scripts/install-pinned-toolchain.sh "https://nim-lang.org/download/nim-$(NIM_VERSION)-$$1.tar.xz" "$$2" \
 			"$$HOME/.local/nim-$(NIM_VERSION)" bin/nim bin/nimble; \
 	}; \
 	if [ "$$(uname -s)" = "Darwin" ]; then \
