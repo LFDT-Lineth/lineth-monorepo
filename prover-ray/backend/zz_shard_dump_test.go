@@ -1,0 +1,141 @@
+package backend
+
+import (
+	"bytes"
+	"cmp"
+	"crypto/sha256"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/embedded"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/devmode"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/messagebus"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/proofserialization"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/risc5"
+	"github.com/stretchr/testify/require"
+)
+
+// zzCompileShardSystem compiles the production shard system (full mode,
+// default PCS) as TestZZShardProf does. It needs no guest: the system only
+// depends on the embedded zkc binary and the shard size.
+func zzCompileShardSystem(t *testing.T, shardSize uint64) (*wiop.System, *zkcdriver.ZkCDriver) {
+	t.Helper()
+	binf, err := embedded.CompiledBinaryFile()
+	require.NoError(t, err)
+	bin, err := binf.MarshalBinary()
+	require.NoError(t, err)
+	sys := wiop.NewSystemf(wiopSystemName)
+	sys.NewRound()
+	driver := zkcdriver.NewZkCDriver(sys, zkcdriver.Settings{TraceRound: 1, ShardSize: shardSize}, bytes.NewReader(bin))
+	risc5.RegisterPublicInputs(sys)
+	require.NoError(t, compilers.CompileFull(sys, compilers.ConfigureMessageBus(messagebus.WithoutSharedRandomness())))
+	risc5.CheckPublicInputs(sys)
+	return sys, driver
+}
+
+// zzProofBytes is the canonical image of a proof (proofserialization, at devmode.GuestBase),
+// to compare proofs byte for byte.
+func zzProofBytes(t *testing.T, sys *wiop.System, proof wiop.Proof, pub wiop.PublicInput) []byte {
+	t.Helper()
+	input, err := proofserialization.Project(sys, proof, pub)
+	require.NoError(t, err)
+	b, err := proofserialization.Encode(input, devmode.GuestBase)
+	require.NoError(t, err)
+	return b
+}
+
+func zzDumpPaths(t *testing.T) (dump, golden string, shardSize uint64) {
+	dir := os.Getenv("DUMP_DIR")
+	if dir == "" {
+		t.Skip("set DUMP_DIR to the folder of the shard dumps")
+	}
+	idx := cmp.Or(os.Getenv("PROF_SHARD"), "1")
+	shardSize, err := strconv.ParseUint(cmp.Or(os.Getenv("DEV_PARTIAL_SHARD_SIZE"), "500000"), 10, 64)
+	require.NoError(t, err)
+	base := filepath.Join(dir, fmt.Sprintf("shard%s-size%d", idx, shardSize))
+	return base + ".dump", base + ".proof", shardSize
+}
+
+// TestZZShardDump traces one shard of the real guest (Phase 0 of the GPU
+// plan), writes its prover input (what the trace assigns) and the bytes of
+// its proof, and checks that proving from the dump gives the same bytes:
+//
+//	REAL_GUEST_TESTS=1 DUMP_DIR=/home/ubuntu/gpu-proving/shards [PROF_SHARD=1] \
+//	  [DEV_PARTIAL_BLOCKS=…] go test ./backend -run TestZZShardDump -v -timeout 0
+//
+// Copy the two files to another machine and check them there with
+// [TestZZShardReplay], which needs no guest.
+func TestZZShardDump(t *testing.T) {
+	dumpPath, goldenPath, _ := zzDumpPaths(t)
+	core, id, blocks := realGuestCore(t)
+	idx, _ := strconv.Atoi(cmp.Or(os.Getenv("PROF_SHARD"), "1"))
+	sys, driver := zzCompileShardSystem(t, core.cfg.ShardSize)
+	core.sys, core.driver = sys, driver
+
+	g, err := core.loadGuest(id)
+	require.NoError(t, err)
+	payload, err := os.ReadFile(blockPath(blocks[0]))
+	require.NoError(t, err)
+	inputs, err := core.encodeGuestInputs(Job{Payload: payload}, g)
+	require.NoError(t, err)
+	lazy, err := driver.TryTraceZkcInputs(&zkcdriver.PreReadInputs{Inputs: inputs})
+	require.NoError(t, err)
+	shard, err := traceShard(lazy, uint(idx))
+	require.NoError(t, err)
+	assign := func(rt *wiop.Runtime) { driver.AssignTraceShard(rt, shard, field.Octuplet{}) }
+
+	require.NoError(t, os.MkdirAll(filepath.Dir(dumpPath), 0o755))
+	f, err := os.Create(dumpPath)
+	require.NoError(t, err)
+	require.NoError(t, wiop.ZZDumpAssign(sys, assign, f))
+	require.NoError(t, f.Close())
+
+	proof, pub := sys.Prove(assign)
+	require.NoError(t, sys.Verify(proof, pub))
+	golden := zzProofBytes(t, sys, proof, pub)
+	require.NoError(t, os.WriteFile(goldenPath, golden, 0o644))
+
+	f, err = os.Open(dumpPath)
+	require.NoError(t, err)
+	replay, err := wiop.ZZLoadAssign(sys, f)
+	require.NoError(t, err)
+	require.NoError(t, f.Close())
+	proof2, pub2 := sys.Prove(replay)
+	require.Equal(t, golden, zzProofBytes(t, sys, proof2, pub2), "the proof from the dump differs from the traced one")
+	t.Logf("shard %d of %d: dump %s, proof %s (%d bytes, sha256 %x)", idx, lazy.Len(), dumpPath, goldenPath, len(golden), sha256.Sum256(golden))
+}
+
+// TestZZShardReplay proves a shard from a dump of [TestZZShardDump] and
+// requires the golden proof bytes. It needs no guest, so it runs on any box:
+//
+//	DUMP_DIR=/home/ubuntu/gpu-proving/shards [PROF_SHARD=1] [PROF_REPS=3] \
+//	  go test ./backend -run TestZZShardReplay -v -timeout 0
+func TestZZShardReplay(t *testing.T) {
+	dumpPath, goldenPath, shardSize := zzDumpPaths(t)
+	golden, err := os.ReadFile(goldenPath)
+	require.NoError(t, err)
+	sys, _ := zzCompileShardSystem(t, shardSize)
+	f, err := os.Open(dumpPath)
+	require.NoError(t, err)
+	replay, err := wiop.ZZLoadAssign(sys, f)
+	require.NoError(t, err)
+	require.NoError(t, f.Close())
+	reps, _ := strconv.Atoi(cmp.Or(os.Getenv("PROF_REPS"), "1"))
+	for rep := range reps {
+		s := time.Now()
+		proof, pub := sys.Prove(replay)
+		d := time.Since(s)
+		require.Equal(t, golden, zzProofBytes(t, sys, proof, pub), "rep %d: proof bytes differ from the golden ones", rep)
+		t.Logf("rep %d: prove %v, proof bytes equal to the golden ones", rep, d.Round(time.Millisecond))
+	}
+	proof, pub := sys.Prove(replay)
+	require.NoError(t, sys.Verify(proof, pub))
+}
