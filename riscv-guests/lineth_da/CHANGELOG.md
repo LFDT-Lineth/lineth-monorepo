@@ -10,6 +10,7 @@
 - *(riscv-guest)* Refactoring to enable further Rollup GP development (#4342)
 - *(riscv-guest)* Refactoring for the Aggregation guest program (#4630)
 - *(riscv-guest)* Zkvm accel refactoring (#4670)
+- *(riscv-guest)* Upgrade Zig to 0.17.1 (#4675)
 
 ### 🐛 Bug Fixes
 

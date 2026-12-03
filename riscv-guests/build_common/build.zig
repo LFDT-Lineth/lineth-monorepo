@@ -18,7 +18,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 
 /// The one Zig toolchain pinned for all guests (kept in sync with riscv-guests/.zigversion).
-pub const required_zig_version = "0.16.0";
+pub const required_zig_version = "0.17.1";
 
 /// Abort unless the active Zig matches the pinned toolchain.
 pub fn requireZigVersion() void {
@@ -47,13 +47,23 @@ pub fn standardGuestTarget(b: *std.Build) std.Build.ResolvedTarget {
     return b.standardTargetOptions(.{ .default_target = guest_target_query });
 }
 
+/// The optimize mode a guest builds in when `-Doptimize` is absent.
+pub const default_guest_optimize: std.lang.Optimize = .small;
+
+/// The `-Doptimize` option of a guest package: a plain option, which a consumer sets through
+/// `b.dependency(..., .{ .optimize = ... })`.
+pub fn standardGuestOptimize(b: *std.Build) std.lang.Optimize {
+    const description = b.fmt("Optimization mode (default: {t})", .{default_guest_optimize});
+    return b.option(std.lang.Optimize, "optimize", description) orelse default_guest_optimize;
+}
+
 /// The package module: `src/root.zig` for one target, plus the package's declared dependency
 /// imports. Files under `src/` import each other by relative path, so this one module reaches every
 /// source file; callers create it once per target they build for.
 pub fn createPackageModule(
     b: *std.Build,
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     imports: []const std.Build.Module.Import,
 ) *std.Build.Module {
     return b.createModule(packageModuleOptions(b, target, optimize, imports));
@@ -63,7 +73,7 @@ pub fn createPackageModule(
 pub fn packageModuleOptions(
     b: *std.Build,
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     imports: []const std.Build.Module.Import,
 ) std.Build.Module.CreateOptions {
     return .{
@@ -78,10 +88,10 @@ pub const GuestOptions = struct {
     /// Name of the installed ELF.
     name: []const u8,
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     /// Modules `src/main.zig` names: the package module and any dependency it uses directly.
     imports: []const std.Build.Module.Import,
-    code_model: std.builtin.CodeModel = .default,
+    code_model: std.lang.CodeModel = .default,
 };
 
 /// Builds the guest ELF from the entry point `src/main.zig` and installs it via `installGuestElf`.
@@ -103,7 +113,8 @@ pub fn addGuest(b: *std.Build, options: GuestOptions) void {
 /// `suffix`, sorted. A missing `sub_dir` yields an empty list.
 pub fn filesIn(b: *std.Build, sub_dir: []const u8, suffix: []const u8) []const []const u8 {
     const io = b.graph.io;
-    var dir = b.build_root.handle.openDir(io, sub_dir, .{ .iterate = true }) catch |err| switch (err) {
+    b.dependOnDirectoryContents(b.path(sub_dir));
+    var dir = b.root.openDir(io, sub_dir, .{ .iterate = true }) catch |err| switch (err) {
         error.FileNotFound => return &.{},
         else => std.debug.panic("cannot open {s}: {s}", .{ sub_dir, @errorName(err) }),
     };
@@ -127,7 +138,7 @@ pub fn filesIn(b: *std.Build, sub_dir: []const u8, suffix: []const u8) []const [
 /// modules every root imports.
 pub const NativeOptions = struct {
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode = .Debug,
+    optimize: std.lang.Optimize = .debug,
     imports: []const std.Build.Module.Import = &.{},
 };
 
@@ -183,7 +194,7 @@ fn nativeRoot(b: *std.Build, root_file: []const u8, native: NativeOptions) *std.
 }
 
 /// The host module that runs a guest ELF under zkc (`zkc.zig`).
-pub fn zkcModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
+pub fn zkcModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Module {
     return b.createModule(.{
         .root_source_file = b.dependency("build_common", .{}).path("zkc.zig"),
         .target = target,
@@ -193,7 +204,7 @@ pub fn zkcModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
 
 /// Adds the `zkc-smoke` step, which runs a guest ELF under zkc and compares its output with the
 /// native statement's; the options of `zkc_smoke.zig` follow `--`.
-pub fn addZkcSmokeStep(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) void {
+pub fn addZkcSmokeStep(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) void {
     const smoke = b.addExecutable(.{
         .name = "zkc_smoke",
         .root_module = b.createModule(.{
@@ -204,7 +215,7 @@ pub fn addZkcSmokeStep(b: *std.Build, target: std.Build.ResolvedTarget, optimize
         }),
     });
     const run = b.addRunArtifact(smoke);
-    if (b.args) |args| run.addArgs(args);
+    run.addPassthruArgs();
     b.step("zkc-smoke", "Run a guest ELF under zkc and compare its output with the native statement's").dependOn(&run.step);
 }
 
@@ -254,7 +265,7 @@ pub fn zkvmAbi(b: *std.Build, target: std.Build.ResolvedTarget) *std.Build.Depen
 pub fn acceleratorsDependency(
     b: *std.Build,
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     crypto: CryptoOptions,
 ) *std.Build.Dependency {
     return b.dependency("lineth_accelerators", .{
@@ -275,10 +286,10 @@ pub const HostCrypto = struct {
     constantine_c: *std.Build.Module,
 
     /// The host crypto of `target`, built from the accelerator package with the native form of
-    /// `crypto`. The provider is compiled optimized: the compiler's own linker crashes on a
-    /// debug-built provider object. Null while the Constantine archive is not fetched, as `init`.
+    /// `crypto`. The provider is compiled optimized, whatever the mode of the artifacts that link
+    /// it. Null while the Constantine archive is not fetched, as `init`.
     pub fn forTarget(b: *std.Build, target: std.Build.ResolvedTarget, crypto: CryptoOptions) ?HostCrypto {
-        return init(b, acceleratorsDependency(b, target, .ReleaseSafe, crypto.native()));
+        return init(b, acceleratorsDependency(b, target, .safe, crypto.native()));
     }
 
     /// `accelerators` is the `lineth_accelerators` dependency built with `-Dzkvm-provide` for the
@@ -339,7 +350,7 @@ fn clearFreestandingNativeLinkageInner(
 // *guest*, not here).
 const entry_stub_source = @embedFile("start.s");
 const linker_script_source = @embedFile("linker_script.ld");
-// Word-wise memcpy/memmove/memset replacing compiler_rt's ReleaseSmall byte loops (see mem.s).
+// Word-wise memcpy/memmove/memset replacing compiler_rt's `small`-mode byte loops (see mem.s).
 const mem_source = @embedFile("mem.s");
 
 /// Links a guest into its default deliverable: a **statically-linked rv64im ELF**, which is the
@@ -356,7 +367,7 @@ const mem_source = @embedFile("mem.s");
 ///   • the entry stub (start.s: set sp from the linker script, then call main),
 ///   • the rv64im memory layout (linker_script.ld: stack @0, program @0x00800000, input @0x08800000,
 ///     heap @0x48800000 — kept in sync with arithmetization/src/test per PR #3332),
-///   • word-wise `memcpy` / `memmove` / `memset` (mem.s), overriding compiler_rt's weak ReleaseSmall
+///   • word-wise `memcpy` / `memmove` / `memset` (mem.s), overriding compiler_rt's weak `small`-mode
 ///     byte loops (riscv64 guests only),
 ///   • dead-section GC, so the linked ELF drops unreferenced code.
 /// Zig links its own soft-float compiler_rt (`__udivti3`, the other `mem*`) automatically.
@@ -366,6 +377,8 @@ const mem_source = @embedFile("mem.s");
 /// (0x08800000); a guest built with a custom offset needs a matching linker script.
 pub fn installGuestElf(b: *std.Build, root_module: *std.Build.Module, guest_name: []const u8) void {
     const wf = b.addWriteFiles();
+    // A stripped ELF holds the same bytes on every build machine.
+    if (root_module.strip == null) root_module.strip = true;
     const exe = b.addExecutable(.{ .name = guest_name, .root_module = root_module });
     exe.root_module.addAssemblyFile(wf.add("start.s", entry_stub_source));
     if (root_module.resolved_target.?.result.cpu.arch == .riscv64) {
@@ -387,11 +400,11 @@ pub fn installGuestElf(b: *std.Build, root_module: *std.Build.Module, guest_name
         .root_module = b.createModule(.{
             .root_source_file = b.dependency("build_common", .{}).path("program_id.zig"),
             .target = b.resolveTargetQuery(.{}),
-            .optimize = .Debug,
+            .optimize = .debug,
         }),
     });
     const program_id = b.addRunArtifact(program_id_tool);
-    program_id.addFileArg(exe.getEmittedBin());
+    program_id.addFileArg2(exe.getEmittedBin(), .{});
     program_id.addArg(release_dir);
     program_id.addArg(program_id_file);
     program_id.addArg(release_guest);

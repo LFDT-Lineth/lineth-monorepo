@@ -15,12 +15,12 @@ extern fn zkvm_keccak256(data: [*c]const u8, len: usize, output: [*c]lineth_acce
 
 export fn main() noreturn {
     // buf_* variables represent all-zeros inputs
-    const buf_0 = [_]u8{0} ** 0;
-    const buf_32 = [_]u8{0} ** 32;
-    const buf_64 = [_]u8{0} ** 64;
-    const buf_135 = [_]u8{0} ** 135;
-    const buf_136 = [_]u8{0} ** 136;
-    const buf_137 = [_]u8{0} ** 137;
+    const buf_0 = [_]u8{};
+    const buf_32: [32]u8 = @splat(0);
+    const buf_64: [64]u8 = @splat(0);
+    const buf_135: [135]u8 = @splat(0);
+    const buf_136: [136]u8 = @splat(0);
+    const buf_137: [137]u8 = @splat(0);
 
     // extract pointers to the inputs
     const data_0: [*c]const u8 = &buf_0;

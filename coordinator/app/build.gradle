@@ -88,6 +88,9 @@ dependencies {
   testImplementation testFixtures(project(':coordinator:persistence'))
   testImplementation testFixtures(project(':coordinator:core-interfaces'))
   testImplementation testFixtures(project(':jvm-libs:generic:vertx-helper'))
+  testImplementation testFixtures(project(':jvm-libs:linea:clients:interfaces'))
+  testImplementation testFixtures(project(':jvm-libs:linea:clients:linea-contract-clients'))
+  testImplementation testFixtures(project(':coordinator:clients:prover-client'))
 
   testImplementation project(':coordinator:ethereum:test-utils')
   testImplementation "io.vertx:vertx-junit5"
@@ -148,6 +151,7 @@ run {
 
 test {
   inputs.dir("$rootDir/docker/config/coordinator/")
+  inputs.dir("$rootDir/docker/config/common/")
 }
 
 tasks.register('integrationTestAllNeeded') {
@@ -184,6 +188,8 @@ tasks.register('integrationTest', Test) { test ->
 
   classpath = sourceSets.integrationTest.runtimeClasspath
   testClassesDirs = sourceSets.integrationTest.output.classesDirs
+  inputs.dir("$rootDir/docker/config/coordinator/")
+  inputs.dir("$rootDir/docker/config/common/")
 
   dependsOn(":localStackPostgresDbOnlyComposeUp")
 }
