@@ -96,7 +96,5 @@ make -C prover-ray docker-build IMAGE_TAG=local
 LINEA_PROVER_RAY_TAG=local make start-env-with-riscv
 ```
 
-On Apple Silicon, add `LINEA_PROVER_RAY_PLATFORM=linux/arm64` for an image built there.
-
 CI runs this suite on pushes to `main` only, in dev-zkvm with prover-ray and the guests built from the commit.
 Each guest ELF is cached by its inputs (`riscv-guests/`, plus `verifier-ray/` and its generated devmode system for the rollup guest), so commits that leave a guest alone reuse the last build.

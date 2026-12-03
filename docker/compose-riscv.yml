@@ -42,9 +42,7 @@ services:
   prover-ray:
     container_name: prover-ray
     hostname: prover-ray
-    image: consensys/lineth-prover-ray:${LINEA_PROVER_RAY_TAG:-1.0.0-20261126-498004b}
-    # LINEA_PROVER_RAY_PLATFORM: e.g. linux/arm64 for an image built locally on Apple Silicon.
-    platform: ${LINEA_PROVER_RAY_PLATFORM:-linux/amd64}
+    image: consensys/lineth-prover-ray:${LINEA_PROVER_RAY_TAG:-1.1.0-20261203-cba51ac}
     profiles: ["riscv"]
     environment:
       CONFIG_FILE: /opt/lineth/prover-ray/config/config.toml

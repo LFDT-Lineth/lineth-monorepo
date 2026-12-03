@@ -43,6 +43,10 @@ RISCV_COMPOSE_FILE = docker/compose-tracing-v2.yml -f docker/compose-riscv.yml$(
 start-env-with-riscv:
 	@test -f docker/config/prover/riscv/prover-ray-config.$(RISCV_PROVER_MODE).toml || \
 		{ echo "Unsupported RISCV_PROVER_MODE=$(RISCV_PROVER_MODE) (expected dev-mock or dev-zkvm)"; exit 1; }
+	@if [ "$(RISCV_PROVER_MODE)" = dev-zkvm ] && \
+		{ [ -z "$(RISCV_L2_EXECUTION_GUEST_ARTIFACTS)" ] || [ -z "$(RISCV_ROLLUP_GUEST_ARTIFACTS)" ]; }; then \
+		$(MAKE) -C riscv-guests install-deps; \
+	fi
 	$(MAKE) start-env COMPOSE_FILE="$(RISCV_COMPOSE_FILE)" \
 		L1_CONTRACT_VERSION=9 LINETH_PROTOCOL_CONTRACTS_ONLY=true \
 		LINETH_L1_CONTRACT_DEPLOYMENT_TARGET=deploy-lineth-rollup-v9-stub \

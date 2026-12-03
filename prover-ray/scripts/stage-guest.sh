@@ -20,9 +20,10 @@ fail() {
 if [ -z "$SRC" ]; then
     SRC="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/stage-guest.XXXXXX")"
     trap 'rm -rf "$SRC"' EXIT
+    export PATH="$HOME/.local/bin:$PATH"
     want="$(cat "$SCRIPT_DIR/../../riscv-guests/.zigversion")"
     have="$(zig version 2>/dev/null || true)"
-    [ "$have" = "$want" ] || fail "building the $GUEST guest needs Zig $want, found ${have:-none}"
+    [ "$have" = "$want" ] || fail "building the $GUEST guest needs Zig $want, found ${have:-none} (make -C riscv-guests install-deps)"
     make -C "$SCRIPT_DIR/../../riscv-guests" release-asset GUEST="$GUEST" RELEASE_VERSION=0.0.0-dev \
         RELEASE_DIR="$SRC" >&2
 fi
