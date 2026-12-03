@@ -47,9 +47,9 @@ data class RollupAggregationProofRequestV1(
  * The PI tuple emitted by a rollup-aggregation proof (rollup_spec §2.4, `FinalizationPublicInput` in
  * `l1_rollup.py`) and submitted to L1 finalization.
  *
- * Shares its first 15 scalars with [RollupProofPublicInputs]. Where a rollup proof carries `l2L1Messages`,
- * `programVks` and `blockCount`, this carries the guest-built L2-to-L1 message trees ([l2L1Roots], each of depth
- * [l2L1TreeDepth]) and the guest [programIds] that L1 checks against its approved set.
+ * Shares its first 15 scalars with the rollup guest's public inputs (`RollupPublicInput`). Where a rollup proof carries
+ * `l2L1Messages`, `programVks` and `blockCount`, this carries the guest-built L2-to-L1 message trees ([l2L1Roots], each
+ * of depth [l2L1TreeDepth]) and the guest [programIds] that L1 checks against its approved set.
  *
  * Domain twin of `lineth.coordinator.clients.prover.FinalizationPublicInputsDto`. Where the DTO uses `String` (hex)
  * this uses `ByteArray`, and where the DTO uses `Long` this uses `ULong`.

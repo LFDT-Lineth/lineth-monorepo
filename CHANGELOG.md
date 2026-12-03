@@ -60,6 +60,8 @@
 - *(coordinator)* Switch the RISC-V rollup coordinator to the DA stream (#4380)
 - *(coordinator)* JVM side of the compression lib (#4585)
 - *(coordinator)* Move startup DB cleanup to the conflation orchestrator, with a RISC-V path (#4449)
+- *(deps)* Upgrade teku lib version to 26.11.1 (#4649)
+- *(coordinator)* Wire the RISC-V rollup stage into ConflationAppV2 (#4530)
 
 ### 🐛 Bug Fixes
 
@@ -126,6 +128,7 @@
 - *(postman)* Optimize docker image (#4424)
 - *(coordinator)* Resolve L1 gas fees asynchronously to avoid blocking the event loop (#4423) (#4432)
 - *(coordinator)* Submit each RISC-V blob once when adjacent rollups share a blob (#4605)
+- *(coordinator)* RISC-V switch test through the orchestrator, and read the V9 data rolling hash (#4693)
 
 ### 🚜 Refactor
 

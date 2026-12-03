@@ -57,6 +57,13 @@ interface LineaSmartContractClientReadOnly {
    * The [lineaL2BlockNumber] parameter name is kept for backwards compatibility.
    */
   fun blockStateRootHash(blockParameter: BlockParameter, lineaL2BlockNumber: ULong): SafeFuture<ByteArray>
+
+  /**
+   * Data rolling hash of the last finalized block, the parent the next finalization must continue from. Before V9 it is
+   * the finalized shnarf; the V9 upgrade carries that shnarf over as the data rolling hash, and RISC-V finalizations
+   * advance it.
+   */
+  fun currentDataRollingHash(blockParameter: BlockParameter): SafeFuture<ByteArray>
 }
 
 interface LinethRollupSmartContractClientReadOnly :

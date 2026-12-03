@@ -47,6 +47,16 @@ pub fn standardGuestTarget(b: *std.Build) std.Build.ResolvedTarget {
     return b.standardTargetOptions(.{ .default_target = guest_target_query });
 }
 
+/// The optimize mode a guest builds in when `-Doptimize` is absent.
+pub const default_guest_optimize: std.lang.Optimize = .small;
+
+/// The `-Doptimize` option of a guest package: a plain option, which a consumer sets through
+/// `b.dependency(..., .{ .optimize = ... })`.
+pub fn standardGuestOptimize(b: *std.Build) std.lang.Optimize {
+    const description = b.fmt("Optimization mode (default: {t})", .{default_guest_optimize});
+    return b.option(std.lang.Optimize, "optimize", description) orelse default_guest_optimize;
+}
+
 /// The package module: `src/root.zig` for one target, plus the package's declared dependency
 /// imports. Files under `src/` import each other by relative path, so this one module reaches every
 /// source file; callers create it once per target they build for.

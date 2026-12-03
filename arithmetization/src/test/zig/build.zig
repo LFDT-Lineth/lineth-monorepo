@@ -7,10 +7,7 @@ pub fn build(b: *std.Build) void {
     // The shared freestanding rv64im ZkC profile every guest builds for (build_common).
     const target = common.standardGuestTarget(b);
 
-    // Use b.option directly (not standardOptimizeOption) so `-Doptimize=` stays exposed while
-    // defaulting to `fast` (standardOptimizeOption with preferred_optimize_mode defaults to
-    // `debug` unless `--release` is passed).
-    const optimize = b.option(std.lang.Optimize, "optimize", "Optimization mode (default: fast)") orelse .fast;
+    const optimize = common.standardGuestOptimize(b);
 
     const path = b.option([]const u8, "path", "Source path under src/, without .zig") orelse @panic("'-Dpath=<path>' is required");
 

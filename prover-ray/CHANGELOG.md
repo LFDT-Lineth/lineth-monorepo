@@ -1,4 +1,4 @@
-## [unreleased]
+## [1.1.0] - 2026-12-03
 
 ### 🚀 Features
 
@@ -14,6 +14,7 @@
 - *(prover-ray)* Verify node children under the key and the chip heights (#4645)
 - *(prover-ray)* A leaf arity of its own for the conglomeration tree (#4662)
 - *(prover-ray)* Wire the rollup-aggregation guest into dev-zkvm and dev-partial (#4651)
+- *(prover-ray)* One conglomeration root per target verifier (#4673)
 
 ### 🐛 Bug Fixes
 
@@ -28,6 +29,8 @@
 - *(prover-ray)* Batch the chaining of group digests into pair leaves (#4623)
 - *(prover-ray)* Adopt gnark-crypto kernels for the #4394 follow-ups (#4461)
 - *(prover-ray)* Fill paired leaf groups in one pass over the columns (#4625)
+- *(prover-ray)* Trace the recursion witness by column index, in parallel (#4664)
+- *(prover-ray)* Reuse the recursion compressions in the traces (#4667)
 ## [1.0.0] - 2026-11-26
 
 ### 🚀 Features

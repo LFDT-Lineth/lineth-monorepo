@@ -70,13 +70,20 @@ pub fn build(b: *std.Build) void {
 
 const NIM_BINDINGS = "bindings/lib_constantine.nim";
 
+/// Nim's counterpart of the guest optimize mode.
+const nim_opt_flag = switch (common.default_guest_optimize) {
+    .small => "--opt:size",
+    .fast, .safe => "--opt:speed",
+    .debug => "--opt:none",
+};
+
 fn buildRiscv(b: *std.Build, tc: Toolchain, tree: std.Build.LazyPath) std.Build.LazyPath {
     // Run the fork's rv64im-freestanding build in Zig's writable temporary output directory.
     const out = b.tmpPath();
     const task = b.addSystemCommand(&.{
         "sh",
         "-c",
-        \\export CTT_OUTDIR="$1" CTT_NIMCACHE="$1/nimcache" NIM="$3" LLVM_AR="$4" LLVM_NM="$5"
+        \\export CTT_OUTDIR="$1" CTT_NIMCACHE="$1/nimcache" NIM="$3 $6" LLVM_AR="$4" LLVM_NM="$5"
         \\exec "$2" -y make_lib_riscv64_freestanding
         ,
         "nimble make_lib_riscv64_freestanding (rv64im)",
@@ -84,7 +91,7 @@ fn buildRiscv(b: *std.Build, tc: Toolchain, tree: std.Build.LazyPath) std.Build.
     task.setName("nimble make_lib_riscv64_freestanding (rv64im)");
     task.setCwd(tree);
     task.addDirectoryArg2(out, .{});
-    task.addArgs(&.{ tc.nimble, tc.nim, tc.llvm_ar, tc.llvm_nm });
+    task.addArgs(&.{ tc.nimble, tc.nim, tc.llvm_ar, tc.llvm_nm, nim_opt_flag });
     const archive = out.join(b.allocator, "libconstantine.riscv64.a") catch @panic("oom");
 
     const allocator_obj = b.addObject(.{
@@ -92,7 +99,7 @@ fn buildRiscv(b: *std.Build, tc: Toolchain, tree: std.Build.LazyPath) std.Build.
         .root_module = b.createModule(.{
             .root_source_file = b.path("c_allocator.zig"),
             .target = b.resolveTargetQuery(common.guest_target_query),
-            .optimize = .fast,
+            .optimize = common.default_guest_optimize,
         }),
     });
 
@@ -109,7 +116,7 @@ fn nimCmd(b: *std.Build, tc: Toolchain, tree: std.Build.LazyPath, name: []const 
         "--mm:arc",         "-d:useMalloc",              "--panics:on",
         "-d:CTT_ASM=false", "--threads:on",              "--noMain",
         "--app:staticlib",  "--nimMainPrefix:ctt_init_", "-d:release",
-        "-d:danger",        "--opt:speed",
+        "-d:danger",        nim_opt_flag,
     });
     nim.setName(name);
     nim.setCwd(tree); // `config.nims` resolves relative paths from cwd

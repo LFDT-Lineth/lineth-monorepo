@@ -441,11 +441,11 @@ pub fn reconstructWithManifest(
     // fields of `Reconstructed`. `LayoutOverflow` cannot cover them: it guards
     // `entry_idx` against `max_entries`, which is itself the value that has to
     // fit. And a runtime check would not fire on the target that matters — the
-    // R5 build is `fast`, where `@intCast` safety checks are compiled
-    // out, so an oversized system would be silent UB rather than a loud
-    // failure. Neither bound is reachable by a malicious proof (dynamic module
-    // sizes change how columns group, never how many there are), so the risk
-    // is arithmetization growth, and the right place to catch it is the build.
+    // R5 build compiles `@intCast` safety checks out, so an oversized system
+    // would be silent UB rather than a loud failure. Neither bound is
+    // reachable by a malicious proof (dynamic module sizes change how columns
+    // group, never how many there are), so the risk is arithmetization growth,
+    // and the right place to catch it is the build.
     comptime {
         const u16_max = (1 << 16) - 1;
         if (system.columns.len > u16_max)

@@ -65,12 +65,20 @@
 // recursion/verifier, and issue #4405 for a leaf program much larger than the
 // internal one).
 //
+// The root program is not verified by the in-machine verifier but by an
+// external target verifier, so it is not compiled size-oblivious: it takes
+// only the caller's compiler options, which pick its target, e.g. column
+// elision and a Merkle cap for the Zig verifier, or the BNPacked Merkle hash
+// for a gnark BN254 verifier. The options size-obliviousness excludes, see
+// pcs.WithSizeOblivious, are then allowed at the root only. Several roots, one
+// per target, can be built over the same leaf and internal programs.
+//
 // A program verifies each child's proof with the in-machine verifier (package
 // recursion/verifier) under the child key and folds the public inputs
 // the verifier yields, so a child's values enter the node only through its
 // verified proof. The caller chooses the verifier with a verifier.Constructor:
-// verifier.New in production, which fails until the wiop verifier is written
-// in the machine's instructions, and verifiertest.NewMock in tests.
+// verifier.New in production, the wiop verifier in the machine's
+// instructions, or verifiertest.NewMock in tests, which is not sound.
 //
 // No program bounds how many times a child appears under a node, nor the
 // depth of the tree: see issue #4491.
@@ -353,6 +361,11 @@ func NewInternal(
 // program's key and heights as constants, and checking every bus product is
 // one and, when l has a seed, that it is the digest of the contributions. It
 // verifies its children with the verifier newVerifier returns.
+//
+// Unlike the leaf and internal programs, the root is compiled with opts
+// alone, not size-oblivious: its proof is verified by an external target
+// verifier, never by the in-machine one, so opts may select that target's
+// PCS configuration (see the package doc).
 func NewRoot(
 	l Layout, leaf, internal *Program, newVerifier verifier.Constructor, opts ...compilers.Option,
 ) (*Program, error) {
@@ -375,7 +388,8 @@ func NewRoot(
 // key, childSys's; internal is the internal program, for the root. Its
 // inputs are laid out as [Program.Inputs] describes; the first child is
 // always active, and an inactive child contributes the neutral value of every
-// role.
+// role. The leaf and internal programs are compiled size-oblivious followed by
+// opts, the root with opts alone (see the package doc).
 func build(
 	l Layout, kind Kind, newVerifier verifier.Constructor,
 	childSys *wiop.System, internal *Program, opts ...compilers.Option,
@@ -549,9 +563,13 @@ func build(
 	// The box as one digest cell gives KeyPI_0 … KeyPI_7, one per lane.
 	m.Public(box, recursion.KindDigest, KeyPI, 0)
 
-	// Size-oblivious, as the verifier of the node proofs is (see the package
-	// doc).
-	rp, err := m.Compile(append([]compilers.Option{compilers.ConfigurePCS(pcs.WithSizeOblivious())}, opts...)...)
+	// Size-oblivious, as the in-machine verifier of the leaf and internal
+	// proofs is; the root's proof goes to an external verifier, whose
+	// configuration is the caller's opts (see the package doc).
+	if kind != Root {
+		opts = append([]compilers.Option{compilers.ConfigurePCS(pcs.WithSizeOblivious())}, opts...)
+	}
+	rp, err := m.Compile(opts...)
 	if err != nil {
 		return nil, fmt.Errorf("node: %w", err)
 	}

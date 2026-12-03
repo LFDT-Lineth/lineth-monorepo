@@ -489,10 +489,11 @@ type obGroupLoc struct {
 	tree, level, base, ext int
 }
 
-// prepare computes the layout of an opening proof at the proof's sizes, and
-// checks the proof's shape against it, as fri.PCS.Verify does before reading
-// it. The sizes are checked by sizeInputs first.
-func (ob *obliviousPCS) prepare(proof wiop.Proof) (*pcsInput, error) {
+// prepare computes the layout of an opening proof at its sizes, the proof's
+// dynamic ones and sys's sized ones, and checks the proof's shape against
+// it, as fri.PCS.Verify does before reading it. The dynamic sizes are checked
+// by sizeInputs first.
+func (ob *obliviousPCS) prepare(proof wiop.Proof, sys *wiop.System) (*pcsInput, error) {
 	op, p := ob.op, proof.PCSOpeningProof
 	if p == nil {
 		return nil, fmt.Errorf("no PCS opening proof")
@@ -503,7 +504,7 @@ func (ob *obliviousPCS) prepare(proof wiop.Proof) (*pcsInput, error) {
 		if om.mod.IsDynamic() {
 			n = proof.DynamicSizes[om.index]
 		} else {
-			n = om.mod.Size()
+			n = sys.Modules[om.index].Size()
 		}
 		logs[k] = bits.Len(uint(utils.NextPowerOfTwo(n) - 1))
 		if logs[k] < op.MinSizeLog2 || logs[k] > op.MaxSizeLog2 {
