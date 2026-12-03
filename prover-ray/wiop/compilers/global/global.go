@@ -606,20 +606,48 @@ func (a *QuotientProverAction) Plan(ctx *wiop.PlanningContext) {
 	}
 }
 
+// shareSink receives a computed quotient share column.
+type shareSink func(col *wiop.Column, share []field.Ext)
+
+// assignShare is the [shareSink] assigning the share to the runtime.
+func assignShare(rt *wiop.Runtime) shareSink {
+	return func(col *wiop.Column, share []field.Ext) {
+		rt.AssignColumn(col, &wiop.ConcreteVector{Plain: field.VecFromExt(share)})
+	}
+}
+
+// quotientAccel, when set, computes the quotient of a module in place of
+// [moduleQuotient.run], with the same results. It is set once, at init, by
+// an accelerated backend (see quotient_gpu.go, `gpu` build tag) and never
+// changes afterwards.
+var quotientAccel func(q *moduleQuotient, rt *wiop.Runtime, sink shareSink)
+
 // Run computes and assigns the quotient share columns of every module.
 func (a *QuotientProverAction) Run(rt *wiop.Runtime) {
 	cost := make([]int, len(a.modules))
 	for i, q := range a.modules {
 		cost[i] = q.m.RuntimeSize(rt) * q.maxRatio * len(q.rootCols)
 	}
-	parallel.ExecuteLargestFirst(cost, func(i, _ int) { a.modules[i].run(rt) })
+	if quotientAccel != nil {
+		// One device: the modules run in turn, largest first.
+		order := make([]int, len(a.modules))
+		for i := range order {
+			order[i] = i
+		}
+		slices.SortStableFunc(order, func(x, y int) int { return cost[y] - cost[x] })
+		for _, i := range order {
+			quotientAccel(a.modules[i], rt, assignShare(rt))
+		}
+		return
+	}
+	parallel.ExecuteLargestFirst(cost, func(i, _ int) { a.modules[i].run(rt, assignShare(rt)) })
 }
 
-// run computes the quotient polynomial of the module's buckets and assigns
-// their share columns. For static modules, uses precomputed domains and
-// scratch buffers. For dynamic modules, computes size-dependent data at
+// run computes the quotient polynomial of the module's buckets and hands
+// their share columns to sink. For static modules, uses precomputed domains
+// and scratch buffers. For dynamic modules, computes size-dependent data at
 // runtime using RuntimeSize.
-func (q *moduleQuotient) run(rt *wiop.Runtime) {
+func (q *moduleQuotient) run(rt *wiop.Runtime, sink shareSink) {
 	n := q.m.RuntimeSize(rt)
 
 	if !q.m.IsDynamic() && n != q.m.Size() {
@@ -759,7 +787,7 @@ func (q *moduleQuotient) run(rt *wiop.Runtime) {
 			mergedShares = append(mergedShares, shares)
 		} else {
 			for k, share := range shares {
-				rt.AssignColumn(bkt.shares[k], &wiop.ConcreteVector{Plain: field.VecFromExt(share)})
+				sink(bkt.shares[k], share)
 			}
 		}
 		if pooled {
@@ -786,7 +814,7 @@ func (q *moduleQuotient) run(rt *wiop.Runtime) {
 			}
 		})
 		for k, share := range acc {
-			rt.AssignColumn(q.merged[k], &wiop.ConcreteVector{Plain: field.VecFromExt(share)})
+			sink(q.merged[k], share)
 		}
 	}
 }

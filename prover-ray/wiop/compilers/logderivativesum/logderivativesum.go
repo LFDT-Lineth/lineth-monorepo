@@ -292,34 +292,23 @@ func (a *proverAction) Run(rt *wiop.Runtime) {
 		sizes[i] = e.zCol.Module.RuntimeSize(rt)
 	}
 	totals := make([]field.Ext, len(a.entries))
-	parallel.ExecuteLargestFirst(sizes, func(i, workers int) {
-		e, n := a.entries[i], sizes[i]
-		z := computeFilteredPrefixSum(rt, e.packed, n, workers)
-		colTotal := z[n-1]
-
-		// C = total/n, and Z[i] = Σ_{k≤i} (v[k] − C) = prefix[i] − (i+1)·C,
-		// so that Z[n−1] = 0 = Z[−1] closes the cycle.
-		var nInv field.Element
-		nInv.SetUint64(uint64(n))
-		nInv.Inverse(&nInv)
-		var c field.Ext
-		c.MulByElement(&colTotal, &nInv)
-		parallel.ExecuteWithNbTasks(n, workers, func(start, stop int) {
-			var ic field.Ext
-			var s field.Element
-			s.SetUint64(uint64(start))
-			ic.MulByElement(&c, &s)
-			for k := start; k < stop; k++ {
-				ic.Add(&ic, &c)
-				z[k].Sub(&z[k], &ic)
-			}
-		})
-
-		rt.AssignColumn(e.zCol, &wiop.ConcreteVector{Plain: field.VecFromExt(z)})
-		rt.AssignCell(e.Average, field.ElemFromExt(c))
-
+	assign := func(i int, z []field.Ext, c, colTotal field.Ext) {
+		rt.AssignColumn(a.entries[i].zCol, &wiop.ConcreteVector{Plain: field.VecFromExt(z)})
+		rt.AssignCell(a.entries[i].Average, field.ElemFromExt(c))
 		totals[i] = colTotal
-	})
+	}
+	if zAccel != nil {
+		// One device: the columns run in turn.
+		for i, e := range a.entries {
+			z, c, colTotal := zAccel(rt, e.packed, sizes[i])
+			assign(i, z, c, colTotal)
+		}
+	} else {
+		parallel.ExecuteLargestFirst(sizes, func(i, workers int) {
+			z, c, colTotal := computeZ(rt, a.entries[i].packed, sizes[i], workers)
+			assign(i, z, c, colTotal)
+		})
+	}
 
 	var sum field.Ext
 	for i := range totals {
@@ -329,6 +318,35 @@ func (a *proverAction) Run(rt *wiop.Runtime) {
 	if !rt.HasCellAssignment(a.ld.Result) {
 		rt.AssignCell(a.ld.Result, field.ElemFromExt(sum))
 	}
+}
+
+// zAccel, when set, computes [computeZ] elsewhere (a GPU) with the same
+// results. It is set once, at init, by logderiv_gpu.go (`gpu` build tag).
+var zAccel func(rt *wiop.Runtime, packed []wiop.Fraction, n int) (z []field.Ext, c, total field.Ext)
+
+// computeZ returns the Z column of a packed fraction group over n rows, its
+// average C and the total of its fractions.
+func computeZ(rt *wiop.Runtime, packed []wiop.Fraction, n int, workers int) (z []field.Ext, c, colTotal field.Ext) {
+	z = computeFilteredPrefixSum(rt, packed, n, workers)
+	colTotal = z[n-1]
+
+	// C = total/n, and Z[i] = Σ_{k≤i} (v[k] − C) = prefix[i] − (i+1)·C,
+	// so that Z[n−1] = 0 = Z[−1] closes the cycle.
+	var nInv field.Element
+	nInv.SetUint64(uint64(n))
+	nInv.Inverse(&nInv)
+	c.MulByElement(&colTotal, &nInv)
+	parallel.ExecuteWithNbTasks(n, workers, func(start, stop int) {
+		var ic field.Ext
+		var s field.Element
+		s.SetUint64(uint64(start))
+		ic.MulByElement(&c, &s)
+		for k := start; k < stop; k++ {
+			ic.Add(&ic, &c)
+			z[k].Sub(&z[k], &ic)
+		}
+	})
+	return z, c, colTotal
 }
 
 // computeFilteredPrefixSum returns the running-sum
