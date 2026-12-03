@@ -185,17 +185,23 @@ func New(cfg Config) (*Core, error) {
 
 	risc5.CheckPublicInputs(sys)
 
+	gogen := newGoGenManager(cfg)
+	if gogen != nil {
+		driver.TracingConfig = driver.TracingConfig.WithGoGen(util.Some(gogen))
+	}
 	return &Core{
 		cfg:    cfg,
 		mode:   mode,
 		sys:    sys,
 		driver: driver,
 		guests: guests.Store{Dir: cfg.GuestsDir},
-		gogen:  newGoGenManager(cfg),
+		gogen:  gogen,
 	}, nil
 }
 
 // newGoGenManager returns the gogen manager of a Core, or nil when gogen is off.
+// zkc uses it for Execute and, with sharding, for the tracing fast pass that
+// records the shard checkpoints.
 func newGoGenManager(cfg Config) *vm.GoGenManager {
 	if !cfg.GoGen {
 		return nil
@@ -279,6 +285,11 @@ func newDevPartial(cfg Config, mode ProverMode) (*Core, error) {
 	}
 	risc5.CheckPublicInputs(sys)
 
+	gogen := newGoGenManager(cfg)
+	if gogen != nil {
+		driver.TracingConfig = driver.TracingConfig.WithGoGen(util.Some(gogen))
+	}
+
 	// Without sharding the single shard checks its own message bus; with it,
 	// the mock merger checks the bus across the shards.
 	mock := conglomeration.NewMockMerger(sys)
@@ -290,7 +301,7 @@ func newDevPartial(cfg Config, mode ProverMode) (*Core, error) {
 		guests: guests.Store{Dir: cfg.GuestsDir},
 		merger: mock,
 		root:   mock,
-		gogen:  newGoGenManager(cfg),
+		gogen:  gogen,
 	}, nil
 }
 
