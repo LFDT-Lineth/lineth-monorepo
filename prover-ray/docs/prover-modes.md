@@ -31,7 +31,7 @@ Each guest verifies the proof type of the layer below: a devmode proof below `de
 ### dev-mock
 
 - Runs nothing and returns a placeholder response at once.
-- Only the end block number is set.
+- Only the end block number is set. For an aggregation job, it comes from the request's `metadata.endBlockNumber`.
 - Use it to test the request and response flow.
 
 ### dev-zkvm
