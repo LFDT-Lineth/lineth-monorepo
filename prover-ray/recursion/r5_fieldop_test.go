@@ -2,26 +2,24 @@ package recursion_test
 
 // The recursion cost of the field accelerator: the recursion machine verifying
 // an R5 shard proof, built over the R5 shard system without and with the field
-// accelerator AIR (arithmetization PR #4495), and the time it takes to build,
-// execute, trace and prove.
+// accelerator AIR (arithmetization PR #4495, see package internal/fieldopair),
+// and the time it takes to build, execute, trace and prove.
 
 import (
 	"bytes"
 	"cmp"
 	"fmt"
-	"io/fs"
 	"os"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/embedded"
 	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/predecoding"
-	arithsrc "github.com/LFDT-Lineth/lineth-monorepo/arithmetization/src"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/internal/fieldopair"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursion"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
@@ -51,15 +49,6 @@ const (
 	// blowup 2.
 	r5MaxRows = 1 << 22
 )
-
-// r5AIRs are the AIRs TestR5Recursion_FieldOp can run, by R5_AIR name.
-var r5AIRs = map[string]func() ([]embedded.CompileOption, error){
-	"baseline": func() ([]embedded.CompileOption, error) { return nil, nil },
-	"field-op": func() ([]embedded.CompileOption, error) {
-		src, err := fieldOpSources()
-		return []embedded.CompileOption{embedded.WithRootFS(src)}, err
-	},
-}
 
 // r5Recursion is what TestR5Recursion_FieldOp measures for one AIR.
 type r5Recursion struct {
@@ -107,17 +96,15 @@ func TestR5Recursion_FieldOp(t *testing.T) {
 		require.NoError(t, err, "parsing "+r5SlotsEnv)
 		require.Positive(t, slots, r5SlotsEnv)
 	}
-	airs := []string{"baseline", "field-op"}
+	airs := []string{fieldopair.Baseline, fieldopair.FieldOp}
 	if s := os.Getenv(r5AIREnv); s != "" {
 		airs = strings.Split(s, ",")
 	}
 
 	var results []r5Recursion
 	for _, air := range airs {
-		opts, ok := r5AIRs[air]
-		require.True(t, ok, "%s: unknown AIR %q, want baseline or field-op", r5AIREnv, air)
-		compileOpts, err := opts()
-		require.NoError(t, err, "the %s sources", air)
+		compileOpts, err := fieldopair.CompileOptions(air)
+		require.NoError(t, err, "%s: the %s sources", r5AIREnv, air)
 		binf, err := embedded.CompiledBinaryFile(compileOpts...)
 		require.NoError(t, err, "compiling the %s AIR", air)
 		res := measureR5Recursion(t, air, binf, slots)
@@ -129,64 +116,6 @@ func TestR5Recursion_FieldOp(t *testing.T) {
 		runtime.GC()
 	}
 	t.Logf("recursion of R5 shard proofs:\n%s", r5RecursionTable(results))
-}
-
-// fieldOpSources returns the pinned arithmetization's sources with the field
-// accelerator of PR #4495 plugged in, as in b85f64a557 (the arithmetization
-// PR #4498 pins, whose main/ is the pinned one plus the accelerator):
-// lib/field/field.zkc (testdata/fieldop, copied from b85f64a557), its include
-// and ECALL case in the interpreter, and the ECALL number.
-func fieldOpSources() (fs.FS, error) {
-	src := fstest.MapFS{}
-	err := fs.WalkDir(arithsrc.MainDir, ".", func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		data, err := fs.ReadFile(arithsrc.MainDir, path)
-		src[path] = &fstest.MapFile{Data: data}
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	fieldZkc, err := os.ReadFile("testdata/fieldop/field.zkc")
-	if err != nil {
-		return nil, err
-	}
-	src["main/lib/field/field.zkc"] = &fstest.MapFile{Data: fieldZkc}
-
-	// insert adds text after (or before) the one occurrence of anchor in file.
-	insert := func(file, anchor, text string, before bool) error {
-		f, ok := src[file]
-		if !ok || strings.Count(string(f.Data), anchor) != 1 {
-			return fmt.Errorf("%s: want one %q", file, anchor)
-		}
-		with := anchor + text
-		if before {
-			with = text + anchor
-		}
-		f.Data = []byte(strings.Replace(string(f.Data), anchor, with, 1))
-		return nil
-	}
-	const interpreter = "main/riscv/interpreter.zkc"
-	if err := insert("main/common/constants.zkc", "const WRITE_SYSCALL:u8 = 64\n",
-		"// Lineth field accelerator (lib/field/field.zkc). Not a Linux syscall number.\n"+
-			"const FIELD_OP_SYSCALL:u8 = 0xF0\n", false); err != nil {
-		return nil, err
-	}
-	if err := insert(interpreter, "include \"ram/print.zkc\"\n", "include \"../lib/field/field.zkc\"\n", false); err != nil {
-		return nil, err
-	}
-	if err := insert(interpreter, "        default: {\n            fail \"unsupported system call (%d)\", call_num\n",
-		"        case FIELD_OP_SYSCALL: {\n"+
-			"            // a0 = op, a1 = field, a2 = out, a3 = a, a4 = b; status back in a0\n"+
-			"            var status:u1 = field_op(a0 as u2, a1 as u4, a2 as Address, registers[13] as Address, registers[14] as Address)\n"+
-			"            registers[10] = status as DoubleWord\n"+
-			"            new_pc = (pc + 4) as Address\n"+
-			"        }\n", true); err != nil {
-		return nil, err
-	}
-	return src, nil
 }
 
 // measureR5Recursion proves one shard of the minimal ELF on the R5 system of

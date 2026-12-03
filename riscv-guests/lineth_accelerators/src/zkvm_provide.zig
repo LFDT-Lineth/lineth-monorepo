@@ -39,6 +39,9 @@ comptime {
     provide("zkvm_secp256r1_verify", secp256r1_verify);
     if (build_options.is_guest) {
         provide("write_output", lineth_accel.write_output);
+        // Referenced by a Constantine archive built with CTT_EXTERN_FIELD_ACCEL (-Dctt-field-accel).
+        provide("lineth_zkvm_field_op_256", lineth_accel.lineth_zkvm_field_op_256);
+        provide("lineth_zkvm_field_op_384", lineth_accel.lineth_zkvm_field_op_384);
         // The symbols zesu's runtime expects beyond the interface.
         @export(&log, .{ .name = "zkvm_log" });
         @export(&abort, .{ .name = "zkvm_abort" });

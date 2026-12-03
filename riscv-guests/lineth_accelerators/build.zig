@@ -47,7 +47,7 @@ pub fn build(b: *std.Build) void {
     if (zkvm_provide) {
         addCryptoProviders(b, accelerators, zkvm_abi, target, optimize, crypto orelse .{});
     } else if (crypto != null) {
-        std.process.fatal("lineth_accelerators: -Dkeccak-accel and -Dsecp256k1-backend " ++
+        std.process.fatal("lineth_accelerators: -Dkeccak-accel, -Dsecp256k1-backend and -Dctt-field-accel " ++
             "configure zkvm_provide and apply with -Dzkvm-provide=true only; set them on the instance whose " ++
             "zkvm_provide the program links", .{});
     }
@@ -116,7 +116,9 @@ fn addCryptoProviders(
     zesu_crypto_backend.addImport("zesu_ripemd160_impl", zesuBackendImpl(b, zesu, "ripemd160_impl", target, optimize));
     zesu_crypto_backend.addImport("zesu_blake2f_impl", zesuBackendImpl(b, zesu, "blake2f_impl", target, optimize));
 
-    const constantine = b.lazyDependency("guest_crypto_ctt", .{}) orelse return;
+    // -Dctt-field-accel builds the guest archive with CTT_EXTERN_FIELD_ACCEL: its field operations
+    // call lineth_zkvm_field_op_{256,384}, which zkvm_provide exports. The host archive never does.
+    const constantine = b.lazyDependency("guest_crypto_ctt", .{ .@"ctt-field-accel" = crypto.ctt_field_accel and is_guest }) orelse return;
     const archive_name = if (is_guest) "riscv_staticlib" else "host_staticlib";
     // The archives and the headers exist once Constantine is fetched.
     const archive = constantine.builder.named_lazy_paths.get(archive_name) orelse return;
