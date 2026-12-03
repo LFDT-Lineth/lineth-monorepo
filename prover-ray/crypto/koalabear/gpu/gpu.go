@@ -17,8 +17,8 @@ import (
 	"unsafe"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
-	gposeidon2 "github.com/consensys/gnark-crypto/field/koalabear/poseidon2"
 	"github.com/consensys/gnark-crypto/field/koalabear/fft"
+	gposeidon2 "github.com/consensys/gnark-crypto/field/koalabear/poseidon2"
 )
 
 // Streams of the library: copies and compute run on separate streams so that

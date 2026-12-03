@@ -1,0 +1,293 @@
+//go:build gpu
+
+package gpu
+
+/*
+#include "kb.h"
+#include "kbq.h"
+*/
+import "C"
+
+import (
+	"unsafe"
+
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+)
+
+// This file is the general device API used outside this package (the global
+// quotient's GPU path): buffers of 32-bit words and the kernels on them. Every
+// kernel is queued on the compute stream; downloads wait for it.
+
+// Buf is device memory of 32-bit words, or a view into it.
+type Buf struct {
+	ptr   unsafe.Pointer
+	words int
+	owned bool
+}
+
+// Alloc returns an uninitialized buffer of words 32-bit words.
+func Alloc(words int) Buf {
+	if err := Init(); err != nil {
+		panic(err)
+	}
+	b := alloc(4 * max(words, 1))
+	return Buf{ptr: b.ptr, words: words, owned: true}
+}
+
+// Free releases b, which must not be a view.
+func (b *Buf) Free() {
+	if b.owned && b.ptr != nil {
+		syncStream(streamCompute)
+		must(C.kb_free(b.ptr))
+	}
+	b.ptr = nil
+}
+
+// At is the view of b from word off on.
+func (b Buf) At(off int) Buf {
+	if off > b.words {
+		panic("gpu: Buf.At out of range")
+	}
+	return Buf{ptr: unsafe.Add(b.ptr, 4*off), words: b.words - off}
+}
+
+// Words is the size of b in 32-bit words.
+func (b Buf) Words() int { return b.words }
+
+func (b Buf) u32() *C.uint32_t { return (*C.uint32_t)(b.ptr) }
+
+// Upload copies src into b (blocking).
+func (b Buf) Upload(src []uint32) {
+	if len(src) == 0 {
+		return
+	}
+	if len(src) > b.words {
+		panic("gpu: Upload overflows the buffer")
+	}
+	must(C.kb_h2d_sync(b.ptr, unsafe.Pointer(&src[0]), C.size_t(4*len(src))))
+}
+
+// UploadElements copies src into b (blocking).
+func (b Buf) UploadElements(src []field.Element) {
+	if len(src) > 0 {
+		b.Upload(unsafe.Slice((*uint32)(unsafe.Pointer(&src[0])), len(src)))
+	}
+}
+
+// UploadExts copies src, as gnark E6 values (6 words each), into b.
+func (b Buf) UploadExts(src []field.Ext) {
+	if len(src) > 0 {
+		b.Upload(unsafe.Slice((*uint32)(unsafe.Pointer(&src[0])), 6*len(src)))
+	}
+}
+
+// Download copies the start of b into dst, after the queued work.
+func (b Buf) Download(dst []uint32) {
+	if len(dst) == 0 {
+		return
+	}
+	syncStream(streamCompute)
+	must(C.kb_d2h_sync(unsafe.Pointer(&dst[0]), b.ptr, C.size_t(4*len(dst))))
+}
+
+// DownloadExts copies 6·len(dst) words of b, as gnark E6 values, into dst.
+func (b Buf) DownloadExts(dst []field.Ext) {
+	if len(dst) > 0 {
+		b.Download(unsafe.Slice((*uint32)(unsafe.Pointer(&dst[0])), 6*len(dst)))
+	}
+}
+
+// Sync waits for the queued work.
+func Sync() { syncStream(streamCompute) }
+
+// INTT runs, on ncols columns of 2^logn words stride apart, the inverse NTT of
+// the size-2^logn domain with DIF butterflies: natural-order evaluations in,
+// bit-reversed coefficients out, NOT divided by n.
+func INTT(b Buf, stride, ncols, logn int) {
+	if logn == 0 || ncols == 0 {
+		return
+	}
+	tw := twiddlesFor(logn)
+	must(C.kb_ntt(b.u32(), C.uint64_t(stride), C.int(ncols), C.int(logn), 1, tw.inv.u32(0), nil, streamCompute))
+}
+
+// NTT runs the forward NTT of the size-2^logn domain with DIT butterflies:
+// bit-reversed coefficients in, natural-order evaluations out.
+func NTT(b Buf, stride, ncols, logn int) {
+	if logn == 0 || ncols == 0 {
+		return
+	}
+	tw := twiddlesFor(logn)
+	must(C.kb_ntt(b.u32(), C.uint64_t(stride), C.int(ncols), C.int(logn), 0, tw.fwd.u32(0), nil, streamCompute))
+}
+
+// MulTable sets dst[c·stride + i] = src[c·stride + i]·table[i], i < n, c < ncols.
+func MulTable(dst, src Buf, stride, ncols, n int, table Buf) {
+	must(C.kb_mul_table(dst.u32(), src.u32(), C.uint64_t(stride), C.int(ncols), C.uint32_t(n), table.u32(), streamCompute))
+}
+
+// AoSToPlanar splits n gnark E6 values of src into six planes of dst.
+func AoSToPlanar(src, dst Buf, planeStride, n int) {
+	must(C.kb_aos_to_planar(src.u32(), dst.u32(), C.uint64_t(planeStride), C.uint32_t(n), streamCompute))
+}
+
+// PlanarToAoS is the inverse of [AoSToPlanar].
+func PlanarToAoS(src Buf, planeStride int, dst Buf, n int) {
+	must(C.kb_planar_to_aos(src.u32(), C.uint64_t(planeStride), dst.u32(), C.uint32_t(n), streamCompute))
+}
+
+// Selector writes out[k·n + i] = num[k] / (shifts[k]·pw[i] − omegaP) for the
+// R cosets.
+func Selector(out Buf, n, R int, shifts, pw, num Buf, omegaP field.Element) {
+	must(C.kb_selector(out.u32(), C.uint32_t(n), C.uint32_t(R), shifts.u32(), pw.u32(), num.u32(), C.uint32_t(omegaP[0]), streamCompute))
+}
+
+// Cancellation writes out[k·n + i] = Π_j (shifts[k]·pw[i] − roots[j]); roots
+// holds nroots roots followed by one.
+func Cancellation(out Buf, n, R int, shifts, pw, roots Buf, nroots int) {
+	must(C.kb_cancellation(out.u32(), C.uint32_t(n), C.uint32_t(R), shifts.u32(), pw.u32(), roots.u32(), C.int(nroots), streamCompute))
+}
+
+// CombineShares writes share m, limb plane l, row r:
+// Σ_k coefs[m·ratio + k]·agg[l·aggPlane + k·n + r], shares laid out
+// [m·shareStride + l·sharePlane + r].
+func CombineShares(agg Buf, aggPlane int, shares Buf, sharePlane, shareStride, n, ratio int, coefs Buf) {
+	must(C.kb_combine_shares(agg.u32(), C.uint64_t(aggPlane), shares.u32(), C.uint64_t(sharePlane), C.uint64_t(shareStride),
+		C.uint32_t(n), C.int(ratio), coefs.u32(), streamCompute))
+}
+
+// AddWords sets dst[i] += src[i] (field addition), i < count.
+func AddWords(dst, src Buf, count int) {
+	must(C.kb_add_words(dst.u32(), src.u32(), C.uint64_t(count), streamCompute))
+}
+
+// Program opcodes, see kbq.h.
+const (
+	OpLinSet = C.KB_LIN_SET
+	OpLinMac = C.KB_LIN_MAC
+	OpAcc    = C.KB_ACC
+)
+
+// Leaf is a table read by a program: plane 0 of its values (an extension
+// table has 6 planes, PlaneStride words apart), read at Offset within a coset.
+type Leaf struct {
+	Table       Buf
+	PlaneStride int
+	Offset      int
+}
+
+// Program is a constraint program in the device bytecode (see kbq.cu,
+// k_program) with what it reads and writes.
+type Program struct {
+	Code, Consts  []uint32
+	Leaves        []Leaf
+	Cancels       []Buf // Accumulate cancellation tables
+	Outs          []Buf // Store / AddTo destinations, six planes of OutsPlane words
+	OutsPlane     int
+	NbBase, NbExt int
+	N, Ratio      int
+	Stride        int // table words between the program's consecutive cosets
+	AnnInv        Buf // optional per-coset scale of the aggregate
+	Agg           Buf // the Accumulate aggregate, six planes of AggPlane words; nil when none
+	AggPlane      int
+}
+
+// Run evaluates p on its N·Ratio points. It returns the first point where a
+// Check sink fails, or -1.
+func (p *Program) Run() int {
+	type kbLeaf struct {
+		ptr         uint64
+		planeStride uint64
+		offset      uint32
+		pad         uint32
+	}
+	ls := make([]kbLeaf, len(p.Leaves))
+	for i, l := range p.Leaves {
+		ls[i] = kbLeaf{ptr: uint64(uintptr(l.Table.ptr)), planeStride: uint64(l.PlaneStride), offset: uint32(l.Offset)}
+	}
+	ptrs := func(bs []Buf) []uint64 {
+		out := make([]uint64, len(bs))
+		for i, b := range bs {
+			out[i] = uint64(uintptr(b.ptr))
+		}
+		return out
+	}
+	cs, os := ptrs(p.Cancels), ptrs(p.Outs)
+	var blob []uint32
+	put := func(w []uint32) int {
+		for len(blob)%2 != 0 { // 8-byte alignment
+			blob = append(blob, 0)
+		}
+		off := len(blob)
+		blob = append(blob, w...)
+		return off
+	}
+	words := func(ptr unsafe.Pointer, bytes int) []uint32 {
+		if bytes == 0 {
+			return nil
+		}
+		return unsafe.Slice((*uint32)(ptr), bytes/4)
+	}
+	flagOff := put([]uint32{0xffffffff, 0})
+	codeOff := put(p.Code)
+	constOff := put(p.Consts)
+	leafOff := put(words(unsafe.Pointer(unsafe.SliceData(ls)), 24*len(ls)))
+	cancelOff := put(words(unsafe.Pointer(unsafe.SliceData(cs)), 8*len(cs)))
+	outsOff := put(words(unsafe.Pointer(unsafe.SliceData(os)), 8*len(os)))
+	put(nil)
+	dev := Alloc(len(blob) + 2)
+	defer dev.Free()
+	dev.Upload(blob)
+	var ann, agg *C.uint32_t
+	if p.AnnInv.ptr != nil {
+		ann = p.AnnInv.u32()
+	}
+	if p.Agg.ptr != nil {
+		agg = p.Agg.u32()
+	}
+	must(C.kb_program(dev.At(codeOff).u32(), C.int(len(p.Code)/5), dev.At(constOff).u32(),
+		(*C.KbLeaf)(dev.At(leafOff).ptr), (*C.uint64_t)(dev.At(cancelOff).ptr),
+		C.int(p.NbBase), C.int(p.NbExt), C.uint32_t(p.N), C.uint32_t(p.Ratio), C.uint64_t(p.Stride), ann,
+		agg, C.uint64_t(p.AggPlane), (*C.uint64_t)(dev.At(outsOff).ptr), C.uint64_t(p.OutsPlane),
+		dev.At(flagOff).u32(), streamCompute))
+	var flag [1]uint32
+	dev.At(flagOff).Download(flag[:])
+	if flag[0] == 0xffffffff {
+		return -1
+	}
+	return int(flag[0])
+}
+
+// PrefixSum replaces ncols columns of n words, stride apart, by their
+// inclusive prefix sums (n ≤ 2^20).
+func PrefixSum(b Buf, stride, ncols, n int) {
+	totals := Alloc(ncols * ((n + 1023) / 1024))
+	defer totals.Free()
+	must(C.kb_prefix_sum(b.u32(), C.uint64_t(stride), C.int(ncols), C.uint32_t(n), totals.u32(), streamCompute))
+}
+
+// SubRamp sets z[l][k] -= (k+1)·c over the six planes of an extension
+// column of n values; c is a device extension value (6 words).
+func SubRamp(z Buf, plane, n int, c Buf) {
+	// kb_mul(k, r2) with r2 = 2^64 mod p is k in Montgomery form; the raw
+	// word of the field element 2^32 is 2^32·2^32 mod p.
+	var r field.Element
+	r.SetUint64(1 << 32)
+	must(C.kb_sub_ramp(z.u32(), C.uint64_t(plane), C.uint32_t(n), c.u32(), C.uint32_t(r[0]), streamCompute))
+}
+
+// E6Test runs op on count gnark E6 values on the device, for tests: 0 a·b,
+// 1 1/a, 2 the base inverse of a's first limb.
+func E6Test(a, b []field.Ext, op int) []field.Ext {
+	n := len(a)
+	da, db, do := Alloc(6*n), Alloc(6*n), Alloc(6*n)
+	defer da.Free()
+	defer db.Free()
+	defer do.Free()
+	da.UploadExts(a)
+	db.UploadExts(b)
+	must(C.kb_e6_test(da.u32(), db.u32(), do.u32(), C.uint64_t(n), C.int(op), streamCompute))
+	out := make([]field.Ext, n)
+	do.DownloadExts(out)
+	return out
+}

@@ -7,6 +7,7 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils/bufpool"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils/parallel"
+	"github.com/consensys/gnark-crypto/field/koalabear/fft"
 )
 
 // LeafDomainTag domain-separates Merkle leaves so a table with the same row
@@ -44,6 +45,9 @@ type CommitterState struct {
 	EncodedTable MultiSizeTable
 	// Tree is the Merkle tree for the EncodeTable.
 	Tree *Tree
+	// Device, when set, holds the codewords in a backend's memory; the
+	// columns of EncodedTable may then be nil (see [DeviceCodewords]).
+	Device DeviceCodewords
 }
 
 // Commit commits to a sorted list of tables. The table must satisfy the format
@@ -63,6 +67,12 @@ func CommitWithHash(hash MerkleHash, encoders []*RSEncoder, witness MultiSizeTab
 
 	if k != 1 {
 		panic("k must be one")
+	}
+
+	if commitBackend != nil && hash == MerkleHashKoalaBear && rateTwoStandard(encoders) {
+		if st, ok := commitBackend(witness); ok {
+			return st
+		}
 	}
 
 	encoded := witness.Encode(encoders)
@@ -151,16 +161,23 @@ func pooledColumns[T any](pool *bufpool.Pool[T], count, n int) [][]T {
 func (st *CommitterState) Release() {
 	for _, sized := range st.EncodedTable {
 		for _, col := range sized.Base {
-			field.BasePool.Put(col)
+			if col != nil {
+				field.BasePool.Put(col)
+			}
 		}
 		for _, col := range sized.Ext {
-			field.ExtPool.Put(col)
+			if col != nil {
+				field.ExtPool.Put(col)
+			}
 		}
 	}
 	if st.Tree != nil {
 		field.OctupletPool.Put(st.Tree.Nodes)
 	}
-	st.EncodedTable, st.Tree = nil, nil
+	if st.Device != nil {
+		st.Device.Release()
+	}
+	st.EncodedTable, st.Tree, st.Device = nil, nil, nil
 }
 
 // Merkleize merkleizes the table using Poseidon2. Every table but the bottom
@@ -322,4 +339,53 @@ func assertValidMultiEncoder(encoders []*RSEncoder) {
 			panic("the encoder does not have the right plaintext size")
 		}
 	}
+}
+
+// CommitBackend computes [Commit] of witness elsewhere (a GPU), for rate-2
+// encoders built by [NewEncoder], with the same result bit for bit. It
+// returns false to leave the commit to the CPU.
+type CommitBackend func(witness MultiSizeTable) (CommitterState, bool)
+
+// commitBackend is set at most once, at init, by [SetCommitBackend].
+var commitBackend CommitBackend
+
+// SetCommitBackend installs b for the commits of the process. It is meant to
+// be called once from an init function (the gpu package does, under the `gpu`
+// build tag, when PROVER_ACCEL=gpu); a second call panics.
+func SetCommitBackend(b CommitBackend) {
+	if commitBackend != nil {
+		panic("fri: SetCommitBackend called twice")
+	}
+	commitBackend = b
+}
+
+// rateTwoStandard reports whether every encoder is the rate-2 encoder of
+// [NewEncoder]: codeword domain fft.NewDomain(2^(i+1)), plaintext 2^i.
+func rateTwoStandard(encoders []*RSEncoder) bool {
+	for i, e := range encoders {
+		if e.PlainTextSize != 1<<i || e.Domain.Cardinality != 2<<i || e.cosetSmallDomain == nil {
+			return false
+		}
+		if e.Domain.FrMultiplicativeGen != fft.GeneratorFullMultiplicativeGroup() {
+			return false
+		}
+	}
+	return true
+}
+
+// CommitCPU is [CommitWithHash] on the CPU, whatever backend is installed:
+// the reference a [CommitBackend] is checked against.
+func CommitCPU(hash MerkleHash, encoders []*RSEncoder, witness MultiSizeTable) CommitterState {
+	if _, err := witness.checkWellFormedness(); err != nil {
+		panic(err)
+	}
+	encoded := witness.Encode(encoders)
+	return CommitterState{EncodedTable: encoded, Tree: encoded.Merkleize(hash)}
+}
+
+// NewTreeFromLevels returns the KoalaBear Poseidon2 tree of the given nodes
+// (heap order, root first) and per-level injections, as [Tree] holds them.
+// It does not check them: it is for a [CommitBackend], which built them.
+func NewTreeFromLevels(nodes []field.Octuplet, injections [][][]field.Octuplet) *Tree {
+	return &Tree{Nodes: nodes, Injections: injections, hash: MerkleHashKoalaBear}
 }

@@ -10,30 +10,7 @@
 #include <cstdio>
 #include <cuda_runtime.h>
 
-#define KB_P 2130706433u        // 2^31 - 2^24 + 1
-#define KB_QINVNEG 2130706431u  // -p^-1 mod 2^32
-
-// ---------------------------------------------------------------- field ---
-
-// Reductions use an unsigned min: when r < p, r - p wraps above r. Inputs
-// are < p < 2^31, so no sum overflows 32 bits.
-__device__ __forceinline__ uint32_t kb_add(uint32_t a, uint32_t b) {
-    uint32_t r = a + b;
-    return min(r, r - KB_P);
-}
-
-__device__ __forceinline__ uint32_t kb_sub(uint32_t a, uint32_t b) {
-    uint32_t r = a - b;
-    return min(r, r + KB_P);
-}
-
-// Montgomery product: a*b*2^-32 mod p, fully reduced as gnark's Mul.
-__device__ __forceinline__ uint32_t kb_mul(uint32_t a, uint32_t b) {
-    uint64_t t = (uint64_t)a * b;
-    uint32_t m = (uint32_t)t * KB_QINVNEG;
-    uint32_t r = (uint32_t)((t + (uint64_t)m * KB_P) >> 32);
-    return min(r, r - KB_P);
-}
+#include "kb_field.cuh"
 
 // ------------------------------------------------------------ poseidon2 ---
 
@@ -392,6 +369,9 @@ static int check(cudaError_t e, const char* what) {
 #define CK(x) do { if (check((x), #x)) return 1; } while (0)
 #define CKL(what) do { if (check(cudaGetLastError(), what)) return 1; } while (0)
 
+cudaStream_t kb_stream(int s) { return g_streams[s]; }
+int kb_fail(cudaError_t e, const char* what) { return check(e, what); }
+
 extern "C" {
 
 const char* kb_last_error() { return g_err; }
@@ -432,9 +412,21 @@ int kb_d2h(void* dst, const void* src, size_t bytes, int s) {
     CK(cudaMemcpyAsync(dst, src, bytes, cudaMemcpyDeviceToHost, g_streams[s]));
     return 0;
 }
-// Synchronous copies, for pageable (Go heap) memory.
-int kb_h2d_sync(void* dst, const void* src, size_t bytes) { CK(cudaMemcpy(dst, src, bytes, cudaMemcpyHostToDevice)); return 0; }
-int kb_d2h_sync(void* dst, const void* src, size_t bytes) { CK(cudaMemcpy(dst, src, bytes, cudaMemcpyDeviceToHost)); return 0; }
+// Blocking copies, for pageable (Go heap) memory. They run on the compute
+// stream and wait for it: a plain cudaMemcpy runs on the legacy stream, which
+// does not order with the non-blocking streams, and a pageable host-to-device
+// cudaMemcpy may return before its DMA has landed, so a kernel queued next
+// on the compute stream could read stale data.
+int kb_h2d_sync(void* dst, const void* src, size_t bytes) {
+    CK(cudaMemcpyAsync(dst, src, bytes, cudaMemcpyHostToDevice, g_streams[1]));
+    CK(cudaStreamSynchronize(g_streams[1]));
+    return 0;
+}
+int kb_d2h_sync(void* dst, const void* src, size_t bytes) {
+    CK(cudaMemcpyAsync(dst, src, bytes, cudaMemcpyDeviceToHost, g_streams[1]));
+    CK(cudaStreamSynchronize(g_streams[1]));
+    return 0;
+}
 
 int kb_sync(int s) { CK(cudaStreamSynchronize(g_streams[s])); return 0; }
 int kb_device_sync() { CK(cudaDeviceSynchronize()); return 0; }

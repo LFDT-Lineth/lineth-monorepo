@@ -421,8 +421,8 @@ func (ws *Workspace) Host(table fri.MultiSizeTable) (fri.MultiSizeTable, []field
 
 func (ws *Workspace) ensure(bytes int) {
 	if ws.dev.bytes < bytes {
-		ws.dev.free()
-		ws.dev = alloc(bytes)
+		putArena(ws.dev)
+		ws.dev = getArena(bytes)
 	}
 }
 

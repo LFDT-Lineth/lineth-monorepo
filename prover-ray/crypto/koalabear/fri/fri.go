@@ -312,6 +312,10 @@ func groupColumnsByClaimPoints(columns []quotientColumn, alphaPow []field.Ext) [
 // first gathered into a contiguous chunk buffer, then subtracted, scaled and
 // multiply-accumulated as whole vectors.
 func (l Level) EvalsAt(alphaDeep field.Ext, running []field.Ext) []field.Ext {
+	return l.evalsAt(alphaDeep, running, deepBackend != nil)
+}
+
+func (l Level) evalsAt(alphaDeep field.Ext, running []field.Ext, accel bool) []field.Ext {
 	if len(l.Columns) == 0 {
 		if running == nil {
 			return nil
@@ -337,6 +341,26 @@ func (l Level) EvalsAt(alphaDeep field.Ext, running []field.Ext) []field.Ext {
 	alphaTop := table[runningPower]
 
 	groups := groupColumnsByClaimPoints(l.Columns, alphaPow)
+
+	if accel {
+		in := l.deepInput(groups, alphaPow, alphaTop, running, len(evals))
+		if out, ok := deepBackend(in); ok {
+			field.ExtPool.Put(evals)
+			if deepCheck && l.hostColumns() {
+				want := l.evalsAt(alphaDeep, running, false)
+				for i := range want {
+					if want[i] != out[i] {
+						panic(fmt.Sprintf("fri: Level.EvalsAt: the DEEP backend's evaluation %d of %d differs from the CPU's", i, len(want)))
+					}
+				}
+				field.ExtPool.Put(want)
+			}
+			return out
+		}
+	}
+	if !l.hostColumns() {
+		panic("fri: Level.EvalsAt: a column is only in device memory and no DEEP backend took the level")
+	}
 
 	// The outer loop over position chunks is embarrassingly parallel:
 	// read-only inputs, disjoint writes to evals[start:end]. gbuf is the
@@ -797,4 +821,35 @@ func (st *ProverState) openRunningQueryExt(s int, capDepths []int) RunningQuery 
 type inputPair struct {
 	Self    field.Ext
 	Sibling field.Ext
+}
+
+// deepInput is the level's EvalsAt call as a [DeepInput].
+func (l Level) deepInput(groups []quotientGroup, alphaPow []field.Ext, alphaTop field.Ext, running []field.Ext, n int) *DeepInput {
+	in := &DeepInput{N: n, AlphaTop: alphaTop, Running: running, DenomBaseInv: l.DenomBaseInv}
+	in.Groups = make([]DeepGroup, len(groups))
+	for gi := range groups {
+		g := &groups[gi]
+		dg := DeepGroup{Columns: make([]DeepColumn, len(g.columns)), Points: make([]DeepPoint, len(g.points))}
+		for i, c := range g.columns {
+			col := &l.Columns[c]
+			dg.Columns[i] = DeepColumn{AlphaPow: alphaPow[c], Device: col.Device, Base: col.EvalsBase, Ext: col.EvalsExt}
+		}
+		for i := range g.points {
+			p := &g.points[i]
+			dg.Points[i] = DeepPoint{Rot: p.rot, Scale: p.scale, Claim: p.combinedClaim}
+		}
+		in.Groups[gi] = dg
+	}
+	return in
+}
+
+// hostColumns reports whether every column of l has its codeword in host
+// memory.
+func (l Level) hostColumns() bool {
+	for c := range l.Columns {
+		if l.Columns[c].EvalsBase == nil && l.Columns[c].EvalsExt == nil {
+			return false
+		}
+	}
+	return true
 }

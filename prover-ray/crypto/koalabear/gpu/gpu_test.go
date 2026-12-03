@@ -4,11 +4,14 @@ package gpu
 
 import (
 	"math/rand/v2"
+	"slices"
 	"testing"
+	"unsafe"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/fri"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/poseidon2"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/consensys/gnark-crypto/field/koalabear/fft"
 	gposeidon2 "github.com/consensys/gnark-crypto/field/koalabear/poseidon2"
 	"github.com/stretchr/testify/require"
 )
@@ -159,5 +162,72 @@ func TestCommitShapes(t *testing.T) {
 	}
 	for name, spec := range cases {
 		t.Run(name, func(t *testing.T) { checkCommit(t, randomTable(rng, spec)) })
+	}
+}
+
+func TestE6(t *testing.T) {
+	const count = 200_000
+	rng := rand.New(rand.NewPCG(7, 8))
+	a := make([]field.Ext, count)
+	b := make([]field.Ext, count)
+	for i := range a {
+		a[i] = field.PseudoRandExt(rng)
+		b[i] = field.PseudoRandExt(rng)
+	}
+	a[0] = field.Ext{} // zero inverts to zero
+	a[1] = field.Lift(field.PseudoRand(rng))
+	mul := E6Test(a, b, 0)
+	inv := E6Test(a, b, 1)
+	binv := E6Test(a, b, 2)
+	for i := range a {
+		var m, v field.Ext
+		m.Mul(&a[i], &b[i])
+		v.Inverse(&a[i])
+		require.Equal(t, m, mul[i], "mul %d", i)
+		require.Equal(t, v, inv[i], "inv %d", i)
+		var e field.Element
+		e.Inverse(&a[i].B0.A0)
+		require.Equal(t, field.Lift(e), binv[i], "base inv %d", i)
+	}
+}
+
+// TestNTTPairs checks INTT (DIF, unscaled) and NTT (DIT) against gnark's
+// FFTInverse(DIF) and FFT(DIT), at sizes needing one to three passes, on
+// strided columns.
+func TestNTTPairs(t *testing.T) {
+	rng := rand.New(rand.NewPCG(9, 10))
+	for _, logn := range []int{1, 5, 12, 13, 14, 17, 20} {
+		n := 1 << logn
+		const cols = 3
+		st := 3 * n
+		host := make([]field.Element, cols*st)
+		for i := range host {
+			host[i] = field.PseudoRand(rng)
+		}
+		d := fft.NewDomain(uint64(n))
+		buf := Alloc(len(host))
+		buf.UploadElements(host)
+		INTT(buf, st, cols, logn)
+		got := make([]field.Element, len(host))
+		buf.Download(unsafe.Slice((*uint32)(unsafe.Pointer(&got[0])), len(got)))
+		nInv := d.CardinalityInv
+		for c := range cols {
+			want := slices.Clone(host[c*st : c*st+n])
+			d.FFTInverse(want, fft.DIF)
+			for i := range want {
+				var g field.Element
+				g.Mul(&got[c*st+i], &nInv)
+				require.Equal(t, want[i], g, "INTT logn %d col %d row %d", logn, c, i)
+			}
+		}
+		buf.UploadElements(host)
+		NTT(buf, st, cols, logn)
+		buf.Download(unsafe.Slice((*uint32)(unsafe.Pointer(&got[0])), len(got)))
+		for c := range cols {
+			want := slices.Clone(host[c*st : c*st+n])
+			d.FFT(want, fft.DIT)
+			require.Equal(t, want, got[c*st:c*st+n], "NTT logn %d col %d", logn, c)
+		}
+		buf.Free()
 	}
 }

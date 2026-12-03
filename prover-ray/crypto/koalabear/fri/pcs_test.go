@@ -185,7 +185,7 @@ func TestInputCapsAuthenticateRevealedTablesAndQueryBoundary(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 2, info.depth)
 	capNodes := committed.Tree.OpenCap(info.depth).Nodes
-	treeCap := InputCap{Nodes: capNodes, Tables: revealedInputTables(committed.EncodedTable, info)}
+	treeCap := InputCap{Nodes: capNodes, Tables: revealedInputTables(&committed, info)}
 	require.Len(t, treeCap.Tables, 2)
 	frontier, err := authenticateInputCap(MerkleHashKoalaBear, info, treeCap, shape, committed.Tree.Root())
 	require.NoError(t, err)

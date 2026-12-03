@@ -456,16 +456,27 @@ type claimRotation struct {
 type quotientColumn struct {
 	EvalsExt  []field.Ext     // set for ext columns; nil for base
 	EvalsBase []field.Element // set for base columns; nil for ext
+	// Device is set, and EvalsExt / EvalsBase may both be nil, when the
+	// codeword is in a commit backend's memory (see [DeviceCodewords]).
+	Device    *DeviceColumn
 	Claims    []quotientClaim
 	Rotations []claimRotation
 }
 
 // isBase reports whether this column's codeword is stored as base elements.
-func (c *quotientColumn) isBase() bool { return c.EvalsBase != nil }
+func (c *quotientColumn) isBase() bool {
+	if c.Device != nil {
+		return !c.Device.IsExt
+	}
+	return c.EvalsBase != nil
+}
 
 // codewordLen returns the number of evaluations in the column's codeword,
 // regardless of whether it is stored as base or ext.
 func (c *quotientColumn) codewordLen() int {
+	if c.Device != nil {
+		return c.Device.Len
+	}
 	if c.EvalsBase != nil {
 		return len(c.EvalsBase)
 	}
@@ -1168,19 +1179,24 @@ func encodedColumnEvals(committed CommitterState, entry deepEntry) (quotientColu
 		return quotientColumn{}, fmt.Errorf("fri: reconstructLevels: missing encoded size %d", entry.SizeLog2)
 	}
 	sized := table[entry.SizeLog2]
+	var dev *DeviceColumn
+	if committed.Device != nil {
+		dev = &DeviceColumn{Codewords: committed.Device, SizeLog2: int(entry.SizeLog2), IsExt: entry.IsExt,
+			Index: entry.RowIdx, Len: committed.Device.CodewordLen(int(entry.SizeLog2))}
+	}
 	if entry.IsExt {
 		if entry.RowIdx >= len(sized.Ext) {
 			return quotientColumn{}, fmt.Errorf("fri: reconstructLevels: size %d missing ext row %d",
 				entry.SizeLog2, entry.RowIdx)
 		}
-		return quotientColumn{EvalsExt: sized.Ext[entry.RowIdx]}, nil
+		return quotientColumn{EvalsExt: sized.Ext[entry.RowIdx], Device: dev}, nil
 	}
 
 	if entry.RowIdx >= len(sized.Base) {
 		return quotientColumn{}, fmt.Errorf("fri: reconstructLevels: size %d missing base row %d",
 			entry.SizeLog2, entry.RowIdx)
 	}
-	return quotientColumn{EvalsBase: sized.Base[entry.RowIdx]}, nil
+	return quotientColumn{EvalsBase: sized.Base[entry.RowIdx], Device: dev}, nil
 }
 
 func (pcs *PCS) claimsForEntry(
@@ -1248,6 +1264,9 @@ func (pcs *PCS) Open(state *ProverState, queryPositions []int) OpeningProof {
 	if err != nil {
 		panic(err)
 	}
+	for i := range inputs {
+		inputs[i].prefetchRows(int(pcs.Params.LogCodewordSize), queryPositions)
+	}
 	return OpeningProof{
 		InputQueries: restricted.openInputQueries(inputs, queryPositions),
 		InputCaps:    restricted.openInputCaps(inputs),
@@ -1289,18 +1308,17 @@ func (pcs *PCS) openInputCaps(inputs []CommitterState) []InputCap {
 		frontierStart := (1 << info.depth) - 1
 		frontierEnd := 2*frontierStart + 1
 		caps[i].Nodes = append([]field.Octuplet(nil), committed.Tree.Nodes[frontierStart:frontierEnd]...)
-		caps[i].Tables = revealedInputTables(committed.EncodedTable, info)
+		caps[i].Tables = revealedInputTables(&committed, info)
 	})
 	return caps
 }
 
-func revealedInputTables(table MultiSizeTable, info inputCapInfo) []InputCapTable {
+func revealedInputTables(committed *CommitterState, info inputCapInfo) []InputCapTable {
 	res := make([]InputCapTable, len(info.revealed))
 	for i, sizeLog2 := range info.revealed {
-		sized := table[sizeLog2]
-		rows := make([]RowOpening, sized.Size())
+		rows := make([]RowOpening, max(committed.codewordSize(sizeLog2), 0))
 		for row := range rows {
-			rows[row] = openEncodedRow(sized, row)
+			rows[row] = committed.row(sizeLog2, row)
 		}
 		res[i] = InputCapTable{
 			SizeLog2: uint8(sizeLog2),
@@ -1369,21 +1387,20 @@ func openInputTreeOpeningToDepth(p Params, committed CommitterState, queryPositi
 		Leaves: make([]*RowPair, bits.TrailingZeros(uint(numLeaves))),
 	}
 	input.Leaves[len(input.Leaves)-1] = &RowPair{
-		openEncodedRowAtSize(committed.EncodedTable, numLeaves, leafIndex),
-		openEncodedRowAtSize(committed.EncodedTable, numLeaves, leafIndex^1),
+		openEncodedRowAtSize(&committed, numLeaves, leafIndex),
+		openEncodedRowAtSize(&committed, numLeaves, leafIndex^1),
 	}
 	rateLog := int(p.LogCodewordSize) - int(p.LogPlainTextSize)
 	bottomSizeLog2 := len(committed.EncodedTable) - 1
 	for sizeLog2 := range committed.EncodedTable {
-		table := committed.EncodedTable[sizeLog2]
-		if table.NumRows() == 0 {
+		if committed.EncodedTable[sizeLog2].NumRows() == 0 {
 			continue
 		}
 		auxDepth, isAux := inputAuxDepth(rateLog, sizeLog2, bottomSizeLog2)
 		if !isAux {
 			continue
 		}
-		levelSize := table.Size()
+		levelSize := committed.codewordSize(sizeLog2)
 		if levelSize > numLeaves || numLeaves%levelSize != 0 {
 			panic("fri: openInputTreeOpening: level size incompatible with tree size")
 		}
@@ -1396,17 +1413,17 @@ func openInputTreeOpeningToDepth(p Params, committed CommitterState, queryPositi
 		}
 		base := leafIndex / (numLeaves / levelSize)
 		input.Leaves[levelLog] = &RowPair{
-			openEncodedRow(table, base),
-			openEncodedRow(table, base^1),
+			committed.row(sizeLog2, base),
+			committed.row(sizeLog2, base^1),
 		}
 	}
 	return input
 }
 
-func openEncodedRowAtSize(table MultiSizeTable, size, row int) RowOpening {
-	for sizeLog2 := range table {
-		if table[sizeLog2].NumRows() != 0 && table[sizeLog2].Size() == size {
-			return openEncodedRow(table[sizeLog2], row)
+func openEncodedRowAtSize(committed *CommitterState, size, row int) RowOpening {
+	for sizeLog2 := range committed.EncodedTable {
+		if committed.codewordSize(sizeLog2) == size {
+			return committed.row(sizeLog2, row)
 		}
 	}
 	panic("fri: openEncodedRowAtSize: size absent from table")
