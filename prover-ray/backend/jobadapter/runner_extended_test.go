@@ -88,7 +88,6 @@ func TestRunner_Extended_ResponseFromResult(t *testing.T) {
 		req, err := DecodeL2ExecutionRequest(body)
 		require.NoError(t, err)
 		startBlock := req.Payloads[0].BlockNumber
-		endBlock := req.Payloads[len(req.Payloads)-1].BlockNumber
 		for mode, proof := range extendedModes {
 			t.Run(fixture+"/"+string(mode), func(t *testing.T) {
 				mock := extendedProver(mode, guestOutput, nil)
@@ -109,10 +108,8 @@ func TestRunner_Extended_ResponseFromResult(t *testing.T) {
 				assert.Equal(t, testProverVersion+"-"+string(mode), resp.ProverVersion)
 				assert.Equal(t, hexBytes(proof), resp.ProofHex)
 				assert.Equal(t, startBlock, resp.StartBlockNumber, "the start block should be the request's first block")
-				assert.Equal(t, endBlock, resp.PublicInputs.EndBlockNumber)
-				assert.Equal(t, uint64(len(req.Payloads)), resp.PublicInputs.BlockCount)
-				assert.Equal(t, hexHash([32]byte{0xee}), resp.PublicInputs.ParentBlockHash,
-					"the public inputs should come from the prover's result")
+				assert.Equal(t, hexBytes(guestOutput), resp.GuestOutput,
+					"the guest output should come from the prover's result")
 				assert.Equal(t, hexHash(resultProgramVK), resp.ProgramVk,
 					"programVk should be the VK of the prover's proof, not the guest program ID")
 			})
