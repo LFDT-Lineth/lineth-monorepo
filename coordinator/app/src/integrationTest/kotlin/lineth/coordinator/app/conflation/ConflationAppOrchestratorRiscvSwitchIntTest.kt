@@ -31,6 +31,7 @@ import linea.ethapi.SystemContracts
 import linea.persistence.db.DbHelper
 import linea.persistence.db.test.CleanDbTestSuiteParallel
 import lineth.coordination.riscv.da.FakeDaStream
+import lineth.coordinator.blockcreation.TargetCheckpointPauseController
 import lineth.coordinator.clients.prover.FakeL2ExecutionProofTransport
 import lineth.coordinator.clients.prover.L2ExecutionProverClient
 import lineth.coordinator.clients.prover.ProverClientFactory
@@ -108,6 +109,9 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
   private val conflationAppV1Builds = AtomicInteger(0)
   private var orchestrator: ConflationAppOrchestrator? = null
 
+  // ConflationAppV2's real pause controller, recording whether its last tick was paused.
+  private lateinit var riscvPause: RecordingPauseController
+
   @BeforeEach
   fun beforeEach(vertx: Vertx) {
     this.vertx = vertx
@@ -147,11 +151,12 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
     assertThat(conflationAppV1Builds.get()).isEqualTo(1)
     await().atMost(timeout).until { conflationAppV1Starts.get() == 1 }
 
-    // L2 passes the cutover, but ConflationAppV2 waits until L1 finalizes every pre-RISC-V block.
+    // L2 passes the cutover: ConflationAppV2 delivers the cutover block, then pauses until L1 finalizes every
+    // pre-RISC-V block, before any RISC-V batch or rollup.
     l2.setLatestBlockTag(lastChainBlock)
-    await().during(2.seconds.toJavaDuration()).atMost(timeout).until {
-      lastConsecutiveBatchEnd(cutoverBlock) == null && rollupProver.requests.isEmpty()
-    }
+    await().atMost(timeout).until { riscvPause.paused }
+    assertThat(lastConsecutiveBatchEnd(cutoverBlock)).isNull()
+    assertThat(rollupProver.requests).isEmpty()
 
     finalizeOnL1(cutoverBlock - 1UL)
 
@@ -175,12 +180,12 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
     startOrchestrator(lastFinalizedBlock = lastFinalized)
 
     // Before L1 finalizes the last pre-RISC-V block, the pre-RISC-V app still runs and resumes after its rows, which
-    // startup cleanup keeps; ConflationAppV2 waits.
+    // startup cleanup keeps; ConflationAppV2 pauses at the cutover block, before any RISC-V batch or rollup.
     assertThat(conflationAppV1Builds.get()).isEqualTo(1)
     await().atMost(timeout).until { conflationAppV1Starts.get() == 1 }
-    await().during(2.seconds.toJavaDuration()).atMost(timeout).until {
-      lastConsecutiveBatchEnd(cutoverBlock) == null && rollupProver.requests.isEmpty()
-    }
+    await().atMost(timeout).until { riscvPause.paused }
+    assertThat(lastConsecutiveBatchEnd(cutoverBlock)).isNull()
+    assertThat(rollupProver.requests).isEmpty()
     assertThat(lastConsecutiveBatchEnd(firstUnfinalized)).isEqualTo(lastPreRiscvBlock)
     assertThat(aggregationsRepository.findHighestConsecutiveEndBlockNumber(firstUnfinalized.toLong()).get())
       .isEqualTo(lastPreRiscvBlock.toLong())
@@ -351,6 +356,7 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
           override fun stop(): SafeFuture<Unit> = SafeFuture.completedFuture(Unit)
         }
       },
+      riscvTargetCheckpointPauseController = { RecordingPauseController(it).also { riscvPause = it } },
     ).also { it.start().get() }
   }
 
@@ -450,6 +456,17 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
     override fun rollupProverClient() = rollupProver
 
     override fun rollupAggregationProverClient() = rollupAggregationProver
+  }
+
+  /** Delegates to the real pause controller and records whether the last tick was paused. */
+  private class RecordingPauseController(
+    private val delegate: TargetCheckpointPauseController,
+  ) : TargetCheckpointPauseController by delegate {
+    @Volatile
+    var paused: Boolean = false
+      private set
+
+    override fun shouldPauseConflation(): Boolean = delegate.shouldPauseConflation().also { paused = it }
   }
 
   private object EmptyExecutionWitnessClient : ExecutionWitnessClient {
