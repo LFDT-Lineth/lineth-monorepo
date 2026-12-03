@@ -23,7 +23,7 @@ ZIG    ?= zig
 PACKAGES := $(patsubst %/build.zig,%,$(wildcard */build.zig))
 FMT_EXCLUDES := $(foreach p,$(PACKAGES),--exclude $(p)/zig-pkg --exclude $(p)/zig-out --exclude $(p)/.zig-cache)
 
-.PHONY: compile test fetch clean fmt fmt-check help install-constantine-deps install-zig install-deps release-check release-asset docker-artifacts
+.PHONY: compile test fetch clean fmt fmt-check help install-constantine-deps install-deps release-check release-asset docker-artifacts
 
 # Each common target fans out to every guest's own Makefile.
 compile test fetch clean:
@@ -49,44 +49,11 @@ ZIG_LINUX_ARM64_SHA256 := a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a
 ZIG_MACOS_ARM64_SHA256 := 75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d
 ZIG_MACOS_X64_SHA256 := 9af07b20319fbd0c92ee46ad23e81d6a782b1aaea2cfb8dcbff35f1d2c7ddbb7
 
-# Installs the pinned Zig into ~/.local and links ~/.local/bin/zig to it.
-install-zig:
-	@set -eu; \
-	version=$$(cat "$(CURDIR)/.zigversion"); \
-	case "$$(uname -s)-$$(uname -m)" in \
-		Linux-x86_64) host=x86_64-linux; sha=$(ZIG_LINUX_X64_SHA256) ;; \
-		Linux-aarch64) host=aarch64-linux; sha=$(ZIG_LINUX_ARM64_SHA256) ;; \
-		Darwin-arm64) host=aarch64-macos; sha=$(ZIG_MACOS_ARM64_SHA256) ;; \
-		Darwin-x86_64) host=x86_64-macos; sha=$(ZIG_MACOS_X64_SHA256) ;; \
-		*) echo "unsupported host for Zig: $$(uname -sm)" >&2; exit 1 ;; \
-	esac; \
-	name="zig-$$host-$$version"; \
-	tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
-	curl --fail --location --silent --show-error "https://ziglang.org/download/$$version/$$name.tar.xz" -o "$$tmp/zig.tar.xz"; \
-	if command -v sha256sum >/dev/null 2>&1; then got=$$(sha256sum "$$tmp/zig.tar.xz"); \
-	else got=$$(shasum -a 256 "$$tmp/zig.tar.xz"); fi; \
-	[ "$${got%% *}" = "$$sha" ] || { echo "sha256 mismatch for $$name.tar.xz" >&2; exit 1; }; \
-	mkdir -p "$$HOME/.local/share" "$$HOME/.local/bin"; \
-	rm -rf "$$HOME/.local/share/$$name"; \
-	tar -xJf "$$tmp/zig.tar.xz" -C "$$HOME/.local/share"; \
-	ln -sfn "$$HOME/.local/share/$$name/zig" "$$HOME/.local/bin/zig"; \
-	echo "Installed Zig $$version: $$HOME/.local/bin/zig"
-
-# Installs what the native guest build is missing: the pinned Zig, Nim and LLVM, and Go.
+# Installs what the native guest build is missing (see scripts/install-deps.sh).
 install-deps:
-	@set -eu; \
-	export PATH="$$HOME/.local/bin:$$PATH"; \
-	if [ "$$(zig version 2>/dev/null || true)" != "$$(cat "$(CURDIR)/.zigversion")" ]; then \
-		$(MAKE) --no-print-directory install-zig; \
-	fi; \
-	if ! command -v nim >/dev/null || ! command -v nimble >/dev/null || \
-		! { command -v llvm-ar >/dev/null || [ -x /opt/homebrew/opt/llvm/bin/llvm-ar ]; }; then \
-		$(MAKE) --no-print-directory install-constantine-deps; \
-	fi; \
-	if ! command -v go >/dev/null; then \
-		if [ "$$(uname -s)" = Darwin ]; then brew install go; \
-		else echo "Go not found: install it from https://go.dev/dl" >&2; exit 1; fi; \
-	fi
+	@ZIG_LINUX_X64_SHA256=$(ZIG_LINUX_X64_SHA256) ZIG_LINUX_ARM64_SHA256=$(ZIG_LINUX_ARM64_SHA256) \
+		ZIG_MACOS_ARM64_SHA256=$(ZIG_MACOS_ARM64_SHA256) ZIG_MACOS_X64_SHA256=$(ZIG_MACOS_X64_SHA256) \
+		$(CURDIR)/scripts/install-deps.sh
 
 # release-asset in Docker (see Dockerfile), used by prover-ray CI and e2e.
 DOCKER ?= docker
@@ -182,7 +149,6 @@ help:
 	@echo "  make fmt         # format every package's Zig sources in place (zig fmt)"
 	@echo "  make fmt-check   # verify formatting without writing (the CI gate)"
 	@echo "  make install-constantine-deps    # install nim/nimble/clang for the guest_crypto_ctt build"
-	@echo "  make install-zig # install the pinned Zig into ~/.local"
 	@echo "  make install-deps                # install whatever the native guest build is missing"
 	@echo "  make docker-artifacts GUEST=l2-execution [RELEASE_VERSION=x] [OUT=dir]"
 	@echo "                   # build the guest ELF in Docker, named for prover-ray's guests folder"
