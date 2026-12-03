@@ -178,71 +178,28 @@ object RiscvProverClientTestFixtures {
 
   // --- response DTO builders ---
 
-  fun l2ExecutionProofPublicInputsDto(endBlockNumber: Long): L2ExecutionProofPublicInputsDto =
-    L2ExecutionProofPublicInputsDto(
-      parentBlockHash = "0x0a",
-      endBlockHash = "0x0b",
-      endBlockNumber = endBlockNumber,
-      endBlockTimestamp = 1763000123,
-      l2L1Messages = listOf("0xaa"),
-      endL1L2BridgeRollingHash = "0x04",
-      endL1L2BridgeRollingHashMessageNumber = 5,
-      dynamicChainConfigHash = "0xc0ffee",
-      parentFtxRollingHash = "0x06",
-      parentFtxNumber = 7,
-      endFtxRollingHash = "0x07",
-      endProcessedFtxNumber = 8,
-      filteredAddresses = emptyList(),
-      txFromsHash = "0x0c",
-      blockCount = 1,
-      l2MessagingBlocksOffsets = emptyList(),
-    )
+  /** Guest outputs are opaque to the coordinator, so any bytes stand in for them. */
+  const val L2_EXECUTION_GUEST_OUTPUT = "0x0003aa"
+  const val ROLLUP_GUEST_OUTPUT = "0x0005bb"
 
   fun l2ExecutionProofResponseDto(
     startBlockNumber: Long,
-    endBlockNumber: Long,
   ): L2ExecutionProofResponseDto = L2ExecutionProofResponseDto(
     proverVersion = PROVER_VERSION,
     startBlockNumber = startBlockNumber,
     proof = "0xabcd",
-    publicInputs = l2ExecutionProofPublicInputsDto(endBlockNumber),
+    guestOutput = L2_EXECUTION_GUEST_OUTPUT,
     programVk = L2_EXECUTION_PROGRAM_ID,
-  )
-
-  fun rollupProofPublicInputsDto(
-    endBlockNumber: Long,
-  ): RollupProofPublicInputsDto = RollupProofPublicInputsDto(
-    endBlockNumber = endBlockNumber,
-    endBlockTimestamp = 1763000457,
-    endL1L2BridgeRollingHash = "0x13",
-    endL1L2BridgeRollingHashMessageNumber = 14,
-    dynamicChainConfigHash = "0xc0ffee",
-    parentFtxRollingHash = "0x15",
-    parentFtxNumber = 16,
-    endFtxRollingHash = "0x16",
-    endProcessedFtxNumber = 17,
-    parentDataRollingHash = "0x19",
-    endDataRollingHash = "0x1a",
-    parentBlockHash = "0x1b",
-    endBlockHash = "0x1c",
-    parentSharedBlobCarryOverTailBytes = 0,
-    finalSharedBlobCarryOverTailBytes = 1000,
-    l2L1Messages = listOf("0xaa"),
-    filteredAddresses = emptyList(),
-    programVks = listOf(L2_EXECUTION_PROGRAM_ID),
-    blockCount = 20,
-    l2MessagingBlocksOffsets = emptyList(),
   )
 
   fun rollupProofResponseDto(
     startBlockNumber: Long,
-    endBlockNumber: Long,
   ): RollupProofResponseDto = RollupProofResponseDto(
     proverVersion = PROVER_VERSION,
     programVk = ROLLUP_PROGRAM_ID,
     proof = "0xabcd",
     startBlockNumber = startBlockNumber,
-    publicInputs = rollupProofPublicInputsDto(endBlockNumber),
+    guestOutput = ROLLUP_GUEST_OUTPUT,
   )
 
   fun finalizationPublicInputsDto(
