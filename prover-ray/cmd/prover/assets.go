@@ -9,7 +9,7 @@ import (
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/devmode"
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/gnarkwrap"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/conglomeration/gnarkwrap"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/targets/zig"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 )
