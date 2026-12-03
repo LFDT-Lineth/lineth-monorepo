@@ -179,7 +179,11 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
     val lastFinalized = 10UL
     val firstUnfinalized = lastFinalized + 1UL
     val lastPreRiscvBlock = cutoverBlock - 1UL
-    savePreRiscvBlocksAggregated(firstUnfinalized, lastPreRiscvBlock, blocksPerBatch = 3UL)
+    savePreRiscvBlocksAggregated(
+      startBlockNumber = firstUnfinalized,
+      endBlockNumber = lastPreRiscvBlock,
+      blocksPerBatch = 3UL,
+    )
     l2.setLatestBlockTag(lastChainBlock)
     finalizeOnL1(lastFinalized)
 
@@ -210,7 +214,11 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
   @Test
   fun `a restart after L1 finalized the last pre-RISC-V block resumes batches and starts rollups from it`() {
     l2.setLatestBlockTag(lastChainBlock)
-    saveBatches(cutoverBlock, cutoverBlock + 3UL, blocksPerBatch = riscvBlocksPerBatch)
+    saveBatches(
+      startBlockNumber = cutoverBlock,
+      endBlockNumber = cutoverBlock + 3UL,
+      blocksPerBatch = riscvBlocksPerBatch,
+    )
     finalizeOnL1(cutoverBlock - 1UL)
 
     startOrchestrator(lastFinalizedBlock = cutoverBlock - 1UL)
@@ -227,11 +235,27 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
   fun `a restart after L1 finalized a RISC-V block continues from the consecutive rollups`() {
     l2.setLatestBlockTag(lastChainBlock)
     val lastFinalized = cutoverBlock + 3UL
-    saveBatches(cutoverBlock, cutoverBlock + 11UL, blocksPerBatch = riscvBlocksPerBatch)
-    val finalizedRollup = saveRollup(cutoverBlock, lastFinalized, parentDataRollingHash = lastPreRiscvDataRollingHash)
-    val lastRollup = saveRollup(lastFinalized + 1UL, cutoverBlock + 7UL, finalizedRollup.dataRollingHash)
+    saveBatches(
+      startBlockNumber = cutoverBlock,
+      endBlockNumber = cutoverBlock + 11UL,
+      blocksPerBatch = riscvBlocksPerBatch,
+    )
+    val finalizedRollup = saveRollup(
+      startBlockNumber = cutoverBlock,
+      endBlockNumber = lastFinalized,
+      parentDataRollingHash = lastPreRiscvDataRollingHash,
+    )
+    val lastRollup = saveRollup(
+      startBlockNumber = lastFinalized + 1UL,
+      endBlockNumber = cutoverBlock + 7UL,
+      parentDataRollingHash = finalizedRollup.dataRollingHash,
+    )
     // After a gap: deleted at startup and rebuilt.
-    saveRollup(cutoverBlock + 12UL, cutoverBlock + 15UL, Random.nextBytes(32))
+    saveRollup(
+      startBlockNumber = cutoverBlock + 12UL,
+      endBlockNumber = cutoverBlock + 15UL,
+      parentDataRollingHash = Random.nextBytes(32),
+    )
     finalizeOnL1(lastFinalized)
 
     startOrchestrator(lastFinalizedBlock = lastFinalized)
@@ -251,7 +275,11 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
   fun `a finalized RISC-V block without a rollup row ending at it sends no rollup requests while batches continue`() {
     l2.setLatestBlockTag(lastChainBlock)
     val lastFinalized = cutoverBlock + 3UL
-    saveBatches(cutoverBlock, cutoverBlock + 11UL, blocksPerBatch = riscvBlocksPerBatch)
+    saveBatches(
+      startBlockNumber = cutoverBlock,
+      endBlockNumber = cutoverBlock + 11UL,
+      blocksPerBatch = riscvBlocksPerBatch,
+    )
     finalizeOnL1(lastFinalized)
 
     startOrchestrator(lastFinalizedBlock = lastFinalized)
@@ -291,7 +319,11 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
 
   /** Proven pre-RISC-V batches of [blocksPerBatch] blocks, one proven blob and one aggregation over the whole range. */
   private fun savePreRiscvBlocksAggregated(startBlockNumber: ULong, endBlockNumber: ULong, blocksPerBatch: ULong) {
-    val batchesCount = saveBatches(startBlockNumber, endBlockNumber, blocksPerBatch)
+    val batchesCount = saveBatches(
+      startBlockNumber = startBlockNumber,
+      endBlockNumber = endBlockNumber,
+      blocksPerBatch = blocksPerBatch,
+    )
     blobsRepository.saveNewBlob(
       createBlobRecord(
         startBlockNumber = startBlockNumber,
