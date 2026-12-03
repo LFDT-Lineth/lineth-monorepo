@@ -182,10 +182,10 @@ runs:
 
     - name: Install Zig for the RISC-V rollup guest key
       if: ${{ inputs.stack == 'riscv' }}
-      uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+      uses: ./.github/actions/setup-zig
       with:
         version: ${{ steps.zigversion.outputs.version }}
-        use-cache: 'false'
+        dependency-hash-paths: ${{ inputs.working-directory }}/riscv-guests/*/build.zig.zon
 
     - name: Compute RISC-V rollup guest cache key
       id: riscv-rollup-guest-key
