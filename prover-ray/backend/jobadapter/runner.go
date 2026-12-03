@@ -8,6 +8,7 @@ package jobadapter
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -233,6 +234,21 @@ func (r *Runner) runAggregation(ctx context.Context, runReq RunRequest) RunResul
 
 	startBlock := req.RollupProofs[0].StartBlockNumber
 	endBlock := req.RollupProofs[len(req.RollupProofs)-1].PublicInputs.EndBlockNumber
+	// The embedded proofs carry the guestOutput that dev-mock writes empty, so
+	// dev-mock takes the end block from the request metadata.
+	if r.mode == backend.ProverModeDevMock {
+		var body struct {
+			Metadata struct {
+				EndBlockNumber *uint64 `json:"endBlockNumber"`
+			} `json:"metadata"`
+		}
+		if err := json.Unmarshal(runReq.Body, &body); err != nil {
+			return failedRunResult(runReq.ID, FailureCodeInvalidInput, fmt.Errorf("metadata: %w", err))
+		}
+		if body.Metadata.EndBlockNumber != nil {
+			endBlock = *body.Metadata.EndBlockNumber
+		}
+	}
 
 	// dev-zkvm and dev-partial run the aggregation guest on this input; the
 	// other modes get none.

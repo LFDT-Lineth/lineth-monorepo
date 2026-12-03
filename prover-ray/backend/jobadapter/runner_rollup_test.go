@@ -203,6 +203,65 @@ func TestRunner_RunAggregation_InvalidGuestOutput(t *testing.T) {
 	}
 }
 
+// TestRunner_RunAggregation_DevMockEndBlock checks that dev-mock takes the end
+// block from the request metadata, as the embedded proofs carry the empty
+// guestOutput that dev-mock writes.
+func TestRunner_RunAggregation_DevMockEndBlock(t *testing.T) {
+	const jobID = "aggregation-end-block"
+	request := func(t *testing.T, endBlock any) []byte {
+		t.Helper()
+		obj := unmarshalObject(t, readSpecFixture(t, referenceAggregationRequest))
+		for _, p := range obj[proofRequestKey].(map[string]any)[rollupProofsKey].([]any) {
+			proof := p.(map[string]any)
+			delete(proof, publicInputsKey)
+			proof[guestOutputKey] = "0x"
+		}
+		obj["metadata"].(map[string]any)[endBlockNumberKey] = endBlock
+		return marshal(t, obj)
+	}
+
+	t.Run("from metadata", func(t *testing.T) {
+		mock := &mockProver{}
+		runner, err := NewRunner(mock, testProverVersion, WithMode(backend.ProverModeDevMock))
+		require.NoError(t, err)
+
+		result := runner.Run(context.Background(),
+			RunRequest{ID: jobID, Type: backend.ProofTypeRollupAggregation, Body: request(t, 18)})
+
+		require.Equal(t, RunStatusSuccess, result.Status, "error: %v", result.Err)
+		require.Len(t, mock.jobs, 1)
+		assert.Equal(t, uint64(18), mock.jobs[0].EndBlock, "the end block should come from the request metadata")
+	})
+
+	t.Run("malformed metadata", func(t *testing.T) {
+		mock := &mockProver{}
+		runner, err := NewRunner(mock, testProverVersion, WithMode(backend.ProverModeDevMock))
+		require.NoError(t, err)
+
+		result := runner.Run(context.Background(),
+			RunRequest{ID: jobID, Type: backend.ProofTypeRollupAggregation, Body: request(t, "0x12")})
+
+		require.Equal(t, RunStatusFailed, result.Status)
+		assert.Equal(t, FailureCodeInvalidInput, result.FailureCode)
+		assert.Empty(t, mock.jobs, "a malformed request should not reach the prover")
+	})
+
+	t.Run("other modes ignore metadata", func(t *testing.T) {
+		obj := unmarshalObject(t, readSpecFixture(t, referenceAggregationRequest))
+		obj["metadata"].(map[string]any)[endBlockNumberKey] = 99
+		mock := &mockProver{}
+		runner, err := NewRunner(mock, testProverVersion, WithMode(backend.ProverModeDevZkVM))
+		require.NoError(t, err)
+
+		result := runner.Run(context.Background(),
+			RunRequest{ID: jobID, Type: backend.ProofTypeRollupAggregation, Body: marshal(t, obj)})
+
+		require.Equal(t, RunStatusSuccess, result.Status, "error: %v", result.Err)
+		require.Len(t, mock.jobs, 1)
+		assert.Equal(t, uint64(18), mock.jobs[0].EndBlock, "the end block should come from the embedded proofs")
+	})
+}
+
 func TestRunner_RunAggregation_Malformed(t *testing.T) {
 	mock := &mockProver{}
 	runner, err := NewRunner(mock, testProverVersion)
