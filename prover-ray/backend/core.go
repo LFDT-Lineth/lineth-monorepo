@@ -153,17 +153,16 @@ func New(cfg Config) (*Core, error) {
 		return newDevPartial(cfg, mode)
 	}
 
-	binFile, err := os.Open(cfg.CircuitBinPath)
+	bin, err := circuitBin(cfg.CircuitBinPath)
 	if err != nil {
-		return nil, fmt.Errorf("opening circuit bin %q: %w", cfg.CircuitBinPath, err)
+		return nil, err
 	}
-	defer binFile.Close()
 
 	sys := wiop.NewSystemf(wiopSystemName)
 	sys.NewRound()
 
 	// round 0 is reserved for the idential data, variable data per shard goes to round 1
-	driver := zkcdriver.NewZkCDriver(sys, zkcdriver.Settings{TraceRound: 1, ShardSize: cfg.ShardSize}, binFile)
+	driver := zkcdriver.NewZkCDriver(sys, zkcdriver.Settings{TraceRound: 1, ShardSize: cfg.ShardSize}, bytes.NewReader(bin))
 
 	// Must run after the arithmetization is defined, so the guest_output columns
 	// and the program round exist, and before the compiler passes, which
@@ -188,6 +187,27 @@ func New(cfg Config) (*Core, error) {
 		driver: driver,
 		guests: guests.Store{Dir: cfg.GuestsDir},
 	}, nil
+}
+
+// circuitBin returns the compiled R5 arithmetization: the file at path, or
+// the embedded one when path is empty.
+func circuitBin(path string) ([]byte, error) {
+	if path != "" {
+		bin, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("opening circuit bin %q: %w", path, err)
+		}
+		return bin, nil
+	}
+	binf, err := embedded.CompiledBinaryFile()
+	if err != nil {
+		return nil, fmt.Errorf("compiling R5 arithmetization: %w", err)
+	}
+	bin, err := binf.MarshalBinary()
+	if err != nil {
+		return nil, fmt.Errorf("encoding R5 arithmetization: %w", err)
+	}
+	return bin, nil
 }
 
 // checkShardIndexes returns a sorted copy of the shard indexes, rejecting
@@ -602,7 +622,9 @@ func keccak256(b []byte) []byte {
 	return h.Sum(nil)
 }
 
-// proveFull is the real proving path; it is blocked at SerializeProof today.
+// proveFull is the real proving path: it runs the guest, proves its trace and
+// returns the public inputs decoded from its output. Payload is the guest
+// input, as in dev-zkvm. It is blocked at SerializeProof today.
 func (c *Core) proveFull(ctx context.Context, job Job) Result {
 	g, err := c.loadGuest(job.GuestProgramID)
 	if err != nil {
@@ -611,6 +633,12 @@ func (c *Core) proveFull(ctx context.Context, job Job) Result {
 	inputs, err := c.buildInputs(job, g)
 	if err != nil {
 		return failResult(job.ID, fmt.Errorf("building inputs: %w", err))
+	}
+
+	// As in dev-partial: the lazy trace keeps no output.
+	out, pi, err := executeGuestPublicInputs(c.driver.BinaryFile, inputs, job.Type, c.cfg.GoGen)
+	if err != nil {
+		return failResult(job.ID, err)
 	}
 
 	node, numShards, err := c.runProve(ctx, &zkcdriver.PreReadInputs{Inputs: inputs}, job.ShardIndexes)
@@ -630,10 +658,14 @@ func (c *Core) proveFull(ctx context.Context, job Job) Result {
 	}
 
 	return Result{
-		JobID:      job.ID,
-		Status:     ResultStatusOK,
-		ProofBytes: proofBytes,
-		ProgramVK:  c.programVK(node.Pub),
+		JobID:                   job.ID,
+		Status:                  ResultStatusOK,
+		ProofBytes:              proofBytes,
+		PublicInputs:            pi.execution,
+		RollupPublicInputs:      pi.rollup,
+		AggregationPublicInputs: pi.aggregation,
+		GuestOutput:             out,
+		ProgramVK:               c.programVK(node.Pub),
 	}
 }
 
@@ -647,10 +679,9 @@ func (c *Core) buildInputs(job Job, g guestProgram) (map[string]bit.Array, error
 }
 
 // encodeGuestInputs converts a Job's Payload into the guest and memory inputs
-// ZkC expects, without the proving-path single-block check. dev-zkvm passes the
-// whole extended (0x0002) input and lets the guest conflate the range; a
-// conflation disagreement surfaces as a native runner check failure, not
-// silent corruption.
+// ZkC expects. An l2-execution job passes the whole extended (0x0002) input
+// and lets the guest conflate the range; a conflation disagreement surfaces
+// as a native runner check failure, not silent corruption.
 func (c *Core) encodeGuestInputs(job Job, g guestProgram) (map[string]bit.Array, error) {
 	dataBlobs, err := elfmapping.NewData(
 		elfmapping.DefaultInputOrigin,
@@ -677,12 +708,6 @@ func sanityCheckJobs(job Job, shardSize uint64) error {
 	if job.EndBlock < job.StartBlock {
 		return fmt.Errorf("invalid block range [%d, %d]: EndBlock < StartBlock",
 			job.StartBlock, job.EndBlock)
-	}
-
-	// Multi-block guest-input conflation is not implemented yet.
-	if job.EndBlock > job.StartBlock {
-		return fmt.Errorf("multi-block job [%d, %d]: %w",
-			job.StartBlock, job.EndBlock, ErrNotImplemented)
 	}
 
 	return nil

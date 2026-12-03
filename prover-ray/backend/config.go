@@ -5,6 +5,7 @@ package backend
 type Config struct {
 	// CircuitBinPath is the path to RISCV-ZKC.bin, the compiled RISC-V VM
 	// circuit. Loaded once at startup and reused across all proof requests.
+	// Empty uses the embedded one, as the dev modes do.
 	CircuitBinPath string
 
 	// GuestsDir holds the guest ELFs, each found by [Job.GuestProgramID]

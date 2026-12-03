@@ -2,7 +2,6 @@ package jobadapter
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"testing"
 
@@ -38,6 +37,7 @@ func TestRunner_RunSingleBlock(t *testing.T) {
 			PublicInputs: backend.PublicInputs{
 				ParentBlockHash: filledHash(0x22),
 				EndBlockNumber:  job.EndBlock,
+				BlockCount:      1,
 			},
 			ProofBytes: []byte{0xab, 0xcd},
 			ProgramVK:  filledHash(0x33),
@@ -108,59 +108,6 @@ func TestRunner_RunUnsupportedProofType(t *testing.T) {
 	assert.Equal(t, "blob-job", failure.JobID)
 	assert.Equal(t, FailureCodeInvalidInput, failure.FailureCode)
 	assert.Contains(t, failure.Error, "proof type")
-	assert.Contains(t, failure.Error, backend.ErrNotImplemented.Error())
-}
-
-func TestRunner_RunMultiBlockNotImplemented(t *testing.T) {
-	mock := &mockProver{}
-	runner, err := NewRunner(mock, testProverVersion)
-	require.NoError(t, err)
-
-	result := runner.Run(
-		context.Background(),
-		l2ExecutionRunRequest("multi-block-job", readFixture(t, "request_multi_block.json")),
-	)
-
-	assert.Equal(t, RunStatusFailed, result.Status)
-	assert.Equal(t, FailureCodeInvalidInput, result.FailureCode)
-	require.Error(t, result.Err)
-	assert.Empty(t, mock.jobs)
-	failure, ok := result.ResponseBody.(failureResponseBody)
-	require.True(t, ok)
-	assert.Equal(t, "multi-block-job", failure.JobID)
-	assert.Equal(t, FailureCodeInvalidInput, failure.FailureCode)
-	assert.Contains(t, failure.Error, "multi-block")
-}
-
-func TestRunner_RunForcedTransactionsNotImplemented(t *testing.T) {
-	var obj map[string]any
-	require.NoError(t, json.Unmarshal(readFixture(t, "request_single_block.json"), &obj))
-	payload := obj[proofRequestKey].(map[string]any)[payloadsKey].([]any)[0].(map[string]any)
-	payload[rollupExtensionKey].(map[string]any)[forcedTransactionsKey] = []any{
-		map[string]any{
-			numberKey:      16,
-			deadlineKey:    1000599,
-			signedTxRlpKey: "0x02f86b",
-			acceptanceKey:  forcedTxIncluded,
-		},
-	}
-	raw, err := json.Marshal(obj)
-	require.NoError(t, err)
-
-	mock := &mockProver{}
-	runner, err := NewRunner(mock, testProverVersion)
-	require.NoError(t, err)
-	result := runner.Run(context.Background(), l2ExecutionRunRequest("forced-tx-job", raw))
-
-	assert.Equal(t, RunStatusFailed, result.Status)
-	assert.Equal(t, FailureCodeInvalidInput, result.FailureCode)
-	require.Error(t, result.Err)
-	assert.Empty(t, mock.jobs)
-	failure, ok := result.ResponseBody.(failureResponseBody)
-	require.True(t, ok)
-	assert.Equal(t, "forced-tx-job", failure.JobID)
-	assert.Equal(t, FailureCodeInvalidInput, failure.FailureCode)
-	assert.Contains(t, failure.Error, "forced transactions")
 	assert.Contains(t, failure.Error, backend.ErrNotImplemented.Error())
 }
 

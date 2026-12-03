@@ -43,10 +43,7 @@ type Job struct {
 	// _in_start. Callers supply the guest bytes only and must not add the length
 	// prefix themselves.
 	//
-	// For L2 execution jobs, Payload is the framed StatelessInput in full: the
-	// 0x0001 schema id followed by the SSZ StatelessInput, exactly the output of
-	// utils/ssz.EncodeStatelessInput. full rejects jobs spanning more than one
-	// block. dev-zkvm and dev-partial take the whole extended (0x0002) input of
+	// For L2 execution jobs, Payload is the whole extended (0x0002) input of
 	// utils/ssz.EncodeExtendedInput, and the guest runs the block range.
 	Payload []byte
 
@@ -166,9 +163,8 @@ type Result struct {
 	RollupPublicInputs      RollupPublicInputs
 	AggregationPublicInputs AggregationPublicInputs
 
-	// GuestOutput is the guest's output (hash || frame) in dev-zkvm and
-	// dev-partial, for the response and the runner's native runner check. nil
-	// in the other modes.
+	// GuestOutput is the guest's output (hash || frame), for the response and
+	// the runner's native runner check. nil in dev-mock.
 	GuestOutput []byte
 
 	// ProgramVK is the program VK in the statement of the proof, the response's

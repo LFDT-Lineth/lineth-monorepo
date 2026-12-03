@@ -182,14 +182,19 @@ func TestSanityCheckJobs_ShardIndexes(t *testing.T) {
 // TestProveFull_Subset_ReturnsNode checks that a job over a strict subset of
 // the shards yields a conglomeration node, never a final proof.
 func TestProveFull_Subset_ReturnsNode(t *testing.T) {
-	c, id := shardedTestCore(t, 100)
-	res := c.Prove(context.Background(), Job{ID: "job", GuestProgramID: id, ShardIndexes: []uint{1}})
+	c, _ := shardedTestCore(t, 100)
+	// full runs the guest first, so the guest must write a valid output.
+	hash, framed := referenceFrame(t)
+	id := writeGuest(t, c.guests.Dir, minimal_elf.OutputAndLogELF(hash, framed))
+	res := c.Prove(context.Background(), Job{
+		ID: "job", Type: ProofTypeL2Execution, GuestProgramID: id, ShardIndexes: []uint{1},
+	})
 	require.NoError(t, res.Err)
 	require.Equal(t, ResultStatusNode, res.Status, "a subset of the shards is a node, not a final proof")
 	require.Nil(t, res.ProofBytes, "a node carries no serialized proof")
 	require.NotNil(t, res.Node)
 	require.Equal(t, []uint{1}, res.Node.Coverage)
-	require.Equal(t, uint(3), res.NumShards)
+	require.Greater(t, res.NumShards, uint(1), "the trace should have several shards")
 }
 
 // TestShardSizeHint checks what the error says to change when a shard does not

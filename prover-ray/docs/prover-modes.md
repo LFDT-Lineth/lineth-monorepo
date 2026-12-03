@@ -75,6 +75,8 @@ Each guest verifies the proof type of the layer below: a devmode proof below `de
 
 - The production path.
 - Real proofs, merged by real recursion.
+- Runs the guest on the same input as `dev-zkvm` and `dev-partial`, and returns the public inputs from its output.
+- Needs `shard_size`: without shards the proof is a shard proof, which the next layer cannot verify.
 
 ### Native runner check
 

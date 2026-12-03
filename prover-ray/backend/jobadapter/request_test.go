@@ -85,8 +85,7 @@ func TestDecodeL2ExecutionRequest_Regression_GuestFixture(t *testing.T) {
 }
 
 // TestDecodeL2ExecutionRequest_MultiBlock verifies that a request with M > 1 payloads
-// decodes to M payloads with the block numbers in range order. The decoder
-// does not reject multi-block; the adapter does (single-block only for now).
+// decodes to M payloads with the block numbers in range order.
 func TestDecodeL2ExecutionRequest_MultiBlock(t *testing.T) {
 	req, err := DecodeL2ExecutionRequest(readFixture(t, "request_multi_block.json"))
 	require.NoError(t, err)

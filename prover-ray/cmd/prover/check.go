@@ -15,9 +15,8 @@ const (
 	ignored use = iota
 	// optional: the mode uses the setting when it is set.
 	optional
-	// required: the mode does not work without the setting. No setting uses
-	// it yet.
-	// required
+	// required: the mode does not work without the setting.
+	required
 )
 
 // layers says on which layers the prover may start in a mode. A layer is false
@@ -68,13 +67,16 @@ type settings struct{ nativeRunner, shardSize, shardWorkers, gogen use }
 //	dev-mock             ignored            ignored     ignored        ignored
 //	dev-zkvm             optional           ignored     ignored        optional
 //	dev-partial          optional           optional    optional       optional
-//	full                 ignored            optional    optional       optional
+//	full                 ignored            required    optional       optional
 //	dev-full-dummy-wrap  -                  -           -              -        (planned, aggregation only)
+//
+// full requires shard_size: without sharding its proof is a shard proof,
+// which no verifier of the next layer accepts.
 var modeSettings = map[backend.ProverMode]settings{
 	backend.ProverModeDevMock:    {nativeRunner: ignored, shardSize: ignored, shardWorkers: ignored, gogen: ignored},
 	backend.ProverModeDevZkVM:    {nativeRunner: optional, shardSize: ignored, shardWorkers: ignored, gogen: optional},
 	backend.ProverModeDevPartial: {nativeRunner: optional, shardSize: optional, shardWorkers: optional, gogen: optional},
-	backend.ProverModeFull:       {nativeRunner: ignored, shardSize: optional, shardWorkers: optional, gogen: optional},
+	backend.ProverModeFull:       {nativeRunner: ignored, shardSize: required, shardWorkers: optional, gogen: optional},
 	// Planned, not a mode yet. It runs on aggregation only.
 	// backend.ProverModeDevFullDummyWrap: {
 	// 	nativeRunner: ignored, shardSize: ignored, shardWorkers: ignored, gogen: ignored,
@@ -123,7 +125,12 @@ func checkPipeline(t backend.ProofType, p pipeline) (warnings []string, err erro
 		}
 	}
 
-	// 5. Warn about each setting that is set but ignored by this pipeline.
+	// 5. A required shard_size must be set.
+	if uses.shardSize == required && p.shardSize == 0 {
+		return nil, fmt.Errorf("shard_size must be set for %s.prover_mode %q", sectionNames[t], p.mode)
+	}
+
+	// 6. Warn about each setting that is set but ignored by this pipeline.
 	warn := func(key string) {
 		warnings = append(warnings, fmt.Sprintf("%s is ignored in %s.prover_mode %q", key, sectionNames[t], p.mode))
 	}

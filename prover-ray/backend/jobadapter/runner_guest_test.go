@@ -41,7 +41,7 @@ func guestRequests(t *testing.T) map[string]RunRequest {
 func TestRunner_PassesGuestProgramID(t *testing.T) {
 	for name, req := range guestRequests(t) {
 		t.Run(name, func(t *testing.T) {
-			mock := &mockProver{}
+			mock := extendedProver(backend.ProverModeFull, guestOutput, nil)
 			runner, err := NewRunner(mock, testProverVersion)
 			require.NoError(t, err)
 

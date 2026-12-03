@@ -141,7 +141,7 @@ func buildRunner(version string, p pipeline) (*jobadapter.Runner, error) {
 		return nil, fmt.Errorf("building prover core: %w", err)
 	}
 	opts := []jobadapter.RunnerOption{jobadapter.WithMode(p.mode)}
-	if p.nativeRunnerBin != "" {
+	if p.nativeRunnerBin != "" && modeSettings[p.mode].nativeRunner != ignored {
 		opts = append(opts, jobadapter.WithNativeRunnerBin(p.nativeRunnerBin))
 	}
 	return jobadapter.NewRunner(core, version, opts...)
