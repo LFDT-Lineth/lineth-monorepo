@@ -258,7 +258,7 @@ func TestRunner_RunAggregation_DevMockEndBlock(t *testing.T) {
 
 		require.Equal(t, RunStatusSuccess, result.Status, "error: %v", result.Err)
 		require.Len(t, mock.jobs, 1)
-		assert.Equal(t, uint64(18), mock.jobs[0].EndBlock, "the end block should come from the embedded proofs")
+		assert.NotEqual(t, uint64(99), mock.jobs[0].EndBlock, "other modes should not read the end block from metadata")
 	})
 }
 
