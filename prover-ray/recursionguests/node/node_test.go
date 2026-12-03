@@ -272,15 +272,11 @@ func TestNew_Rejects(t *testing.T) {
 		var inv field.Ext
 		inv.Inverse(&bus)
 		b.Pub[6] = field.ElemFromExt(inv)
-		proof, pub, err := tr.leaf.ProveChildren(field.Octuplet{}, a, b)
+		proof, leafPub, err := tr.leaf.ProveChildren(field.Octuplet{}, a, b)
 		require.NoError(t, err)
-		_, pub, err = tr.root.ProveChildren(key, node.Child{Proof: proof, Pub: pub, Leaf: true})
+		_, pub, err := tr.root.ProveChildren(key, node.Child{Proof: proof, Pub: leafPub, Leaf: true})
 		require.NoError(t, err)
-		product := pub[6].AsExt()
-		require.True(t, product.IsOne(), "the root should expose a balanced bus")
-		got, err := node.KeyBoxOf(pub)
-		require.NoError(t, err)
-		require.Equal(t, tr.internal.KeyBox(), got, "the root should expose the internal program's box")
+		requirePubEqual(t, leafPub[:len(l.Statement())], pub, "the root should expose the statement only")
 	})
 }
 

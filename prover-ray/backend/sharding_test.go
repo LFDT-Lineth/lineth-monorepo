@@ -8,12 +8,11 @@ import (
 
 	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/embedded"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/conglomeration"
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursion/verifier/verifiertest"
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/messagebus"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/wioptest"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver"
 	minimal_elf "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/minimal-elf"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/risc5"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/bit"
 	"github.com/stretchr/testify/require"
 )
@@ -107,14 +106,11 @@ func TestRunProve_SeveralLeafNodes(t *testing.T) {
 }
 
 // requireRoot checks that node is a root proof of c's recursion root: its proof
-// verifies and every bus handle balances.
+// verifies and it exposes the statement only.
 func requireRoot(t *testing.T, c *Core, node conglomeration.Node) {
 	t.Helper()
 	require.NoError(t, c.root.(*conglomeration.RecursionRoot).Verify(node), "the root proof should verify")
-	for h, p := range messagebus.GetProducts(c.sys, node.Pub) {
-		diff := p.Sub(field.ElemOne())
-		require.True(t, diff.IsZero(), "bus handle %d should balance at the root", h)
-	}
+	require.Len(t, node.Pub, risc5.NumGuestPublicOutputs+risc5.NumProgramVK, "the root should expose the statement only")
 }
 
 // TestRunProve_Sharded_NoMerger_NotImplemented checks that a sharded trace

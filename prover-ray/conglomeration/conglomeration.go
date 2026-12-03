@@ -12,7 +12,8 @@
 // shared randomness seed γ are the same on every shard. At the root, every
 // message-bus handle balances and γ is the seed the contributions add up to:
 // that is the external check of γ the message-bus compiler leaves to the
-// conglomeration (see the soundness precondition in package messagebus).
+// conglomeration (see the soundness precondition in package messagebus). The
+// root proof exposes the guest output and the program VK only.
 //
 // A merge takes children of one [Kind] only: shard proofs are verified by the
 // leaf program and merged nodes by the internal program, which serves every
