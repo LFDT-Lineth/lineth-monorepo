@@ -1,0 +1,17 @@
+# full: the guest runs, every shard of its trace is proved and the shard proofs
+# are merged by the recursion machine into one root proof. The proof is that
+# root proof for execution, which the next layer's guest verifies.
+# Not ready for production: see docs/prover-modes.md.
+version = "0.0.0-riscv"
+log_level = 4
+guests_dir = "/opt/lineth/prover-ray/guests"
+# Run the guests with gogen instead of the interpreter (needs Go on PATH). On by default.
+gogen = true
+# full needs sharding: the root proof is over the shard proofs.
+shard_size = 500000
+# Shards traced and proved at the same time.
+shard_workers = 1
+
+[execution]
+prover_mode = "full"
+requests_root_dir = "/opt/lineth/prover-ray/requests"

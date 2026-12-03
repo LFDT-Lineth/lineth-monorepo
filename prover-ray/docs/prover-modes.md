@@ -105,4 +105,4 @@ Each guest verifies the proof type of the layer below: a devmode proof below `de
 - The prover image includes the Go toolchain. Outside the image, when `gogen` is on, the prover does not start if `go` is not on `PATH`. Set `gogen = false` to use the interpreter.
 - The tracing fast pass in `dev-partial` (the checkpoints for the shards) still uses the interpreter.
 
-Sample configs: `prover-ray/config/config-dev-mock.toml`, `config-dev-zkvm.toml`, `config-dev-partial.toml`.
+Sample configs: `prover-ray/config/config-dev-mock.toml`, `config-dev-zkvm.toml`, `config-dev-partial.toml`, `config-full.toml`.
