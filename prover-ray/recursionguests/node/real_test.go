@@ -132,7 +132,8 @@ func TestRealVerifier(t *testing.T) {
 	_, p, err = root.ProveChildren(key, int2)
 	require.NoError(t, err, "the root over the internal node")
 	t.Logf("root proven in %v", time.Since(start))
-	requirePubEqual(t, want(l, internal.KeyBox(), pubs(shards)...), p, "the root should combine the three shards")
+	requirePubEqual(t, want(l, internal.KeyBox(), pubs(shards)...)[:len(l.Statement())], p,
+		"the root should expose the statement of the three shards")
 
 	// the internal node's first height input, after the key, changed: its
 	// node child does not verify under it
