@@ -13,6 +13,7 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/messagebus"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/wioptest"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/risc5"
 	"github.com/stretchr/testify/require"
 )
 
@@ -47,6 +48,18 @@ func requireMerged(t *testing.T, merger *RecursionMerger, program *node.Program,
 		want = merger.internal.KeyBox()
 	}
 	require.Equal(t, want, box, "the key box should be the program's")
+}
+
+// requireStatement checks that root, a root of finalizer, exposes the
+// statement only: the guest output and program VK of child, a node under it.
+func requireStatement(t *testing.T, sys *wiop.System, finalizer *RecursionRoot, child, root Node) {
+	t.Helper()
+	rootSys := finalizer.System()
+	require.Len(t, root.Pub, risc5.NumGuestPublicOutputs+risc5.NumProgramVK, "the root should expose the statement only")
+	require.Equal(t, risc5.GetGuestPublicOutputs(sys, child.Pub), risc5.GetGuestPublicOutputs(rootSys, root.Pub),
+		"the root should expose the guest output")
+	require.Equal(t, risc5.GetProgramVK(sys, child.Pub), risc5.GetProgramVK(rootSys, root.Pub),
+		"the root should expose the program VK")
 }
 
 // TestRecursionMerger_Merge checks the merges of shard proofs and merged
@@ -111,14 +124,13 @@ func TestRecursionMerger_Merge(t *testing.T) {
 		{name: "wrong length", children: []Node{{Coverage: []uint{1}, Pub: make(wiop.PublicInput, 5)}}, wantErr: "has 5 public inputs, want 41"},
 		{name: "shard-sized merged node", children: []Node{merged, {Kind: Merged, Coverage: []uint{4}, Pub: shardNode(sys, 4, elem(1)).Pub}},
 			wantErr: "has 41 public inputs, want 49"},
+		{name: "root as a child", children: []Node{merged, root}, wantErr: "has 40 public inputs, want 49"},
 		{name: "foreign key box", children: []Node{merged, foreign}, wantErr: "carries a foreign key box"},
 		// Proofs the verifier rejects in Go: a shard proof with a size for a
-		// module the shard system has not, a merged node carrying another
-		// node's proof, and a root, whose key box is the internal one but
-		// whose proof is of the root program.
+		// module the shard system has not, and a merged node carrying another
+		// node's proof.
 		{name: "forged shard proof", children: []Node{forgedProof}, wantErr: errGoVerify},
 		{name: "merged node with another's proof", children: []Node{merged, stolen}, wantErr: errGoVerify},
-		{name: "root as a child", children: []Node{merged, root}, wantErr: errGoVerify},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -173,10 +185,7 @@ func TestRecursionMerger_Finalize(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.NoError(t, finalizer.Verify(root), "the root proof should verify")
-			requireElemEqual(t, elem(1), messagebus.GetProducts(sys, root.Pub)[0], "the root should expose a balanced bus")
-			box, err := node.KeyBoxOf(root.Pub)
-			require.NoError(t, err)
-			require.Equal(t, merger.internal.KeyBox(), box, "the root should expose the internal program's box")
+			requireStatement(t, sys, finalizer, tc.children[0], root)
 		})
 	}
 }
@@ -253,12 +262,7 @@ func TestRecursionMerger_Reduce(t *testing.T) {
 		coverage[i] = uint(i)
 	}
 	require.Equal(t, coverage, root.Coverage, "the root should cover every shard")
-	requireElemEqual(t, elem(1), messagebus.GetProducts(sys, root.Pub)[0], "the root should expose a balanced bus")
-	require.Equal(t, sum, messagebus.GetSharedRandomnessContribution(sys, root.Pub), "the contributions should add up")
-	require.Equal(t, gamma, messagebus.GetSharedRandomnessSeed(sys, root.Pub), "the seed should be propagated")
-	box, err := node.KeyBoxOf(root.Pub)
-	require.NoError(t, err)
-	require.Equal(t, merger.internal.KeyBox(), box, "the root should expose the internal program's box")
+	requireStatement(t, sys, finalizer, nodes[0], root)
 }
 
 // TestRecursionMerger_RootOptions checks that roots of one merger take the
@@ -295,10 +299,7 @@ func TestRecursionMerger_RootOptions(t *testing.T) {
 			require.NoError(t, err, "the root should finalize")
 			require.NoError(t, finalizer.Verify(root), "the root proof should verify")
 			require.NoError(t, finalizer.System().Verify(root.Proof, root.Pub), "the root proof should verify against System")
-			requireElemEqual(t, elem(1), messagebus.GetProducts(sys, root.Pub)[0], "the root should expose a balanced bus")
-			box, err := node.KeyBoxOf(root.Pub)
-			require.NoError(t, err, "the root should expose a key box")
-			require.Equal(t, merger.internal.KeyBox(), box, "the root should expose the internal program's box")
+			requireStatement(t, sys, finalizer, internal, root)
 		})
 	}
 }

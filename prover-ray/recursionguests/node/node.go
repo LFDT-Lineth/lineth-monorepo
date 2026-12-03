@@ -73,6 +73,11 @@
 // pcs.WithSizeOblivious, are then allowed at the root only. Several roots, one
 // per target, can be built over the same leaf and internal programs.
 //
+// A root proof is no child of a node, so the root exposes the statement only
+// ([Layout.Statement]): the values every shard agrees on, the guest output
+// and the program VK. The bus products, the seed and the key box are checked
+// by the root program and are not public.
+//
 // A program verifies each child's proof with the in-machine verifier (package
 // recursion/verifier) under the child key and folds the public inputs
 // the verifier yields, so a child's values enter the node only through its
@@ -189,6 +194,18 @@ func (l Layout) WithKey() Layout {
 	return n
 }
 
+// Statement returns the layout of a root proof over the shard layout l: its
+// [OpEqual] roles, in l's order.
+func (l Layout) Statement() Layout {
+	var n Layout
+	for _, role := range l {
+		if role.Op == OpEqual {
+			n = append(n, role)
+		}
+	}
+	return n
+}
+
 // KeyBoxOf returns the key box of a node proof: its last [NumKey] public
 // inputs.
 func KeyBoxOf(pub wiop.PublicInput) (field.Octuplet, error) {
@@ -258,7 +275,8 @@ const (
 type Program struct {
 	*recursion.Program
 	Kind Kind
-	// Layout is the layout of the program's public inputs: the node layout.
+	// Layout is the layout of the program's public inputs: the node layout,
+	// or the statement for a root.
 	Layout Layout
 
 	verifier verifier.Verifier
@@ -553,7 +571,13 @@ func build(
 	}
 
 	layout := l.WithKey()
+	if kind == Root {
+		layout = l.Statement()
+	}
 	for pos, role := range l {
+		if kind == Root && role.Op != OpEqual {
+			continue
+		}
 		kind := recursion.KindScalar
 		if role.Ext {
 			kind = recursion.KindE6
@@ -561,7 +585,9 @@ func build(
 		m.Public(results[pos], kind, role.Tag, role.Index)
 	}
 	// The box as one digest cell gives KeyPI_0 … KeyPI_7, one per lane.
-	m.Public(box, recursion.KindDigest, KeyPI, 0)
+	if kind != Root {
+		m.Public(box, recursion.KindDigest, KeyPI, 0)
+	}
 
 	// Size-oblivious, as the in-machine verifier of the leaf and internal
 	// proofs is; the root's proof goes to an external verifier, whose

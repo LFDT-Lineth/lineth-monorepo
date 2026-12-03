@@ -172,7 +172,7 @@ func TestReal_Tree(t *testing.T) {
 	proof, pub, err = tr.root.ProveChildren(key, internal2)
 	require.NoError(t, err, "the root over an internal node")
 	require.NoError(t, tr.root.Verify(proof, pub), "the root proof should verify")
-	requirePubEqual(t, want(l, box, pubs...), pub, "the root should expose the tree's values")
+	requirePubEqual(t, want(l, box, pubs...)[:len(l.Statement())], pub, "the root should expose the statement only")
 
 	t.Run("rejects an invalid child", func(t *testing.T) {
 		// A shard proof of a false statement (b is not a²): the host lays it
