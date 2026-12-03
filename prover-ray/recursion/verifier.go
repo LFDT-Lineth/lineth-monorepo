@@ -11,6 +11,8 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/lookuptologderivsum"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/messagebus"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/risc5"
 )
 
 // Verifier is the verifier of an inner wiop system's proofs, built in a
@@ -386,6 +388,8 @@ func (v *Verifier) check(a wiop.VerifierAction) error {
 		v.assertEq(v.cell(a.Cell), v.m.Const(E6Cell(a.Expected.Ext)))
 	case *E6Check:
 		v.checkE6(a)
+	case *risc5.ProgramVKChecker:
+		return v.checkProgramVK()
 	case *pcs.OpeningVerifierAction:
 		if !v.skipPCS {
 			return v.checkPCS(a)
@@ -467,6 +471,23 @@ func (v *Verifier) checkE6(a *E6Check) {
 	}
 	sums := v.m.MulAddChain(v.scalar(field.Zero()), lanes, basis)
 	v.assertEq(sums[len(sums)-1], v.cell(a.Cell))
+}
+
+// checkProgramVK: the risc5.ProgramVKPI cells are the limbs of the commitment
+// to zkcdriver.ProgramRound.
+func (v *Verifier) checkProgramVK() error {
+	d, ok := v.commitments[zkcdriver.ProgramRound]
+	if !ok {
+		return fmt.Errorf("program VK: round %d has no commitment", zkcdriver.ProgramRound)
+	}
+	for i := range risc5.NumProgramVK {
+		c, pos := v.sys.LookupPublicInputByTag(risc5.ProgramVKPI, i)
+		if pos < 0 || c.IsExtension() {
+			return fmt.Errorf("program VK: no base public input for limb %d", i)
+		}
+		v.assertEq(v.m.Lanes(d, i, KindScalar), v.cell(c))
+	}
+	return nil
 }
 
 // tableModules returns the module of each table, as the row limits count
