@@ -3,7 +3,9 @@ package backend
 import (
 	"bytes"
 	"cmp"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -14,10 +16,12 @@ import (
 	"time"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/embedded"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/fri"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/messagebus"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/risc5"
 	"github.com/stretchr/testify/require"
@@ -76,7 +80,33 @@ func TestZZShardProf(t *testing.T) {
 	proof, pub := sys.Prove(assign) // warm-up
 	require.NoError(t, sys.Verify(proof, pub))
 
-	type agg struct{ d, cpu time.Duration; n int }
+	// PROF_SHAPES=<file> writes the shape of every committed round (per size:
+	// base and ext widths, groups) as JSON, for the GPU commit benchmark
+	// (crypto/koalabear/gpu, GPU_SHAPES).
+	if path := os.Getenv("PROF_SHAPES"); path != "" {
+		shapes := map[int]fri.Shape{}
+		wiop.ZZAfterAction = func(rt *wiop.Runtime) {
+			for r := range sys.Rounds {
+				if _, done := shapes[r]; done {
+					continue
+				}
+				if st, ok := pcs.CommittedState(rt, r); ok {
+					shapes[r] = st.EncodedTable.Shape()
+				}
+			}
+		}
+		sys.ProveTimed(assign)
+		wiop.ZZAfterAction = nil
+		b, err := json.MarshalIndent(shapes, "", " ")
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(path, b, 0o644))
+		t.Logf("wrote the shapes of rounds %v to %s", slices.Sorted(maps.Keys(shapes)), path)
+	}
+
+	type agg struct {
+		d, cpu time.Duration
+		n      int
+	}
 	by := map[string]*agg{}
 	var keys []string
 	var sumTot, sumAssign, sumAdv, sumTrim time.Duration
@@ -98,7 +128,10 @@ func TestZZShardProf(t *testing.T) {
 			advTot += d
 		}
 		t.Logf("REP %d: total %s  assign %s  advance %s  trim %s", rep, tot.Round(time.Millisecond), ad.Round(time.Millisecond), advTot.Round(time.Millisecond), trim.Round(time.Millisecond))
-		sumTot += tot; sumAssign += ad; sumAdv += advTot; sumTrim += trim
+		sumTot += tot
+		sumAssign += ad
+		sumAdv += advTot
+		sumTrim += trim
 		for _, a := range acts {
 			k := fmt.Sprintf("r%d %s", a.Round, a.Name)
 			if by[k] == nil {

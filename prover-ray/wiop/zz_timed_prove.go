@@ -30,6 +30,9 @@ func cpuNow() time.Duration {
 var ZZRoundCells []string
 
 // ProveTimed runs the prover loop of Prove, labelling each action for pprof.
+// ZZAfterAction, if set, runs after every prover action of [System.ProveTimed].
+var ZZAfterAction func(rt *Runtime)
+
 func (sys *System) ProveTimed(assign func(rt *Runtime)) (assignDur time.Duration, acts []ActionTiming, advance []time.Duration, trim time.Duration) {
 	rt := NewRuntime(sys)
 	s := time.Now()
@@ -42,6 +45,9 @@ func (sys *System) ProveTimed(assign func(rt *Runtime)) (assignDur time.Duration
 			lbl := fmt.Sprintf("r%d.%s", rt.currentRound.ID, name)
 			pprof.Do(context.Background(), pprof.Labels("act", lbl), func(context.Context) { a.Run(rt) })
 			acts = append(acts, ActionTiming{rt.currentRound.ID, name, time.Since(s), cpuNow() - c})
+			if ZZAfterAction != nil {
+				ZZAfterAction(rt)
+			}
 		}
 		if rt.currentRound.ID == sys.DynamicSizeRound {
 			if err := rt.CheckMinRuntimeSizes(); err != nil {
