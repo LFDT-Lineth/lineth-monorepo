@@ -102,7 +102,7 @@ Guest target is `riscv64-freestanding-none`, `generic_rv64+m`
 (`riscv-guests/build_common/build.zig: standardGuestTarget`) — **rv64, not
 rv32**. So `usize` is 8 bytes on the guest, same as x86_64/aarch64 hosts.
 
-Measured with Zig 0.16.0: **every size, alignment and field offset in §6 is
+Measured with Zig 0.17.1: **every size, alignment and field offset in §6 is
 byte-identical between `aarch64` and `riscv64`.** One image serves the R5 guest
 and the native mmap smoke-test path.
 
@@ -247,7 +247,7 @@ their advice on whether alignments are mixed (declare align-descending) or equal
 
 ### 7.1 How stable is the ordering, really?
 
-Zig's rule, measured on 0.16 and identical on aarch64 and riscv64: **fields are
+Zig's rule, measured on 0.17 and identical on aarch64 and riscv64: **fields are
 stable-sorted by alignment, descending.** Equal alignments keep declaration
 order; align-8 fields precede align-4, which precede align-1.
 

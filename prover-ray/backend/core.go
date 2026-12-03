@@ -78,10 +78,14 @@ type Core struct {
 	driver *zkcdriver.ZkCDriver
 	guests guests.Store
 
-	// merger runs the conglomeration steps over the shard proofs. nil in
-	// full until the recursion machine lands; tests set it, and dev-partial uses
-	// [conglomeration.MockMerger].
+	// merger runs the merges of the conglomeration tree over the shard
+	// proofs, root its root merge. Both are nil in full until the recursion
+	// machine lands; tests set them, and dev-partial uses
+	// [conglomeration.MockMerger] for both.
 	merger conglomeration.Merger
+	// for now we store a single root, but after #4666 it is a map
+	// keyed by the target verifier (`map[VerifierTarget]conglomeration.Finalizer`).
+	root conglomeration.Finalizer
 
 	// binaryFile is the compiled R5 arithmetization, used by dev-zkvm to run the
 	// guest under ZkC Execute (the no-trace path). nil outside dev-zkvm.
@@ -252,15 +256,17 @@ func newDevPartial(cfg Config, mode ProverMode) (*Core, error) {
 	}
 	risc5.CheckPublicInputs(sys)
 
+	// Without sharding the single shard checks its own message bus; with it,
+	// the mock merger checks the bus across the shards.
+	mock := conglomeration.NewMockMerger(sys)
 	return &Core{
 		cfg:    cfg,
 		mode:   mode,
 		sys:    sys,
 		driver: driver,
 		guests: guests.Store{Dir: cfg.GuestsDir},
-		// Without sharding the single shard checks its own message bus; with
-		// it, the mock merger checks the bus across the shards.
-		merger: conglomeration.NewMockMerger(sys),
+		merger: mock,
+		root:   mock,
 	}, nil
 }
 
@@ -752,7 +758,7 @@ func (c *Core) runProve(
 	var last func([]conglomeration.Node) (conglomeration.Node, error)
 	if isRoot && c.cfg.ShardSize > 0 {
 		last = func(children []conglomeration.Node) (conglomeration.Node, error) {
-			return c.merger.Finalize(children, numShards)
+			return c.root.Finalize(children, numShards)
 		}
 	}
 	root, err := reducer.Close(last)

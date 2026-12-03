@@ -36,7 +36,7 @@ runs:
       - name: Install Zig
         uses: ./.github/actions/setup-zig
         with:
-          version: '0.16.0'
+          version: '0.17.1'
           dependency-hash-paths: arithmetization/src/test/zig/build.zig.zon
           cache-save: ${{ inputs.cache-save }}
 
