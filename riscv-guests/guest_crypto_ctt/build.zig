@@ -58,13 +58,15 @@ fn findToolCandidates(
 
 pub fn build(b: *std.Build) void {
     const tc = resolveToolchain(b);
+    // Forwarded to the fork's nimble task as CTT_EXTERN_FIELD_ACCEL. The host archive never uses it.
+    const ctt_field_accel = b.option(bool, "ctt-field-accel", "delegate constantine field operations to the extern lineth_zkvm_field_op_{256,384} (default: false)") orelse false;
     // Fetched on demand, by builds that use one of the archives.
     const ctt = b.lazyDependency("constantine", .{}) orelse return;
     // Build the rv64 archive in place and the host archive into Zig output dirs.
     const tree = ctt.path(".");
 
     b.addNamedLazyPath("include", ctt.path("include"));
-    b.addNamedLazyPath("riscv_staticlib", buildRiscv(b, tc, tree));
+    b.addNamedLazyPath("riscv_staticlib", buildRiscv(b, tc, tree, ctt_field_accel));
     b.addNamedLazyPath("host_staticlib", buildHost(b, tc, tree));
 }
 
@@ -77,13 +79,13 @@ const nim_opt_flag = switch (common.default_guest_optimize) {
     .debug => "--opt:none",
 };
 
-fn buildRiscv(b: *std.Build, tc: Toolchain, tree: std.Build.LazyPath) std.Build.LazyPath {
+fn buildRiscv(b: *std.Build, tc: Toolchain, tree: std.Build.LazyPath, ctt_field_accel: bool) std.Build.LazyPath {
     // Run the fork's rv64im-freestanding build in Zig's writable temporary output directory.
     const out = b.tmpPath();
     const task = b.addSystemCommand(&.{
         "sh",
         "-c",
-        \\export CTT_OUTDIR="$1" CTT_NIMCACHE="$1/nimcache" NIM="$3 $6" LLVM_AR="$4" LLVM_NM="$5"
+        \\export CTT_OUTDIR="$1" CTT_NIMCACHE="$1/nimcache" NIM="$3 $6" LLVM_AR="$4" LLVM_NM="$5" CTT_EXTERN_FIELD_ACCEL="$7"
         \\exec "$2" -y make_lib_riscv64_freestanding
         ,
         "nimble make_lib_riscv64_freestanding (rv64im)",
@@ -91,7 +93,7 @@ fn buildRiscv(b: *std.Build, tc: Toolchain, tree: std.Build.LazyPath) std.Build.
     task.setName("nimble make_lib_riscv64_freestanding (rv64im)");
     task.setCwd(tree);
     task.addDirectoryArg2(out, .{});
-    task.addArgs(&.{ tc.nimble, tc.nim, tc.llvm_ar, tc.llvm_nm, nim_opt_flag });
+    task.addArgs(&.{ tc.nimble, tc.nim, tc.llvm_ar, tc.llvm_nm, nim_opt_flag, if (ctt_field_accel) "1" else "0" });
     const archive = out.join(b.allocator, "libconstantine.riscv64.a") catch @panic("oom");
 
     const allocator_obj = b.addObject(.{
