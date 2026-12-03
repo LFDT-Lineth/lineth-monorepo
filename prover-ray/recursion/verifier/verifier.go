@@ -22,8 +22,7 @@
 // heights, so a size-oblivious verifier (pcs.WithSizeOblivious), which takes
 // the heights of the child's modules as data, in cells that go with the
 // commitment's ([Key]), verifies every program with the same chips and
-// columns under its key: that is the plan, with the verifier shard proofs
-// need anyway. A static verifier, of one shape (module
+// columns under its key, as [New] does. A static verifier, of one shape (module
 // heights, rounds, PCS geometry), would be cheaper, as a later optimisation:
 // a program verifying proofs of itself must then be padded to the shape its
 // verifier was built for, which is only known after compiling, so the
@@ -34,37 +33,74 @@
 // fills it with a proof that verifies (the node program copies its first
 // child) and leaves the slot's values out of its own computation.
 //
-// The wiop verifier is not written in the machine's instructions yet. [New],
-// the production constructor, returns [ErrNotImplemented]; dev and test code
-// uses verifiertest.NewMock, which is not sound. Like
-// wiop.AllocateVerifierCircuit, [New] must fail on a system registering a
-// verifier action it cannot run in the machine (the node programs register
-// recursion.E6Check for every extension public input), rather than drop the
-// check.
+// [New], the production constructor, is the wiop verifier written in the
+// machine's instructions (recursion.NewVerifierUnder); dev and test code may
+// use verifiertest.NewMock instead, which is not sound. Like
+// wiop.AllocateVerifierCircuit, New's Define fails on a system registering a
+// verifier action it cannot run in the machine, rather than drop the check.
 package verifier
 
 import (
 	"errors"
+	"fmt"
 	"math/bits"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursion"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 )
 
-// ErrNotImplemented is returned by [New] until the wiop verifier is written
-// in the machine's instructions.
-var ErrNotImplemented = errors.New("verifier: the in-machine wiop verifier is not implemented")
-
 // Constructor returns the verifier of the proofs of the systems of sys's
 // shape: [New] in production, verifiertest.NewMock in tests. Code that builds
 // programs takes a Constructor, so that only its caller chooses the mock.
 type Constructor func(sys *wiop.System) (Verifier, error)
 
-// New returns the verifier of the proofs of the systems of sys's shape. It is
-// the production constructor and returns [ErrNotImplemented] for now; use
-// verifiertest.NewMock in dev and test code.
-func New(_ *wiop.System) (Verifier, error) {
-	return nil, ErrNotImplemented
+// New returns the verifier of the proofs of the systems of sys's shape: the
+// in-machine wiop verifier (recursion.NewVerifierUnder), built for sys at
+// every [Verifier.Define]. sys must be compiled (compilers.CompileFull); with
+// heights in the key, size-oblivious (pcs.WithSizeOblivious), as the node
+// programs are. What the machine cannot verify is reported by Define.
+func New(sys *wiop.System) (Verifier, error) {
+	if sys == nil {
+		return nil, errors.New("verifier: no system")
+	}
+	return &wiopVerifier{sys: sys}, nil
+}
+
+// wiopVerifier is the [Verifier] of [New]: a recursion.Verifier per Define,
+// all of the same inputs, the first of which lays the proofs out.
+type wiopVerifier struct {
+	sys     *wiop.System
+	first   *recursion.Verifier
+	heights bool // whether the first Define took the heights from its key
+}
+
+// Define implements [Verifier]: it builds the wiop verifier of sys under key.
+// Every call must give the heights, or none.
+func (v *wiopVerifier) Define(m *recursion.Machine, key Key) ([]int, error) {
+	heights := key.Heights != nil
+	if v.first != nil && heights != v.heights {
+		return nil, errors.New("verifier: a key with heights and one without")
+	}
+	rv, err := recursion.NewVerifierUnder(m, v.sys, recursion.VerifierKey{Root: key.Root, Heights: key.Heights})
+	if err != nil {
+		return nil, fmt.Errorf("verifier: %w", err)
+	}
+	if v.first == nil {
+		v.first, v.heights = rv, heights
+	}
+	return rv.PublicInputs(), nil
+}
+
+// Assign implements [Verifier]: the inputs of a proof of sys, a system of the
+// verifier's shape (recursion.Verifier.InputsOf), at sys's heights.
+func (v *wiopVerifier) Assign(sys *wiop.System, proof wiop.Proof, pub wiop.PublicInput) ([]recursion.Cell, error) {
+	if v.first == nil {
+		return nil, errors.New("verifier: Assign before Define")
+	}
+	if sys == nil {
+		return nil, errors.New("verifier: no system")
+	}
+	return v.first.InputsOf(sys, proof, pub)
 }
 
 // Key is what a proof is verified under, as cells of the program: Root, the
