@@ -90,6 +90,12 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
   private val cutoverBlock = 20UL
   private val cutoverTimestamp = timestampOf(cutoverBlock)
   private val lastChainBlock = 60UL
+
+  // RISC-V conflation cuts a batch every riscvBlocksPerBatch blocks and a rollup every riscvBatchesPerRollup batches;
+  // seeded RISC-V rows use the same sizes.
+  private val riscvBlocksPerBatch = 2UL
+  private val riscvBatchesPerRollup = 2UL
+  private val riscvBlocksPerRollup = riscvBlocksPerBatch * riscvBatchesPerRollup
   private val lastPreRiscvDataRollingHash = Random.nextBytes(32)
 
   private lateinit var vertx: Vertx
@@ -173,7 +179,7 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
     val lastFinalized = 10UL
     val firstUnfinalized = lastFinalized + 1UL
     val lastPreRiscvBlock = cutoverBlock - 1UL
-    savePreRiscvBlocksAggregated(firstUnfinalized, lastPreRiscvBlock)
+    savePreRiscvBlocksAggregated(firstUnfinalized, lastPreRiscvBlock, blocksPerBatch = 3UL)
     l2.setLatestBlockTag(lastChainBlock)
     finalizeOnL1(lastFinalized)
 
@@ -204,7 +210,7 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
   @Test
   fun `a restart after L1 finalized the last pre-RISC-V block resumes batches and starts rollups from it`() {
     l2.setLatestBlockTag(lastChainBlock)
-    saveBatches(cutoverBlock, cutoverBlock + 3UL)
+    saveBatches(cutoverBlock, cutoverBlock + 3UL, blocksPerBatch = riscvBlocksPerBatch)
     finalizeOnL1(cutoverBlock - 1UL)
 
     startOrchestrator(lastFinalizedBlock = cutoverBlock - 1UL)
@@ -221,7 +227,7 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
   fun `a restart after L1 finalized a RISC-V block continues from the consecutive rollups`() {
     l2.setLatestBlockTag(lastChainBlock)
     val lastFinalized = cutoverBlock + 3UL
-    saveBatches(cutoverBlock, cutoverBlock + 11UL)
+    saveBatches(cutoverBlock, cutoverBlock + 11UL, blocksPerBatch = riscvBlocksPerBatch)
     val finalizedRollup = saveRollup(cutoverBlock, lastFinalized, parentDataRollingHash = lastPreRiscvDataRollingHash)
     val lastRollup = saveRollup(lastFinalized + 1UL, cutoverBlock + 7UL, finalizedRollup.dataRollingHash)
     // After a gap: deleted at startup and rebuilt.
@@ -245,7 +251,7 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
   fun `a finalized RISC-V block without a rollup row ending at it sends no rollup requests while batches continue`() {
     l2.setLatestBlockTag(lastChainBlock)
     val lastFinalized = cutoverBlock + 3UL
-    saveBatches(cutoverBlock, cutoverBlock + 11UL)
+    saveBatches(cutoverBlock, cutoverBlock + 11UL, blocksPerBatch = riscvBlocksPerBatch)
     finalizeOnL1(lastFinalized)
 
     startOrchestrator(lastFinalizedBlock = lastFinalized)
@@ -271,19 +277,21 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
     orchestrator?.updateLatestL1FinalizedBlock(blockNumber.toLong())?.get()
   }
 
-  private fun saveBatches(startBlockNumber: ULong, endBlockNumber: ULong) {
-    (startBlockNumber..endBlockNumber step 2).forEach { start ->
-      batchesRepository.saveNewBatch(Batch(start, start + 1UL, proofIndexHash = Random.nextBytes(32))).get()
+  /** Proven batches of [blocksPerBatch] blocks each, covering exactly [startBlockNumber]..[endBlockNumber]. */
+  private fun saveBatches(startBlockNumber: ULong, endBlockNumber: ULong, blocksPerBatch: ULong): ULong {
+    val blocksCount = endBlockNumber - startBlockNumber + 1UL
+    require(blocksCount % blocksPerBatch == 0UL) { "range must split into $blocksPerBatch-block batches" }
+    (startBlockNumber..endBlockNumber step blocksPerBatch.toLong()).forEach { start ->
+      batchesRepository.saveNewBatch(
+        Batch(start, start + blocksPerBatch - 1UL, proofIndexHash = Random.nextBytes(32)),
+      ).get()
     }
+    return blocksCount / blocksPerBatch
   }
 
-  /** Proven pre-RISC-V batches of three blocks, one proven blob and one aggregation over the whole range. */
-  private fun savePreRiscvBlocksAggregated(startBlockNumber: ULong, endBlockNumber: ULong) {
-    val batchesCount = ((endBlockNumber - startBlockNumber + 1UL) / 3UL)
-    require(startBlockNumber + batchesCount * 3UL - 1UL == endBlockNumber) { "range must split into 3-block batches" }
-    (startBlockNumber..endBlockNumber step 3).forEach { start ->
-      batchesRepository.saveNewBatch(Batch(start, start + 2UL, proofIndexHash = Random.nextBytes(32))).get()
-    }
+  /** Proven pre-RISC-V batches of [blocksPerBatch] blocks, one proven blob and one aggregation over the whole range. */
+  private fun savePreRiscvBlocksAggregated(startBlockNumber: ULong, endBlockNumber: ULong, blocksPerBatch: ULong) {
+    val batchesCount = saveBatches(startBlockNumber, endBlockNumber, blocksPerBatch)
     blobsRepository.saveNewBlob(
       createBlobRecord(
         startBlockNumber = startBlockNumber,
@@ -311,7 +319,7 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
     startBlockTimestamp = timestampOf(startBlockNumber),
     endBlockTimestamp = timestampOf(endBlockNumber),
     parentDataRollingHash = parentDataRollingHash,
-    totalBatchesCount = ((endBlockNumber - startBlockNumber + 1UL) / 2UL).toUInt(),
+    totalBatchesCount = ((endBlockNumber - startBlockNumber + 1UL) / riscvBlocksPerBatch).toUInt(),
   ).also { rollupsDao.saveRollupWithBlobs(it).get() }
 
   private fun lastConsecutiveBatchEnd(fromBlockNumber: ULong): ULong? =
@@ -380,11 +388,13 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
         rollup = riscv.rollup.copy(pollingInterval = pollingInterval),
       )
     }
-    val rollupEnds = (cutoverBlock + 3UL..lastChainBlock step 4).toSet()
+    // Every rollup end closes its blob, so blobs are never shared.
+    val firstRollupEnd = cutoverBlock + riscvBlocksPerRollup - 1UL
+    val rollupEnds = (firstRollupEnd..lastChainBlock step riscvBlocksPerRollup.toLong()).toSet()
     return base.copy(
       conflation = base.conflation.copy(
         riscvStartingBlockTimestampInclusive = cutoverTimestamp,
-        blocksLimit = 2u,
+        blocksLimit = riscvBlocksPerBatch.toUInt(),
         blocksPollingInterval = pollingInterval,
         proofAggregation = base.conflation.proofAggregation.copy(
           targetEndBlocks = emptyList(),
@@ -394,7 +404,7 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
         rollup = base.conflation.rollup!!.copy(
           daCodec = "fake-v1",
           pollingInterval = pollingInterval,
-          conflationsLimit = 2u,
+          conflationsLimit = riscvBatchesPerRollup.toUInt(),
           blobTargetEndBlocks = rollupEnds,
           blobDeadline = null,
           deadline = null,
