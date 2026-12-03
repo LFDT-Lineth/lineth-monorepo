@@ -25,9 +25,9 @@
 // one node by a [conglomeration.Merger]: dev-partial uses
 // [conglomeration.MockMerger], full [conglomeration.RecursionMerger], with one
 // root per [VerifierTarget]. The final proof of full is the image of the root
-// proof for an l2-execution or rollup job; the gnark proof of an aggregation
-// job returns [ErrNotImplemented]. The modes are described in
-// docs/prover-modes.md.
+// proof for an l2-execution or rollup job, and the PLONK proof of the gnark
+// wrapper of the root (package gnarkwrap) for an aggregation job. The modes
+// are described in docs/prover-modes.md.
 //
 // [wiop.Materialize] is not yet wired in [New].
 package backend

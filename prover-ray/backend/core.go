@@ -16,6 +16,7 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/embedded"
 	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/predecoding"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/devmode"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/gnarkwrap"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/guests"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/conglomeration"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
@@ -87,7 +88,7 @@ type Core struct {
 	merger conglomeration.Merger
 	roots  map[VerifierTarget]conglomeration.Finalizer
 	// wrapper makes the proof of an aggregation job from its root proof. nil
-	// in full, until the gnark wrapper of the root is wired.
+	// in full without [Config.AssetsDir].
 	wrapper rootWrapper
 
 	// binaryFile is the compiled R5 arithmetization, used by dev-zkvm to run the
@@ -220,6 +221,13 @@ func newFull(cfg Config, mode ProverMode, p profile) (*Core, error) {
 			return nil, fmt.Errorf("compiling the conglomeration root of the %s verifier: %w", target, err)
 		}
 		c.roots[target] = root
+		if target == TargetGnark && mode == ProverModeFull && cfg.AssetsDir != "" {
+			w, err := gnarkwrap.Load(root.System(), cfg.AssetsDir)
+			if err != nil {
+				return nil, err
+			}
+			c.wrapper = gnarkWrapper{w}
+		}
 	}
 	return c, nil
 }
@@ -724,7 +732,7 @@ func (c *Core) rootProof(t ProofType, root conglomeration.Node, hash []byte) ([]
 	programVK := field.OctupletToBytes(risc5.GetProgramVK(sys, root.Pub))
 	if target == TargetGnark {
 		if c.wrapper == nil {
-			return nil, [32]byte{}, fmt.Errorf("the gnark proof of the root: %w", ErrNotImplemented)
+			return nil, [32]byte{}, errors.New("no gnark wrapper of the root: set assets_dir")
 		}
 		proof, err := c.wrapper.wrap(root)
 		if err != nil {
@@ -790,6 +798,14 @@ func sanityCheckJobs(job Job, shardSize uint64) error {
 // rootWrapper makes the proof L1 reads from a root of the gnark target.
 type rootWrapper interface {
 	wrap(root conglomeration.Node) ([]byte, error)
+}
+
+// gnarkWrapper is the rootWrapper of full: the PLONK proof that the root
+// proof verifies.
+type gnarkWrapper struct{ w *gnarkwrap.Wrapper }
+
+func (g gnarkWrapper) wrap(root conglomeration.Node) ([]byte, error) {
+	return g.w.Prove(root.Proof, root.Pub)
 }
 
 // dummyWrapper is the rootWrapper of dev-full-dummy-wrap: a gnark devmode

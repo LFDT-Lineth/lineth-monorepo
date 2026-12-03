@@ -76,6 +76,7 @@ type pipeline struct {
 	shardWorkers    int
 	gogen           bool
 	guestsDir       string
+	assetsDir       string
 	priority        int
 }
 
@@ -125,6 +126,7 @@ func pipelineFor(cfg *config.Config, t backend.ProofType) (p pipeline, ok bool) 
 			shardWorkers:    cfg.ShardWorkers,
 			gogen:           cfg.GoGen,
 			guestsDir:       cfg.GuestsDir,
+			assetsDir:       cfg.AssetsDir,
 			priority:        2,
 		}, true
 	}
@@ -140,7 +142,7 @@ func buildRunner(version string, t backend.ProofType, p pipeline) (*jobadapter.R
 	}
 	core, err := backend.New(backend.Config{
 		Mode: p.mode, GuestsDir: p.guestsDir, ShardSize: p.shardSize, ShardWorkers: p.shardWorkers, GoGen: p.gogen,
-		Targets: []backend.VerifierTarget{target},
+		AssetsDir: p.assetsDir, Targets: []backend.VerifierTarget{target},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("building prover core: %w", err)

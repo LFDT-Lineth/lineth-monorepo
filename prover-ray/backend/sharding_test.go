@@ -230,7 +230,7 @@ func TestProveFull(t *testing.T) {
 
 // TestProveDevFullDummyWrap proves an aggregation job on the real tree, with
 // the root of the gnark target: the proof is a gnark devmode proof of the
-// root's statement. full has no gnark proof of the root yet.
+// root's statement. full needs the keys of the gnark wrapper instead.
 func TestProveDevFullDummyWrap(t *testing.T) {
 	hash, framed := aggregationFrame(t, referenceAggregationOutput)
 	dir := t.TempDir()
@@ -246,9 +246,9 @@ func TestProveDevFullDummyWrap(t *testing.T) {
 		"the aggregation public inputs should be decoded from the guest output")
 	require.Len(t, res.ProofBytes, solidityPLONKProofSize, "the proof should be a gnark PLONK proof for L1")
 
-	c.wrapper = nil // as in full
+	c.wrapper = nil // as in full without assets
 	res = c.Prove(context.Background(), job)
-	require.ErrorIs(t, res.Err, ErrNotImplemented, "full should not return a dummy proof")
+	require.ErrorContains(t, res.Err, "set assets_dir", "full should not return a dummy proof")
 }
 
 // TestShardSizeHint checks what the error says to change when a shard does not

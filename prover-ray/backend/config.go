@@ -25,6 +25,10 @@ type Config struct {
 	// [conglomeration.RecursionMerger] in full, which needs sharding.
 	ShardSize uint64
 
+	// AssetsDir holds the keys of the gnark wrapper of the conglomeration root
+	// (see package gnarkwrap), which full loads to prove an aggregation job.
+	AssetsDir string
+
 	// Targets lists the target verifiers full compiles a conglomeration root
 	// for: the ones of the proof types this Core proves (see [TargetOf]).
 	// Empty compiles them all.

@@ -61,6 +61,10 @@ func TestCheckPipeline_Rejects(t *testing.T) {
 			backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevFullDummyWrap, shardSize: 500000},
 			"execution.prover_mode \"dev-full-dummy-wrap\" is not supported yet",
 		},
+		"aggregation in full without assets_dir": {
+			backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeFull, shardSize: 500000},
+			"assets_dir must be set for aggregation.prover_mode \"full\"",
+		},
 		"full without shard_size": {
 			backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeFull},
 			"shard_size must be set for execution.prover_mode \"full\"",
@@ -106,7 +110,9 @@ func TestCheckPipeline_Accepts(t *testing.T) {
 		"aggregation in dev-full-dummy-wrap": {
 			backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeDevFullDummyWrap, shardSize: 500000},
 		},
-		"aggregation in full": {backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeFull, shardSize: 500000}},
+		"aggregation in full": {
+			backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeFull, shardSize: 500000, assetsDir: "assets"},
+		},
 		"dev-partial, 10 shard workers": {
 			backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevPartial, shardSize: 500000, shardWorkers: 10},
 		},

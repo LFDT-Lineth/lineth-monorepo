@@ -128,7 +128,13 @@ func checkPipeline(t backend.ProofType, p pipeline) (warnings []string, err erro
 		return nil, fmt.Errorf("shard_size must be set for %s.prover_mode %q", sectionNames[t], p.mode)
 	}
 
-	// 6. Warn about each setting that is set but ignored by this pipeline.
+	// 6. Aggregation in full proves the gnark wrapper of the root, with the
+	// keys of assets_dir.
+	if t == backend.ProofTypeRollupAggregation && p.mode == backend.ProverModeFull && p.assetsDir == "" {
+		return nil, fmt.Errorf("assets_dir must be set for aggregation.prover_mode %q", p.mode)
+	}
+
+	// 7. Warn about each setting that is set but ignored by this pipeline.
 	warn := func(key string) {
 		warnings = append(warnings, fmt.Sprintf("%s is ignored in %s.prover_mode %q", key, sectionNames[t], p.mode))
 	}
