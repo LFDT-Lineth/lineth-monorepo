@@ -5,16 +5,6 @@ import (
 	"fmt"
 )
 
-// SSZ layout of the rollup public inputs (core_serde/rollup_proof.zig): a fixed
-// head with four list offsets. List bounds from rollup_spec/rollup_ssz.py.
-const (
-	rollupPublicInputsFixedSize = 336
-	maxRollupL2L1Messages       = 1 << 26
-	maxRollupFilteredAddresses  = 1 << 16
-	maxProgramVks               = 1 << 10
-	maxRollupMessagingBlocks    = 1 << 16
-)
-
 // SSZ layout of the rollup-aggregation public inputs
 // (rollup_aggregation/src/rollup_aggregation_ssz.zig): a fixed head ending with
 // four list offsets. List bounds from rollup_spec/rollup_aggregation_ssz.py.
@@ -22,6 +12,7 @@ const (
 	aggregationPublicInputsFixedSize = 336
 	maxAggregationL2L1Roots          = 1 << 16
 	maxAggregationFilteredAddresses  = 1 << 16
+	maxProgramVks                    = 1 << 10
 	maxAggregationMessagingBlocks    = 1 << 16
 )
 

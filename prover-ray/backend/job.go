@@ -33,7 +33,9 @@ type Job struct {
 	GuestProgramID [32]byte
 
 	// StartBlock and EndBlock identify the block range covered by Payload.
-	// Single-block jobs set both to the same block number.
+	// Single-block jobs set both to the same block number. Rollup and
+	// aggregation jobs set only StartBlock, except a dev-mock aggregation job,
+	// whose EndBlock comes from the request metadata.
 	StartBlock uint64
 	EndBlock   uint64
 

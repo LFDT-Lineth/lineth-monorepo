@@ -8,10 +8,8 @@ import (
 )
 
 // Field keys for the rollup request. Keys in request.go (guestProgramIDKey,
-// chainIDKey, proofRequestKey, the byte sizes) are reused. parentDataRollingHashKey,
-// parentSharedBlobCarryOverTailBytesKey, filteredAddressesKey, l2L1MessagesKey,
-// endBlockNumberKey, blockCountKey, l2MessagingBlocksOffsetsKey, publicInputsKey,
-// proofKey, and startBlockNumberKey are also used by aggregation_request.go.
+// chainIDKey, proofRequestKey, the byte sizes) are reused. proofKey,
+// startBlockNumberKey and guestOutputKey are also used by aggregation_request.go.
 const (
 	decodeRollupOp = "DecodeRollupRequest"
 
@@ -36,10 +34,8 @@ const (
 	startBlockNumberKey         = "startBlockNumber"
 	publicInputsKey             = "publicInputs"
 	guestOutputKey              = "guestOutput"
-	l2L1MessagesKey             = "l2L1Messages"
 	filteredAddressesKey        = "filteredAddresses"
 	endBlockNumberKey           = "endBlockNumber"
-	blockCountKey               = "blockCount"
 	l2MessagingBlocksOffsetsKey = "l2MessagingBlocksOffsets"
 )
 

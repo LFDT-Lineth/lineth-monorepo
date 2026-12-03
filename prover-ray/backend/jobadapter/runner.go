@@ -281,10 +281,9 @@ func (r *Runner) runAggregation(ctx context.Context, runReq RunRequest) RunResul
 }
 
 // runL2ExecutionExtended runs the guest on the extended input (dev-zkvm and
-// dev-partial) and shapes the response from the result: the public inputs
-// decoded from the guest output and the mode's proof. The guest's end block and
-// block count must match the request. With a native runner set, the guest
-// output must also equal the native runner's --ssz output byte for byte.
+// dev-partial) and shapes the response from the result: the guest output and
+// the mode's proof. With a native runner set, the guest output must equal the
+// native runner's --ssz output byte for byte.
 func (r *Runner) runL2ExecutionExtended(ctx context.Context, runReq RunRequest, req *L2ExecutionRequest) RunResult {
 	extended := ssz.EncodeExtendedInput(buildExtendedInput(req))
 	startBlock := req.Payloads[0].BlockNumber

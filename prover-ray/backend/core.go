@@ -339,8 +339,7 @@ func (c *Core) proveDevZkVM(job Job) Result {
 
 // proveDevPartial runs the guest, checks its trace against the constraints, and
 // returns its output, as dev-zkvm does, with a devmode proof of the output hash
-// in place of a real proof. Payload is the guest input, as in
-// dev-zkvm.
+// in place of a real proof. Payload is the guest input, as in dev-zkvm.
 func (c *Core) proveDevPartial(ctx context.Context, job Job) Result {
 	g, err := c.loadGuest(job.GuestProgramID)
 	if err != nil {

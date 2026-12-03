@@ -9,7 +9,6 @@ const (
 	decodeAggregationOp = "DecodeAggregationRequest"
 
 	rollupProofsKey                      = "rollupProofs"
-	programVksKey                        = "programVks"
 	finalSharedBlobCarryOverTailBytesKey = "finalSharedBlobCarryOverTailBytes"
 )
 
