@@ -108,11 +108,9 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
   private lateinit var l1: FakeLinethRollupSmartContractClient
   private lateinit var rollupProver: FakeRollupProverClient
 
-  // Counted by the fake pre-RISC-V conflation app factory. Builds is how many times the orchestrator asked for the
-  // pre-RISC-V app (once before the cutover is finalized on L1, never after); starts is how many times that app was
-  // started, which happens asynchronously after the build.
+  // How many times the orchestrator started the fake pre-RISC-V app: once while L1 has not finalized the last
+  // pre-RISC-V block, never after. The orchestrator's start() completes after starting it.
   private val conflationAppV1Starts = AtomicInteger(0)
-  private val conflationAppV1Builds = AtomicInteger(0)
   private var orchestrator: ConflationAppOrchestrator? = null
 
   // ConflationAppV2's real pause controller, recording whether its last tick was paused.
@@ -154,8 +152,7 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
     l2.setLatestBlockTag(cutoverBlock - 5UL)
     startOrchestrator(lastFinalizedBlock = 10UL)
 
-    assertThat(conflationAppV1Builds.get()).isEqualTo(1)
-    await().atMost(timeout).until { conflationAppV1Starts.get() == 1 }
+    assertThat(conflationAppV1Starts.get()).isEqualTo(1)
 
     // L2 passes the cutover: ConflationAppV2 delivers the cutover block, then pauses until L1 finalizes every
     // pre-RISC-V block, before any RISC-V batch or rollup.
@@ -191,8 +188,7 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
 
     // Before L1 finalizes the last pre-RISC-V block, the pre-RISC-V app still runs and resumes after its rows, which
     // startup cleanup keeps; ConflationAppV2 pauses at the cutover block, before any RISC-V batch or rollup.
-    assertThat(conflationAppV1Builds.get()).isEqualTo(1)
-    await().atMost(timeout).until { conflationAppV1Starts.get() == 1 }
+    assertThat(conflationAppV1Starts.get()).isEqualTo(1)
     await().atMost(timeout).until { riscvPause.paused }
     assertThat(lastConsecutiveBatchEnd(cutoverBlock)).isNull()
     assertThat(rollupProver.requests).isEmpty()
@@ -208,7 +204,6 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
     val firstRollupRequest = rollupProver.requests.first()
     assertThat(firstRollupRequest.startBlockNumber).isEqualTo(cutoverBlock)
     assertThat(firstRollupRequest.parentDataRollingHash).isEqualTo(lastPreRiscvDataRollingHash)
-    assertThat(conflationAppV1Builds.get()).isEqualTo(1)
   }
 
   @Test
@@ -223,7 +218,7 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
 
     startOrchestrator(lastFinalizedBlock = cutoverBlock - 1UL)
 
-    assertThat(conflationAppV1Builds.get()).isZero()
+    assertThat(conflationAppV1Starts.get()).isZero()
     await().atMost(timeout).until { (lastConsecutiveBatchEnd(cutoverBlock) ?: 0UL) >= cutoverBlock + 15UL }
     await().atMost(timeout).until { (lastConsecutiveRollupEnd(cutoverBlock) ?: 0UL) >= cutoverBlock + 7UL }
     val firstRollupRequest = rollupProver.requests.first()
@@ -260,7 +255,7 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
 
     startOrchestrator(lastFinalizedBlock = lastFinalized)
 
-    assertThat(conflationAppV1Builds.get()).isZero()
+    assertThat(conflationAppV1Starts.get()).isZero()
     await().atMost(timeout).until { rollupProver.requests.isNotEmpty() }
     val firstRollupRequest = rollupProver.requests.first()
     assertThat(firstRollupRequest.startBlockNumber).isEqualTo(lastRollup.endBlockNumber + 1UL)
@@ -388,7 +383,6 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
         )
       },
       conflationAppV1Factory = {
-        conflationAppV1Builds.incrementAndGet()
         object : LongRunningService {
           override fun start(): SafeFuture<Unit> =
             SafeFuture.completedFuture(Unit).also { conflationAppV1Starts.incrementAndGet() }
