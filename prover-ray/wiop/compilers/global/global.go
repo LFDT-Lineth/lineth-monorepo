@@ -2,7 +2,9 @@ package global
 
 import (
 	"fmt"
+	"os"
 	"runtime"
+	"slices"
 	"sync"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
@@ -35,6 +37,12 @@ import (
 // from the expression's DegreeFactor() which doesn't require knowing the module
 // size at compile time. Size-dependent data (FFT domains, annihilator inverses,
 // cancellation cosets) is computed at runtime using RuntimeSize.
+// MergeBuckets (prototype, GLOBAL_MERGE_BUCKETS=1) commits one set of
+// maxRatio shares per module instead of one set per ratio bucket: the buckets'
+// coin powers continue across buckets and their shares are summed, k-th into
+// k-th, so the verifier checks one identity per module.
+var MergeBuckets = os.Getenv("GLOBAL_MERGE_BUCKETS") != ""
+
 func Compile(sys *wiop.System) {
 	var hasWork bool
 	for _, m := range sys.Modules {
@@ -109,6 +117,7 @@ type moduleQuotient struct {
 	mergeCoin *wiop.CoinField
 	buckets   []proverBucket
 	maxRatio  int
+	merged    []*wiop.Column // MergeBuckets: the module's maxRatio shares
 	rootCols  []*wiop.Column // deduplicated root columns of every bucket
 	colRatios []int          // per root column, the largest ratio of a bucket reading it
 
@@ -190,12 +199,25 @@ func compileModule(
 
 	// --- Step 3: declare quotient share columns (extension) per bucket ---
 	rawBuckets := make([]rawBucket, 0, len(ratioOrder))
+	var merged []*wiop.Column
+	if MergeBuckets && len(ratioOrder) > 0 {
+		R := slices.Max(ratioOrder)
+		merged = make([]*wiop.Column, R)
+		for k := range R {
+			merged[k] = m.NewExtensionColumn(ctx.Childf("q-merged-s%d", k), quotientRound)
+		}
+	}
 	for _, ratio := range ratioOrder {
 		vs := ratioToEntries[ratio]
-		shares := make([]*wiop.Column, ratio)
-		for k := range ratio {
-			shareCtx := ctx.Childf("q-r%d-s%d", ratio, k)
-			shares[k] = m.NewExtensionColumn(shareCtx, quotientRound)
+		var shares []*wiop.Column
+		if merged != nil {
+			shares = merged[:ratio]
+		} else {
+			shares = make([]*wiop.Column, ratio)
+			for k := range ratio {
+				shareCtx := ctx.Childf("q-r%d-s%d", ratio, k)
+				shares[k] = m.NewExtensionColumn(shareCtx, quotientRound)
+			}
 		}
 		rawBuckets = append(rawBuckets, rawBucket{ratio: ratio, vanishings: vs, shares: shares})
 	}
@@ -240,7 +262,21 @@ func compileModule(
 		allLagrangeEvals = append(allLagrangeEvals, witnessLagrangeEval)
 	}
 	quotientBucketClaims := make([][]*wiop.Cell, len(rawBuckets))
+	var mergedClaims []*wiop.Cell
+	if merged != nil {
+		shareViews := make([]*wiop.ColumnView, len(merged))
+		mergedClaims = make([]*wiop.Cell, len(merged))
+		for k, c := range merged {
+			shareViews[k] = c.View()
+			mergedClaims[k] = evalRound.NewCell(ctx.Childf("q-claim-merged-s%d", k), true)
+		}
+		allLagrangeEvals = append(allLagrangeEvals, sys.NewLagrangeEvalFrom(ctx.Childf("q-eval-merged"), shareViews, evalCoin, mergedClaims))
+	}
 	for i, bkt := range rawBuckets {
+		if merged != nil {
+			quotientBucketClaims[i] = mergedClaims[:bkt.ratio]
+			continue
+		}
 		shareViews := make([]*wiop.ColumnView, bkt.ratio)
 		claimsForBucket := make([]*wiop.Cell, bkt.ratio)
 		for k, shareCol := range bkt.shares {
@@ -262,6 +298,7 @@ func compileModule(
 	// inverses, cancellation cosets). For dynamic modules, defer to runtime. The
 	// prover actions, one per round for all modules, are registered by Compile.
 	mq := buildModuleQuotient(rawBuckets, m, mergeCoin)
+	mq.merged = merged
 
 	// --- Step 9: register verifier action ---
 	vBuckets := make([]VerifierBucket, len(rawBuckets))
@@ -280,6 +317,7 @@ func compileModule(
 		WitnessClaims: witnessClaims,
 		viewKeyToIdx:  viewKeyToIdx,
 		Buckets:       vBuckets,
+		Merged:        mergedClaims,
 	})
 	return mq, allLagrangeEvals
 }
@@ -646,9 +684,15 @@ func (q *moduleQuotient) run(rt *wiop.Runtime) {
 		}
 	}()
 
+	var coinPow field.Ext
+	coinPow.SetOne()
+	var mergedShares [][][]field.Ext
 	for _, bkt := range q.buckets {
 		ratio := bkt.ratio
 		N := n * ratio
+		if q.merged == nil {
+			coinPow.SetOne()
+		}
 
 		// The bucket's own cosets, to interpolate its shares, and annihilator
 		// inverses.
@@ -694,8 +738,6 @@ func (q *moduleQuotient) run(rt *wiop.Runtime) {
 		// One lowering for the whole bucket: a subexpression shared between
 		// its vanishings is lowered once.
 		lowering := wiop.NewExpressionLowering(rt, b, leaf)
-		var coinPow field.Ext
-		coinPow.SetOne()
 		accumulate := func(v *wiop.Vanishing, cancellation []field.Element) {
 			b.Accumulate(lowering.Lower(v.Expression), cancellation, coinPow)
 			coinPow.Mul(&coinPow, &coinExt)
@@ -712,11 +754,39 @@ func (q *moduleQuotient) run(rt *wiop.Runtime) {
 		b.Compile(n, ratio, R/ratio).Run(aggregate[:N], annInv, 0)
 
 		// --- Interpolate the quotient into its shares ---
-		for k, share := range cosetsToShares(aggregate[:N], smallDomain, bucketDomains) {
-			rt.AssignColumn(bkt.shares[k], &wiop.ConcreteVector{Plain: field.VecFromExt(share)})
+		shares := cosetsToShares(aggregate[:N], smallDomain, bucketDomains)
+		if q.merged != nil {
+			mergedShares = append(mergedShares, shares)
+		} else {
+			for k, share := range shares {
+				rt.AssignColumn(bkt.shares[k], &wiop.ConcreteVector{Plain: field.VecFromExt(share)})
+			}
 		}
 		if pooled {
 			field.ExtPool.Put(aggregate)
+		}
+	}
+	if q.merged != nil {
+		// Sum the buckets' shares k-th into k-th, into the widest bucket's.
+		widest := 0
+		for i, sh := range mergedShares {
+			if len(sh) > len(mergedShares[widest]) {
+				widest = i
+			}
+		}
+		acc := mergedShares[widest]
+		parallel.Execute(n, func(start, end int) {
+			for i, sh := range mergedShares {
+				if i == widest {
+					continue
+				}
+				for k, share := range sh {
+					field.VecAddExtExt(acc[k][start:end], acc[k][start:end], share[start:end])
+				}
+			}
+		})
+		for k, share := range acc {
+			rt.AssignColumn(q.merged[k], &wiop.ConcreteVector{Plain: field.VecFromExt(share)})
 		}
 	}
 }
@@ -1064,6 +1134,9 @@ type Verifier struct {
 	viewKeyToIdx  map[colViewKey]int
 	// Buckets must not change after the first Check: the evaluation plan is built from them once.
 	Buckets []VerifierBucket
+	// Merged, when set (MergeBuckets), holds the claims of the module's
+	// maxRatio shares: one identity, coin powers continuing across buckets.
+	Merged []*wiop.Cell
 
 	// planOnce guards plan, the evaluation order of the distinct expression
 	// nodes of every bucket, built on the first Check.
@@ -1101,6 +1174,9 @@ func (gv *Verifier) Check(rt *wiop.Runtime) error {
 	gv.planOnce.Do(func() { gv.plan = newVerifierPlan(gv.Buckets) })
 	vals := gv.plan.evaluate(viewEvals, r, rt)
 
+	if gv.Merged != nil {
+		return gv.checkMerged(rt, n, r, coinExt, vals, annihilator)
+	}
 	for b, bkt := range gv.Buckets {
 		// --- Recombine quotient shares: Q(r) = Σ_k r^{kn} · Q_k(r) ---
 		qr := field.ElemZero()
@@ -1146,6 +1222,40 @@ func (gv *Verifier) Check(rt *wiop.Runtime) error {
 				n, bkt.Ratio,
 			)
 		}
+	}
+	return nil
+}
+
+// checkMerged checks Σ_b Σ_i coin^{j} P_i(r)·C_i(r) = (r^n − 1)·Σ_k r^{kn}·Q_k(r),
+// j running over all the module's vanishings in bucket order.
+func (gv *Verifier) checkMerged(rt *wiop.Runtime, n int, r field.Gen, coinExt field.Ext, vals []field.Gen, annihilator field.Gen) error {
+	rPowN := annihilator.Add(field.ElemOne())
+	qr := field.ElemZero()
+	rPowKN := field.ElemOne()
+	for _, claim := range gv.Merged {
+		qr = qr.Add(rPowKN.Mul(rt.GetCellValue(claim)))
+		rPowKN = rPowKN.Mul(rPowN)
+	}
+	pagg := field.ElemZero()
+	var coinPow field.Ext
+	coinPow.SetOne()
+	for b, bkt := range gv.Buckets {
+		for i, v := range bkt.Vanishings {
+			pTimesC := vals[gv.plan.roots[b][i]].Mul(evalCancellationAtPoint(v.CancelledPositions, n, r))
+			var term field.Ext
+			if pTimesC.IsBase() {
+				pBase := pTimesC.AsBase()
+				term.MulByElement(&coinPow, &pBase)
+			} else {
+				pExt := pTimesC.AsExt()
+				term.Mul(&coinPow, &pExt)
+			}
+			pagg = pagg.Add(field.ElemFromExt(term))
+			coinPow.Mul(&coinPow, &coinExt)
+		}
+	}
+	if !pagg.Sub(annihilator.Mul(qr)).IsZero() {
+		return fmt.Errorf("wiop/compilers: merged global quotient check failed for module (n=%d)", n)
 	}
 	return nil
 }
