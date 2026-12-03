@@ -138,6 +138,22 @@ runs:
         E2E_IMAGE_TAG: ${{ inputs.image_tag }}
       run: make e2e-ci-build-images
 
+    # The coordinator pinned in docker/compose-riscv.yml can predate the RISC-V stages this commit tests, so
+    # build it from this commit unless this run already loaded one or the caller passed a coordinator tag.
+    - name: Setup Java and Gradle for the coordinator image
+      if: ${{ inputs.stack == 'riscv' && env.LINEA_COORDINATOR_TAG == '' }}
+      uses: ./.github/actions/setup-java-and-gradle
+
+    - name: Build coordinator image
+      if: ${{ inputs.stack == 'riscv' && env.LINEA_COORDINATOR_TAG == '' }}
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        E2E_IMAGE_TAG: ${{ inputs.image_tag }}
+      run: |
+        make docker-build-coordinator DOCKER_IMAGE_TAG="$E2E_IMAGE_TAG"
+        echo "LINEA_COORDINATOR_TAG=$E2E_IMAGE_TAG" >> "$GITHUB_ENV"
+
     # The l2-execution guest ELF depends only on riscv-guests/ (its Docker build context), so the
     # directory's git tree hash keys it: commits that leave it alone reuse main's build.
     - name: Compute RISC-V l2-execution guest cache key
