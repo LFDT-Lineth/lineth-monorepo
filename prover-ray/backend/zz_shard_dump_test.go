@@ -69,7 +69,7 @@ func zzDumpPaths(t *testing.T) (dump, golden string, shardSize uint64) {
 	idx := cmp.Or(os.Getenv("PROF_SHARD"), "1")
 	shardSize, err := strconv.ParseUint(cmp.Or(os.Getenv("DEV_PARTIAL_SHARD_SIZE"), "500000"), 10, 64)
 	require.NoError(t, err)
-	base := filepath.Join(dir, fmt.Sprintf("shard%s-size%d", idx, shardSize))
+	base := filepath.Join(dir, cmp.Or(os.Getenv("DUMP_NAME"), fmt.Sprintf("shard%s-size%d", idx, shardSize)))
 	return base + ".dump", base + ".proof", shardSize
 }
 
@@ -81,8 +81,12 @@ func zzDumpPaths(t *testing.T) (dump, golden string, shardSize uint64) {
 //	  [DEV_PARTIAL_BLOCKS=…] go test ./backend -run TestZZShardDump -v -timeout 0
 //
 // With DUMP_GUEST=minimal it traces the minimal test guest of
-// [TestProveDevPartial] instead, which needs no guest folder (use PROF_SHARD=0
-// and a small DEV_PARTIAL_SHARD_SIZE to get more than one shard).
+// [TestProveDevPartial] instead, and with mixed:<n> the mixed loop of n
+// iterations of package minimal-elf (13 instructions each: n = 40000 makes
+// shard 0 a full shard of 500k instructions); none needs a guest folder.
+// (fib:<n> and mem:<n> trace but do not prove: their 8-byte output is
+// shorter than the 32 bytes the shard system binds.) Use
+// PROF_SHARD=0 for the first shard. DUMP_NAME changes the files' base name.
 //
 // Copy the two files to another machine and check them there with
 // [TestZZShardReplay], which needs no guest.
@@ -94,10 +98,25 @@ func TestZZShardDump(t *testing.T) {
 		payload []byte
 		err     error
 	)
-	if os.Getenv("DUMP_GUEST") == "minimal" {
-		hash, framed := referenceFrame(t)
+	if guest := os.Getenv("DUMP_GUEST"); guest != "" {
+		var elf []byte
+		kind, arg, _ := strings.Cut(guest, ":")
+		n, _ := strconv.Atoi(cmp.Or(arg, "0"))
+		switch kind {
+		case "minimal":
+			hash, framed := referenceFrame(t)
+			elf = minimal_elf.OutputAndLogELF(hash, framed)
+		case "fib":
+			elf, _ = minimal_elf.FibonacciELF(n)
+		case "mem":
+			elf, _ = minimal_elf.MemoryELF(n)
+		case "mixed":
+			elf = minimal_elf.ZZMixedELF(n)
+		default:
+			t.Fatalf("DUMP_GUEST %q: want minimal, fib:<n>, mem:<n> or mixed:<n>", guest)
+		}
 		dir := t.TempDir()
-		id = writeGuest(t, dir, minimal_elf.OutputAndLogELF(hash, framed))
+		id = writeGuest(t, dir, elf)
 		core, err = New(Config{Mode: ProverModeDevPartial, GuestsDir: dir, ShardSize: shardSize})
 		require.NoError(t, err)
 	} else {
