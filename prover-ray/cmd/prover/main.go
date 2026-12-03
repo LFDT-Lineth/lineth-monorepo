@@ -3,6 +3,8 @@
 //	prover --config <toml>                                 watch the queues, prove each request
 //	prover prove --config <toml> --in <req> --out <resp>   prove one request, exit with a code
 //	prover program-id --elf <guest ELF>                    print the guest Program ID
+//	prover generate-verifier-assets --config <toml> --target <zig|gnark> --output <dir>
+//	                                                       write what the verifier of the proofs needs
 //
 // Config is a TOML file (--config or CONFIG_FILE). The queue adapter runs each
 // request in a "prover prove" child. --in and --out also accept "-" for stdin
@@ -42,6 +44,9 @@ func run(args []string) error {
 	}
 	if len(args) > 0 && args[0] == "program-id" {
 		return runProgramID(args[1:], os.Stdout)
+	}
+	if len(args) > 0 && args[0] == "generate-verifier-assets" {
+		return runGenerateVerifierAssets(args[1:])
 	}
 	return runAdapter(args)
 }

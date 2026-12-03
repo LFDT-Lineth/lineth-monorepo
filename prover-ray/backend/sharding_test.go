@@ -8,6 +8,7 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/conglomeration"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/fri"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/targets/zig"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/proofserialization"
@@ -226,6 +227,17 @@ func TestProveFull(t *testing.T) {
 		want = append(want, proofserialization.ScalarFrom(field.ElemFromBase(limb)))
 	}
 	require.Equal(t, want, input.PublicInputs, "the statement should be the output hash, then the program VK")
+}
+
+// TestRootSystem_ZigVerifier checks that the Zig verifier of the root of the
+// zig target can be generated: the guests of the next layer are built with it.
+func TestRootSystem_ZigVerifier(t *testing.T) {
+	c, _ := shardedTestCore(t, 100)
+	sys, err := c.RootSystem(TargetZig)
+	require.NoError(t, err)
+	src, err := zig.EmitSystem(sys, "test")
+	require.NoError(t, err, "verifier-ray should support every verifier action of the root system")
+	require.Contains(t, string(src), "system_0_spec", "the source should declare the root system")
 }
 
 // TestProveDevFullDummyWrap proves an aggregation job on the real tree, with

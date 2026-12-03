@@ -82,6 +82,13 @@ Each guest verifies the proof type of the layer below: a devmode proof below `de
 - For execution and rollup, the proof is the proof of the conglomeration root itself, in the image format the guest of the next layer reads. The guests are still built to verify the devmode proof, not this one.
 - For aggregation, the proof is a gnark (BN254 PLONK) proof that the root proof verifies, in the layout of the gnark Solidity verifier. It needs `assets_dir`, the folder with the keys of that circuit. This step is tested on a small circuit only: the circuit of a real root is too large for a test, and has not been set up or proved yet.
 
+### Verifier assets
+
+- `prover generate-verifier-assets --config <toml> --target <zig|gnark> --output <dir>` writes what the verifier of a `full` proof needs.
+- `--target zig` writes `full_zig.zig`, the system the rollup and aggregation guests are built with to verify the proofs of the layer below. With `--mode dev-partial` it writes the devmode system, `dev-partial_zig.zig`.
+- `--target gnark` sets the gnark circuit up and writes its keys and its Solidity verifier: the folder to use as `assets_dir`. It needs the KZG SRS files (`--srs-canonical`, `--srs-lagrange`); `--unsafe-srs` is for dev only.
+- The assets follow from the config (`shard_size`): they only match the proofs of a prover with the same config.
+
 ### Native runner check
 
 - The native runner runs the same guest code outside the VM.

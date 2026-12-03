@@ -719,11 +719,10 @@ func (c *Core) rootProof(t ProofType, root conglomeration.Node, hash []byte) ([]
 	if err != nil {
 		return nil, [32]byte{}, err
 	}
-	finalizer, ok := c.roots[target].(*conglomeration.RecursionRoot)
-	if !ok {
-		return nil, [32]byte{}, errors.New("no conglomeration root: set shard_size, a shard proof is not a final proof")
+	sys, err := c.RootSystem(target)
+	if err != nil {
+		return nil, [32]byte{}, fmt.Errorf("%w: a shard proof is not a final proof", err)
 	}
-	sys := finalizer.System()
 	for i, b := range risc5.GetGuestPublicOutputs(sys, root.Pub) {
 		if got := b.Uint64(); got != uint64(hash[i]) {
 			return nil, [32]byte{}, fmt.Errorf("traced guest output byte %d is %d, the executed one %d", i, got, hash[i])
@@ -793,6 +792,18 @@ func sanityCheckJobs(job Job, shardSize uint64) error {
 	}
 
 	return nil
+}
+
+// RootSystem returns the system the root proofs of target are verified
+// against, which the verifier assets of the target are generated from. Only
+// full with sharding has one.
+func (c *Core) RootSystem(target VerifierTarget) (*wiop.System, error) {
+	root, ok := c.roots[target].(*conglomeration.RecursionRoot)
+	if !ok {
+		return nil, fmt.Errorf("no conglomeration root for the %s verifier in mode %q with shard_size %d",
+			target, c.mode, c.cfg.ShardSize)
+	}
+	return root.System(), nil
 }
 
 // rootWrapper makes the proof L1 reads from a root of the gnark target.
