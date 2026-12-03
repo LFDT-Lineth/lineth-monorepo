@@ -11,6 +11,8 @@ package zkcdriver_test
 //	SHAPE=chain|conglo         pipeline A (arities 1/1/1) or B (3/6×3/6)
 //	BLOWUP, QUERIES            FRI parameters of the inner layers (default 2/229)
 //	ROOT_BLOWUP, ROOT_QUERIES  FRI parameters of the root (default: inner ones)
+//	ROOT_ARITY                 children of the root, conglo only (default 6, as
+//	                           node.RootArity)
 //	PROF_DIR                   if set, write a gnark/profile of the compile there
 //
 // Example, from prover-ray/:
@@ -117,8 +119,13 @@ func TestWrapperSize(t *testing.T) {
 	queries := wrapperSizeEnvInt(t, "QUERIES", 229)
 	rootBlowup := wrapperSizeEnvInt(t, "ROOT_BLOWUP", blowup)
 	rootQueries := wrapperSizeEnvInt(t, "ROOT_QUERIES", queries)
-	t.Logf("[config] shape=%s blowup=%d queries=%d root-blowup=%d root-queries=%d",
-		shape, blowup, queries, rootBlowup, rootQueries)
+	rootArity := wrapperSizeEnvInt(t, "ROOT_ARITY", 6)
+	if shape == "chain" {
+		rootArity = 1
+	}
+	require.Positive(t, rootArity, "ROOT_ARITY")
+	t.Logf("[config] shape=%s blowup=%d queries=%d root-blowup=%d root-queries=%d root-arity=%d",
+		shape, blowup, queries, rootBlowup, rootQueries, rootArity)
 
 	friOpts := []pcs.Option{pcs.WithRSBlowup(blowup), pcs.WithFRINumQueries(queries)}
 	oblivious := compilers.ConfigurePCS(append([]pcs.Option{pcs.WithSizeOblivious()}, friOpts...)...)
@@ -162,7 +169,7 @@ func TestWrapperSize(t *testing.T) {
 		for i := 2; i <= 3; i++ {
 			internal = wrapperSizeLayer(t, fmt.Sprintf("internal-%d", i), internal, 6, oblivious)
 		}
-		root = wrapperSizeLayer(t, "root", internal, 6, rootOpts)
+		root = wrapperSizeLayer(t, "root", internal, rootArity, rootOpts)
 	default:
 		t.Fatalf("unknown SHAPE %q, want chain or conglo", shape)
 	}
@@ -170,7 +177,7 @@ func TestWrapperSize(t *testing.T) {
 	var prof *profile.Profile
 	if dir := os.Getenv("PROF_DIR"); dir != "" {
 		require.NoError(t, os.MkdirAll(dir, 0o755))
-		path := filepath.Join(dir, fmt.Sprintf("wrapper-%s-b%d-q%d.pprof", shape, rootBlowup, rootQueries))
+		path := filepath.Join(dir, fmt.Sprintf("wrapper-%s-a%d-b%d-q%d.pprof", shape, rootArity, rootBlowup, rootQueries))
 		prof = profile.Start(profile.WithPath(path))
 	}
 	start := time.Now()
