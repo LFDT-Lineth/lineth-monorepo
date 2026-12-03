@@ -16,36 +16,27 @@ import (
 // `make -C riscv-guests/l2_execution compile`.
 const defaultNativeRunner = "../../riscv-guests/l2_execution/zig-out/bin/l2_execution_runner"
 
-// statelessInputPublicInputs are the public inputs of the guest's
-// stateless_input.ssz block file, from `l2_execution_runner --json`; capture
-// them again when the block file or the guest's output changes.
-func statelessInputPublicInputs(t *testing.T) PublicInputs {
+// statelessInputFrame returns the guest output frame (schema id || SSZ public
+// inputs) of the guest's stateless_input.ssz block file, as the native runner
+// writes it; capture it again when the block file or the guest's output
+// changes.
+func statelessInputFrame(t *testing.T) []byte {
 	t.Helper()
-	hash := func(s string) (h [32]byte) {
-		b, err := hex.DecodeString(s)
-		require.NoError(t, err)
-		require.Len(t, b, len(h))
-		copy(h[:], b)
-		return h
-	}
-	return PublicInputs{
-		ParentBlockHash:          hash("ee93f90395f9384466a618018575f933dca8fa630afbcc6c048b2381a7d72af9"),
-		EndBlockHash:             hash("b6107b07672ca66bd702a53c5105925002037e593f46c8cecba5af3425496d64"),
-		EndBlockNumber:           1,
-		EndBlockTimestamp:        12,
-		DynamicChainConfigHash:   hash("2367565d6bb58aa35343cb6bd4d51b7a2a61123d59cdaf4680b6e30c02ce3fe7"),
-		TxFromsHash:              hash("c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470"),
-		BlockCount:               1,
-		FilteredAddresses:        [][20]byte{},
-		L2MessagingBlocksOffsets: []uint16{},
-		L2L1Messages:             [][32]byte{},
-	}
+	frame, err := hex.DecodeString(
+		"0003ee93f90395f9384466a618018575f933dca8fa630afbcc6c048b2381a7d72af9b6107b07672ca66bd702a53c5105" +
+			"925002037e593f46c8cecba5af3425496d6401000000000000000c000000000000001c01000000000000000000000000" +
+			"0000000000000000000000000000000000000000000000000000000000002367565d6bb58aa35343cb6bd4d51b7a2a61" +
+			"123d59cdaf4680b6e30c02ce3fe700000000000000000000000000000000000000000000000000000000000000000000" +
+			"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001c01" +
+			"0000c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a47001000000000000001c010000")
+	require.NoError(t, err)
+	return frame
 }
 
 // TestDevZkVM_Integration runs dev-zkvm on the real l2-execution guest and the
-// guest's stateless_input.ssz block file. The public inputs decoded from the
-// guest output must be the block's, and the guest output must equal the native
-// runner's --ssz output byte for byte.
+// guest's stateless_input.ssz block file. The guest output frame must be the
+// block's, and the guest output must equal the native runner's --ssz output
+// byte for byte.
 //
 // Gated on REAL_GUEST_TESTS=1, like TestDevPartial_Integration. GUEST_ELF
 // overrides the guest ELF and NATIVE_RUNNER the native runner; with GUEST_ELF
@@ -64,8 +55,8 @@ func TestDevZkVM_Integration(t *testing.T) {
 	result := core.Prove(context.Background(), Job{ID: "it-1", Type: ProofTypeL2Execution, GuestProgramID: id, Payload: extended})
 	require.Equal(t, ResultStatusOK, result.Status, "prove err: %v", result.Err)
 
-	assert.Equal(t, statelessInputPublicInputs(t), result.PublicInputs,
-		"the public inputs decoded from the guest output should be the block's")
+	assert.Equal(t, statelessInputFrame(t), result.GuestOutput[guestOutputHashSize:],
+		"the guest output frame should be the block's")
 	assert.Equal(t, devmodeImage(t, result.GuestOutput[:guestOutputHashSize]), result.ProofBytes,
 		"the proof should be a devmode proof of the output hash")
 

@@ -33,12 +33,8 @@ func l2ExecutionRunRequest(id string, body []byte) RunRequest {
 func TestRunner_RunSingleBlock(t *testing.T) {
 	mock := &mockProver{result: func(job backend.Job) backend.Result {
 		return backend.Result{
-			JobID:  job.ID,
-			Status: backend.ResultStatusOK,
-			PublicInputs: backend.PublicInputs{
-				ParentBlockHash: filledHash(0x22),
-				EndBlockNumber:  job.EndBlock,
-			},
+			JobID:      job.ID,
+			Status:     backend.ResultStatusOK,
 			ProofBytes: []byte{0xab, 0xcd},
 			ProgramVK:  filledHash(0x33),
 		}

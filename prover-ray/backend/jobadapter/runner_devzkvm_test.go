@@ -15,7 +15,7 @@ import (
 // the guest's own output.
 func TestRunner_DevZkVM_WithoutNativeRunner(t *testing.T) {
 	mode := backend.ProverModeDevZkVM
-	runner, err := NewRunner(extendedProver(mode, guestOutput, nil), testProverVersion, WithMode(mode))
+	runner, err := NewRunner(extendedProver(mode, guestOutput), testProverVersion, WithMode(mode))
 	require.NoError(t, err)
 
 	result := runner.Run(context.Background(),
