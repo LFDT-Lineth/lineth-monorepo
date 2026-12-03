@@ -1,5 +1,7 @@
 package backend
 
+import "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/conglomeration"
+
 // Config holds startup parameters for [New]. All paths must be absolute or
 // relative to the working directory of the process.
 type Config struct {
@@ -32,7 +34,7 @@ type Config struct {
 	// Targets lists the target verifiers full compiles a conglomeration root
 	// for: the ones of the proof types this Core proves (see [TargetOf]).
 	// Empty compiles them all.
-	Targets []VerifierTarget
+	Targets []conglomeration.Target
 
 	// ShardWorkers is the number of shards traced and proved at the same time.
 	// Zero or one proves them one at a time. Each shard in progress needs its

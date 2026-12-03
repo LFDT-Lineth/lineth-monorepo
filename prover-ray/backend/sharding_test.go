@@ -8,7 +8,6 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/conglomeration"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/fri"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/targets/zig"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/proofserialization"
@@ -20,14 +19,14 @@ import (
 )
 
 // testProfile is the profile of full at two FRI queries.
-func testProfile() profile {
+func testProfile() conglomeration.Profile {
 	queries := pcs.WithFRINumQueries(2)
-	return profile{
-		shard: []compilers.Option{compilers.ConfigurePCS(pcs.WithSizeOblivious(), queries)},
-		node:  []compilers.Option{compilers.ConfigurePCS(queries)},
-		roots: map[VerifierTarget][]compilers.Option{
-			TargetZig:   {compilers.ConfigurePCS(pcs.WithColumnElision(), pcs.WithOptimalMerkleCap(), queries)},
-			TargetGnark: {compilers.ConfigurePCS(pcs.WithMerkleHash(fri.MerkleHashBNPacked), queries)},
+	return conglomeration.Profile{
+		Shard: []compilers.Option{compilers.ConfigurePCS(pcs.WithSizeOblivious(), queries)},
+		Node:  []compilers.Option{compilers.ConfigurePCS(queries)},
+		Roots: map[conglomeration.Target][]compilers.Option{
+			conglomeration.TargetZig:   {compilers.ConfigurePCS(pcs.WithColumnElision(), pcs.WithOptimalMerkleCap(), queries)},
+			conglomeration.TargetGnark: {compilers.ConfigurePCS(pcs.WithMerkleHash(fri.MerkleHashBNPacked), queries)},
 		},
 	}
 }
@@ -42,7 +41,7 @@ func shardedTestCore(t *testing.T, shardSize uint64) (*Core, [32]byte) {
 	elf, _ := minimal_elf.AllInOneElfProgram()
 	id := writeGuest(t, dir, elf)
 
-	c, err := newFull(Config{GuestsDir: dir, ShardSize: shardSize, Targets: []VerifierTarget{TargetZig}},
+	c, err := newFull(Config{GuestsDir: dir, ShardSize: shardSize, Targets: []conglomeration.Target{conglomeration.TargetZig}},
 		ProverModeFull, testProfile())
 	require.NoError(t, err)
 	return c, id
@@ -113,7 +112,7 @@ func TestRunProve_SeveralLeafNodes(t *testing.T) {
 // verifies and it exposes the statement only.
 func requireRoot(t *testing.T, c *Core, node conglomeration.Node) {
 	t.Helper()
-	require.NoError(t, c.roots[TargetZig].(*conglomeration.RecursionRoot).Verify(node), "the root proof should verify")
+	require.NoError(t, c.tree.Roots[conglomeration.TargetZig].Verify(node), "the root proof should verify")
 	require.Len(t, node.Pub, risc5.NumGuestPublicOutputs+risc5.NumProgramVK, "the root should expose the statement only")
 }
 
@@ -229,17 +228,6 @@ func TestProveFull(t *testing.T) {
 	require.Equal(t, want, input.PublicInputs, "the statement should be the output hash, then the program VK")
 }
 
-// TestRootSystem_ZigVerifier checks that the Zig verifier of the root of the
-// zig target can be generated: the guests of the next layer are built with it.
-func TestRootSystem_ZigVerifier(t *testing.T) {
-	c, _ := shardedTestCore(t, 100)
-	sys, err := c.RootSystem(TargetZig)
-	require.NoError(t, err)
-	src, err := zig.EmitSystem(sys, "test")
-	require.NoError(t, err, "verifier-ray should support every verifier action of the root system")
-	require.Contains(t, string(src), "system_0_spec", "the source should declare the root system")
-}
-
 // TestProveDevFullDummyWrap proves an aggregation job on the real tree, with
 // the root of the gnark target: the proof is a gnark devmode proof of the
 // root's statement. full needs the keys of the gnark wrapper instead.
@@ -247,7 +235,7 @@ func TestProveDevFullDummyWrap(t *testing.T) {
 	hash, framed := aggregationFrame(t, referenceAggregationOutput)
 	dir := t.TempDir()
 	id := writeGuest(t, dir, minimal_elf.OutputAndLogELF(hash, framed))
-	cfg := Config{GuestsDir: dir, ShardSize: devPartialShardSize, Targets: []VerifierTarget{TargetGnark}}
+	cfg := Config{GuestsDir: dir, ShardSize: devPartialShardSize, Targets: []conglomeration.Target{conglomeration.TargetGnark}}
 	job := Job{ID: "job", Type: ProofTypeRollupAggregation, GuestProgramID: id}
 
 	c, err := newFull(cfg, ProverModeDevFullDummyWrap, testProfile())

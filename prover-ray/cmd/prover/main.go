@@ -29,6 +29,7 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/jobadapter/filesystem"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/jobadapter/subprocess"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/config"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/conglomeration"
 	"github.com/sirupsen/logrus"
 )
 
@@ -147,7 +148,7 @@ func buildRunner(version string, t backend.ProofType, p pipeline) (*jobadapter.R
 	}
 	core, err := backend.New(backend.Config{
 		Mode: p.mode, GuestsDir: p.guestsDir, ShardSize: p.shardSize, ShardWorkers: p.shardWorkers, GoGen: p.gogen,
-		AssetsDir: p.assetsDir, Targets: []backend.VerifierTarget{target},
+		AssetsDir: p.assetsDir, Targets: []conglomeration.Target{target},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("building prover core: %w", err)

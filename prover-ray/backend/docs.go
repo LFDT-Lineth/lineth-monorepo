@@ -24,7 +24,7 @@
 // With sharding ([Config.ShardSize]), the shard proofs of a job are reduced to
 // one node by a [conglomeration.Merger]: dev-partial uses
 // [conglomeration.MockMerger], full [conglomeration.RecursionMerger], with one
-// root per [VerifierTarget]. The final proof of full is the image of the root
+// root per [conglomeration.Target]. The final proof of full is the image of the root
 // proof for an l2-execution or rollup job, and the PLONK proof of the gnark
 // wrapper of the root (package gnarkwrap) for an aggregation job. The modes
 // are described in docs/prover-modes.md.

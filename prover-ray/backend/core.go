@@ -20,7 +20,6 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/conglomeration"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/conglomeration/gnarkwrap"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursion/verifier"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/messagebus"
@@ -71,6 +70,18 @@ func outputSchemaID(t ProofType) (uint16, error) {
 	return 0, fmt.Errorf("no guest output format for proof type %q: %w", t, ErrNotImplemented)
 }
 
+// TargetOf returns the target verifier of the proofs of type t: verifier-ray,
+// run by the guest of the next layer, or the gnark wrapper circuit for L1.
+func TargetOf(t ProofType) (conglomeration.Target, error) {
+	switch t {
+	case ProofTypeL2Execution, ProofTypeRollup:
+		return conglomeration.TargetZig, nil
+	case ProofTypeRollupAggregation:
+		return conglomeration.TargetGnark, nil
+	}
+	return "", fmt.Errorf("no target verifier for proof type %q: %w", t, ErrNotImplemented)
+}
+
 // Core is the shared proving kernel. Initialize once via [New]; it is
 // safe for concurrent use after that; each [Prove] call gets its own
 // wiop.Runtime.
@@ -82,11 +93,12 @@ type Core struct {
 	guests guests.Store
 
 	// merger runs the merges of the conglomeration tree over the shard
-	// proofs, roots its root merge for each target verifier. full proves them
-	// with [conglomeration.RecursionMerger], and has none without sharding;
-	// dev-partial uses [conglomeration.MockMerger] for all.
+	// proofs, roots its root merge for each target verifier. In full they are
+	// those of tree, which is nil without sharding; dev-partial uses
+	// [conglomeration.MockMerger] for all.
 	merger conglomeration.Merger
-	roots  map[VerifierTarget]conglomeration.Finalizer
+	roots  map[conglomeration.Target]conglomeration.Finalizer
+	tree   *conglomeration.Tree
 	// wrapper makes the proof of an aggregation job from its root proof. nil
 	// in full without [Config.AssetsDir].
 	wrapper rootWrapper
@@ -157,14 +169,14 @@ func New(cfg Config) (*Core, error) {
 		return newDevPartial(cfg, mode)
 	}
 
-	return newFull(cfg, mode, fullProfile())
+	return newFull(cfg, mode, conglomeration.ProductionProfile())
 }
 
 // newFull builds a Core that proves the trace: the R5 arithmetization and its
 // public inputs, compiled with the PCS of p and, with sharding, the
 // conglomeration tree over it, with the root of each target of
 // [Config.Targets].
-func newFull(cfg Config, mode ProverMode, p profile) (*Core, error) {
+func newFull(cfg Config, mode ProverMode, p conglomeration.Profile) (*Core, error) {
 	bin, err := circuitBin(cfg.CircuitBinPath)
 	if err != nil {
 		return nil, err
@@ -184,7 +196,7 @@ func newFull(cfg Config, mode ProverMode, p profile) (*Core, error) {
 
 	// Shared randomness is off: no preflight computes γ yet. Unsound: the bus
 	// coins then depend on round 0 only, not on the trace.
-	opts := append([]compilers.Option{compilers.ConfigureMessageBus(messagebus.WithoutSharedRandomness())}, p.shard...)
+	opts := append([]compilers.Option{compilers.ConfigureMessageBus(messagebus.WithoutSharedRandomness())}, p.Shard...)
 	if err := compilers.CompileFull(sys, opts...); err != nil {
 		return nil, fmt.Errorf("compiling the wiop system: %w", err)
 	}
@@ -205,29 +217,24 @@ func newFull(cfg Config, mode ProverMode, p profile) (*Core, error) {
 	if cfg.ShardSize == 0 {
 		return c, nil
 	}
-	merger, err := conglomeration.NewRecursionMerger(sys, verifier.New, p.node...)
-	if err != nil {
-		return nil, fmt.Errorf("compiling the conglomeration tree: %w", err)
-	}
-	c.merger = merger
-	c.roots = map[VerifierTarget]conglomeration.Finalizer{}
 	targets := cfg.Targets
 	if len(targets) == 0 {
-		targets = []VerifierTarget{TargetZig, TargetGnark}
+		targets = []conglomeration.Target{conglomeration.TargetZig, conglomeration.TargetGnark}
 	}
-	for _, target := range targets {
-		root, err := merger.NewRoot(p.roots[target]...)
-		if err != nil {
-			return nil, fmt.Errorf("compiling the conglomeration root of the %s verifier: %w", target, err)
-		}
+	if c.tree, err = conglomeration.NewTree(sys, p, targets...); err != nil {
+		return nil, fmt.Errorf("compiling the conglomeration tree: %w", err)
+	}
+	c.merger = c.tree.Merger
+	c.roots = map[conglomeration.Target]conglomeration.Finalizer{}
+	for target, root := range c.tree.Roots {
 		c.roots[target] = root
-		if target == TargetGnark && mode == ProverModeFull && cfg.AssetsDir != "" {
-			w, err := gnarkwrap.Load(root.System(), cfg.AssetsDir)
-			if err != nil {
-				return nil, err
-			}
-			c.wrapper = gnarkWrapper{w}
+	}
+	if mode == ProverModeFull && cfg.AssetsDir != "" && c.tree.Roots[conglomeration.TargetGnark] != nil {
+		w, err := c.tree.LoadGnarkWrapper(cfg.AssetsDir)
+		if err != nil {
+			return nil, err
 		}
+		c.wrapper = gnarkWrapper{w}
 	}
 	return c, nil
 }
@@ -329,7 +336,9 @@ func newDevPartial(cfg Config, mode ProverMode) (*Core, error) {
 		driver: driver,
 		guests: guests.Store{Dir: cfg.GuestsDir},
 		merger: mock,
-		roots:  map[VerifierTarget]conglomeration.Finalizer{TargetZig: mock, TargetGnark: mock},
+		roots: map[conglomeration.Target]conglomeration.Finalizer{
+			conglomeration.TargetZig: mock, conglomeration.TargetGnark: mock,
+		},
 	}, nil
 }
 
@@ -719,17 +728,19 @@ func (c *Core) rootProof(t ProofType, root conglomeration.Node, hash []byte) ([]
 	if err != nil {
 		return nil, [32]byte{}, err
 	}
-	sys, err := c.RootSystem(target)
-	if err != nil {
-		return nil, [32]byte{}, fmt.Errorf("%w: a shard proof is not a final proof", err)
+	if c.tree == nil || c.tree.Roots[target] == nil {
+		return nil, [32]byte{}, fmt.Errorf(
+			"no conglomeration root for the %s verifier with shard_size %d: a shard proof is not a final proof",
+			target, c.cfg.ShardSize)
 	}
+	sys := c.tree.Roots[target].System()
 	for i, b := range risc5.GetGuestPublicOutputs(sys, root.Pub) {
 		if got := b.Uint64(); got != uint64(hash[i]) {
 			return nil, [32]byte{}, fmt.Errorf("traced guest output byte %d is %d, the executed one %d", i, got, hash[i])
 		}
 	}
 	programVK := field.OctupletToBytes(risc5.GetProgramVK(sys, root.Pub))
-	if target == TargetGnark {
+	if target == conglomeration.TargetGnark {
 		if c.wrapper == nil {
 			return nil, [32]byte{}, errors.New("no gnark wrapper of the root: set assets_dir")
 		}
@@ -794,17 +805,9 @@ func sanityCheckJobs(job Job, shardSize uint64) error {
 	return nil
 }
 
-// RootSystem returns the system the root proofs of target are verified
-// against, which the verifier assets of the target are generated from. Only
-// full with sharding has one.
-func (c *Core) RootSystem(target VerifierTarget) (*wiop.System, error) {
-	root, ok := c.roots[target].(*conglomeration.RecursionRoot)
-	if !ok {
-		return nil, fmt.Errorf("no conglomeration root for the %s verifier in mode %q with shard_size %d",
-			target, c.mode, c.cfg.ShardSize)
-	}
-	return root.System(), nil
-}
+// Tree returns the conglomeration tree of full, which the verifier assets are
+// generated from. It is nil without sharding and in the other modes.
+func (c *Core) Tree() *conglomeration.Tree { return c.tree }
 
 // rootWrapper makes the proof L1 reads from a root of the gnark target.
 type rootWrapper interface {
