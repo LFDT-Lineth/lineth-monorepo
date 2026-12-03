@@ -12,7 +12,11 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 curl --fail --location --silent --show-error "$url" -o "$tmp/archive.tar.xz"
-if command -v sha256sum >/dev/null 2>&1; then got="$(sha256sum "$tmp/archive.tar.xz")"; else got="$(shasum -a 256 "$tmp/archive.tar.xz")"; fi
+if command -v sha256sum >/dev/null 2>&1; then
+    got="$(sha256sum "$tmp/archive.tar.xz")"
+else
+    got="$(shasum -a 256 "$tmp/archive.tar.xz")"
+fi
 got="${got%% *}"
 [ "$got" = "$sha" ] || { echo "sha256 mismatch for ${url##*/}: expected $sha, got $got" >&2; exit 1; }
 
