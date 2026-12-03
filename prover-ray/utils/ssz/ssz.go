@@ -14,16 +14,10 @@ import (
 	"strings"
 )
 
-// statelessInputSchemaRevision is the second byte of the schema prefix, after
-// the ProtocolFork index.
-const statelessInputSchemaRevision = 0x01
+// Schema prefix: ProtocolFork index followed by schema revision.
+var statelessInputSchemaID = []byte{0x15, 0x01}
 
-// protocolForkIndex maps each supported fork name to its ProtocolFork index,
-// the first byte of the schema prefix.
-var protocolForkIndex = map[string]byte{
-	"Osaka":     0x12,
-	"Amsterdam": 0x15,
-}
+const activeFork = "Amsterdam"
 
 // maxExtraDataBytes bounds extra_data, mirroring
 // rollup_spec/canonical_ssz.py::MAX_EXTRA_DATA_BYTES (ByteList[2**5]). The
@@ -714,60 +708,56 @@ func sszExecutionWitnessFromObj(obj jsonObj) ([]byte, error) {
 	)
 }
 
-// sszChainConfigFromObj encodes the chain ID and returns the ProtocolFork index
-// of the JSON fork. Fork identity is carried by the schema prefix.
-func sszChainConfigFromObj(obj jsonObj) ([]byte, byte, error) {
+// sszChainConfigFromObj validates the JSON fork and encodes only the chain ID.
+// Fork identity is carried by the schema prefix.
+func sszChainConfigFromObj(obj jsonObj) ([]byte, error) {
 	chainID, err := requireUint64(obj, "chainId")
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	forkName, err := requireString(obj, "forkName")
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
-	forkIndex, ok := protocolForkIndex[forkName]
-	if !ok {
-		return nil, 0, fmt.Errorf("unsupported fork %q: this backend supports Osaka and Amsterdam", forkName)
+	if forkName != activeFork {
+		return nil, fmt.Errorf("unsupported fork %q: this backend supports only %s", forkName, activeFork)
 	}
-	return sszUint64(chainID), forkIndex, nil
+	return sszUint64(chainID), nil
 }
 
-// sszStatelessInputFromObj returns the SSZ container and the ProtocolFork index
-// of its fork.
-func sszStatelessInputFromObj(obj jsonObj) ([]byte, byte, error) {
+func sszStatelessInputFromObj(obj jsonObj) ([]byte, error) {
 	nprObj, err := requireObject(obj, "newPayloadRequest")
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	npr, err := sszNewPayloadRequestFromObj(nprObj)
 	if err != nil {
-		return nil, 0, fmt.Errorf("newPayloadRequest: %w", err)
+		return nil, fmt.Errorf("newPayloadRequest: %w", err)
 	}
 
 	witnessObj, err := requireObject(obj, "executionWitness")
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	witness, err := sszExecutionWitnessFromObj(witnessObj)
 	if err != nil {
-		return nil, 0, fmt.Errorf("executionWitness: %w", err)
+		return nil, fmt.Errorf("executionWitness: %w", err)
 	}
 
 	chainConfigObj, err := requireObject(obj, "chainConfig")
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
-	chainConfig, forkIndex, err := sszChainConfigFromObj(chainConfigObj)
+	chainConfig, err := sszChainConfigFromObj(chainConfigObj)
 	if err != nil {
-		return nil, 0, fmt.Errorf("chainConfig: %w", err)
+		return nil, fmt.Errorf("chainConfig: %w", err)
 	}
 
-	raw, err := sszContainer(
+	return sszContainer(
 		variable(npr),
 		variable(witness),
 		fixed(chainConfig),
 	)
-	return raw, forkIndex, err
 }
 
 // EncodeStatelessInput encodes a per-block JSON payload as schema-prefixed SSZ.
@@ -779,12 +769,12 @@ func EncodeStatelessInput(payload []byte) ([]byte, error) {
 		return nil, fmt.Errorf("EncodeStatelessInput: %w", err)
 	}
 
-	raw, forkIndex, err := sszStatelessInputFromObj(obj)
+	raw, err := sszStatelessInputFromObj(obj)
 	if err != nil {
 		return nil, fmt.Errorf("EncodeStatelessInput: %w", err)
 	}
 
-	framed := []byte{forkIndex, statelessInputSchemaRevision}
+	framed := append([]byte(nil), statelessInputSchemaID...)
 	framed = append(framed, raw...)
 	return framed, nil
 }

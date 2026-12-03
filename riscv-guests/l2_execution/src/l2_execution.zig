@@ -23,7 +23,6 @@ const executor = @import("zesu_executor");
 const mpt = @import("zesu_mpt");
 const input = @import("zesu_input");
 const primitives = @import("zesu_primitives");
-const hardfork = @import("zesu_hardfork");
 const ssz_decode = @import("zesu_ssz_decode");
 const zesu_allocator = @import("zesu_allocator");
 const rlp_decode = @import("zesu_rlp_decode");
@@ -40,15 +39,12 @@ const tx_signing = executor.executor_tx_signing;
 
 // ─── Constants (Readme.md §6.3 / §2.1 / §2.6) ─────────────────────────────────────────────────────
 
-/// The fork this guest binary is compiled for, chosen by the `-Dfork` build option. Per Readme.md
-/// §2.6 one conflation = one fork = one exec programVk, so the fork is a property of the binary and
-/// is NEVER read from the (prover-controlled) input; see the fork check in `runL2Execution`.
-pub const GUEST_SPEC: primitives.SpecId = switch (@import("guest_fork").fork) {
-    .osaka => .osaka,
-    .amsterdam => .amsterdam,
-};
-/// `GUEST_SPEC` under the name a stateless input declares it by.
-pub const GUEST_FORK: []const u8 = hardfork.specName(GUEST_SPEC);
+/// The fork this guest binary is compiled for. Per Readme.md §2.6, the fork is hardcoded into the
+/// l2-execution guest binary — one conflation = one fork = one exec programVk — so it is NEVER read
+/// from the (prover-controlled) input; see the fork check in `runL2Execution`.
+const GUEST_FORK: []const u8 = "Amsterdam";
+/// `GUEST_FORK` as a zesu spec, for the signature rules of forced-transaction sender recovery.
+const GUEST_SPEC: primitives.SpecId = .amsterdam;
 
 /// L2MessageService's `MessageSent` event topic0 (the L2->L1 bridge message signature).
 const BRIDGE_L2L1_MESSAGE_SENT_TOPIC_0: [32]u8 = .{
@@ -118,7 +114,7 @@ fn checkFixedSystemContracts(sc: l2_execution_ssz.SystemContracts) !void {
 }
 
 /// The range-level system contracts in zesu's own type (same fields, same order).
-pub fn zesuSystemContracts(sc: l2_execution_ssz.SystemContracts) input.SystemContracts {
+fn zesuSystemContracts(sc: l2_execution_ssz.SystemContracts) input.SystemContracts {
     var out: input.SystemContracts = .{};
     inline for (comptime std.meta.fieldNames(l2_execution_ssz.SystemContracts)) |field_name| {
         @field(out, field_name) = @field(sc, field_name);

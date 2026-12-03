@@ -71,17 +71,6 @@ pub fn encodeHeader(
     return rlp.encodeList(alloc, fields.items);
 }
 
-/// Hash of the header `req` implies under `spec`.
-pub fn compute(
-    alloc: std.mem.Allocator,
-    req: input.NewPayloadRequest,
-    spec: primitives.SpecId,
-    requests_hash: [32]u8,
-    block_access_list_hash: [32]u8,
-) ![32]u8 {
-    return zkvm_calls.keccak256Digest(try encodeHeader(alloc, req, spec, requests_hash, block_access_list_hash));
-}
-
 /// Fails with `error.InvalidBlockHash` unless the header `req` implies hashes to its `block_hash`.
 pub fn validate(
     alloc: std.mem.Allocator,
@@ -90,8 +79,8 @@ pub fn validate(
     requests_hash: [32]u8,
     block_access_list_hash: [32]u8,
 ) !void {
-    const hash = try compute(alloc, req, spec, requests_hash, block_access_list_hash);
-    if (!std.mem.eql(u8, &hash, &req.execution_payload.block_hash)) return error.InvalidBlockHash;
+    const header = try encodeHeader(alloc, req, spec, requests_hash, block_access_list_hash);
+    if (!std.mem.eql(u8, &zkvm_calls.keccak256Digest(header), &req.execution_payload.block_hash)) return error.InvalidBlockHash;
 }
 
 /// Withdrawals trie: key = RLP(index), value = RLP([index, validator_index, address, amount]).

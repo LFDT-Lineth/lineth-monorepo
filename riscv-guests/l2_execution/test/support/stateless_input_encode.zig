@@ -26,12 +26,12 @@
 //! past its own fixed head or the previous variable field, matching the real bytes this package's
 //! guest is fed in practice — the natural result of serializing fields in declaration order with no
 //! padding, not a property this file arranges by hand. Always produces the Amsterdam (V4) execution-
-//! payload shape, the one wire shape the decoder reads for every fork. Output starts directly at the two schema bytes; the Ere length prefix belongs to the
+//! payload shape — this package's guest fixes its fork to Amsterdam, and V4 is the wire shape that
+//! fork carries. Output starts directly at the two schema bytes; the Ere length prefix belongs to the
 //! optional outer transport framing the decoder strips before this format begins.
 
 const std = @import("std");
 const input = @import("zesu_input");
-const l2_execution = @import("l2_execution").l2_execution;
 const ssz = @import("ssz");
 
 // ── Wire-shape containers ──────────────────────────────────────────────────────
@@ -95,13 +95,6 @@ const SszStatelessInput = struct {
     new_payload_request: SszNewPayloadRequest,
     witness: input.ExecutionWitness,
     chain_config: SszChainConfig,
-};
-
-/// The guest fork's byte of the schema ID.
-pub const GUEST_FORK_BYTE: u8 = switch (l2_execution.GUEST_SPEC) {
-    .osaka => 0x12,
-    .amsterdam => 0x15,
-    else => unreachable,
 };
 
 /// Encode a `StatelessInput` into the SSZ `SszStatelessInput` bytes the decoder accepts. The exact

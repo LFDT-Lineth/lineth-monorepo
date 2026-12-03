@@ -47,7 +47,7 @@ class LocalStackConfigsParsingTest {
       assertThat(configs.conflation.riscvStartingBlockTimestampInclusive).isEqualTo(Instant.fromEpochSeconds(0))
       assertThat(configs.proversConfig.currentProver.preRiscvConfig).isNull()
       configs.proversConfig.currentProver.riscvConfig!!.l2Execution.also { execution ->
-        assertThat(execution.forkName).isEqualTo("Osaka")
+        assertThat(execution.forkName).isEqualTo("Amsterdam")
         assertThat(execution.fileBased!!.requestsDirectory)
           .isEqualTo(Path.of("/data/prover/riscv/execution/requests"))
       }

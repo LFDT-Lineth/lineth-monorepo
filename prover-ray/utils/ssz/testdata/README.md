@@ -4,8 +4,7 @@
 (`src/stateless/stateless/ssz.zig`) at the commit pinned by
 `riscv-guests/l2_execution/build.zig.zon`:
 
-- Inner schema: the fork index of the request's `forkName` (Osaka `0x12`, Amsterdam `0x15`), then
-  revision `1`. The golden vectors are Amsterdam inputs (`0x1501`).
+- Inner schema `0x1501`: Amsterdam fork index `0x15`, revision `1`.
 - A 16-byte fixed section: payload offset, witness offset, inline uint64 chain ID.
   There is no public-keys field.
 - Witness items are bounded per item: 1 KiB per state node and header, 64 KiB

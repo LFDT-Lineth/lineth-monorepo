@@ -63,7 +63,7 @@ pub fn main(init: std.process.Init) !void {
         std.process.exit(3);
     }
 
-    // This guest supports exactly one fork, fixed at build time and validated through
+    // This guest supports exactly one, fixed fork (always Amsterdam), validated through
     // chain_config.fork_name alone. A fixture exercising EIP-8025's schedule mechanism (a
     // schema ID) tests a property scoped to the vanilla
     // multi-fork guest model. SKIP it via the same dedicated exit code, keeping the ZkC run scoped

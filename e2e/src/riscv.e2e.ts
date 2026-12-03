@@ -156,7 +156,7 @@ async function expectProvenBatch(receipt: TransactionReceipt) {
   const request: ExecutionRequest = JSON.parse(await readExecutionFile("requests-done", archivedName));
   const { startBlockNumber, endBlockNumber } = request.metadata;
   expect(request.guestProgramId).toMatch(/^0x[0-9a-f]{64}$/i);
-  expect(request.proofRequest.chainConfig).toMatchObject({ chainId: context.getL2ChainId(), forkName: "Osaka" });
+  expect(request.proofRequest.chainConfig).toMatchObject({ chainId: context.getL2ChainId(), forkName: "Amsterdam" });
   const input = request.proofRequest.payloads
     .map((payload) => payload.statelessInput)
     .find((entry) => BigInt(entry.newPayloadRequest.executionPayload.blockNumber) === receipt.blockNumber);

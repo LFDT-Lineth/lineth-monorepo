@@ -63,20 +63,9 @@ make -C l2_execution compile ZIG=/path/to/zig IN_ORIGIN=0x08800000   # override 
 
 `make -C l2_execution compile` builds the guest as a **statically-linked rv64im ELF** under `<guest>/zig-out/bin/` — the [zkvm-standards](https://github.com/eth-act/zkvm-standards/blob/main/standards/riscv-target/target.md) artifact ("Object Format: ELF, statically linked"). `make test` runs the native Zig unit tests through the same crypto providers.
 
-### EVM fork of l2-execution
-
-An l2-execution ELF executes one EVM fork, chosen at build time: Osaka by default, Amsterdam with `FORK=amsterdam` (`-Dfork=amsterdam` for `zig build`). Each fork is its own binary with its own Program ID, and a guest rejects a block of another fork.
-
-```bash
-make -C l2_execution compile ZIG=/path/to/zig                  # Osaka, under zig-out/
-make -C l2_execution compile ZIG=/path/to/zig FORK=amsterdam   # Amsterdam, under zig-out/amsterdam/
-```
-
-The EF zkevm fixtures are Amsterdam blocks, so the suites that execute them (`test/corpus/`, `reference-test`, `reference-test-zkc`) build the Amsterdam guest. `make test` runs the other suites on the Osaka guest, then every suite on the Amsterdam one. `test/testdata/stateless_input.ssz` is an Osaka block, `stateless_input_amsterdam.ssz` and the `block_amsterdam_*.ssz` files are Amsterdam blocks. `zig build refork-input -Dhost-tools=true -- <input.ssz> <output.ssz>` rewrites an input into one of the build's fork by executing its blocks again: that is how the Osaka sample was made from the Amsterdam one.
-
 ### Reference tests (full EF zkevm fixture suite)
 
-l2-execution is the Rollup's extended guest, not a vanilla EVM-execution guest — the EF stateless-fixture suite is used as a reference test: it asserts the dummy-wrapped extended Amsterdam guest (`runL2Execution`) agrees with the fixture's own expected validity verdict on block validity (the reference-test corpus is the source of truth — no second, independently re-run implementation needed), so `reference-test` is a **per-guest target**, not an orchestrated one. The rollup guest's `make -C rollup test` also runs its `test/reference` suites over 12 curated blocks of the same corpus and a window of 150 Linea mainnet blocks (`rollup/test/testdata/`): they build valid rollup requests from them and assert acceptance and the rejection of tampered copies. The rollup-aggregation guest's `make -C rollup_aggregation test` aggregates three adjacent rollup requests built from the same Linea window, without the EF corpus. For l2-execution, `make test` is the fast single-fixture smoke test; the full suite:
+l2-execution is the Rollup's extended guest, not a vanilla EVM-execution guest — the EF stateless-fixture suite is used as a reference test: it asserts the dummy-wrapped extended guest (`runL2Execution`) agrees with the fixture's own expected validity verdict on block validity (the reference-test corpus is the source of truth — no second, independently re-run implementation needed), so `reference-test` is a **per-guest target**, not an orchestrated one. The rollup guest's `make -C rollup test` also runs its `test/reference` suites over 12 curated blocks of the same corpus and a window of 150 Linea mainnet blocks (`rollup/test/testdata/`): they build valid rollup requests from them and assert acceptance and the rejection of tampered copies. The rollup-aggregation guest's `make -C rollup_aggregation test` aggregates three adjacent rollup requests built from the same Linea window, without the EF corpus. For l2-execution, `make test` is the fast single-fixture smoke test; the full suite:
 
 ```bash
 make -C l2_execution reference-test ZIG=/path/to/zig
