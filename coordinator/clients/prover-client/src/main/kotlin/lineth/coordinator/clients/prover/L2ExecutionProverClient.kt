@@ -96,9 +96,8 @@ internal object L2ExecutionProofResponseDtoMapper : (
   ): L2ExecutionProofResponseV1 {
     return L2ExecutionProofResponseV1(
       startBlockNumber = responseDto.startBlockNumber.toULong(),
-      endBlockNumber = responseDto.publicInputs.endBlockNumber.toULong(),
       proof = responseDto.proof.decodeHex(),
-      publicInputs = responseDto.publicInputs.toDomainObject(),
+      guestOutput = responseDto.guestOutput.decodeHex(),
       programVk = responseDto.programVk.decodeHex(),
     )
   }
