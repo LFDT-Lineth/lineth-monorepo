@@ -784,7 +784,8 @@ func EncodeStatelessInput(payload []byte) ([]byte, error) {
 		return nil, fmt.Errorf("EncodeStatelessInput: %w", err)
 	}
 
-	framed := []byte{forkIndex, statelessInputSchemaRevision}
+	framed := make([]byte, 0, 2+len(raw))
+	framed = append(framed, forkIndex, statelessInputSchemaRevision)
 	framed = append(framed, raw...)
 	return framed, nil
 }
