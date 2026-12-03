@@ -86,6 +86,9 @@ type Core struct {
 	// dev-partial uses [conglomeration.MockMerger] for all.
 	merger conglomeration.Merger
 	roots  map[VerifierTarget]conglomeration.Finalizer
+	// wrapper makes the proof of an aggregation job from its root proof. nil
+	// in full, until the gnark wrapper of the root is wired.
+	wrapper rootWrapper
 
 	// binaryFile is the compiled R5 arithmetization, used by dev-zkvm to run the
 	// guest under ZkC Execute (the no-trace path). nil outside dev-zkvm.
@@ -193,6 +196,9 @@ func newFull(cfg Config, mode ProverMode, p profile) (*Core, error) {
 		sys:    sys,
 		driver: driver,
 		guests: guests.Store{Dir: cfg.GuestsDir},
+	}
+	if mode == ProverModeDevFullDummyWrap {
+		c.wrapper = dummyWrapper{}
 	}
 	// Without sharding the single shard's proof is the result: no tree.
 	if cfg.ShardSize == 0 {
@@ -329,7 +335,7 @@ func (c *Core) Prove(ctx context.Context, job Job) Result {
 		return c.proveDevZkVM(job)
 	case ProverModeDevPartial:
 		return c.proveDevPartial(ctx, job)
-	case ProverModeFull:
+	case ProverModeFull, ProverModeDevFullDummyWrap:
 		return c.proveFull(ctx, job)
 	default:
 		return failResult(job.ID, fmt.Errorf("unknown prover mode %q: %w", c.mode, ErrNotImplemented))
@@ -716,8 +722,15 @@ func (c *Core) rootProof(t ProofType, root conglomeration.Node, hash []byte) ([]
 		}
 	}
 	programVK := field.OctupletToBytes(risc5.GetProgramVK(sys, root.Pub))
-	if target != TargetZig {
-		return nil, [32]byte{}, fmt.Errorf("the %s proof of the root: %w", target, ErrNotImplemented)
+	if target == TargetGnark {
+		if c.wrapper == nil {
+			return nil, [32]byte{}, fmt.Errorf("the gnark proof of the root: %w", ErrNotImplemented)
+		}
+		proof, err := c.wrapper.wrap(root)
+		if err != nil {
+			return nil, [32]byte{}, fmt.Errorf("wrapping the root proof: %w", err)
+		}
+		return proof, programVK, nil
 	}
 	input, err := proofserialization.Project(sys, root.Proof, root.Pub)
 	if err != nil {
@@ -772,6 +785,23 @@ func sanityCheckJobs(job Job, shardSize uint64) error {
 	}
 
 	return nil
+}
+
+// rootWrapper makes the proof L1 reads from a root of the gnark target.
+type rootWrapper interface {
+	wrap(root conglomeration.Node) ([]byte, error)
+}
+
+// dummyWrapper is the rootWrapper of dev-full-dummy-wrap: a gnark devmode
+// proof of the root's statement, which says nothing of the root proof.
+type dummyWrapper struct{}
+
+func (dummyWrapper) wrap(root conglomeration.Node) ([]byte, error) {
+	proof, err := devmode.GnarkProve(root.Pub)
+	if err != nil {
+		return nil, err
+	}
+	return devmode.GnarkEncode(proof)
 }
 
 // runProve lazily traces the inputs, proves and verifies the shards of

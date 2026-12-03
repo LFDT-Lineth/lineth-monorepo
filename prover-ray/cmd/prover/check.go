@@ -30,7 +30,7 @@ type layers struct{ execution, rollup, aggregation bool }
 //	dev-zkvm             true       true    true
 //	dev-partial          true       true    true
 //	full                 true       true    true
-//	dev-full-dummy-wrap  false      false   true         (planned)
+//	dev-full-dummy-wrap  false      false   true
 //
 // It follows the "Status per layer" table of docs/prover-modes.md. full is not
 // ready on any layer, but stays allowed while it is being built.
@@ -40,8 +40,8 @@ var modeLayers = map[backend.ProverMode]layers{
 	backend.ProverModeDevZkVM:    {execution: true, rollup: true, aggregation: true},
 	backend.ProverModeDevPartial: {execution: true, rollup: true, aggregation: true},
 	backend.ProverModeFull:       {execution: true, rollup: true, aggregation: true},
-	// Planned, not a mode yet: real proofs, but a dummy BN254 proof for L1.
-	// backend.ProverModeDevFullDummyWrap: {execution: false, rollup: false, aggregation: true},
+	// Real proofs, but a dummy BN254 proof for L1.
+	backend.ProverModeDevFullDummyWrap: {execution: false, rollup: false, aggregation: true},
 }
 
 // allows reports whether the prover may start for proof type t.
@@ -68,7 +68,7 @@ type settings struct{ nativeRunner, shardSize, shardWorkers, gogen use }
 //	dev-zkvm             optional           ignored     ignored        optional
 //	dev-partial          optional           optional    optional       optional
 //	full                 ignored            required    optional       optional
-//	dev-full-dummy-wrap  -                  -           -              -        (planned, aggregation only)
+//	dev-full-dummy-wrap  ignored            required    optional       optional
 //
 // full requires shard_size: without sharding its proof is a shard proof,
 // which no verifier of the next layer accepts.
@@ -77,10 +77,8 @@ var modeSettings = map[backend.ProverMode]settings{
 	backend.ProverModeDevZkVM:    {nativeRunner: optional, shardSize: ignored, shardWorkers: ignored, gogen: optional},
 	backend.ProverModeDevPartial: {nativeRunner: optional, shardSize: optional, shardWorkers: optional, gogen: optional},
 	backend.ProverModeFull:       {nativeRunner: ignored, shardSize: required, shardWorkers: optional, gogen: optional},
-	// Planned, not a mode yet. It runs on aggregation only.
-	// backend.ProverModeDevFullDummyWrap: {
-	// 	nativeRunner: ignored, shardSize: ignored, shardWorkers: ignored, gogen: ignored,
-	// },
+	// As full: it runs on aggregation only.
+	backend.ProverModeDevFullDummyWrap: {nativeRunner: ignored, shardSize: required, shardWorkers: optional, gogen: optional},
 }
 
 // sectionNames are the config sections of the proof types.

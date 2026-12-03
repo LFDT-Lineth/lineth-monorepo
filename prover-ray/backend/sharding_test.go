@@ -226,11 +226,29 @@ func TestProveFull(t *testing.T) {
 		want = append(want, proofserialization.ScalarFrom(field.ElemFromBase(limb)))
 	}
 	require.Equal(t, want, input.PublicInputs, "the statement should be the output hash, then the program VK")
+}
 
-	t.Run("aggregation", func(t *testing.T) {
-		res := c.Prove(context.Background(), Job{ID: "job", Type: ProofTypeRollupAggregation, GuestProgramID: id})
-		require.Equal(t, ResultStatusFailed, res.Status, "no gnark root is compiled for this core")
-	})
+// TestProveDevFullDummyWrap proves an aggregation job on the real tree, with
+// the root of the gnark target: the proof is a gnark devmode proof of the
+// root's statement. full has no gnark proof of the root yet.
+func TestProveDevFullDummyWrap(t *testing.T) {
+	hash, framed := aggregationFrame(t, referenceAggregationOutput)
+	dir := t.TempDir()
+	id := writeGuest(t, dir, minimal_elf.OutputAndLogELF(hash, framed))
+	cfg := Config{GuestsDir: dir, ShardSize: devPartialShardSize, Targets: []VerifierTarget{TargetGnark}}
+	job := Job{ID: "job", Type: ProofTypeRollupAggregation, GuestProgramID: id}
+
+	c, err := newFull(cfg, ProverModeDevFullDummyWrap, testProfile())
+	require.NoError(t, err)
+	res := c.Prove(context.Background(), job)
+	require.Equal(t, ResultStatusOK, res.Status, "prove err: %v", res.Err)
+	require.Equal(t, referenceAggregationPublicInputs(t), res.AggregationPublicInputs,
+		"the aggregation public inputs should be decoded from the guest output")
+	require.Len(t, res.ProofBytes, solidityPLONKProofSize, "the proof should be a gnark PLONK proof for L1")
+
+	c.wrapper = nil // as in full
+	res = c.Prove(context.Background(), job)
+	require.ErrorIs(t, res.Err, ErrNotImplemented, "full should not return a dummy proof")
 }
 
 // TestShardSizeHint checks what the error says to change when a shard does not

@@ -19,8 +19,10 @@ The guest is the RISC-V program whose run is proven: the `l2_execution` guest fo
 | `dev-mock` | ready | ready | ready |
 | `dev-zkvm` | ready | ready | ready |
 | `dev-partial` | ready | ready | ready |
-| `dev-full-dummy-wrap` | n/a | n/a | not yet |
-| `full` | not yet | not yet | not yet |
+| `dev-full-dummy-wrap` | n/a | n/a | wired |
+| `full` | wired | wired | not yet |
+
+"Wired" means the prover returns the proof, checked in tests at small parameters only. It has not been run on a real block, and the guests cannot verify a `full` proof yet.
 
 Each guest verifies the proof type of the layer below: a devmode proof below `dev-zkvm` and `dev-partial`, a real proof below `full`. In `dev-zkvm` and `dev-partial`, the rollup guest verifies the devmode proofs of the l2-execution responses, and the aggregation guest those of the rollup responses. The aggregation proof goes to L1, so in these two modes it is a gnark (BN254 PLONK) proof of the devmode statement; `dev-mock` sends marker bytes.
 
@@ -68,8 +70,8 @@ Each guest verifies the proof type of the layer below: a devmode proof below `de
 
 ### dev-full-dummy-wrap (aggregation only)
 
-- The same as `full`.
-- But the final gnark BN254 proof sent to L1 is a dummy one.
+- The same as `full`: the trace is proved and merged by real recursion.
+- But the final gnark BN254 proof sent to L1 is a dummy one: a devmode proof of the guest output hash and the program VK of the root, as in `dev-partial`. It does not verify the root proof.
 
 ### full
 

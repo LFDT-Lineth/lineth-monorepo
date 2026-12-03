@@ -57,6 +57,10 @@ func TestCheckPipeline_Rejects(t *testing.T) {
 			pipeline{mode: backend.ProverModeDevZkVM, nativeRunnerBin: "no-such-runner-on-path"},
 			"not found in $PATH",
 		},
+		"dev-full-dummy-wrap on execution": {
+			backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevFullDummyWrap, shardSize: 500000},
+			"execution.prover_mode \"dev-full-dummy-wrap\" is not supported yet",
+		},
 		"full without shard_size": {
 			backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeFull},
 			"shard_size must be set for execution.prover_mode \"full\"",
@@ -99,6 +103,9 @@ func TestCheckPipeline_Accepts(t *testing.T) {
 			backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeDevPartial, shardSize: 500000},
 		},
 		// full is not ready on any layer, but stays startable while it is built.
+		"aggregation in dev-full-dummy-wrap": {
+			backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeDevFullDummyWrap, shardSize: 500000},
+		},
 		"aggregation in full": {backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeFull, shardSize: 500000}},
 		"dev-partial, 10 shard workers": {
 			backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevPartial, shardSize: 500000, shardWorkers: 10},
