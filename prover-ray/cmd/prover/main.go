@@ -131,11 +131,16 @@ func pipelineFor(cfg *config.Config, t backend.ProofType) (p pipeline, ok bool) 
 	return pipeline{}, false
 }
 
-// buildRunner builds the request-to-response runner for one pipeline, backed by an
-// in-process Core.
-func buildRunner(version string, p pipeline) (*jobadapter.Runner, error) {
+// buildRunner builds the request-to-response runner for the pipeline of proof
+// type t, backed by an in-process Core.
+func buildRunner(version string, t backend.ProofType, p pipeline) (*jobadapter.Runner, error) {
+	target, err := backend.TargetOf(t)
+	if err != nil {
+		return nil, err
+	}
 	core, err := backend.New(backend.Config{
 		Mode: p.mode, GuestsDir: p.guestsDir, ShardSize: p.shardSize, ShardWorkers: p.shardWorkers, GoGen: p.gogen,
+		Targets: []backend.VerifierTarget{target},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("building prover core: %w", err)
@@ -292,7 +297,7 @@ func runProve(args []string) error {
 	if _, err := checkPipeline(proofType, p); err != nil {
 		return fmt.Errorf("invalid config %q: %w", path, err)
 	}
-	runner, err := buildRunner(cfg.Version, p)
+	runner, err := buildRunner(cfg.Version, proofType, p)
 	if err != nil {
 		return err
 	}

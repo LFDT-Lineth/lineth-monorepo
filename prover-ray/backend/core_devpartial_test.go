@@ -275,7 +275,7 @@ func TestRunProve_ParallelShards_Cancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, _, err = c.runProve(ctx, &zkcdriver.PreReadInputs{Inputs: inputs}, nil)
+	_, _, err = c.runProve(ctx, &zkcdriver.PreReadInputs{Inputs: inputs}, nil, ProofTypeL2Execution)
 	require.ErrorIs(t, err, context.Canceled)
 	require.ErrorContains(t, err, "before shard 0")
 }

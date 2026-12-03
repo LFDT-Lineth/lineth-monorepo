@@ -2,14 +2,15 @@ package backend
 
 import (
 	"context"
-	"os"
-	"path/filepath"
+	"slices"
 	"testing"
 
-	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/embedded"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/conglomeration"
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursion/verifier/verifiertest"
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/wioptest"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/fri"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/proofserialization"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver"
 	minimal_elf "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/minimal-elf"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/risc5"
@@ -17,29 +18,31 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// shardedTestCore builds a Core with the all-in-one minimal ELF as its only
-// guest and the given shard size, merging through the recursion merger, and
-// returns the guest's Program ID. The guest runs ~300 instructions, so a shard
-// size of 100 yields 3 shards.
+// testProfile is the profile of full at two FRI queries.
+func testProfile() profile {
+	queries := pcs.WithFRINumQueries(2)
+	return profile{
+		shard: []compilers.Option{compilers.ConfigurePCS(pcs.WithSizeOblivious(), queries)},
+		node:  []compilers.Option{compilers.ConfigurePCS(queries)},
+		roots: map[VerifierTarget][]compilers.Option{
+			TargetZig:   {compilers.ConfigurePCS(pcs.WithColumnElision(), pcs.WithOptimalMerkleCap(), queries)},
+			TargetGnark: {compilers.ConfigurePCS(pcs.WithMerkleHash(fri.MerkleHashBNPacked), queries)},
+		},
+	}
+}
+
+// shardedTestCore builds a full Core, at the test profile, with the all-in-one
+// minimal ELF as its only guest and the given shard size, merging through the
+// recursion merger on the in-machine verifier, and returns the guest's Program
+// ID. The guest runs ~300 instructions, so a shard size of 100 yields 3 shards.
 func shardedTestCore(t *testing.T, shardSize uint64) (*Core, [32]byte) {
 	t.Helper()
-	binF, err := embedded.CompiledBinaryFile()
-	require.NoError(t, err)
-	binBytes, err := binF.MarshalBinary()
-	require.NoError(t, err)
-	binPath := filepath.Join(t.TempDir(), "circuit.bin")
-	require.NoError(t, os.WriteFile(binPath, binBytes, 0o600))
-
 	dir := t.TempDir()
 	elf, _ := minimal_elf.AllInOneElfProgram()
 	id := writeGuest(t, dir, elf)
 
-	c, err := New(Config{CircuitBinPath: binPath, GuestsDir: dir, ShardSize: shardSize})
-	require.NoError(t, err)
-	merger, err := conglomeration.NewRecursionMerger(c.sys, verifiertest.NewMock, wioptest.TestingCompileOptions()...)
-	require.NoError(t, err)
-	c.merger = merger
-	c.root, err = merger.NewRoot(wioptest.TestingCompileOptions()...)
+	c, err := newFull(Config{GuestsDir: dir, ShardSize: shardSize, Targets: []VerifierTarget{TargetZig}},
+		ProverModeFull, testProfile())
 	require.NoError(t, err)
 	return c, id
 }
@@ -52,7 +55,7 @@ func runProveShards(t *testing.T, ctx context.Context, c *Core, id [32]byte, ind
 	require.NoError(t, err)
 	inputs, err := c.buildInputs(Job{ShardIndexes: indexes}, g)
 	require.NoError(t, err)
-	return c.runProve(ctx, &zkcdriver.PreReadInputs{Inputs: inputs}, indexes)
+	return c.runProve(ctx, &zkcdriver.PreReadInputs{Inputs: inputs}, indexes, ProofTypeL2Execution)
 }
 
 // TestRunProve_ShardIndexes checks that runProve lazily traces and proves the
@@ -109,7 +112,7 @@ func TestRunProve_SeveralLeafNodes(t *testing.T) {
 // verifies and it exposes the statement only.
 func requireRoot(t *testing.T, c *Core, node conglomeration.Node) {
 	t.Helper()
-	require.NoError(t, c.root.(*conglomeration.RecursionRoot).Verify(node), "the root proof should verify")
+	require.NoError(t, c.roots[TargetZig].(*conglomeration.RecursionRoot).Verify(node), "the root proof should verify")
 	require.Len(t, node.Pub, risc5.NumGuestPublicOutputs+risc5.NumProgramVK, "the root should expose the statement only")
 }
 
@@ -150,7 +153,7 @@ func TestRunProve_Cancelled(t *testing.T) {
 // job instead of panicking the process.
 func TestRunProve_TraceFailureIsAnError(t *testing.T) {
 	c, _ := shardedTestCore(t, 100)
-	_, _, err := c.runProve(context.Background(), &zkcdriver.PreReadInputs{Inputs: map[string]bit.Array{}}, nil)
+	_, _, err := c.runProve(context.Background(), &zkcdriver.PreReadInputs{Inputs: map[string]bit.Array{}}, nil, ProofTypeL2Execution)
 	require.ErrorContains(t, err, "tracing:")
 }
 
@@ -197,26 +200,54 @@ func TestProveFull_Subset_ReturnsNode(t *testing.T) {
 	require.Greater(t, res.NumShards, uint(1), "the trace should have several shards")
 }
 
+// TestProveFull proves a job in full on the in-machine verifier: the result
+// carries the guest's public inputs and output, and the image of the root
+// proof, whose statement is the guest output hash and the program VK.
+func TestProveFull(t *testing.T) {
+	c, _ := shardedTestCore(t, devPartialShardSize)
+	hash, framed := referenceFrame(t)
+	id := writeGuest(t, c.guests.Dir, minimal_elf.OutputAndLogELF(hash, framed))
+
+	res := c.Prove(context.Background(), Job{ID: "job", Type: ProofTypeL2Execution, GuestProgramID: id})
+	require.Equal(t, ResultStatusOK, res.Status, "prove err: %v", res.Err)
+	require.Equal(t, referencePublicInputs(t), res.PublicInputs, "the public inputs should be decoded from the guest output")
+	require.Equal(t, slices.Concat(hash, framed), res.GuestOutput, "the guest output should be returned")
+	require.NotEqual(t, [32]byte{}, res.ProgramVK, "the program VK should be the commitment to the program")
+
+	input, err := proofserialization.Decode(res.ProofBytes, proofserialization.GuestBase)
+	require.NoError(t, err, "the proof should be an image for the guest base")
+	want := make([]proofserialization.Scalar, 0, len(hash)+risc5.NumProgramVK)
+	for _, b := range hash {
+		want = append(want, proofserialization.ScalarFrom(field.ElemFromBase(field.NewElement(uint64(b)))))
+	}
+	for i := range risc5.NumProgramVK {
+		var limb field.Element
+		limb.SetBytes(res.ProgramVK[4*i : 4*i+4])
+		want = append(want, proofserialization.ScalarFrom(field.ElemFromBase(limb)))
+	}
+	require.Equal(t, want, input.PublicInputs, "the statement should be the output hash, then the program VK")
+
+	t.Run("aggregation", func(t *testing.T) {
+		res := c.Prove(context.Background(), Job{ID: "job", Type: ProofTypeRollupAggregation, GuestProgramID: id})
+		require.Equal(t, ResultStatusFailed, res.Status, "no gnark root is compiled for this core")
+	})
+}
+
 // TestShardSizeHint checks what the error says to change when a shard does not
 // fit in a column.
 func TestShardSizeHint(t *testing.T) {
 	cases := map[string]struct {
 		shardSize uint64
-		noMerger  bool
 		shard     uint
 		want      string
 	}{
-		"unsharded":     {0, false, 0, "set shard_size to split the trace into shards"},
-		"no merger":     {0, true, 0, "this mode cannot split the trace into shards yet"},
-		"first shard":   {100, false, 0, "it does not help for ram in shard 0 or for blobs_data"},
-		"a later shard": {100, false, 1, "it does not help for blobs_data"},
+		"unsharded":     {0, 0, "set shard_size to split the trace into shards"},
+		"first shard":   {100, 0, "it does not help for ram in shard 0 or for blobs_data"},
+		"a later shard": {100, 1, "it does not help for blobs_data"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			c := &Core{cfg: Config{ShardSize: tc.shardSize}}
-			if !tc.noMerger {
-				c.merger = conglomeration.NewMockMerger(nil)
-			}
 			require.Contains(t, c.shardSizeHint(tc.shard), tc.want, "the hint should say what to change")
 		})
 	}

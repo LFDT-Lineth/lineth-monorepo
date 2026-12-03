@@ -77,6 +77,8 @@ Each guest verifies the proof type of the layer below: a devmode proof below `de
 - Real proofs, merged by real recursion.
 - Runs the guest on the same input as `dev-zkvm` and `dev-partial`, and returns the public inputs from its output.
 - Needs `shard_size`: without shards the proof is a shard proof, which the next layer cannot verify.
+- For execution and rollup, the proof is the proof of the conglomeration root itself, in the image format the guest of the next layer reads. The guests are still built to verify the devmode proof, not this one.
+- For aggregation, the gnark (BN254 PLONK) proof of the root is not there yet: the job fails.
 
 ### Native runner check
 

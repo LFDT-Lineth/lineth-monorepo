@@ -19,13 +19,16 @@ type Config struct {
 	// (see zkcdriver.Settings.ShardSize). Zero disables sharding: the whole
 	// execution is a single shard.
 	//
-	// Sharding is not production-ready. With a non-zero ShardSize the in-shard
-	// message-bus check is off and the bus balances only across shards, which
-	// a [conglomeration.Merger] must check. dev-partial checks it with
-	// [conglomeration.MockMerger]; full mode has no merger until
-	// [conglomeration.RecursionMerger] has its in-machine verifier, so every
-	// sharded job fails with [ErrNotImplemented]. Leave it zero in production.
+	// With a non-zero ShardSize the in-shard message-bus check is off and the
+	// bus balances only across shards, which a [conglomeration.Merger] must
+	// check: [conglomeration.MockMerger] in dev-partial,
+	// [conglomeration.RecursionMerger] in full, which needs sharding.
 	ShardSize uint64
+
+	// Targets lists the target verifiers full compiles a conglomeration root
+	// for: the ones of the proof types this Core proves (see [TargetOf]).
+	// Empty compiles them all.
+	Targets []VerifierTarget
 
 	// ShardWorkers is the number of shards traced and proved at the same time.
 	// Zero or one proves them one at a time. Each shard in progress needs its
