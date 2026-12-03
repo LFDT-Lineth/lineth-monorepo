@@ -30,8 +30,8 @@ func TestZZDumpRoundtrip(t *testing.T) {
 		rt.AssignColumn(sys.Rounds[0].Columns[0], &wiop.ConcreteVector{Plain: field.VecFromBase(vals)})
 	}
 	var buf bytes.Buffer
-	require.NoError(t, wiop.ZZDumpAssign(sys, assign, &buf))
-	replay, err := wiop.ZZLoadAssign(sys, &buf)
+	require.NoError(t, wiop.ZZDumpAssign(sys, assign, nil, &buf))
+	replay, err := wiop.ZZLoadAssign(sys, nil, &buf)
 	require.NoError(t, err)
 	p1, pub1 := sys.Prove(assign)
 	p2, pub2 := sys.Prove(replay)

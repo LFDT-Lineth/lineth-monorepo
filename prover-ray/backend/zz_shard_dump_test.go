@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/messagebus"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/proofserialization"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver"
+	minimal_elf "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/minimal-elf"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/risc5"
 	"github.com/stretchr/testify/require"
 )
@@ -52,6 +54,13 @@ func zzProofBytes(t *testing.T, sys *wiop.System, proof wiop.Proof, pub wiop.Pub
 	return b
 }
 
+// zzTraceInput is the input action of the shard system: zkcdriver's
+// assignment of the trace round, from the shard the assign function leaves in
+// the runtime.
+func zzTraceInput(a wiop.ProverAction) bool {
+	return strings.HasSuffix(fmt.Sprintf("%T", a), ".assignTraceRoundAction")
+}
+
 func zzDumpPaths(t *testing.T) (dump, golden string, shardSize uint64) {
 	dir := os.Getenv("DUMP_DIR")
 	if dir == "" {
@@ -71,20 +80,41 @@ func zzDumpPaths(t *testing.T) (dump, golden string, shardSize uint64) {
 //	REAL_GUEST_TESTS=1 DUMP_DIR=/home/ubuntu/gpu-proving/shards [PROF_SHARD=1] \
 //	  [DEV_PARTIAL_BLOCKS=…] go test ./backend -run TestZZShardDump -v -timeout 0
 //
+// With DUMP_GUEST=minimal it traces the minimal test guest of
+// [TestProveDevPartial] instead, which needs no guest folder (use PROF_SHARD=0
+// and a small DEV_PARTIAL_SHARD_SIZE to get more than one shard).
+//
 // Copy the two files to another machine and check them there with
 // [TestZZShardReplay], which needs no guest.
 func TestZZShardDump(t *testing.T) {
-	dumpPath, goldenPath, _ := zzDumpPaths(t)
-	core, id, blocks := realGuestCore(t)
+	dumpPath, goldenPath, shardSize := zzDumpPaths(t)
+	var (
+		core    *Core
+		id      [32]byte
+		payload []byte
+		err     error
+	)
+	if os.Getenv("DUMP_GUEST") == "minimal" {
+		hash, framed := referenceFrame(t)
+		dir := t.TempDir()
+		id = writeGuest(t, dir, minimal_elf.OutputAndLogELF(hash, framed))
+		core, err = New(Config{Mode: ProverModeDevPartial, GuestsDir: dir, ShardSize: shardSize})
+		require.NoError(t, err)
+	} else {
+		var blocks []string
+		core, id, blocks = realGuestCore(t)
+		payload, err = os.ReadFile(blockPath(blocks[0]))
+		require.NoError(t, err)
+	}
 	idx, _ := strconv.Atoi(cmp.Or(os.Getenv("PROF_SHARD"), "1"))
 	sys, driver := zzCompileShardSystem(t, core.cfg.ShardSize)
 	core.sys, core.driver = sys, driver
 
 	g, err := core.loadGuest(id)
 	require.NoError(t, err)
-	payload, err := os.ReadFile(blockPath(blocks[0]))
-	require.NoError(t, err)
-	inputs, err := core.encodeGuestInputs(Job{Payload: payload}, g)
+	job := devPartialJob(id)
+	job.Payload = payload
+	inputs, err := core.encodeGuestInputs(job, g)
 	require.NoError(t, err)
 	lazy, err := driver.TryTraceZkcInputs(&zkcdriver.PreReadInputs{Inputs: inputs})
 	require.NoError(t, err)
@@ -95,7 +125,7 @@ func TestZZShardDump(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Dir(dumpPath), 0o755))
 	f, err := os.Create(dumpPath)
 	require.NoError(t, err)
-	require.NoError(t, wiop.ZZDumpAssign(sys, assign, f))
+	require.NoError(t, wiop.ZZDumpAssign(sys, assign, zzTraceInput, f))
 	require.NoError(t, f.Close())
 
 	proof, pub := sys.Prove(assign)
@@ -105,7 +135,7 @@ func TestZZShardDump(t *testing.T) {
 
 	f, err = os.Open(dumpPath)
 	require.NoError(t, err)
-	replay, err := wiop.ZZLoadAssign(sys, f)
+	replay, err := wiop.ZZLoadAssign(sys, zzTraceInput, f)
 	require.NoError(t, err)
 	require.NoError(t, f.Close())
 	proof2, pub2 := sys.Prove(replay)
@@ -116,8 +146,10 @@ func TestZZShardDump(t *testing.T) {
 // TestZZShardReplay proves a shard from a dump of [TestZZShardDump] and
 // requires the golden proof bytes. It needs no guest, so it runs on any box:
 //
-//	DUMP_DIR=/home/ubuntu/gpu-proving/shards [PROF_SHARD=1] [PROF_REPS=3] \
+//	DUMP_DIR=/home/ubuntu/gpu-proving/shards [PROF_SHARD=1] [PROF_REPS=3] [PROF_TIMED=1] \
 //	  go test ./backend -run TestZZShardReplay -v -timeout 0
+//
+// PROF_TIMED=1 logs the time of every prover action (see [zzProfileProve]).
 func TestZZShardReplay(t *testing.T) {
 	dumpPath, goldenPath, shardSize := zzDumpPaths(t)
 	golden, err := os.ReadFile(goldenPath)
@@ -125,10 +157,17 @@ func TestZZShardReplay(t *testing.T) {
 	sys, _ := zzCompileShardSystem(t, shardSize)
 	f, err := os.Open(dumpPath)
 	require.NoError(t, err)
-	replay, err := wiop.ZZLoadAssign(sys, f)
+	replay, err := wiop.ZZLoadAssign(sys, zzTraceInput, f)
 	require.NoError(t, err)
 	require.NoError(t, f.Close())
 	reps, _ := strconv.Atoi(cmp.Or(os.Getenv("PROF_REPS"), "1"))
+	if os.Getenv("PROF_TIMED") != "" {
+		// Per-action times (one untimed warm-up first); the bytes are
+		// checked below.
+		sys.Prove(replay)
+		zzProfileProve(t, sys, replay, reps, os.Getenv("PROF_DIR"))
+		reps = 1
+	}
 	for rep := range reps {
 		s := time.Now()
 		proof, pub := sys.Prove(replay)

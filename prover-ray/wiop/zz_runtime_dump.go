@@ -12,27 +12,94 @@ import (
 )
 
 // zzDumpMagic starts a dump written by [ZZDumpAssign].
-const zzDumpMagic uint64 = 0x7a7a_6475_6d70_0001 // "zzdump", v1
+const zzDumpMagic uint64 = 0x7a7a_6475_6d70_0002 // "zzdump", v2
+
+// ZZInputAction tells, for [ZZDumpAssign] and [ZZLoadAssign], the prover
+// actions that assign prover input in a later round than 0 (from state the
+// assign function left in the runtime), such as the trace round of
+// zkcdriver. Nil means none.
+type ZZInputAction func(a ProverAction) bool
 
 // ZZDumpAssign runs assign on a fresh runtime of sys and writes what it
 // assigned, the columns and the cells, to w, so that [ZZLoadAssign] can replay
-// it without the assign function's inputs (guest, tracing). Objects are keyed
-// by their ObjectID: the dump is only valid for a System compiled the same
-// way.
-func ZZDumpAssign(sys *System, assign func(rt *Runtime), w io.Writer) error {
+// it without the assign function's inputs (guest, tracing). When input
+// actions are given, it also proves up to the last of them and records the
+// columns each one assigns, with their round. Objects are keyed by their
+// ObjectID: the dump is only valid for a System compiled the same way.
+func ZZDumpAssign(sys *System, assign func(rt *Runtime), input ZZInputAction, w io.Writer) error {
 	rt := NewRuntime(sys)
-	before := make(map[ObjectID]bool, len(rt.columns))
-	for id := range rt.columns {
-		before[id] = true
+	assigned := func() map[ObjectID]bool {
+		m := make(map[ObjectID]bool, len(rt.columns))
+		for id := range rt.columns {
+			m[id] = true
+		}
+		return m
 	}
+	before := assigned()
 	beforeCells := make(map[ObjectID]bool, len(rt.cells))
 	for id := range rt.cells {
 		beforeCells[id] = true
 	}
 	assign(rt)
-	if len(rt.state) != 0 {
+	lastInput := -1
+	if input != nil {
+		for _, rd := range sys.Rounds {
+			for _, a := range rd.ProverActions {
+				if input(a) {
+					lastInput = rd.ID
+				}
+			}
+		}
+	}
+	if len(rt.state) != 0 && lastInput < 0 {
 		return fmt.Errorf("wiop: dump: assign set %d state entries, which a dump does not carry", len(rt.state))
 	}
+
+	type rec struct {
+		round int
+		id    ObjectID
+	}
+	var cols []rec
+	for id := range rt.columns {
+		if !before[id] {
+			cols = append(cols, rec{0, id})
+		}
+	}
+	var cells []ObjectID
+	for id := range rt.cells {
+		if !beforeCells[id] {
+			cells = append(cells, id)
+		}
+	}
+	// Prove up to the last input action, recording what the input actions
+	// assign.
+	for lastInput > 0 {
+		for _, a := range rt.CurrentRound().ProverActions {
+			if !input(a) {
+				a.Run(rt)
+				continue
+			}
+			pre := assigned()
+			a.Run(rt)
+			for id := range rt.columns {
+				if !pre[id] {
+					cols = append(cols, rec{rt.currentRound.ID, id})
+				}
+			}
+		}
+		if rt.currentRound.ID >= lastInput {
+			break
+		}
+		rt.AdvanceRound()
+	}
+	slices.SortFunc(cols, func(a, b rec) int {
+		if a.round != b.round {
+			return a.round - b.round
+		}
+		return int(a.id) - int(b.id)
+	})
+	slices.Sort(cells)
+
 	bw := bufio.NewWriterSize(w, 1<<20)
 	put := func(v uint64) { _ = binary.Write(bw, binary.LittleEndian, v) }
 	putWords := func(p unsafe.Pointer, n int) {
@@ -41,18 +108,11 @@ func ZZDumpAssign(sys *System, assign func(rt *Runtime), w io.Writer) error {
 		}
 	}
 	put(zzDumpMagic)
-
-	var cols []ObjectID
-	for id := range rt.columns {
-		if !before[id] {
-			cols = append(cols, id)
-		}
-	}
-	slices.Sort(cols)
 	put(uint64(len(cols)))
-	for _, id := range cols {
-		cv := rt.columns[id]
-		put(uint64(id))
+	for _, c := range cols {
+		cv := rt.columns[c.id]
+		put(uint64(c.round))
+		put(uint64(c.id))
 		put(uint64(cv.Padding[0]))
 		n := cv.Plain.Len()
 		switch {
@@ -69,14 +129,6 @@ func ZZDumpAssign(sys *System, assign func(rt *Runtime), w io.Writer) error {
 			putWords(unsafe.Pointer(&cv.Plain.AsExt()[0]), 6*n)
 		}
 	}
-
-	var cells []ObjectID
-	for id := range rt.cells {
-		if !beforeCells[id] {
-			cells = append(cells, id)
-		}
-	}
-	slices.Sort(cells)
 	put(uint64(len(cells)))
 	for _, id := range cells {
 		v := rt.cells[id]
@@ -91,9 +143,37 @@ func ZZDumpAssign(sys *System, assign func(rt *Runtime), w io.Writer) error {
 	return bw.Flush()
 }
 
+type zzColAssign struct {
+	col *Column
+	cv  *ConcreteVector
+}
+
+func (c zzColAssign) assign(rt *Runtime) {
+	// A fresh copy per run: a prover may keep or modify assignments.
+	cv := *c.cv
+	if c.cv.Plain.IsBase() {
+		cv.Plain = field.VecFromBase(slices.Clone(c.cv.Plain.AsBase()))
+	} else {
+		cv.Plain = field.VecFromExt(slices.Clone(c.cv.Plain.AsExt()))
+	}
+	rt.AssignColumn(c.col, &cv)
+}
+
+// zzReplayAction replaces an input action of a replayed system: it assigns
+// the columns the input action assigned when the dump was taken.
+type zzReplayAction struct{ cols []zzColAssign }
+
+func (a *zzReplayAction) Run(rt *Runtime) {
+	for _, c := range a.cols {
+		c.assign(rt)
+	}
+}
+
 // ZZLoadAssign reads a dump of [ZZDumpAssign] and returns an assign function
-// replaying it on a runtime of sys.
-func ZZLoadAssign(sys *System, r io.Reader) (func(rt *Runtime), error) {
+// replaying it on a runtime of sys. The input actions of sys are replaced, in
+// place, by actions assigning what they assigned in the dump: sys must not be
+// proved otherwise afterwards.
+func ZZLoadAssign(sys *System, input ZZInputAction, r io.Reader) (func(rt *Runtime), error) {
 	br := bufio.NewReaderSize(r, 1<<20)
 	get := func() uint64 {
 		var v uint64
@@ -111,7 +191,7 @@ func ZZLoadAssign(sys *System, r io.Reader) (func(rt *Runtime), error) {
 		}
 	}
 	if get() != zzDumpMagic {
-		return nil, fmt.Errorf("wiop: load: not a dump")
+		return nil, fmt.Errorf("wiop: load: not a v2 dump")
 	}
 	colByID := map[ObjectID]*Column{}
 	cellByID := map[ObjectID]*Cell{}
@@ -124,16 +204,13 @@ func ZZLoadAssign(sys *System, r io.Reader) (func(rt *Runtime), error) {
 		}
 	}
 
-	type colAssign struct {
-		col *Column
-		cv  *ConcreteVector
-	}
 	type cellAssign struct {
 		cell *Cell
 		v    field.Gen
 	}
-	var cols []colAssign
+	byRound := map[int][]zzColAssign{}
 	for range get() {
+		round := int(get())
 		id := ObjectID(get())
 		col := colByID[id]
 		if col == nil {
@@ -154,7 +231,7 @@ func ZZLoadAssign(sys *System, r io.Reader) (func(rt *Runtime), error) {
 			getWords(unsafe.Pointer(&v[0]), 6*n)
 			cv.Plain = field.VecFromExt(v)
 		}
-		cols = append(cols, colAssign{col, cv})
+		byRound[round] = append(byRound[round], zzColAssign{col, cv})
 	}
 	var cells []cellAssign
 	for range get() {
@@ -172,16 +249,23 @@ func ZZLoadAssign(sys *System, r io.Reader) (func(rt *Runtime), error) {
 		}
 		cells = append(cells, cellAssign{cell, v})
 	}
-	return func(rt *Runtime) {
-		for _, c := range cols {
-			// A fresh copy per run: a prover may keep or modify assignments.
-			cv := *c.cv
-			if c.cv.Plain.IsBase() {
-				cv.Plain = field.VecFromBase(slices.Clone(c.cv.Plain.AsBase()))
-			} else {
-				cv.Plain = field.VecFromExt(slices.Clone(c.cv.Plain.AsExt()))
+	if input != nil {
+		for _, rd := range sys.Rounds {
+			for i, a := range rd.ProverActions {
+				if input(a) {
+					rd.ProverActions[i] = &zzReplayAction{cols: byRound[rd.ID]}
+				}
 			}
-			rt.AssignColumn(c.col, &cv)
+		}
+	}
+	for round := range byRound {
+		if round != 0 && input == nil {
+			return nil, fmt.Errorf("wiop: load: the dump assigns round %d, which needs input actions", round)
+		}
+	}
+	return func(rt *Runtime) {
+		for _, c := range byRound[0] {
+			c.assign(rt)
 		}
 		for _, c := range cells {
 			rt.AssignCell(c.cell, c.v)

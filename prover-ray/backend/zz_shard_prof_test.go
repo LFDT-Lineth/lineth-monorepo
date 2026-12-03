@@ -103,6 +103,14 @@ func TestZZShardProf(t *testing.T) {
 		t.Logf("wrote the shapes of rounds %v to %s", slices.Sorted(maps.Keys(shapes)), path)
 	}
 
+	zzProfileProve(t, sys, assign, reps, dir)
+
+}
+
+// zzProfileProve proves reps times with [wiop.System.ProveTimed] and logs the
+// mean time of every prover action, the per-round committed cells, and, when
+// dir is set, a CPU profile in dir.
+func zzProfileProve(t *testing.T, sys *wiop.System, assign func(rt *wiop.Runtime), reps int, dir string) {
 	type agg struct {
 		d, cpu time.Duration
 		n      int
@@ -111,7 +119,9 @@ func TestZZShardProf(t *testing.T) {
 	var keys []string
 	var sumTot, sumAssign, sumAdv, sumTrim time.Duration
 	var pf *os.File
+	var totals []time.Duration
 	if dir != "" {
+		var err error
 		pf, err = os.Create(filepath.Join(dir, "prove.cpu.pprof"))
 		require.NoError(t, err)
 		require.NoError(t, pprof.StartCPUProfile(pf))
@@ -129,6 +139,7 @@ func TestZZShardProf(t *testing.T) {
 		}
 		t.Logf("REP %d: total %s  assign %s  advance %s  trim %s", rep, tot.Round(time.Millisecond), ad.Round(time.Millisecond), advTot.Round(time.Millisecond), trim.Round(time.Millisecond))
 		sumTot += tot
+		totals = append(totals, tot)
 		sumAssign += ad
 		sumAdv += advTot
 		sumTrim += trim
@@ -158,6 +169,9 @@ func TestZZShardProf(t *testing.T) {
 	t.Logf("MEAN total %s  assign %s  advance %s  trim %s  alloc/rep %.2f GiB  gc/rep %.1f",
 		(sumTot / r).Round(time.Millisecond), (sumAssign / r).Round(time.Millisecond), (sumAdv / r).Round(time.Millisecond), (sumTrim / r).Round(time.Millisecond),
 		float64(m1.TotalAlloc-m0.TotalAlloc)/float64(reps)/(1<<30), float64(m1.NumGC-m0.NumGC)/float64(reps))
+	slices.Sort(totals)
+	t.Logf("MEDIAN total %s over %d reps (min %s, max %s)", totals[len(totals)/2].Round(time.Millisecond), len(totals),
+		totals[0].Round(time.Millisecond), totals[len(totals)-1].Round(time.Millisecond))
 	slices.SortStableFunc(keys, func(a, b string) int { return cmp.Compare(by[b].d, by[a].d) })
 	for _, k := range keys {
 		a := by[k]
