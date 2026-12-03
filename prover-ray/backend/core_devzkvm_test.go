@@ -117,19 +117,15 @@ func guestOutputs(frame []byte) map[string]bit.Array {
 }
 
 // TestProveDevZkVM runs dev-zkvm on guests that write a given output: it
-// returns the public inputs decoded from the output, the output itself, and a
-// devmode proof of the output hash.
+// returns the output and a devmode proof of the output hash.
 func TestProveDevZkVM(t *testing.T) {
 	hash, framed := referenceFrame(t)
 	badHash := slices.Clone(hash)
 	badHash[0] ^= 0xff
-	// A well-hashed frame whose public inputs are shorter than the fixed head.
-	shortFrame := framed[:guestOutputSchemaIDSize+10]
 
 	dir := t.TempDir()
 	valid := writeGuest(t, dir, minimal_elf.OutputAndLogELF(hash, framed))
 	wrongHash := writeGuest(t, dir, minimal_elf.OutputAndLogELF(badHash, framed))
-	shortInputs := writeGuest(t, dir, minimal_elf.OutputAndLogELF(keccak256(shortFrame), shortFrame))
 
 	c, err := New(Config{Mode: ProverModeDevZkVM, GuestsDir: dir})
 	require.NoError(t, err)
@@ -149,12 +145,6 @@ func TestProveDevZkVM(t *testing.T) {
 		result := prove(wrongHash)
 		assert.Equal(t, ResultStatusFailed, result.Status)
 		assert.ErrorContains(t, result.Err, "hash does not match")
-	})
-
-	t.Run("public inputs do not decode", func(t *testing.T) {
-		result := prove(shortInputs)
-		assert.Equal(t, ResultStatusFailed, result.Status)
-		assert.ErrorContains(t, result.Err, "fixed head")
 	})
 
 	testProveRollup(t, ProverModeDevZkVM)
