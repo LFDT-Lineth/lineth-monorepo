@@ -26,18 +26,26 @@ ZIG_HOST_FLAGS ?= -Dhost-tools=true
 # must NOT be passed to build/test targets. Pre-fetching is the dedicated `fetch` target.
 ZIG_FETCH_FLAGS ?=
 
+# EVM fork the guest executes: osaka (the build default) or amsterdam. The default fork installs
+# into zig-out/, another one into zig-out/<fork>/.
+FORK ?= osaka
+ZIG_OUT := $(MAKEFILE_DIR)zig-out$(if $(filter-out osaka,$(FORK)),/$(FORK))
+ZIG_FORK_FLAGS ?= -Dfork=$(FORK) --prefix $(ZIG_OUT)
+# The Amsterdam guest, which the EF zkevm corpus is filled for.
+ZIG_AMSTERDAM_FLAGS ?= -Dfork=amsterdam --prefix $(MAKEFILE_DIR)zig-out/amsterdam
+
 
 # Name and ELF generated of the guest program (@TODO: check if we need that)
 NAME     := evm_execution_guest
-BIN      := $(MAKEFILE_DIR)zig-out/bin/$(NAME)
+BIN      := $(ZIG_OUT)/bin/$(NAME)
 
 include $(MAKEFILE_DIR)../build_common/release.mk
 include $(MAKEFILE_DIR)../build_common/zkevm_fixtures.mk
 
 ZIG_FIXTURES_FLAGS ?= -Dzkevm-fixtures="$(ZKEVM_FIXTURES_DIR)"
 
-# Sample fixture input used by exec/debug / zkc-smoke-*
-INPUT    ?= $(MAKEFILE_DIR)test/testdata/stateless_input.ssz
+# Sample fixture input used by exec/debug / zkc-smoke-*: one empty block of FORK.
+INPUT    ?= $(MAKEFILE_DIR)test/testdata/stateless_input$(if $(filter-out osaka,$(FORK)),_$(FORK)).ssz
 
 # Flags forwarded to `zkc exec` by exec / zkc-smoke-exec. Quiet (no per-instruction printf) is zkc's
 # default unless -v/-vv/-vvv raise verbosity.
@@ -53,16 +61,16 @@ ZKEVM_FIXTURES_LINK ?= /tmp/execution-specs-json-fixtures/fixtures
 OBJDUMP     ?= false
 
 # The output the native runner computes for INPUT, which the guest has to print under zkc.
-EXPECTED_OUTPUT ?= $(MAKEFILE_DIR)zig-out/zkc-smoke.expected.ssz
-NATIVE_RUNNER   := $(MAKEFILE_DIR)zig-out/bin/l2_execution_runner
+EXPECTED_OUTPUT ?= $(ZIG_OUT)/zkc-smoke.expected.ssz
+NATIVE_RUNNER   := $(ZIG_OUT)/bin/l2_execution_runner
 
 # Runs ELF under zkc on INPUT and compares its output with EXPECTED_OUTPUT byte for byte.
 # $(1) = zkc makefile target (elf-exec or elf-trace)
 # $(2) = flags for that zkc run
 define zkc-smoke-run
-	$(ZIG) build install-runner $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) $(ZIG_FETCH_FLAGS)
+	$(ZIG) build install-runner $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) $(ZIG_FORK_FLAGS) $(ZIG_FETCH_FLAGS)
 	$(NATIVE_RUNNER) "$(abspath $(INPUT))" --ssz > "$(EXPECTED_OUTPUT)"
-	$(ZIG) build zkc-smoke $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) $(ZIG_FETCH_FLAGS) -- \
+	$(ZIG) build zkc-smoke $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) $(ZIG_FORK_FLAGS) $(ZIG_FETCH_FLAGS) -- \
 		--elf "$(abspath $(ELF))" \
 		--input "$(abspath $(INPUT))" \
 		--expected "$(abspath $(EXPECTED_OUTPUT))" \
@@ -78,10 +86,12 @@ fetch:
 fetch-host:
 	$(ZIG) build $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) --fetch=all
 
+# The suites of the default guest, then every suite, the EF corpus ones included, of the Amsterdam guest.
 test: fetch-host fetch-zkevm-fixtures
-	$(ZIG) build test $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) $(ZIG_FIXTURES_FLAGS) $(ZIG_FETCH_FLAGS)
+	$(ZIG) build test $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) $(ZIG_FETCH_FLAGS)
+	$(ZIG) build test $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) $(ZIG_AMSTERDAM_FLAGS) $(ZIG_FIXTURES_FLAGS) $(ZIG_FETCH_FLAGS)
 
-# Permanent reference-test guard for the extended guest, run against the EF zkevm corpus on the
+# Permanent reference-test guard for the Amsterdam guest, run against the EF zkevm corpus on the
 # host (see extended_vanilla_runner.zig): asserts the dummy-wrapped extended guest (runL2Execution,
 # delegating per-block execution to execution.executeStatelessInputWithLogs) agrees with the EF
 # fixture's own expected validity verdict, cheaply on the host instead of compiling to riscv64 and
@@ -89,14 +99,14 @@ test: fetch-host fetch-zkevm-fixtures
 # further with REFERENCE_ARGS.
 REFERENCE_ARGS ?= --fork Amsterdam
 reference-test: fetch-host fetch-zkevm-fixtures
-	$(ZIG) build extended-vanilla $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) $(ZIG_FIXTURES_FLAGS) $(ZIG_FETCH_FLAGS) -- $(REFERENCE_ARGS)
+	$(ZIG) build extended-vanilla $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) $(ZIG_AMSTERDAM_FLAGS) $(ZIG_FIXTURES_FLAGS) $(ZIG_FETCH_FLAGS) -- $(REFERENCE_ARGS)
 
 # ZkC twin of reference-test: the corpus logic lives in tools/zkc_reference_runner.zig, which runs
 # each block through the guest ELF under zkc (ELF->JSON->zkc exec) instead of in-process. Needs zkc
 # and go on PATH (like exec/debug). ZKC_EXEC_FLAGS picks the `zkc exec` backend. Minutes per heavy
 # block; use it to prove the real ELF agrees with the corpus.
 reference-test-zkc: fetch-host fetch-zkevm-fixtures
-	$(ZIG) build reference-test-zkc $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) $(ZIG_FIXTURES_FLAGS) $(ZIG_FETCH_FLAGS) -- $(REFERENCE_ARGS) $(if $(ZKC_EXEC_FLAGS),--zkc-flags "$(ZKC_EXEC_FLAGS)")
+	$(ZIG) build reference-test-zkc $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) $(ZIG_AMSTERDAM_FLAGS) $(ZIG_FIXTURES_FLAGS) $(ZIG_FETCH_FLAGS) -- $(REFERENCE_ARGS) $(if $(ZKC_EXEC_FLAGS),--zkc-flags "$(ZKC_EXEC_FLAGS)")
 
 # Build the local guest ELF, then compare it through the prebuilt-ELF smoke target.
 zkc-smoke-exec: require-input compile
@@ -124,7 +134,7 @@ clean:
 	rm -rf $(BUILD_CACHE_DIR)
 
 compile:
-	$(ZIG) build $(ZIG_BUILD_FLAGS) $(ZIG_FETCH_FLAGS) $(if $(KECCAK_ACCEL),-Dkeccak-accel=$(KECCAK_ACCEL)) $(if $(SECP256K1_BACKEND),-Dsecp256k1-backend=$(SECP256K1_BACKEND))
+	$(ZIG) build $(ZIG_BUILD_FLAGS) $(ZIG_FORK_FLAGS) $(ZIG_FETCH_FLAGS) $(if $(KECCAK_ACCEL),-Dkeccak-accel=$(KECCAK_ACCEL)) $(if $(SECP256K1_BACKEND),-Dsecp256k1-backend=$(SECP256K1_BACKEND))
 	@if command -v riscv64-unknown-elf-objdump >/dev/null 2>&1; then \
 		if [ "$(OBJDUMP)" = "true" ]; then \
 			echo "\nDisassembling $(BIN)"; \

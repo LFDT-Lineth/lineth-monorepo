@@ -32,10 +32,13 @@ const guestTestdata = "../../riscv-guests/l2_execution/test/testdata"
 // against, DEV_PARTIAL_SHARD_SIZE sets the shard size (default 500000, as the guest
 // trace CI and the zkcdriver benchmarks) and DEV_PARTIAL_BLOCKS picks the block
 // files (comma separated, absolute paths or names in the guest testdata,
-// default stateless_input.ssz):
+// default stateless_input.ssz). A block file runs on the guest of its own fork:
+// stateless_input.ssz on the default one, the block_amsterdam_* files on the
+// Amsterdam one.
 //
-//	make -C riscv-guests/l2_execution compile
-//	REAL_GUEST_TESTS=1 DEV_PARTIAL_BLOCKS=stateless_input.ssz,block_amsterdam_175k.ssz \
+//	make -C riscv-guests/l2_execution compile FORK=amsterdam
+//	REAL_GUEST_TESTS=1 DEV_PARTIAL_BLOCKS=block_amsterdam_175k.ssz \
+//		GUEST_ELF=../../riscv-guests/l2_execution/zig-out/amsterdam/bin/evm_execution_guest \
 //		go test ./backend -run TestDevPartial_Integration -v -timeout 0
 func TestDevPartial_Integration(t *testing.T) {
 	core, id, blocks := realGuestCore(t)
