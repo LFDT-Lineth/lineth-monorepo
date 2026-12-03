@@ -13,7 +13,7 @@ import (
 )
 
 // defaultNativeRunner is the native runner built by
-// `make -C riscv-guests/l2_execution compile`.
+// `zig build install-runner -Dhost-tools=true` in riscv-guests/l2_execution.
 const defaultNativeRunner = "../../riscv-guests/l2_execution/zig-out/bin/l2_execution_runner"
 
 // statelessInputFrame returns the guest output frame (schema id || SSZ public
@@ -43,6 +43,7 @@ func statelessInputFrame(t *testing.T) []byte {
 // set and no native runner, the native runner check is skipped:
 //
 //	make -C riscv-guests/l2_execution compile
+//	(cd riscv-guests/l2_execution && zig build install-runner -Dhost-tools=true)
 //	REAL_GUEST_TESTS=1 go test ./backend -run TestDevZkVM_Integration -v
 func TestDevZkVM_Integration(t *testing.T) {
 	dir, id := realGuest(t)
