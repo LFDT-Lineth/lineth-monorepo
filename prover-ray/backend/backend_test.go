@@ -9,6 +9,8 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/embedded"
 	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/predecoding"
 	minimal_elf "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/minimal-elf"
+	"github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -121,5 +123,30 @@ func TestNew_Errors(t *testing.T) {
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tc.wantErr)
 		})
+	}
+}
+
+// TestNew_WarnsWithoutShardSize checks that full and dev-partial warn when
+// shard_size is not set, and only then.
+func TestNew_WarnsWithoutShardSize(t *testing.T) {
+	for _, mode := range []ProverMode{ProverModeFull, ProverModeDevPartial} {
+		for _, shardSize := range []uint64{0, 100} {
+			t.Run(fmt.Sprintf("%s shard_size=%d", mode, shardSize), func(t *testing.T) {
+				hook := new(logtest.Hook)
+				hooks := logrus.StandardLogger().ReplaceHooks(logrus.LevelHooks{})
+				logrus.AddHook(hook)
+				t.Cleanup(func() { logrus.StandardLogger().ReplaceHooks(hooks) })
+
+				_, err := New(Config{Mode: mode, GuestsDir: t.TempDir(), ShardSize: shardSize})
+				require.NoError(t, err)
+
+				want := string(mode) + " without shard_size: a real block does not fit in one shard"
+				warned := false
+				for _, e := range hook.AllEntries() {
+					warned = warned || (e.Level == logrus.WarnLevel && e.Message == want)
+				}
+				assert.Equal(t, shardSize == 0, warned, "warned %q", want)
+			})
+		}
 	}
 }
