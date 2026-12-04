@@ -8,10 +8,10 @@ NVCC      ?= nvcc
 CUDA_ARCH ?= sm_89
 FLAGS      = -O3 -arch=$(CUDA_ARCH) -Xcompiler -fPIC
 
-cuda/build/libkbgpu.a: cuda/build/kb.o cuda/build/kbq.o cuda/build/kbd.o
+cuda/build/libkbgpu.a: cuda/build/kb.o cuda/build/kbq.o cuda/build/kbd.o cuda/build/kbm.o
 	ar rcs $@ $^
 
-cuda/build/%.o: cuda/%.cu cuda/kb.h cuda/kbq.h cuda/kbd.h cuda/kb_field.cuh
+cuda/build/%.o: cuda/%.cu cuda/kb.h cuda/kbq.h cuda/kbd.h cuda/kbm.h cuda/kb_field.cuh
 	mkdir -p cuda/build
 	$(NVCC) $(FLAGS) -c $< -o $@
 

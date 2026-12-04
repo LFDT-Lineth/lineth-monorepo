@@ -371,7 +371,12 @@ func (ws *Workspace) pack(table fri.MultiSizeTable) {
 		s := &ws.sizes[k]
 		off := s.hostStageWord
 		for _, col := range table[s.i].Base {
-			jobs = append(jobs, job{host[off : off+s.n], unsafe.Pointer(&col[0])})
+			src := unsafe.Pointer(&col[0])
+			if buf, ok := takeStash(src, s.n); ok {
+				ws.stashed[k] = append(ws.stashed[k], stashCopy{dst: s.stageOff + off - s.hostStageWord, words: s.n, src: buf})
+			} else {
+				jobs = append(jobs, job{host[off : off+s.n], src})
+			}
 			off += s.n
 		}
 		for _, col := range table[s.i].Ext {

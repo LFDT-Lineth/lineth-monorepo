@@ -143,11 +143,18 @@ func (b Buf) Upload(src []uint32) {
 	must(C.kb_h2d_sync(b.ptr, unsafe.Pointer(&src[0]), C.size_t(4*len(src))))
 }
 
-// UploadElements copies src into b (blocking).
+// UploadElements copies src into b (blocking). Large uploads go through
+// pinned staging, see [Buf.uploadStaged].
 func (b Buf) UploadElements(src []field.Element) {
-	if len(src) > 0 {
-		b.Upload(unsafe.Slice((*uint32)(unsafe.Pointer(&src[0])), len(src)))
+	if len(src) == 0 {
+		return
 	}
+	words := unsafe.Slice((*uint32)(unsafe.Pointer(&src[0])), len(src))
+	if 4*len(words) < 2*stageChunk {
+		b.Upload(words)
+		return
+	}
+	b.uploadStaged(words)
 }
 
 // UploadExts copies src, as gnark E6 values (6 words each), into b.
@@ -155,6 +162,20 @@ func (b Buf) UploadExts(src []field.Ext) {
 	if len(src) > 0 {
 		b.Upload(unsafe.Slice((*uint32)(unsafe.Pointer(&src[0])), 6*len(src)))
 	}
+}
+
+// DownloadElements copies len(dst) words of b into dst; large downloads go
+// through pinned staging, see [Buf.downloadStaged].
+func (b Buf) DownloadElements(dst []field.Element) {
+	if len(dst) == 0 {
+		return
+	}
+	words := unsafe.Slice((*uint32)(unsafe.Pointer(&dst[0])), len(dst))
+	if 4*len(words) < 2*stageChunk {
+		b.Download(words)
+		return
+	}
+	b.downloadStaged(words)
 }
 
 // Download copies the start of b into dst, after the queued work.
@@ -191,6 +212,37 @@ var (
 	stageMu  sync.Mutex
 	stageBuf [2]unsafe.Pointer
 )
+
+// uploadStaged is [Buf.downloadStaged] the other way: the copy of a chunk
+// into its pinned buffer overlaps the transfer of the previous one.
+func (b Buf) uploadStaged(src []uint32) {
+	if len(src) > b.words {
+		panic("gpu: upload overflows the buffer")
+	}
+	stageMu.Lock()
+	defer stageMu.Unlock()
+	for i := range stageBuf {
+		if stageBuf[i] == nil {
+			must(C.kb_host_alloc(&stageBuf[i], stageChunk))
+		}
+	}
+	const chunkWords = stageChunk / 4
+	// The buffer may still be read or written by queued work.
+	syncStream(streamCompute)
+	for c := 0; c*chunkWords < len(src); c++ {
+		lo, hi := c*chunkWords, min((c+1)*chunkWords, len(src))
+		dst := unsafe.Slice((*uint32)(stageBuf[c%2]), hi-lo)
+		in := src[lo:hi]
+		parallel.Execute(len(in), func(start, stop int) {
+			copy(dst[start:stop], in[start:stop])
+		})
+		// Transfer c-1 is done before c is queued: its buffer is the next
+		// one filled.
+		syncStream(streamCopy)
+		must(C.kb_h2d(unsafe.Add(b.ptr, 4*lo), stageBuf[c%2], C.size_t(4*(hi-lo)), streamCopy))
+	}
+	syncStream(streamCopy)
+}
 
 func (b Buf) downloadStaged(dst []uint32) {
 	if len(dst) > b.words {

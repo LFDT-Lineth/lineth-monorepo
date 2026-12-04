@@ -564,8 +564,22 @@ type mAssignmentBatch struct {
 	tasks []*mAssignmentTask
 }
 
+// mAccel, when set, fills the M columns of a batch elsewhere (a GPU) with the
+// same values, or declines by returning false; the CPU then runs the batch,
+// raising its own errors. It is set once, at init, by massign_gpu.go (`gpu`
+// build tag).
+var mAccel func(b *mAssignmentBatch, rt *wiop.Runtime) bool
+
 // Run implements [wiop.ProverAction].
 func (b *mAssignmentBatch) Run(rt *wiop.Runtime) {
+	if mAccel != nil && mAccel(b, rt) {
+		return
+	}
+	b.runCPU(rt)
+}
+
+// runCPU is [mAssignmentBatch.Run] on the CPU.
+func (b *mAssignmentBatch) runCPU(rt *wiop.Runtime) {
 	sizes := make([]int, len(b.tasks))
 	for i, t := range b.tasks {
 		for _, it := range t.includings {
