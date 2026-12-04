@@ -1,3 +1,4 @@
 .claude/
 *.log
 zkcdriver/testdata/synced/*
+fieldop-e2e/

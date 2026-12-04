@@ -193,6 +193,11 @@ type Program struct {
 	sched      *schedule
 }
 
+// ChipRows returns the rows of every chip of the program's machine, by chip
+// name, before padding (see [Machine.ChipRows]): how close each chip is to
+// wiop.ColumnSizeMaxSupported.
+func (p *Program) ChipRows() map[string]int { return p.m.ChipRows() }
+
 // Compile builds the chips' modules, their setup (precomputed) columns,
 // constraints and bus accesses, the bus, and runs prover-ray's full compiler
 // pipeline down to the PCS. The machine must not be modified afterwards.
