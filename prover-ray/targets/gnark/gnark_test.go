@@ -49,6 +49,7 @@ func newProof(t *testing.T, sys *wiop.System) (wiop.Proof, wiop.PublicInput) {
 // newSRS returns an unsafe test SRS for ccs.
 func newSRS(t *testing.T, ccs constraint.ConstraintSystem) (*kzg.SRS, *kzg.SRS) {
 	t.Helper()
+	// Test only: unsafekzg's toxic waste is known, so its SRS can forge proofs.
 	srs, srsLagrange, err := unsafekzg.NewSRS(ccs, unsafekzg.WithToxicSeed([]byte("targets/gnark test")))
 	require.NoError(t, err)
 	return srs.(*kzg.SRS), srsLagrange.(*kzg.SRS)
