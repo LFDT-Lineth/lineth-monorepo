@@ -31,27 +31,16 @@ var extendedModes = map[backend.ProverMode][]byte{
 // resultProgramVK stands in for the VK of the prover's proof.
 var resultProgramVK = filledHash(0x5a)
 
-// guestPublicInputs are the public inputs of a job of blockCount blocks ending
-// at endBlock.
-func guestPublicInputs(endBlock, blockCount uint64) backend.PublicInputs {
-	return backend.PublicInputs{EndBlockNumber: endBlock, BlockCount: blockCount, ParentBlockHash: [32]byte{0xee}}
-}
-
-// extendedProver returns what the mode's prover returns: the proof, the public
-// inputs decoded from the guest output, changed by edit if set, and that output.
-func extendedProver(mode backend.ProverMode, output []byte, edit func(*backend.PublicInputs)) *mockProver {
+// extendedProver returns what the mode's prover returns: the proof and the
+// guest output.
+func extendedProver(mode backend.ProverMode, output []byte) *mockProver {
 	return &mockProver{result: func(job backend.Job) backend.Result {
-		pi := guestPublicInputs(job.EndBlock, job.EndBlock-job.StartBlock+1)
-		if edit != nil {
-			edit(&pi)
-		}
 		return backend.Result{
-			JobID:        job.ID,
-			Status:       backend.ResultStatusOK,
-			ProofBytes:   extendedModes[mode],
-			PublicInputs: pi,
-			GuestOutput:  output,
-			ProgramVK:    resultProgramVK,
+			JobID:       job.ID,
+			Status:      backend.ResultStatusOK,
+			ProofBytes:  extendedModes[mode],
+			GuestOutput: output,
+			ProgramVK:   resultProgramVK,
 		}
 	}}
 }
@@ -88,10 +77,9 @@ func TestRunner_Extended_ResponseFromResult(t *testing.T) {
 		req, err := DecodeL2ExecutionRequest(body)
 		require.NoError(t, err)
 		startBlock := req.Payloads[0].BlockNumber
-		endBlock := req.Payloads[len(req.Payloads)-1].BlockNumber
 		for mode, proof := range extendedModes {
 			t.Run(fixture+"/"+string(mode), func(t *testing.T) {
-				mock := extendedProver(mode, guestOutput, nil)
+				mock := extendedProver(mode, guestOutput)
 				runner, err := NewRunner(mock, testProverVersion,
 					WithMode(mode), WithNativeRunnerBin(fakeNativeRunner(t, guestOutput)))
 				require.NoError(t, err)
@@ -109,10 +97,8 @@ func TestRunner_Extended_ResponseFromResult(t *testing.T) {
 				assert.Equal(t, testProverVersion+"-"+string(mode), resp.ProverVersion)
 				assert.Equal(t, hexBytes(proof), resp.ProofHex)
 				assert.Equal(t, startBlock, resp.StartBlockNumber, "the start block should be the request's first block")
-				assert.Equal(t, endBlock, resp.PublicInputs.EndBlockNumber)
-				assert.Equal(t, uint64(len(req.Payloads)), resp.PublicInputs.BlockCount)
-				assert.Equal(t, hexHash([32]byte{0xee}), resp.PublicInputs.ParentBlockHash,
-					"the public inputs should come from the prover's result")
+				assert.Equal(t, hexBytes(guestOutput), resp.GuestOutput,
+					"the guest output should come from the prover's result")
 				assert.Equal(t, hexHash(resultProgramVK), resp.ProgramVk,
 					"programVk should be the VK of the prover's proof, not the guest program ID")
 			})
@@ -126,7 +112,7 @@ func TestRunner_Extended_NativeCheckFails(t *testing.T) {
 	wrong[2] ^= 0xff
 	for mode := range extendedModes {
 		t.Run(string(mode), func(t *testing.T) {
-			runner, err := NewRunner(extendedProver(mode, wrong, nil), testProverVersion,
+			runner, err := NewRunner(extendedProver(mode, wrong), testProverVersion,
 				WithMode(mode), WithNativeRunnerBin(fakeNativeRunner(t, guestOutput)))
 			require.NoError(t, err)
 
@@ -139,47 +125,11 @@ func TestRunner_Extended_NativeCheckFails(t *testing.T) {
 	}
 }
 
-// The guest's end block and block count must match the request.
-func TestRunner_Extended_PublicInputsMatchRequest(t *testing.T) {
-	req, err := DecodeL2ExecutionRequest(readFixture(t, "request_single_block.json"))
-	require.NoError(t, err)
-	end := req.Payloads[0].BlockNumber
-	cases := map[string]struct {
-		edit    func(*backend.PublicInputs)
-		wantErr string
-	}{
-		"end block": {
-			func(pi *backend.PublicInputs) { pi.EndBlockNumber++ },
-			fmt.Sprintf("end block %d, block count 1, want %d and 1", end+1, end),
-		},
-		"block count": {
-			func(pi *backend.PublicInputs) { pi.BlockCount = 2 },
-			fmt.Sprintf("end block %d, block count 2, want %d and 1", end, end),
-		},
-	}
-	for mode := range extendedModes {
-		for name, tc := range cases {
-			t.Run(string(mode)+"/"+name, func(t *testing.T) {
-				runner, err := NewRunner(extendedProver(mode, guestOutput, tc.edit), testProverVersion,
-					WithMode(mode), WithNativeRunnerBin(fakeNativeRunner(t, guestOutput)))
-				require.NoError(t, err)
-
-				result := runner.Run(context.Background(),
-					l2ExecutionRunRequest("e-3", readFixture(t, "request_single_block.json")))
-
-				assert.Equal(t, RunStatusFailed, result.Status)
-				require.ErrorContains(t, result.Err, "guest public inputs do not match the request")
-				assert.ErrorContains(t, result.Err, tc.wantErr)
-			})
-		}
-	}
-}
-
 // A native runner that cannot run fails the job before the guest runs.
 func TestRunner_Extended_NativeRunnerFailsFirst(t *testing.T) {
 	for mode := range extendedModes {
 		t.Run(string(mode), func(t *testing.T) {
-			mock := extendedProver(mode, guestOutput, nil)
+			mock := extendedProver(mode, guestOutput)
 			runner, err := NewRunner(mock, testProverVersion, WithMode(mode),
 				WithNativeRunnerBin(filepath.Join(t.TempDir(), "missing-runner")))
 			require.NoError(t, err)
