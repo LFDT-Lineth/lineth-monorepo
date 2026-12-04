@@ -111,11 +111,8 @@ func TestRunProve_DevMock(t *testing.T) {
 
 	resp := readJSON(t, outPath)
 	assert.Equal(t, "t-dev-mock", resp["proverVersion"])
-	pi, ok := resp["publicInputs"].(map[string]any)
-	require.True(t, ok)
-	assert.Len(t, pi, 16, "all public-input fields present (placeholder zeros)")
-	assert.Equal(t, resp["startBlockNumber"], pi["endBlockNumber"],
-		"single-block request: endBlockNumber must match the request, not stay zero")
+	assert.Equal(t, "0x", resp["guestOutput"], "dev-mock runs no guest")
+	assert.NotContains(t, resp, "publicInputs")
 }
 
 // TestRunProve_RemovesGoGenBinaries checks that a prove run with gogen leaves

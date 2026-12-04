@@ -118,19 +118,15 @@ func guestOutputs(frame []byte) map[string]bit.Array {
 }
 
 // TestProveDevZkVM runs dev-zkvm on guests that write a given output: it
-// returns the public inputs decoded from the output, the output itself, and a
-// devmode proof of the output hash.
+// returns the output and a devmode proof of the output hash.
 func TestProveDevZkVM(t *testing.T) {
 	hash, framed := referenceFrame(t)
 	badHash := slices.Clone(hash)
 	badHash[0] ^= 0xff
-	// A well-hashed frame whose public inputs are shorter than the fixed head.
-	shortFrame := framed[:guestOutputSchemaIDSize+10]
 
 	dir := t.TempDir()
 	valid := writeGuest(t, dir, minimal_elf.OutputAndLogELF(hash, framed))
 	wrongHash := writeGuest(t, dir, minimal_elf.OutputAndLogELF(badHash, framed))
-	shortInputs := writeGuest(t, dir, minimal_elf.OutputAndLogELF(keccak256(shortFrame), shortFrame))
 
 	c, err := New(Config{Mode: ProverModeDevZkVM, GuestsDir: dir})
 	require.NoError(t, err)
@@ -141,7 +137,6 @@ func TestProveDevZkVM(t *testing.T) {
 	t.Run("valid output", func(t *testing.T) {
 		result := prove(valid)
 		require.Equal(t, ResultStatusOK, result.Status, "prove err: %v", result.Err)
-		assert.Equal(t, referencePublicInputs(t), result.PublicInputs, "the public inputs should be decoded from the guest output")
 		assert.Equal(t, slices.Concat(hash, framed), result.GuestOutput, "the guest output should be returned for the native runner check")
 		assert.Equal(t, devmodeImage(t, hash), result.ProofBytes, "the proof should be a devmode proof of the output hash")
 		assert.Equal(t, [32]byte{}, result.ProgramVK, "the VK should be the one in the devmode proof, zero in dev modes")
@@ -151,12 +146,6 @@ func TestProveDevZkVM(t *testing.T) {
 		result := prove(wrongHash)
 		assert.Equal(t, ResultStatusFailed, result.Status)
 		assert.ErrorContains(t, result.Err, "hash does not match")
-	})
-
-	t.Run("public inputs do not decode", func(t *testing.T) {
-		result := prove(shortInputs)
-		assert.Equal(t, ResultStatusFailed, result.Status)
-		assert.ErrorContains(t, result.Err, "fixed head")
 	})
 
 	testProveRollup(t, ProverModeDevZkVM)
@@ -178,9 +167,6 @@ func testProveRollup(t *testing.T, mode ProverMode) {
 	t.Run("rollup output", func(t *testing.T) {
 		result := prove(ProofTypeRollup)
 		require.Equal(t, ResultStatusOK, result.Status, "prove err: %v", result.Err)
-		assert.Equal(t, referenceRollupPublicInputs(t), result.RollupPublicInputs,
-			"the rollup public inputs should be decoded from the guest output")
-		assert.Equal(t, PublicInputs{}, result.PublicInputs, "a rollup job has no l2-execution public inputs")
 		assert.Equal(t, slices.Concat(hash, framed), result.GuestOutput)
 		assert.Equal(t, devmodeImage(t, hash), result.ProofBytes, "the proof should be a devmode proof of the output hash")
 	})
@@ -273,7 +259,6 @@ func TestProveDevZkVM_GoGen(t *testing.T) {
 		require.Equal(t, ResultStatusOK, want.Status, "interpreter err: %v", want.Err)
 		require.Equal(t, ResultStatusOK, got.Status, "gogen err: %v", got.Err)
 		assert.Equal(t, want.GuestOutput, got.GuestOutput)
-		assert.Equal(t, want.PublicInputs, got.PublicInputs)
 	})
 
 	t.Run("gogen needs the Go toolchain", func(t *testing.T) {

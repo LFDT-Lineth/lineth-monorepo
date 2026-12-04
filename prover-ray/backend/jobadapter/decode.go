@@ -113,16 +113,6 @@ func hash32Of(raw json.RawMessage, op, ctx string) ([32]byte, error) {
 	return out, nil
 }
 
-func addressOf(raw json.RawMessage, op, ctx string) ([20]byte, error) {
-	var out [20]byte
-	b, err := fixedHexOf(raw, op, ctx, addressByteSize)
-	if err != nil {
-		return out, err
-	}
-	copy(out[:], b)
-	return out, nil
-}
-
 // Field lookup plus conversion.
 
 func getObject(m map[string]json.RawMessage, key, op, prefix string) (map[string]json.RawMessage, error) {
@@ -179,28 +169,4 @@ func getHash32(m map[string]json.RawMessage, key, op, prefix string) ([32]byte, 
 		return [32]byte{}, err
 	}
 	return hash32Of(raw, op, prefix+key)
-}
-
-func hash32List(raw []json.RawMessage, op, prefix string) ([][32]byte, error) {
-	out := make([][32]byte, len(raw))
-	for i, r := range raw {
-		h, err := hash32Of(r, op, fmt.Sprintf("%s[%d]", prefix, i))
-		if err != nil {
-			return nil, err
-		}
-		out[i] = h
-	}
-	return out, nil
-}
-
-func addressList(raw []json.RawMessage, op, prefix string) ([][20]byte, error) {
-	out := make([][20]byte, len(raw))
-	for i, r := range raw {
-		a, err := addressOf(r, op, fmt.Sprintf("%s[%d]", prefix, i))
-		if err != nil {
-			return nil, err
-		}
-		out[i] = a
-	}
-	return out, nil
 }

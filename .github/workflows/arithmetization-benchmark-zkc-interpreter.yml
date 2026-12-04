@@ -43,6 +43,7 @@ on:
       - 'arithmetization/**'
       - '.github/actions/setup-arithmetization-riscv/**'
       - '.github/actions/setup-zig/**'
+      - 'riscv-guests/.zigversion'
       - '.github/workflows/arithmetization-benchmark-zkc-interpreter.yml'
       - '.github/workflows/arithmetization-*.yml'
   push:
@@ -52,6 +53,7 @@ on:
       - 'arithmetization/**'
       - '.github/actions/setup-arithmetization-riscv/**'
       - '.github/actions/setup-zig/**'
+      - 'riscv-guests/.zigversion'
       - '.github/workflows/arithmetization-benchmark-zkc-interpreter.yml'
       - '.github/workflows/arithmetization-*.yml'
   workflow_dispatch:
