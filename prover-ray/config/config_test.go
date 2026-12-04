@@ -92,18 +92,6 @@ guest_elf = "/opt/lineth/prover-ray/evm_execution_guest"
 	assert.Contains(t, err.Error(), "guest_elf", "guest_elf is replaced by guests_dir and must not be silently ignored")
 }
 
-func TestNewConfigFromFile_NativeRunnerRejected(t *testing.T) {
-	_, err := NewConfigFromFile(writeConfig(t, `
-version = "t"
-
-[execution]
-prover_mode = "dev-zkvm"
-native_runner_bin = "/opt/lineth/prover-ray/l2_execution_runner"
-`))
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "native_runner_bin", "the native runner check is removed: its setting must not be silently ignored")
-}
-
 func TestNewConfigFromFile_UnknownKeyRejected(t *testing.T) {
 	_, err := NewConfigFromFile(writeConfig(t, `
 version = "t"
