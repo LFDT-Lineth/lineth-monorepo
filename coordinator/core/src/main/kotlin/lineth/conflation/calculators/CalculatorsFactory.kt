@@ -9,6 +9,7 @@ import lineth.conflation.ConflationSafeBlockNumberProvider
 import lineth.conflation.ConflationService
 import lineth.conflation.SafeBlockProvider
 import lineth.coordination.conflation.ConflationServiceImpl
+import lineth.coordination.riscv.aggregation.RollupToAggregate
 import net.consensys.linea.metrics.MetricsFacade
 import net.consensys.linea.traces.TracesCounters
 import net.consensys.linea.traces.TracesCountersV5
@@ -33,6 +34,15 @@ data class AggregationCalculators(
 data class RiscvConflationCalculators(
   val conflationCalculator: GlobalBlockConflationCalculator,
   val conflationService: ConflationService,
+)
+
+/**
+ * The RISC-V aggregation calculator, and its deadline trigger when a deadline is set. The deadline is not run on a
+ * timer: the aggregation stage calls [AggregationTriggerCalculatorByDeadline.checkAggregation] on each of its ticks.
+ */
+data class RiscvAggregationCalculators(
+  val aggregationCalculator: GlobalAggregationCalculator<RollupToAggregate>,
+  val deadlineTrigger: AggregationTriggerCalculatorByDeadline?,
 )
 
 object CalculatorsFactory {
@@ -245,6 +255,74 @@ object CalculatorsFactory {
     return RiscvConflationCalculators(
       conflationCalculator = conflationCalculator,
       conflationService = conflationService,
+    )
+  }
+
+  /**
+   * The aggregation calculator of the RISC-V rollup aggregation stage, resuming after [lastAggregatedBlockNumber]. It
+   * aggregates [RollupToAggregate]s and cuts aggregations by proofs, blocks and (when set) data limits, at the target
+   * end blocks and timestamp-based hard forks, and at the deadline when one is set.
+   *
+   * TODO: a coinbase change also changes the dynamic chain configuration that every rollup of an aggregation must
+   *  share, so it must end the aggregation too. Until then, the operator adds the last block before a coinbase change
+   *  to the aggregation target end blocks.
+   *
+   * @param lastAggregatedTimestamp the last aggregated block's timestamp, so a hard fork already behind doesn't cut.
+   * @param deadlineNoL2ActivityTimeout with a positive value, the deadline also waits until L2 produced no block for
+   *   that long.
+   */
+  fun createForRiscvAggregation(
+    lastAggregatedBlockNumber: ULong,
+    lastAggregatedTimestamp: Instant,
+    proofsLimit: UInt,
+    blocksLimit: UInt,
+    dataLimit: ULong?,
+    aggregationTargetEndBlockNumbers: Set<ULong>,
+    timestampBasedHardForks: List<Instant>,
+    deadline: Duration?,
+    deadlineNoL2ActivityTimeout: Duration,
+    safeBlockProvider: SafeBlockProvider,
+    clock: Clock,
+    metricsFacade: MetricsFacade,
+  ): RiscvAggregationCalculators {
+    val syncTriggers = buildList<SyncAggregationTriggerCalculator<RollupToAggregate>> {
+      add(AggregationTriggerCalculatorByProofLimit(maxProofsPerAggregation = proofsLimit))
+      add(AggregationTriggerCalculatorByBlocksLimit(maxBlocksPerAggregation = blocksLimit))
+      dataLimit?.let {
+        add(
+          AggregationTriggerCalculatorByDataLimit(maxDataBytesPerAggregation = it) { it.dataSizeBytes },
+        )
+      }
+      add(AggregationTriggerCalculatorByTargetBlockNumbers(targetEndBlockNumbers = aggregationTargetEndBlockNumbers))
+      if (timestampBasedHardForks.isNotEmpty()) {
+        add(
+          AggregationTriggerCalculatorByTimestampHardFork(
+            hardForkTimestamps = timestampBasedHardForks,
+            initialTimestamp = lastAggregatedTimestamp,
+          ),
+        )
+      }
+    }
+    val deadlineTrigger = deadline?.let {
+      AggregationTriggerCalculatorByDeadline(
+        config = AggregationTriggerCalculatorByDeadline.Config(
+          aggregationDeadline = it,
+          noL2ActivityTimeout = deadlineNoL2ActivityTimeout,
+        ),
+        clock = clock,
+        latestBlockProvider = safeBlockProvider,
+      )
+    }
+    return RiscvAggregationCalculators(
+      aggregationCalculator = GlobalAggregationCalculator(
+        lastBlockNumber = lastAggregatedBlockNumber,
+        syncAggregationTrigger = syncTriggers,
+        deferredAggregationTrigger = listOfNotNull(deadlineTrigger),
+        metricsFacade = metricsFacade,
+        aggregationSizeMultipleOf = 1u,
+        metricsNames = GlobalAggregationCalculator.MetricsNames.RISCV_ROLLUPS,
+      ),
+      deadlineTrigger = deadlineTrigger,
     )
   }
 
