@@ -519,6 +519,27 @@ func PrefixSum(b Buf, stride, ncols, n int) {
 	must(C.kb_prefix_sum(b.u32(), C.uint64_t(stride), C.int(ncols), C.uint32_t(n), totals.u32(), streamCompute))
 }
 
+// PrefixProduct replaces the extension column of n values in b, six planes
+// plane words apart, by its inclusive prefix products.
+func PrefixProduct(b Buf, plane, n int) {
+	if n == 0 {
+		return
+	}
+	words := 0
+	for m := n; ; {
+		m = (m + 255) / 256
+		words += 6 * m
+		if m <= 1 {
+			break
+		}
+	}
+	tot := Alloc(words)
+	defer tot.Free()
+	var one field.Element
+	one.SetOne()
+	must(C.kb_prefix_product(b.u32(), C.uint64_t(plane), C.uint32_t(n), tot.u32(), C.uint32_t(one[0]), streamCompute))
+}
+
 // SubRamp sets z[l][k] -= (k+1)·c over the six planes of an extension
 // column of n values; c is a device extension value (6 words).
 func SubRamp(z Buf, plane, n int, c Buf) {

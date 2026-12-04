@@ -85,6 +85,36 @@ type lazyFill struct {
 	released bool
 	fill     func()
 	release  func()
+	// at, when set, reads one value of the vector not filled yet.
+	at func(i int) field.Ext
+}
+
+// SetElementReader gives a device-backed vector (see [NewDeviceBackedVector])
+// a reader of its value at index i, used by [ConcreteVector.ElementAtN] while
+// the vector is not filled, so that reading a few values downloads only
+// those. It must be set before the vector is shared.
+func (cv *ConcreteVector) SetElementReader(at func(i int) field.Ext) {
+	if cv.lazy == nil {
+		panic("wiop: SetElementReader on a vector that is not device-backed")
+	}
+	cv.lazy.at = at
+}
+
+// elementAt reads the value at i with the element reader of a vector not
+// filled yet; ok is false otherwise, for the caller to read Plain.
+func (l *lazyFill) elementAt(i int) (field.Ext, bool) {
+	if l == nil || l.at == nil {
+		return field.Ext{}, false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.filled {
+		return field.Ext{}, false
+	}
+	if l.released {
+		panic("wiop: a device-backed column is read after its runtime released its device copy")
+	}
+	return l.at(i), true
 }
 
 // Materialize fills a device-backed vector (see [NewDeviceBackedVector]); it
@@ -177,6 +207,9 @@ func (cv *ConcreteVector) ElementAtN(padding PaddingDirection, n, pos int) field
 
 	if inPadding {
 		return field.ElemFromBase(cv.Padding)
+	}
+	if v, ok := cv.lazy.elementAt(idx); ok {
+		return field.ElemFromExt(v)
 	}
 	if vec.IsBase() {
 		return field.ElemFromBase(vec.AsBase()[idx])

@@ -48,6 +48,7 @@ int kb_fold(const uint32_t* layer, uint32_t* next, uint32_t half, int logHalf, u
 int kb_ext_leaves(const uint32_t* layer, uint32_t* leaves, uint32_t n, int s);
 int kb_gather_rows(const uint32_t* code, uint64_t colStride, int ncols, const uint32_t* rows, int nrows, uint32_t* out,
                    int s);
+int kb_prefix_product(uint32_t* x, uint64_t plane, uint32_t n, uint32_t* tot, uint32_t one, int s);
 int kb_deep_combine(const KbDeepCol* cols, int ncols, uint32_t n, uint32_t* g, int s);
 int kb_deep_points(const uint32_t* g, uint32_t n, int logn, const KbDeepPoint* pts, int npts, const uint32_t* dbi,
                    uint32_t* evals, const uint32_t* running, const uint32_t* alphaTop, int init, int s);

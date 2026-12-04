@@ -47,14 +47,69 @@ func (a *RowLimitAction) Check(rt *wiop.Runtime) error {
 // just like a permutation-derived one.
 type assignResultAction struct {
 	gp *wiop.GrandProduct
+	// entries are the Z columns of gp, which cover each of its factors once.
+	entries []zEntry
 }
 
-// Run implements [wiop.ProverAction].
+// Run implements [wiop.ProverAction]. With zsAccel, the Z columns are
+// computed (and assigned) first: the result is then the product of their
+// last values, equal to the product of the factors since every denominator
+// row is non-zero.
 func (a *assignResultAction) Run(rt *wiop.Runtime) {
-	if !a.gp.IsAlreadyAssigned(rt) {
-		a.gp.SelfAssign(rt)
+	if a.gp.IsAlreadyAssigned(rt) {
+		return
 	}
+	if zsAccel != nil {
+		if lasts, ok := zsAccel(rt, a.entries); ok && lasts != nil {
+			if res, ok := resultFromLasts(a.gp, lasts); ok {
+				rt.AssignCell(a.gp.Result, res)
+				if zsCheck {
+					if err := a.gp.Check(rt); err != nil {
+						panic(fmt.Sprintf("wiop/compilers/grandproduct: GPU result differs from the CPU's: %v", err))
+					}
+				}
+				return
+			}
+		}
+	}
+	a.gp.SelfAssign(rt)
 }
+
+// resultFromLasts is [wiop.GrandProduct.SelfAssign]'s value from the last
+// values of the Z columns; ok is false where SelfAssign panics (base-field
+// factors with an extension-field product), for it to raise the panic.
+func resultFromLasts(gp *wiop.GrandProduct, lasts []field.Ext) (field.Gen, bool) {
+	var res field.Ext
+	res.SetOne()
+	for i := range lasts {
+		res.Mul(&res, &lasts[i])
+	}
+	base := true
+	for _, e := range gp.Numerators {
+		base = base && !e.IsExtension()
+	}
+	for _, e := range gp.Denominators {
+		base = base && !e.IsExtension()
+	}
+	if !base {
+		return field.ElemFromExt(res), true
+	}
+	if res != field.Lift(res.B0.A0) {
+		return field.Gen{}, false
+	}
+	return field.ElemFromBase(res.B0.A0), true
+}
+
+// zsAccel, when set, computes and assigns the Z columns of entries elsewhere
+// (a GPU), with the same values as [computePrefixProduct], and returns their
+// last values, nil when one is unknown (a Z column it did not assign). Entries
+// whose Z column is already assigned are skipped. It declines (assigning
+// nothing) on a zero denominator, for the CPU code to raise the panic. Set once, at init, by grandproduct_gpu.go
+// (`gpu` build tag).
+var zsAccel func(rt *wiop.Runtime, entries []zEntry) (lasts []field.Ext, ok bool)
+
+// zsCheck, set with zsAccel, checks the Result it derives against the CPU's.
+var zsCheck bool
 
 // proverAction computes each Z column as the running product of its packed
 // numerator/denominator factors and assigns it. The endpoint openings resolve
@@ -68,6 +123,11 @@ type proverAction struct {
 // are computed concurrently, largest first, each with a share of the CPUs
 // proportional to its row count.
 func (a *proverAction) Run(rt *wiop.Runtime) {
+	if zsAccel != nil {
+		if _, ok := zsAccel(rt, a.entries); ok {
+			return
+		}
+	}
 	sizes := make([]int, len(a.entries))
 	for i, e := range a.entries {
 		sizes[i] = e.zCol.Module.RuntimeSize(rt)

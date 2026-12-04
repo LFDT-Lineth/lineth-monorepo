@@ -728,7 +728,13 @@ func (cp *ColumnPosition) Open(ctx *ContextFrame) *Cell {
 			// Negative Position values are resolved from the end at runtime;
 			// see [ColumnPosition.Position]. This is what allows callers to
 			// open the endpoint of a dynamic module via At(-1).
-			return rt.GetColumnAssignment(col).ElementAtN(m.Padding, n, cp.resolvedRow(n))
+			// Peek: a device-backed column reads the one value (see
+			// [ConcreteVector.SetElementReader]).
+			cv := rt.PeekColumnAssignment(col)
+			if cv.lazy == nil || cv.lazy.at == nil {
+				cv.Materialize()
+			}
+			return cv.ElementAtN(m.Padding, n, cp.resolvedRow(n))
 		},
 	)
 

@@ -259,3 +259,41 @@ func TestPrefixSum(t *testing.T) {
 		require.Equal(t, want, got, "n %d", n)
 	}
 }
+
+// TestPrefixProduct checks the device prefix product of an extension column,
+// six planes a stride apart, across the block and level boundaries of its
+// scan (256, 256² and 256³ values).
+func TestPrefixProduct(t *testing.T) {
+	rng := rand.New(rand.NewPCG(7, 8))
+	for _, n := range []int{1, 2, 255, 256, 257, 65535, 65536, 65537, 1<<24 + 3} {
+		plane := n + 3
+		vals := make([]field.Ext, n)
+		for i := range vals {
+			for j := range 6 {
+				w := (*[6]field.Element)(unsafe.Pointer(&vals[i]))
+				w[j] = field.PseudoRand(rng)
+			}
+		}
+		planar := make([]field.Element, 6*plane)
+		for i, v := range vals {
+			w := (*[6]field.Element)(unsafe.Pointer(&v))
+			for l := range 6 {
+				planar[l*plane+i] = w[l]
+			}
+		}
+		b := Alloc(len(planar))
+		b.UploadElements(planar)
+		PrefixProduct(b, plane, n)
+		aos := Alloc(6 * n)
+		PlanarToAoS(b, plane, aos, n)
+		got := make([]field.Ext, n)
+		aos.DownloadExts(got)
+		b.Free()
+		aos.Free()
+		want := slices.Clone(vals)
+		for i := 1; i < n; i++ {
+			want[i].Mul(&want[i], &want[i-1])
+		}
+		require.Equal(t, want, got, "n %d", n)
+	}
+}

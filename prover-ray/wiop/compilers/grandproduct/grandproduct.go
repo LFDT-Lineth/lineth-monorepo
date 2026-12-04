@@ -102,7 +102,7 @@ func compileGrandProduct(gp *wiop.GrandProduct) {
 	// Registering the Result assignment here (rather than in the permutation
 	// phase) keeps every GrandProduct self-dischargeable, including those a
 	// caller builds directly via NewGrandProduct (e.g. the message-bus pass).
-	round.RegisterAction(&assignResultAction{gp: gp})
+	round.RegisterAction(&assignResultAction{gp: gp, entries: entries})
 	round.RegisterAction(&proverAction{entries: entries})
 	round.RegisterVerifierAction(&FinalProductCheck{GrandProduct: gp, Entries: entries})
 }

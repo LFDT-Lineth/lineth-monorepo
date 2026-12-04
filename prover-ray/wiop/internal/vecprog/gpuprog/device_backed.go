@@ -24,7 +24,8 @@ import (
 // [wiop.NewDeviceBackedVector]); it takes ownership of aos. The commit of col
 // reads aos (see [gpu.StashExtShared]) and frees it; a reader of the host
 // values downloads them from aos, or from the committed plaintext once the
-// commit has run.
+// commit has run; a reader of single values (an endpoint opening) downloads
+// only those.
 func DeviceBackedExt(rt *wiop.Runtime, col *wiop.Column, aos gpu.Buf, n int) *wiop.ConcreteVector {
 	host, unmap := untouchedExt(n)
 	var (
@@ -39,21 +40,24 @@ func DeviceBackedExt(rt *wiop.Runtime, col *wiop.Column, aos gpu.Buf, n int) *wi
 			live = false
 		}
 	}
+	// source returns where the values are: aos, or the committed plaintext
+	// once the commit freed aos. The caller holds mu.
+	source := func() gpu.Buf {
+		if live {
+			return aos
+		}
+		if dcol, ok := pcs.DeviceColumn(rt, col); ok && 1<<dcol.SizeLog2 == n && dcol.IsExt {
+			if src, ok := gpu.CommittedPlaintext(dcol); ok {
+				return src
+			}
+		}
+		panic(fmt.Sprintf("gpuprog: the device copy of %q is gone", col.Context.Path()))
+	}
 	fill := func() {
 		mu.Lock()
 		defer mu.Unlock()
-		src := aos
-		if !live {
-			dcol, ok := pcs.DeviceColumn(rt, col)
-			if ok && 1<<dcol.SizeLog2 == n && dcol.IsExt {
-				src, ok = gpu.CommittedPlaintext(dcol)
-			}
-			if !ok {
-				panic(fmt.Sprintf("gpuprog: the device copy of %q is gone", col.Context.Path()))
-			}
-		}
 		hugepage.Advise(host)
-		src.DownloadExts(host)
+		source().DownloadExts(host)
 		if fillTiming {
 			logrus.Infof("[gpu device-backed] %q, %d rows, downloaded (%d so far)", col.Context.Path(), n, fills.Add(1))
 		}
@@ -61,6 +65,13 @@ func DeviceBackedExt(rt *wiop.Runtime, col *wiop.Column, aos gpu.Buf, n int) *wi
 	cv := wiop.NewDeviceBackedVector(field.VecFromExt(host), fill, func() {
 		gpu.UnstashShared(host)
 		free()
+	})
+	cv.SetElementReader(func(i int) field.Ext {
+		mu.Lock()
+		defer mu.Unlock()
+		v := make([]field.Ext, 1)
+		source().At(6 * i).DownloadExts(v)
+		return v[0]
 	})
 	gpu.StashExtShared(host, aos, cv.Materialize, free)
 	if unmap != nil {

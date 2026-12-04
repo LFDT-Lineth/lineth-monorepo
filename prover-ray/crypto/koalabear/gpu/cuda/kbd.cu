@@ -164,6 +164,33 @@ __global__ void k_ext_leaves(const uint32_t* layer, uint32_t* leaves, uint32_t n
     leaves[8 * (uint64_t)i + 7] = 0;
 }
 
+// Inclusive prefix products of an extension column of n values (six planes,
+// plane apart), as kb_prefix_sum: block scans, the block totals scanned
+// recursively, then multiplied back. Field multiplication is exact and
+// commutative, so the result equals the sequential running product.
+#define PPROD_B 256
+__global__ void k_pprod_blocks(uint32_t* x, uint64_t plane, uint32_t n, uint32_t* tot, uint32_t nblk, uint32_t one) {
+    __shared__ E6 sh[PPROD_B];
+    int t = threadIdx.x;
+    uint32_t i = blockIdx.x * PPROD_B + t;
+    E6 v = i < n ? ld6(x, plane, i) : E6{{one, 0}, {0, 0}, {0, 0}};
+    sh[t] = v;
+    __syncthreads();
+    for (int o = 1; o < PPROD_B; o <<= 1) {
+        E6 w = t >= o ? sh[t - o] : E6{{one, 0}, {0, 0}, {0, 0}};
+        __syncthreads();
+        if (t >= o) sh[t] = e6_mul(sh[t], w);
+        __syncthreads();
+    }
+    if (i < n) st6(x, plane, i, sh[t]);
+    if (t == PPROD_B - 1) st6(tot, nblk, blockIdx.x, sh[t]);
+}
+__global__ void k_pprod_mul(uint32_t* x, uint64_t plane, uint32_t n, const uint32_t* tot, uint32_t nblk) {
+    uint32_t i = blockIdx.x * PPROD_B + threadIdx.x;
+    if (blockIdx.x == 0 || i >= n) return;
+    st6(x, plane, i, e6_mul(ld6(x, plane, i), ld6(tot, nblk, blockIdx.x - 1)));
+}
+
 extern "C" {
 
 int kb_fold(const uint32_t* layer, uint32_t* next, uint32_t half, int logHalf, uint32_t genInv, uint32_t inv2,
@@ -221,6 +248,20 @@ int kb_deep_points(const uint32_t* g, uint32_t n, int logn, const KbDeepPoint* p
     k_deep_points<<<blocks_for(n, 256), 256, 0, kb_stream(s)>>>(g, n, logn, pts, npts, dbi, evals, running, alphaTop,
                                                                  init);
     CKL("k_deep_points");
+    return 0;
+}
+
+// tot holds 6·ceil(n/B) words per level of the recursion.
+int kb_prefix_product(uint32_t* x, uint64_t plane, uint32_t n, uint32_t* tot, uint32_t one, int s) {
+    if (n == 0) return 0;
+    uint32_t nblk = (n + PPROD_B - 1) / PPROD_B;
+    k_pprod_blocks<<<nblk, PPROD_B, 0, kb_stream(s)>>>(x, plane, n, tot, nblk, one);
+    CKL("k_pprod_blocks");
+    if (nblk > 1) {
+        if (kb_prefix_product(tot, nblk, nblk, tot + 6 * (uint64_t)nblk, one, s)) return 1;
+        k_pprod_mul<<<nblk, PPROD_B, 0, kb_stream(s)>>>(x, plane, n, tot, nblk);
+        CKL("k_pprod_mul");
+    }
     return 0;
 }
 
