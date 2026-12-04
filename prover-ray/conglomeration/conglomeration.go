@@ -279,8 +279,10 @@ func (r *Reducer) Close(last func(children []Node) (Node, error)) (Node, error) 
 // startFullMerges starts merges of RecursionLeafArity ready shard proofs and
 // of RecursionTreeArity ready merged nodes as long as there are enough and
 // the in-flight bound allows, the shard proofs first to free the larger
-// proofs sooner. Once Close has a last merge,
-// RecursionRootArity merged nodes are left to it. Called with mu held.
+// proofs sooner. Once Close has a last merge, up to
+// max(RecursionTreeArity-1, RecursionRootArity) merged nodes are left to
+// Close, which merges them into one node if they are more than
+// RecursionRootArity. Called with mu held.
 func (r *Reducer) startFullMerges() {
 	for r.inFlight < r.maxInFlight && len(r.shards) >= RecursionLeafArity {
 		r.start(&r.shards, RecursionLeafArity)
