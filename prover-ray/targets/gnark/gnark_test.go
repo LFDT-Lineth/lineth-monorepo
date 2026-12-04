@@ -1,0 +1,188 @@
+package gnark_test
+
+import (
+	"math/big"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/devmode"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/targets/gnark"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/risc5"
+	"github.com/consensys/gnark-crypto/ecc"
+	"github.com/consensys/gnark-crypto/ecc/bn254/kzg"
+	"github.com/consensys/gnark/backend/plonk"
+	"github.com/consensys/gnark/constraint"
+	"github.com/consensys/gnark/test/unsafekzg"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// newSystem builds the devmode system, a stand-in for the recursion root,
+// without column elision, which the in-circuit verifier does not support.
+func newSystem(t *testing.T) *wiop.System {
+	t.Helper()
+	sys, err := devmode.NewSystem(compilers.ConfigurePCS(
+		pcs.WithFRINumQueries(devmode.FRINumQueries),
+		pcs.WithOptimalMerkleCap(),
+	))
+	require.NoError(t, err)
+	return sys
+}
+
+// newProof returns a devmode wiop proof of sys.
+func newProof(t *testing.T, sys *wiop.System) (wiop.Proof, wiop.PublicInput) {
+	t.Helper()
+	in := make(wiop.PublicInput, devmode.NumPublicInputs)
+	for i := range in {
+		in[i] = field.ElemFromBase(field.NewElement(uint64(i)))
+	}
+	proof, pub, err := devmode.Prove(sys, in)
+	require.NoError(t, err)
+	return proof, pub
+}
+
+// newSRS returns an unsafe test SRS for ccs.
+func newSRS(t *testing.T, ccs constraint.ConstraintSystem) (*kzg.SRS, *kzg.SRS) {
+	t.Helper()
+	srs, srsLagrange, err := unsafekzg.NewSRS(ccs, unsafekzg.WithToxicSeed([]byte("targets/gnark test")))
+	require.NoError(t, err)
+	return srs.(*kzg.SRS), srsLagrange.(*kzg.SRS)
+}
+
+// packed returns the two public inputs of the wrapper proof of pub.
+func packed(sys *wiop.System, pub wiop.PublicInput) (guestOutput, programVK *big.Int) {
+	vk := risc5.GetProgramVK(sys, pub)
+	return wiop.PackBigEndian(risc5.GetGuestPublicOutputs(sys, pub), wiop.GuestOutputBitsPerCell),
+		wiop.PackBigEndian(vk[:], wiop.ProgramVKBitsPerCell)
+}
+
+// TestWrapper sets the wrapper up, proves an honest wiop proof, and checks the
+// proof against its statement and against changed ones.
+func TestWrapper(t *testing.T) {
+	if testing.Short() {
+		t.Skip("PLONK setup and proving")
+	}
+	sys := newSystem(t)
+	ccs, err := gnark.Compile(sys)
+	require.NoError(t, err)
+	srs, srsLagrange := newSRS(t, ccs)
+	w, err := gnark.Setup(sys, srs, srsLagrange)
+	require.NoError(t, err)
+
+	proof, pub := newProof(t, sys)
+	plonkProof, err := w.Prove(proof, pub)
+	require.NoError(t, err, "an honest wiop proof must be provable")
+	guestOutput, programVK := packed(sys, pub)
+	require.NoError(t, gnark.Verify(w.VerifyingKey(), plonkProof, guestOutput, programVK),
+		"the proof must verify under its own statement")
+
+	t.Run("changed-statement", func(t *testing.T) {
+		one := big.NewInt(1)
+		for name, statement := range map[string][2]*big.Int{
+			"guest-output": {new(big.Int).Add(guestOutput, one), programVK},
+			"program-vk":   {guestOutput, new(big.Int).Add(programVK, one)},
+		} {
+			assert.Error(t, gnark.Verify(w.VerifyingKey(), plonkProof, statement[0], statement[1]),
+				"a changed %s must be rejected", name)
+		}
+	})
+
+	t.Run("solidity", func(t *testing.T) {
+		encoded, err := gnark.EncodeSolidity(plonkProof)
+		require.NoError(t, err)
+		assert.NotEmpty(t, encoded, "the Solidity encoding must not be empty")
+	})
+
+	t.Run("assets-round-trip", func(t *testing.T) {
+		dir := t.TempDir()
+		require.NoError(t, w.WriteAssets(dir))
+
+		verifier, err := os.ReadFile(filepath.Join(dir, gnark.VerifierFile))
+		require.NoError(t, err)
+		assert.Contains(t, string(verifier), "contract PlonkVerifier",
+			"the Solidity verifier must be written")
+
+		loaded, err := gnark.LoadAssets(sys, dir)
+		require.NoError(t, err)
+		vk, err := gnark.LoadVerifyingKey(dir)
+		require.NoError(t, err)
+
+		loadedProof, err := loaded.Prove(proof, pub)
+		require.NoError(t, err, "the loaded assets must prove")
+		require.NoError(t, gnark.Verify(vk, loadedProof, guestOutput, programVK),
+			"a proof from the loaded assets must verify under the stored verifying key")
+	})
+}
+
+// TestLoadSRS writes a test SRS in the dump format and checks it reads back,
+// with the Lagrange SRS read from its file or computed from the canonical one.
+func TestLoadSRS(t *testing.T) {
+	if testing.Short() {
+		t.Skip("compiles the wrapper circuit")
+	}
+	ccs, err := gnark.Compile(newSystem(t))
+	require.NoError(t, err)
+	srs, srsLagrange := newSRS(t, ccs)
+
+	dir := t.TempDir()
+	canonicalPath := filepath.Join(dir, "canonical")
+	lagrangePath := filepath.Join(dir, "lagrange")
+	writeDump(t, canonicalPath, srs)
+	writeDump(t, lagrangePath, srsLagrange)
+
+	t.Run("both-files", func(t *testing.T) {
+		gotCanonical, gotLagrange, err := gnark.LoadSRS(ccs, canonicalPath, lagrangePath)
+		require.NoError(t, err)
+		sizeCanonical, _ := plonk.SRSSize(ccs)
+		assert.Equal(t, srs.Pk.G1[:sizeCanonical], gotCanonical.Pk.G1, "canonical points")
+		assert.Equal(t, srs.Vk, gotCanonical.Vk, "canonical verifying key")
+		assert.Equal(t, srsLagrange.Pk.G1, gotLagrange.Pk.G1, "Lagrange points")
+	})
+
+	t.Run("computed-lagrange", func(t *testing.T) {
+		_, gotLagrange, err := gnark.LoadSRS(ccs, canonicalPath, "")
+		require.NoError(t, err)
+		assert.Equal(t, srsLagrange.Pk.G1, gotLagrange.Pk.G1,
+			"the computed Lagrange SRS must match the one from the file")
+	})
+
+	t.Run("wrong-lagrange-size", func(t *testing.T) {
+		// The canonical SRS is larger than the Lagrange one ccs needs.
+		_, _, err := gnark.LoadSRS(ccs, canonicalPath, canonicalPath)
+		assert.ErrorContains(t, err, "Lagrange SRS", "a Lagrange SRS of the wrong size must be rejected")
+	})
+
+	t.Run("missing-file", func(t *testing.T) {
+		_, _, err := gnark.LoadSRS(ccs, filepath.Join(dir, "nope"), "")
+		assert.ErrorContains(t, err, "opening", "a missing SRS file must be reported")
+	})
+}
+
+// writeDump writes srs to path in the dump format.
+func writeDump(t *testing.T, path string, srs *kzg.SRS) {
+	t.Helper()
+	f, err := os.Create(path)
+	require.NoError(t, err)
+	require.NoError(t, srs.WriteDump(f))
+	require.NoError(t, f.Close())
+}
+
+// TestLoadAssets_Missing checks that a directory without assets is reported.
+func TestLoadAssets_Missing(t *testing.T) {
+	_, err := gnark.LoadAssets(newSystem(t), t.TempDir())
+	require.ErrorContains(t, err, gnark.CircuitFile, "a missing circuit file must be reported")
+	_, err = gnark.LoadVerifyingKey(t.TempDir())
+	assert.ErrorContains(t, err, gnark.VerifyingKeyFile, "a missing verifying key must be reported")
+}
+
+// TestEncodeSolidity_WrongCurve checks that a proof over another curve is
+// rejected.
+func TestEncodeSolidity_WrongCurve(t *testing.T) {
+	_, err := gnark.EncodeSolidity(plonk.NewProof(ecc.BLS12_381))
+	assert.ErrorContains(t, err, "want a BN254 PLONK proof")
+}
