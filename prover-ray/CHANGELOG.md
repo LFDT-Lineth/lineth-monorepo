@@ -1,3 +1,9 @@
+## [unreleased]
+
+### 🚀 Features
+
+- *(rollup-spec, coordinator, prover-ray)* Replace publicInputs with guestOutput in the l2-execution and rollup proof API (#4624)
+- *(prover-ray)* Use the gogen manager for execution and the tracing fast pass (#4717)
 ## [1.1.0] - 2026-12-03
 
 ### 🚀 Features
