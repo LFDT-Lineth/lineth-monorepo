@@ -3,9 +3,9 @@ package backend
 import (
 	"bytes"
 	"encoding/binary"
-	"os"
 	"testing"
 
+	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/embedded"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers"
@@ -23,7 +23,7 @@ func TestProgramVK(t *testing.T) {
 	dir := t.TempDir()
 	elf, _ := minimal_elf.AllInOneElfProgram()
 	id := writeGuest(t, dir, elf)
-	c, err := New(Config{CircuitBinPath: embeddedZKCBin(t), GuestsDir: dir})
+	c, err := New(Config{GuestsDir: dir})
 	require.NoError(t, err)
 
 	proof, pub, err := proveJob(c, Job{GuestProgramID: id})
@@ -91,7 +91,9 @@ func TestProgramVKBytes(t *testing.T) {
 // TestProgramVKMisuse checks that the program VK registration and the
 // public-input check reject an ill-defined system.
 func TestProgramVKMisuse(t *testing.T) {
-	binBytes, err := os.ReadFile(embeddedZKCBin(t))
+	binF, err := embedded.CompiledBinaryFile()
+	require.NoError(t, err)
+	binBytes, err := binF.MarshalBinary()
 	require.NoError(t, err)
 
 	newSys := func(settings zkcdriver.Settings) *wiop.System {

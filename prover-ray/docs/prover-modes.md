@@ -4,7 +4,7 @@ Each proof layer has its own mode, set with `prover_mode` in its config section 
 
 The guest is the RISC-V program whose run is proven: the `l2_execution` guest for execution, the rollup guest for rollup and the aggregation guest for aggregation.
 
-| Mode | Runs the guest | Traces the guest | Constraints | Conglomeration | Public inputs | Proof |
+| Mode | Runs the guest | Traces the guest | Constraints | Conglomeration | Output | Proof |
 |---|---|---|---|---|---|---|
 | `dev-mock` | no | no | not checked | none | placeholder | marker bytes |
 | `dev-zkvm` | yes | no | not checked | none | real | devmode proof |
@@ -31,13 +31,13 @@ Each guest verifies the proof type of the layer below: a devmode proof below `de
 ### dev-mock
 
 - Runs nothing and returns a placeholder response at once.
-- Only the end block number is set. For an aggregation job, it comes from the request's `metadata.endBlockNumber`.
+- The response's `guestOutput` is `0x`. The aggregation response has placeholder public inputs with only the end block number set, from the request's `metadata.endBlockNumber`.
 - Use it to test the request and response flow.
 
 ### dev-zkvm
 
 - Runs the guest on the real input, without a trace.
-- The public inputs are real: they come from the guest output, as in dev-partial.
+- The guest output is real, as in dev-partial: the response carries it as `guestOutput`, and the aggregation response also carries the public inputs decoded from it.
 - Nothing is checked against the constraints.
 - The proof is a devmode proof of the guest output hash, the same format as in dev-partial:
   - the next layer can verify it;
@@ -90,6 +90,7 @@ Each guest verifies the proof type of the layer below: a devmode proof below `de
 - Same output, much faster: a 2M-gas block runs in about 1s instead of 78s.
 - The first run in a new container builds the code (a few seconds); later runs reuse the Go build cache in `/tmp/go-build`.
 - The prover image includes the Go toolchain. Outside the image, when `gogen` is on, the prover does not start if `go` is not on `PATH`. Set `gogen = false` to use the interpreter.
-- The tracing fast pass in `dev-partial` (the checkpoints for the shards) still uses the interpreter.
+- With `shard_size` set, the tracing fast pass in `dev-partial` (the checkpoints for the shards) also uses gogen. Tracing each shard still uses the interpreter.
+- A job builds each gogen binary once and removes it when it ends.
 
 Sample configs: `prover-ray/config/config-dev-mock.toml`, `config-dev-zkvm.toml`, `config-dev-partial.toml`.

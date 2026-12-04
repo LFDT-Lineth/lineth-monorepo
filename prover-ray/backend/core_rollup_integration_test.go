@@ -34,13 +34,12 @@ func TestRollup_Integration(t *testing.T) {
 		return b
 	}
 	elf, request, want := read("bin/rollup_guest"), read("sample.request.ssz"), read("sample.output.bin")
-	wantPI, err := decodeRollupPublicInputs(want[guestOutputHashSize:])
-	require.NoError(t, err, "decoding the native output")
 
 	dir := t.TempDir()
 	id := writeGuest(t, dir, elf)
 	shardSize := uint64(500000)
 	if s := os.Getenv("DEV_PARTIAL_SHARD_SIZE"); s != "" {
+		var err error
 		shardSize, err = strconv.ParseUint(s, 10, 64)
 		require.NoError(t, err, "parsing DEV_PARTIAL_SHARD_SIZE")
 	}
@@ -62,10 +61,9 @@ func TestRollup_Integration(t *testing.T) {
 			result := core.Prove(context.Background(),
 				Job{ID: "rollup", Type: ProofTypeRollup, GuestProgramID: id, Payload: request})
 			require.Equal(t, ResultStatusOK, result.Status, "prove err: %v", result.Err)
-			t.Logf("%s took %s, public inputs %+v", mode, time.Since(start), result.RollupPublicInputs)
+			t.Logf("%s took %s", mode, time.Since(start))
 
 			assert.Equal(t, want, result.GuestOutput, "the guest output should equal the native one")
-			assert.Equal(t, wantPI, result.RollupPublicInputs)
 			assert.Equal(t, devmodeImage(t, want[:guestOutputHashSize]), result.ProofBytes,
 				"the proof should be a devmode proof of the output hash")
 		})

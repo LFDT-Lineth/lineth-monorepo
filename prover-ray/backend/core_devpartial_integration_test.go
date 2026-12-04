@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/binary"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,6 +23,10 @@ import (
 // guestTestdata holds the l2-execution guest's block files: extended 0x0002
 // inputs, named after the gas the block uses.
 const guestTestdata = "../../riscv-guests/l2_execution/test/testdata"
+
+// l2ExecutionBlockCountPos is the position of block_count in the SSZ public
+// inputs of an l2-execution guest output.
+const l2ExecutionBlockCountPos = 272
 
 // TestDevPartial_Integration runs dev-partial on the real l2-execution guest
 // and the guest's block files: it traces each block, checks every constraint
@@ -48,9 +53,10 @@ func TestDevPartial_Integration(t *testing.T) {
 			start := time.Now()
 			result := core.Prove(context.Background(), Job{ID: name, Type: ProofTypeL2Execution, GuestProgramID: id, Payload: extended})
 			require.Equal(t, ResultStatusOK, result.Status, "prove err: %v", result.Err)
-			t.Logf("dev-partial took %s, public inputs %+v", time.Since(start), result.PublicInputs)
+			t.Logf("dev-partial took %s", time.Since(start))
 
-			assert.Equal(t, uint64(1), result.PublicInputs.BlockCount, "a block file holds one block")
+			blockCount := result.GuestOutput[guestOutputHashSize+guestOutputSchemaIDSize+l2ExecutionBlockCountPos:]
+			assert.Equal(t, uint64(1), binary.LittleEndian.Uint64(blockCount), "a block file holds one block")
 			assert.Equal(t, devmodeImage(t, result.GuestOutput[:guestOutputHashSize]), result.ProofBytes,
 				"the proof should be a devmode proof of the output hash")
 
