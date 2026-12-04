@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -128,9 +127,10 @@ func (c *Core) loadGuest(id [32]byte) (guestProgram, error) {
 	return g, nil
 }
 
-// New loads the circuit binary, calls [zkcdriver.NewZkCDriver] to define all
-// columns and constraints, and returns a [Core] ready to prove. The guest ELF is
-// loaded per job, from [Job.GuestProgramID].
+// New compiles the R5 arithmetization embedded in the prover, calls
+// [zkcdriver.NewZkCDriver] to define all columns and constraints, and returns a
+// [Core] ready to prove. The guest ELF is loaded per job, from
+// [Job.GuestProgramID].
 func New(cfg Config) (*Core, error) {
 	mode := cfg.Mode
 	if mode == "" {
@@ -139,7 +139,7 @@ func New(cfg Config) (*Core, error) {
 	if !mode.Valid() {
 		return nil, fmt.Errorf("invalid prover mode %q", cfg.Mode)
 	}
-	// dev-mock runs no guest, so it loads no circuit bin or guest ELF.
+	// dev-mock runs no guest, so it compiles no circuit and loads no guest ELF.
 	if !mode.needsArtifacts() {
 		return &Core{cfg: cfg, mode: mode}, nil
 	}
@@ -157,17 +157,21 @@ func New(cfg Config) (*Core, error) {
 		return newDevPartial(cfg, mode)
 	}
 
-	binFile, err := os.Open(cfg.CircuitBinPath)
+	binf, err := embedded.CompiledBinaryFile()
 	if err != nil {
-		return nil, fmt.Errorf("opening circuit bin %q: %w", cfg.CircuitBinPath, err)
+		return nil, fmt.Errorf("compiling R5 arithmetization: %w", err)
 	}
-	defer binFile.Close()
+	bin, err := binf.MarshalBinary()
+	if err != nil {
+		return nil, fmt.Errorf("encoding R5 arithmetization: %w", err)
+	}
 
 	sys := wiop.NewSystemf(wiopSystemName)
 	sys.NewRound()
 
 	// round 0 is reserved for the idential data, variable data per shard goes to round 1
-	driver := zkcdriver.NewZkCDriver(sys, zkcdriver.Settings{TraceRound: 1, ShardSize: cfg.ShardSize}, binFile)
+	settings := zkcdriver.Settings{TraceRound: 1, ShardSize: cfg.ShardSize}
+	driver := zkcdriver.NewZkCDriver(sys, settings, bytes.NewReader(bin))
 
 	// Must run after the arithmetization is defined, so the guest_output columns
 	// and the program round exist, and before the compiler passes, which

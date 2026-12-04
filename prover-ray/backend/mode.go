@@ -6,7 +6,7 @@ type ProverMode string
 
 const (
 	// ProverModeDevMock runs no guest and returns a placeholder response. Needs
-	// no guest ELF or circuit bin.
+	// no guest ELF or circuit.
 	ProverModeDevMock ProverMode = "dev-mock"
 	// ProverModeDevZkVM runs the guest under ZkC Execute, without a trace, and
 	// returns the public inputs from the guest output, with a devmode proof of
@@ -41,7 +41,7 @@ func (m ProverMode) IsDev() bool {
 	}
 }
 
-// needsArtifacts reports whether New must load ZkC artifacts (the circuit bin
+// needsArtifacts reports whether New must load ZkC artifacts (the circuit
 // and guest ELF). Only dev-mock runs no guest at all.
 func (m ProverMode) needsArtifacts() bool {
 	switch m {

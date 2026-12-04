@@ -3,8 +3,6 @@ package backend
 import (
 	"bytes"
 	"fmt"
-	"os"
-	"path/filepath"
 	"sync"
 	"testing"
 
@@ -80,28 +78,19 @@ func TestCore_BuildInputs_DoesNotMutateCachedProgram(t *testing.T) {
 	assert.Equal(t, wantDecoded, g.decoded.Decoded)
 }
 
-// embeddedZKCBin serializes the embedded R5 arithmetization, writes it to a
-// temp file, and returns the path. Core.New reads a compiled circuit bin from
-// disk and binds its guest_output memory as public inputs unconditionally, so
-// the bin must declare one.
-func embeddedZKCBin(t *testing.T) string {
-	t.Helper()
+// TestNew checks that New needs no guest ELF, the guest being loaded per job,
+// and that full proves the circuit embedded in the prover.
+func TestNew(t *testing.T) {
+	c, err := New(Config{GuestsDir: t.TempDir()})
+	require.NoError(t, err, "an empty guests folder is enough to start")
 
 	binF, err := embedded.CompiledBinaryFile()
 	require.NoError(t, err)
-	binBytes, err := binF.MarshalBinary()
+	want, err := binF.MarshalBinary()
 	require.NoError(t, err)
-
-	binPath := filepath.Join(t.TempDir(), "circuit.bin")
-	//nolint:gosec // G703 false positive: binPath is under the test's own t.TempDir().
-	require.NoError(t, os.WriteFile(binPath, binBytes, 0o600))
-	return binPath
-}
-
-// TestNew checks that New needs no guest ELF: the guest is loaded per job.
-func TestNew(t *testing.T) {
-	_, err := New(Config{CircuitBinPath: embeddedZKCBin(t), GuestsDir: t.TempDir()})
-	require.NoError(t, err, "an empty guests folder is enough to start")
+	got, err := c.driver.BinaryFile.MarshalBinary()
+	require.NoError(t, err)
+	assert.True(t, bytes.Equal(want, got), "the driver should use the embedded circuit")
 }
 
 func prepareTestProgram(t *testing.T) guestProgram {
@@ -118,11 +107,8 @@ func TestNew_Errors(t *testing.T) {
 		cfg     Config
 		wantErr string
 	}{
-		{"MissingCircuitBin",
-			Config{CircuitBinPath: "does/not/exist.bin", GuestsDir: t.TempDir()},
-			"circuit bin"},
 		{"MissingGuestsDir",
-			Config{CircuitBinPath: embeddedZKCBin(t)},
+			Config{},
 			"guests folder"},
 		{"DevZkVMMissingGuestsDir",
 			Config{Mode: ProverModeDevZkVM},
