@@ -1,0 +1,112 @@
+// Microbench of the field accelerator's hint as in arithmetization PR #4495
+// (hint_field_op_384 of lib/field/field.zkc, copied verbatim): DIV by Fermat,
+// b^(p-2), and SQRT by a^((p+1)/4). See README.md.
+//
+// Input: data = op, field, number of calls, as three u16 words, e.g.
+//   { "data": "0x0001_0008_012c" }   // 300 DIVs in BLS12-381 Fp
+// Each call feeds the previous result back in, so the calls can't be skipped.
+
+const FIELD_OP_MUL:u2 = 0
+const FIELD_OP_DIV:u2 = 1
+const FIELD_OP_SQRT:u2 = 2
+
+pub input data(address:u2) -> (data:u16)
+pub output result(address:u1) -> (result:u384)
+
+// data[0] = op, data[1] = field, data[2] = number of calls
+fn main() {
+    var op:u2 = data[0] as u2
+    var field:u4 = data[1] as u4
+    var n:u16 = data[2]
+    var acc:u384 = 0x2b8e5a3f1c7d9e0a4b6c8d2e1f3a5b7c9d0e2f4a6b8c1d3e5f7a9b0c2d4e6f81
+    var b:u384 = 0x1f2e3d4c5b6a79881726354453627180918a7b6c5d4e3f201f2e3d4c5b6a7988
+    var ns:u1
+    for i:u16 = 0; i < n; i = i + 1 {
+        acc, ns = hint_field_op_384(op, field, acc, b)
+    }
+    result[0] = acc
+    return
+}
+
+static FIELD_MODULUS(field:u4) -> (p:u384, p_is_3_mod_4:u1, is_384:u1) {
+    (0, 0, 0),
+    // 1: secp256k1 Fp
+    (0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f, 1, 0),
+    // 2: secp256k1 Fr
+    (0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141, 0, 0),
+    // 3: secp256r1 Fp
+    (0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff, 1, 0),
+    // 4: secp256r1 Fr
+    (0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551, 0, 0),
+    // 5: BN254 Fp
+    (0x30644e72e131a029b85045b68181585d97816a916871ca8d3c208c16d87cfd47, 1, 0),
+    // 6: BN254 Fr
+    (0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001, 0, 0),
+    // 7: BLS12-381 Fr
+    (0x73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001, 0, 0),
+    // 8: BLS12-381 Fp
+    (0x1a0111ea397fe69a4b1ba7b6434bacd764774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffaaab, 1, 1),
+    (0, 0, 0),
+    (0, 0, 0),
+    (0, 0, 0),
+    (0, 0, 0),
+    (0, 0, 0),
+    (0, 0, 0),
+    (0, 0, 0)
+}
+
+
+#[native]
+fn hint_field_op_384(op:u2, field:u4, a:u384, b:u384) -> (res:u384, non_square:u1) {
+    var p:u384
+    p, _, _ = FIELD_MODULUS[field]
+    if p == 0 {
+        fail
+    }
+    // Initialize `acc * base^exp mod p`:
+    //   MUL: a * b^1   |   DIV: a * b^(p-2) (or 0 if b == 0)   |   SQRT: 1 * a^((p+1)/4)
+    var quarter:u382, low:u2
+    quarter::low = p
+    var is_mul:u1 = op == FIELD_OP_MUL ? 1:0
+    var is_div:u1 = op == FIELD_OP_DIV ? 1:0
+    var is_sqrt:u1 = op == FIELD_OP_SQRT ? 1:0
+    var b_is_zero:u1 = b == 0 ? 1:0
+    var div_zero:u1 = is_div * b_is_zero
+    var acc:u384 = is_sqrt == 1 ? 1:(div_zero == 1 ? 0:a)
+    var base:u384 = is_sqrt == 1 ? a:b
+    var exp:u384 = is_mul == 1 ? 1:(is_div == 1 ? (b_is_zero == 1 ? 0:p - 2):(quarter as u384) + 1)
+    // SQRT runs one extra step at exp == 0 to compute acc^2 mod p and set non_square.
+    var check_sq:u1 = is_sqrt
+    var init_nz:u1 = exp != 0 ? 1:0
+    var cont:u1 = ((init_nz as u2) + (check_sq as u2)) != 0 ? 1:0
+    non_square = 0
+
+    while cont == 1 {
+        var exp_zero:u1 = exp == 0 ? 1:0
+        var half:u383
+        var bit:u1
+        half::bit = exp
+
+        // Pick product operands:
+        //   exp > 0, bit == 1 -> acc * base   (fold odd bit into acc, clear low bit)
+        //   exp > 0, bit == 0 -> base * base  (square base, halve exp)
+        //   exp == 0          -> acc * acc    (SQRT post-check against a)
+        var use_acc:u1 = ((exp_zero as u2) + (bit as u2)) != 0 ? 1:0
+        var x:u384 = use_acc == 1 ? acc:base
+        var y:u384 = exp_zero == 1 ? acc:base
+        var prod:u384 = (((x as u768) * (y as u768)) % (p as u768)) as u384
+
+        // Update state for whichever of the three step kinds just ran.
+        var sq_ne_a:u1 = prod != a ? 1:0
+        non_square = exp_zero == 1 ? sq_ne_a:non_square
+        check_sq = exp_zero == 1 ? 0:check_sq
+        var do_mul:u1 = (1 - exp_zero) * bit
+        var do_sq:u1 = (1 - exp_zero) * (1 - bit)
+        acc = do_mul == 1 ? prod:acc
+        base = do_sq == 1 ? prod:base
+        exp = exp_zero == 1 ? 0:(bit == 1 ? exp - 1:(half as u384))
+        var next_nz:u1 = exp != 0 ? 1:0
+        cont = ((next_nz as u2) + (check_sq as u2)) != 0 ? 1:0
+    }
+    res = acc
+}
