@@ -1,0 +1,15 @@
+// Package gnark sets up, stores and proves the BN254 PLONK wrapper of a wiop
+// proof ([wiop.WrapperCircuit]): the proof of an aggregation job goes to L1,
+// where only a BN254 PLONK proof can be verified.
+//
+// [Setup] compiles the wrapper of a system and runs the PLONK setup on a
+// caller-supplied KZG SRS ([LoadSRS] reads one from disk). [Wrapper.WriteAssets]
+// stores the compiled circuit, the proving key, the verifying key and the
+// Solidity verifier in one directory; [LoadAssets] reads the circuit and the
+// proving key back. [Wrapper.Prove] proves a wiop proof and verifies the
+// result before returning it; [EncodeSolidity] writes it in the layout the
+// Solidity verifier reads.
+//
+// The public inputs are those of [wiop.WrapperCircuit]: the packed guest output,
+// then the packed program VK.
+package gnark
