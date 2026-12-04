@@ -57,11 +57,11 @@ fn sampleChainConfig() l2_execution_ssz.ChainConfig {
 
 test "chainConfigHash commits to every system contract except beacon roots and history storage" {
     const baseline = api.chainConfigHashFn(sampleChainConfig(), 7);
-    inline for (std.meta.fields(l2_execution_ssz.SystemContracts)) |field| {
+    inline for (comptime std.meta.fieldNames(l2_execution_ssz.SystemContracts)) |field_name| {
         var tampered = sampleChainConfig();
-        @field(tampered.system_contracts, field.name) = repeat(20, 0x00);
+        @field(tampered.system_contracts, field_name) = repeat(20, 0x00);
         const got = api.chainConfigHashFn(tampered, 7);
-        const hashed = !std.mem.eql(u8, field.name, "beacon_roots") and !std.mem.eql(u8, field.name, "history_storage");
+        const hashed = !std.mem.eql(u8, field_name, "beacon_roots") and !std.mem.eql(u8, field_name, "history_storage");
         try testing.expectEqual(hashed, !std.mem.eql(u8, &baseline, &got));
     }
 }
@@ -100,7 +100,7 @@ test "hashAddressList / hashDigestList match the Python reference implementation
 
     const addr1 = repeat(20, 0x01);
     const addr2 = repeat(20, 0x02);
-    const addr_want = [_]u8{ 0xce, 0x6c, 0x5b, 0x9e, 0x2c, 0xfc, 0x57, 0x0f, 0x35, 0x9b, 0x4c, 0xdc, 0x1f, 0x7f, 0x7c, 0x88, 0x07, 0x72, 0x48, 0x38, 0x8f, 0xbb, 0x0c, 0xf6, 0xc8, 0x29, 0xef, 0x8d, 0xa0, 0x29, 0x61, 0x5e };
+    const addr_want = [_]u8{ 0x4f, 0x7a, 0x23, 0x47, 0x80, 0xa3, 0x61, 0x56, 0xf0, 0xf2, 0x34, 0xa0, 0x9f, 0xb8, 0xa5, 0x71, 0x01, 0x83, 0xe6, 0x19, 0x47, 0xa2, 0xa2, 0xc9, 0xde, 0xa6, 0xf7, 0xa3, 0x5e, 0x34, 0x7c, 0xb9 };
     const got_addr = try api.hashAddressListFn(alloc, &.{ addr1, addr2 });
     try testing.expectEqualSlices(u8, &addr_want, &got_addr);
 
@@ -116,7 +116,6 @@ test "hashAddressList / hashDigestList match the Python reference implementation
 fn makeReceiptWithLogs(alloc: std.mem.Allocator, logs: []const types.Log) !types.Receipt {
     return .{
         .type = 0,
-        .tx_hash = repeat(32, 0),
         .tx_index = 0,
         .block_hash = repeat(32, 0),
         .block_number = 1,

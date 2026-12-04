@@ -16,9 +16,9 @@ include "../lib/field/field.zkc"
 
 // Execute one instruction slot and return the next program counter.
 //
-// The raw RISC-V instruction type semantics are pre-decoded at ELF time
-// into a compute op and operands : compute_op + imm + rs1 + rs2 + rd
-// (see decoded in memory.zkc).
+// The raw RISC-V instruction type semantics are pre-decoded offline, before
+// execution, into a compute op and operands : compute_op + imm + rs1 + rs2 + rd
+// (see decoded in memory.zkc). The comments below call this "predecoding time".
 //
 // Runtime dispatch is on the pre-decoded semantic compute op (`compute_op`).
 // Invalid opcodes (COMPUTE_INVALID) are handled by the default arm.
@@ -32,7 +32,7 @@ include "../lib/field/field.zkc"
 // readability only.
 // Writeback-capable I/R/U ops use `*_WB` compute_op values when rd != x0.
 // When rd is x0, architecturally inert instructions (loads, arithmetic, LUI,
-// AUIPC, …) are encoded as NO_OP at ELF time and only advance pc.
+// AUIPC, …) are encoded as NO_OP at predecoding time and only advance pc.
 // Control-flow and side-effect instructions (JAL, JALR, branches, stores,
 // ECALL/EBREAK, Custom-1 precompiles) keep their semantic compute_op even
 // when rd is x0.
@@ -46,7 +46,7 @@ include "../lib/field/field.zkc"
 //
 //   imm12 :: rs1 :: funct3 :: rd
 //
-// Shift amounts are normalized at ELF time; the immediate is sign-extended into `imm`:
+// Shift amounts are normalized at predecoding time; the immediate is sign-extended into `imm`:
 //
 // var signext_imm12_64:DoubleWord = sgn_extension_u12_u64(imm12)
 // var imm:u64 = signed_sum_of_double_word(registers[rs1], signext_imm12_64)
@@ -87,11 +87,11 @@ include "../lib/field/field.zkc"
 //   imm[11] :: imm[10:5] :: rs2 :: rs1 :: funct3 :: imm[4:0]
 //
 // The immediate is reassembled as imm[11] :: imm[10:5] :: imm[4:0] and
-// sign-extended to 64 bits at ELF time into `imm`.
+// sign-extended to 64 bits at predecoding time into `imm`.
 //
 // var imm:DoubleWord = sgn_extension_u12_u64(imm12)
 //
-// Store variants selected by compute_op (from funct3 at ELF time):
+// Store variants selected by compute_op (from funct3 at predecoding time):
 //   STYPE_STORE8  (funct3 = 0b000) — store byte       (8 bits)
 //   STYPE_STORE16 (funct3 = 0b001) — store halfword   (16 bits)
 //   STYPE_STORE32 (funct3 = 0b010) — store word       (32 bits)
@@ -110,7 +110,7 @@ include "../lib/field/field.zkc"
 //   imm[12] :: imm[10:5] :: rs2 :: rs1 :: compute_op(funct3) :: imm[4:1] :: imm[11]
 //
 // The 13-bit signed PC-relative branch offset is reassembled and sign-extended
-// at ELF time into `imm`:
+// at predecoding time into `imm`:
 //
 //    var imm:DoubleWord
 //    if imm_sign == 1 {
@@ -161,7 +161,7 @@ include "../lib/field/field.zkc"
 //   imm20 :: rd
 //
 // The upper immediate is placed into bits [31:12] of a 32-bit word (lower 12 bits
-// zeroed) and sign-extended to 64 bits at ELF time into `imm`.
+// zeroed) and sign-extended to 64 bits at predecoding time into `imm`.
 //
 //   var imm:DoubleWord = sgn_extension_u32_u64(((imm20 as u32) << 12) as u32)
 //
@@ -173,7 +173,7 @@ include "../lib/field/field.zkc"
 // below: it is handled by the `default` arm of `interpreter_c` (after
 // `interpreter` / `interpreter_b` delegate unhandled semantic ops downward).
 //
-// At ELF time, two instruction classes collapse to `NO_OP`:
+// At predecoding time, two instruction classes collapse to `NO_OP`:
 //
 //   1. FENCE / FENCE.I (opcode MISCMEM) — architecturally a no-op on this VM.
 //   2. All architecturally inert rd=x0 instructions — loads to x0, OP-IMM /

@@ -8,7 +8,7 @@
 //! needs no imports.
 
 /// Matches the width of the guest's exit primitive.
-pub const ExitCode = u64;
+pub const ExitCode = u32;
 
 pub const CODE_UNKNOWN: ExitCode = 1;
 /// The 2-byte schema id is missing or doesn't match `rollup_ssz.INPUT_SCHEMA_ID` — the envelope
@@ -71,11 +71,11 @@ pub fn exitCode(err: anyerror) ExitCode {
         error.MalformedChunk,
         error.NonCanonicalBlob,
         error.ChunkHashMismatch,
-        error.BoundaryPreimageMismatch,
+        error.ParentBlobDataRollingHashMismatch,
         => CODE_CHUNK_BINDING,
         error.BlobKzgMismatch => CODE_BLOB_KZG,
         error.PartialBlobBeforeBlob,
-        error.InvalidTailTake,
+        error.InvalidParentCarryOverTail,
         error.MissingSegmentLength,
         error.InvalidSegmentLength,
         error.ChunkOwnsNoBytes,

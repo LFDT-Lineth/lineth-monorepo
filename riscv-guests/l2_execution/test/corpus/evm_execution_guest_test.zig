@@ -47,14 +47,14 @@ test "guest_errors.exitCode pins one representative code per category" {
     // so neither a renumber nor a remap slips through. `error.BrokenPipe` stands in for any
     // untriaged error outside both `linea_errors` and the explicitly-categorized `error.OutOfMemory`.
     const E = guest_errors.ExitCode;
-    try std.testing.expectEqual(@as(u64, 1), @intFromEnum(guest_errors.exitCode(error.BrokenPipe)));
-    try std.testing.expectEqual(@as(u64, 2), @intFromEnum(guest_errors.exitCode(error.InvalidSsz)));
-    try std.testing.expectEqual(@as(u64, 3), @intFromEnum(guest_errors.exitCode(error.InvalidStatelessInput)));
-    try std.testing.expectEqual(@as(u64, 4), @intFromEnum(guest_errors.exitCode(error.EmptyPayloads)));
-    try std.testing.expectEqual(@as(u64, 5), @intFromEnum(guest_errors.exitCode(error.UnsupportedFork)));
-    try std.testing.expectEqual(@as(u64, 6), @intFromEnum(guest_errors.exitCode(error.BadNonceMismatch)));
-    try std.testing.expectEqual(@as(u64, 7), @intFromEnum(guest_errors.exitCode(error.InvalidProof)));
-    try std.testing.expectEqual(@as(u64, 8), @intFromEnum(guest_errors.exitCode(error.OutOfMemory)));
+    try std.testing.expectEqual(@as(u64, 1), @backingInt(guest_errors.exitCode(error.BrokenPipe)));
+    try std.testing.expectEqual(@as(u64, 2), @backingInt(guest_errors.exitCode(error.InvalidSsz)));
+    try std.testing.expectEqual(@as(u64, 3), @backingInt(guest_errors.exitCode(error.InvalidStatelessInput)));
+    try std.testing.expectEqual(@as(u64, 4), @backingInt(guest_errors.exitCode(error.EmptyPayloads)));
+    try std.testing.expectEqual(@as(u64, 5), @backingInt(guest_errors.exitCode(error.UnsupportedFork)));
+    try std.testing.expectEqual(@as(u64, 6), @backingInt(guest_errors.exitCode(error.BadNonceMismatch)));
+    try std.testing.expectEqual(@as(u64, 7), @backingInt(guest_errors.exitCode(error.InvalidProof)));
+    try std.testing.expectEqual(@as(u64, 8), @backingInt(guest_errors.exitCode(error.OutOfMemory)));
     // The mapping must also land on the named members, not a wrong category.
     try std.testing.expectEqual(E.unknown, guest_errors.exitCode(error.BrokenPipe));
     try std.testing.expectEqual(E.out_of_memory, guest_errors.exitCode(error.OutOfMemory));
@@ -63,20 +63,20 @@ test "guest_errors.exitCode pins one representative code per category" {
     // reaches the operator: decode (9) when the input bytes failed to parse, reject (10) when the
     // engine validated and refused the block.
     try std.testing.expectEqual(E.witness_resolution, guest_errors.exitCode(error.WitnessDbResolution));
-    try std.testing.expectEqual(@as(u64, 7), @intFromEnum(guest_errors.exitCode(error.WitnessDbResolution)));
+    try std.testing.expectEqual(@as(u64, 7), @backingInt(guest_errors.exitCode(error.WitnessDbResolution)));
     try std.testing.expectEqual(E.engine_decode, guest_errors.exitCode(error.EngineDecode));
-    try std.testing.expectEqual(@as(u64, 9), @intFromEnum(guest_errors.exitCode(error.EngineDecode)));
+    try std.testing.expectEqual(@as(u64, 9), @backingInt(guest_errors.exitCode(error.EngineDecode)));
     try std.testing.expectEqual(E.engine_reject, guest_errors.exitCode(error.EngineReject));
-    try std.testing.expectEqual(@as(u64, 10), @intFromEnum(guest_errors.exitCode(error.EngineReject)));
+    try std.testing.expectEqual(@as(u64, 10), @backingInt(guest_errors.exitCode(error.EngineReject)));
 }
 
 test "guest_errors.linea_errors: every listed error maps to a non-unknown category" {
     const guest_errors = guest.guest_errors;
     comptime {
-        for (@typeInfo(guest_errors.linea_errors).error_set.?) |e| {
-            const err: anyerror = @field(guest_errors.linea_errors, e.name);
+        for (@typeInfo(guest_errors.linea_errors).error_set.error_names.?) |name| {
+            const err: anyerror = @field(guest_errors.linea_errors, name);
             if (guest_errors.exitCode(err) == .unknown) {
-                @compileError("guest_errors.linea_errors: '" ++ e.name ++ "' maps to ExitCode.unknown — add an explicit exitCode() category arm");
+                @compileError("guest_errors.linea_errors: '" ++ name ++ "' maps to ExitCode.unknown — add an explicit exitCode() category arm");
             }
         }
     }

@@ -47,9 +47,9 @@ data class RollupAggregationProofRequestV1(
  * The PI tuple emitted by a rollup-aggregation proof (rollup_spec §2.4, `FinalizationPublicInput` in
  * `l1_rollup.py`) and submitted to L1 finalization.
  *
- * Shares its first 15 scalars with [RollupProofPublicInputs]. Where a rollup proof carries `l2L1Messages`,
- * `programVks` and `blockCount`, this carries the guest-built L2-to-L1 message trees ([l2L1Roots], each of depth
- * [l2L1TreeDepth]) and the guest [programIds] that L1 checks against its approved set.
+ * Shares its first 15 scalars with the rollup guest's public inputs (`RollupPublicInput`). Where a rollup proof carries
+ * `l2L1Messages`, `programVks` and `blockCount`, this carries the guest-built L2-to-L1 message trees ([l2L1Roots], each
+ * of depth [l2L1TreeDepth]) and the guest [programIds] that L1 checks against its approved set.
  *
  * Domain twin of `lineth.coordinator.clients.prover.FinalizationPublicInputsDto`. Where the DTO uses `String` (hex)
  * this uses `ByteArray`, and where the DTO uses `Long` this uses `ULong`.
@@ -68,8 +68,8 @@ data class FinalizationPublicInputs(
   val endDataRollingHash: ByteArray,
   val parentBlockHash: ByteArray,
   val endBlockHash: ByteArray,
-  val parentDataTailTakeBytes: Int,
-  val finalDataTailDiscardBytes: Int,
+  val parentSharedBlobCarryOverTailBytes: Int,
+  val finalSharedBlobCarryOverTailBytes: Int,
   val l2L1Roots: List<ByteArray>,
   val l2L1TreeDepth: ULong,
   val filteredAddresses: List<ByteArray>,
@@ -96,8 +96,8 @@ data class FinalizationPublicInputs(
     if (!endDataRollingHash.contentEquals(other.endDataRollingHash)) return false
     if (!parentBlockHash.contentEquals(other.parentBlockHash)) return false
     if (!endBlockHash.contentEquals(other.endBlockHash)) return false
-    if (parentDataTailTakeBytes != other.parentDataTailTakeBytes) return false
-    if (finalDataTailDiscardBytes != other.finalDataTailDiscardBytes) return false
+    if (parentSharedBlobCarryOverTailBytes != other.parentSharedBlobCarryOverTailBytes) return false
+    if (finalSharedBlobCarryOverTailBytes != other.finalSharedBlobCarryOverTailBytes) return false
     if (!l2L1Roots.byteArrayListEquals(other.l2L1Roots)) return false
     if (l2L1TreeDepth != other.l2L1TreeDepth) return false
     if (!filteredAddresses.byteArrayListEquals(other.filteredAddresses)) return false
@@ -121,8 +121,8 @@ data class FinalizationPublicInputs(
     result = 31 * result + endDataRollingHash.contentHashCode()
     result = 31 * result + parentBlockHash.contentHashCode()
     result = 31 * result + endBlockHash.contentHashCode()
-    result = 31 * result + parentDataTailTakeBytes
-    result = 31 * result + finalDataTailDiscardBytes
+    result = 31 * result + parentSharedBlobCarryOverTailBytes
+    result = 31 * result + finalSharedBlobCarryOverTailBytes
     result = 31 * result + l2L1Roots.byteArrayListHashCode()
     result = 31 * result + l2L1TreeDepth.hashCode()
     result = 31 * result + filteredAddresses.byteArrayListHashCode()

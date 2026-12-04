@@ -22,7 +22,7 @@
         "conflations",
         "chunks",
         "parentDataRollingHash",
-        "parentDataTailTakeBytes",
+        "parentSharedBlobCarryOverTailBytes",
         "l2ExecutionProofs"
       ],
       "properties": {
@@ -77,15 +77,15 @@
           }
         },
         "parentDataRollingHash": {
-          "description": "The dataRollingHash accumulator value this proof starts from, paired with parentDataTailTakeBytes (§2.2, §3.1). If parentDataTailTakeBytes = 0, this is R_0 (the accumulator before the first touched chunk, folded forward normally from chunk 1). If parentDataTailTakeBytes > 0 (mid-chunk start), this is already R_1 (the accumulator after the first touched chunk), whose preimage is opened via boundaryPrevDataRollingHash before folding continues from chunk 2 (if any).",
+          "description": "The dataRollingHash accumulator value this proof starts from, paired with parentSharedBlobCarryOverTailBytes (§2.2, §3.1). If parentSharedBlobCarryOverTailBytes = 0, this is R_0 (the accumulator before the first touched chunk, folded forward normally from chunk 1). If parentSharedBlobCarryOverTailBytes > 0 (mid-chunk start), this is already R_1 (the accumulator after the first touched chunk), whose preimage is opened via parentBlobDataRollingHash before folding continues from chunk 2 (if any).",
           "$ref": "#/$defs/hash32"
         },
-        "parentDataTailTakeBytes": {
-          "description": "0 at a chunk boundary; positive N takes exactly the last N bytes of the actual unpacked first blob payload, requires N < its length and boundaryPrevDataRollingHash.",
-          "$ref": "#/$defs/tailCount"
+        "parentSharedBlobCarryOverTailBytes": {
+          "description": "0 at a chunk boundary; positive N takes exactly the last N bytes of the actual unpacked first blob payload, requires N < its length and parentBlobDataRollingHash.",
+          "$ref": "#/$defs/sharedBlobCarryOverTailBytes"
         },
-        "boundaryPrevDataRollingHash": {
-          "description": "Required only when parentDataTailTakeBytes > 0 (§3.4): the dataRollingHash value before the first touched chunk, opening its preimage against parentDataRollingHash.",
+        "parentBlobDataRollingHash": {
+          "description": "Required only when parentSharedBlobCarryOverTailBytes > 0 (§3.4): the dataRollingHash value before the first touched chunk, opening its preimage against parentDataRollingHash.",
           "$ref": "#/$defs/hash32"
         },
         "l2ExecutionProofs": {
@@ -99,12 +99,11 @@
   "$defs": {
     "uint": { "type": "integer", "minimum": 0 },
     "uint64": { "type": "integer", "minimum": 0, "maximum": 18446744073709551615 },
-    "tailCount": { "type": "integer", "minimum": 0, "maximum": 130046 },
+    "sharedBlobCarryOverTailBytes": { "type": "integer", "minimum": 0, "maximum": 130046 },
     "hex": { "type": "string", "pattern": "^0x([0-9a-fA-F]{2})*$" },
     "physicalBlob": { "type": "string", "minLength": 262146, "maxLength": 262146, "pattern": "^0x[0-9a-fA-F]{262144}$" },
     "kzgPoint": { "type": "string", "pattern": "^0x[0-9a-fA-F]{96}$" },
     "hash32": { "type": "string", "pattern": "^0x[0-9a-fA-F]{64}$" },
-    "address": { "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" },
     "metadata": {
       "description": "Non-contractual, debug/ops-only fields. NOT consumed by the guest",
       "type": "object",
@@ -130,64 +129,22 @@
         }
       }
     },
-    "l2ExecutionPublicInputs": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "parentBlockHash",
-        "endBlockHash",
-        "endBlockNumber",
-        "endBlockTimestamp",
-        "l2L1Messages",
-        "endL1L2BridgeRollingHash",
-        "endL1L2BridgeRollingHashMessageNumber",
-        "dynamicChainConfigHash",
-        "parentFtxRollingHash",
-        "parentFtxNumber",
-        "endFtxRollingHash",
-        "endProcessedFtxNumber",
-        "filteredAddresses",
-        "txFromsHash",
-        "blockCount",
-        "l2MessagingBlocksOffsets"
-      ],
-      "properties": {
-        "parentBlockHash": { "$ref": "#/$defs/hash32" },
-        "endBlockHash": { "$ref": "#/$defs/hash32" },
-        "endBlockNumber": { "$ref": "#/$defs/uint" },
-        "endBlockTimestamp": { "$ref": "#/$defs/uint" },
-        "l2L1Messages": { "type": "array", "items": { "$ref": "#/$defs/hash32" } },
-        "endL1L2BridgeRollingHash": { "$ref": "#/$defs/hash32" },
-        "endL1L2BridgeRollingHashMessageNumber": { "$ref": "#/$defs/uint" },
-        "dynamicChainConfigHash": { "$ref": "#/$defs/hash32" },
-        "parentFtxRollingHash": { "$ref": "#/$defs/hash32" },
-        "parentFtxNumber": { "$ref": "#/$defs/uint" },
-        "endFtxRollingHash": { "$ref": "#/$defs/hash32" },
-        "endProcessedFtxNumber": { "$ref": "#/$defs/uint" },
-        "filteredAddresses": {
-          "description": "Distinct, sorted ascending by byte value: the canonical encoding of the set of addresses named by forced transactions refused in this range (order carries no meaning).",
-          "type": "array",
-          "uniqueItems": true,
-          "items": { "$ref": "#/$defs/address" }
-        },
-        "txFromsHash": { "$ref": "#/$defs/hash32" },
-        "blockCount": { "$ref": "#/$defs/uint" },
-        "l2MessagingBlocksOffsets": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 65535 } }
-      }
-    },
     "l2ExecutionProof": {
       "type": "object",
       "additionalProperties": false,
       "required": [
         "proof",
         "startBlockNumber",
-        "publicInputs",
+        "guestOutput",
         "programVk"
       ],
       "properties": {
         "proof": { "$ref": "#/$defs/hex" },
         "startBlockNumber": { "$ref": "#/$defs/uint" },
-        "publicInputs": { "$ref": "#/$defs/l2ExecutionPublicInputs" },
+        "guestOutput": {
+          "description": "The l2-execution guest output, as in the getZkL2ExecutionProofV1 response.",
+          "$ref": "#/$defs/hex"
+        },
         "programVk": { "$ref": "#/$defs/hash32" }
       }
     }

@@ -1,6 +1,7 @@
 // Package conglomeration reduces the shard proofs of a sharded execution to a
-// single root proof through a tree of merges of up to [RecursionTreeArity]
-// nodes each, performed by a [Merger]: [RecursionMerger] proves the merges
+// single root proof through a tree of merges of up to [RecursionLeafArity]
+// shard proofs or [RecursionTreeArity] merged nodes each, performed by a
+// [Merger]: [RecursionMerger] proves the merges
 // with the recursion machine's node programs (package recursionguests/node),
 // [MockMerger] produces no proof, for dev and test.
 //
@@ -58,16 +59,22 @@ type Node struct {
 	Pub      wiop.PublicInput
 }
 
-// RecursionTreeArity is the maximum number of children of a node of the
-// conglomeration tree: the most proofs one recursion step verifies.
-const RecursionTreeArity = node.Arity
+// RecursionTreeArity is the maximum number of merged nodes under a node of
+// the conglomeration tree, and RecursionLeafArity the maximum number of shard
+// proofs: the most proofs one recursion step verifies, fewer for shard proofs,
+// which cost more to verify (see node.LeafArity).
+const (
+	RecursionTreeArity = node.Arity
+	RecursionLeafArity = node.LeafArity
+)
 
-// Merger performs the merge steps of the conglomeration tree and the root
-// finalisation. A [Reducer] calls Merge from several goroutines at a time, so
-// Merge must be safe for concurrent use.
+// Merger performs the merge steps of the conglomeration tree. A [Reducer]
+// calls Merge from several goroutines at a time, so Merge must be safe for
+// concurrent use.
 type Merger interface {
-	// Merge verifies 1 to [RecursionTreeArity] children of the same [Kind]
-	// and returns their parent, a [Merged] node covering the union of their
+	// Merge verifies children of the same [Kind], 1 to [RecursionLeafArity]
+	// shard proofs or up to [RecursionTreeArity] merged nodes, and returns
+	// their parent, a [Merged] node covering the union of their
 	// coverage. A single child is accepted for a shard proof only: the lift
 	// that turns a lone shard proof into a merged node. It rejects a child
 	// count out of that range, mixed kinds, overlapping coverage, a child of
@@ -75,6 +82,11 @@ type Merger interface {
 	// inputs every shard shares: the program VK, the guest output and, when
 	// the system has one, the shared randomness seed γ.
 	Merge(children []Node) (Node, error)
+}
+
+// Finalizer performs the root merge of the tree of a [Merger], for one target
+// verifier of the root proof: one Merger can have several Finalizers.
+type Finalizer interface {
 	// Finalize is the root merge, the last merge of the tree: it verifies 1
 	// to [RecursionTreeArity] [Merged] nodes as Merge does and runs the root
 	// checks on their parent, which covers all numShards shards: its coverage
@@ -86,8 +98,12 @@ type Merger interface {
 
 // checkChildren checks the child count and kinds of [Merger.Merge].
 func checkChildren(children []Node) error {
-	if len(children) < 1 || len(children) > RecursionTreeArity {
-		return fmt.Errorf("merging %d nodes, want 1 to %d", len(children), RecursionTreeArity)
+	arity := RecursionTreeArity
+	if len(children) > 0 && children[0].Kind == Shard {
+		arity = RecursionLeafArity
+	}
+	if len(children) < 1 || len(children) > arity {
+		return fmt.Errorf("merging %d nodes, want 1 to %d", len(children), arity)
 	}
 	first := children[0]
 	if first.Kind != Shard && first.Kind != Merged {
@@ -104,7 +120,7 @@ func checkChildren(children []Node) error {
 	return nil
 }
 
-// checkRoot checks the child count and kinds of [Merger.Finalize].
+// checkRoot checks the child count and kinds of [Finalizer.Finalize].
 func checkRoot(children []Node) error {
 	if len(children) < 1 || len(children) > RecursionTreeArity {
 		return fmt.Errorf("finalizing %d nodes, want 1 to %d", len(children), RecursionTreeArity)
@@ -159,13 +175,14 @@ func checkCoverageComplete(coverage []uint, numShards uint) error {
 const DefaultMaxInFlightMerges = 1
 
 // Reducer reduces the nodes pushed to it by [Reducer.Add] to a single merged
-// node. It merges [RecursionTreeArity] ready nodes of one kind, in arrival
-// order, in the background as soon as they are available, at most
+// node. It merges [RecursionLeafArity] ready shard proofs, or
+// [RecursionTreeArity] ready merged nodes, in arrival order, in the
+// background as soon as they are available, at most
 // maxInFlight merges at a time, and waits for more nodes or running merges
 // rather than merge fewer. Only [Reducer.Close], once nothing more can
 // arrive, merges the fewer nodes left: the shard proofs first (a lone one is
 // lifted), then the merged nodes, so only the last merge of each kind has
-// fewer children. The last merge is the root merge, [Merger.Finalize], when
+// fewer children. The last merge is the root merge, [Finalizer.Finalize], when
 // the node covers all the shards: the root is the last node of the tree, not
 // a node over it.
 type Reducer struct {
@@ -251,13 +268,14 @@ func (r *Reducer) Close(last func(children []Node) (Node, error)) (Node, error) 
 	}
 }
 
-// startFullMerges starts merges of RecursionTreeArity ready nodes of a kind
-// as long as there are enough and the in-flight bound allows, the shard
-// proofs first to free the larger proofs sooner. Once Close has a last merge,
+// startFullMerges starts merges of RecursionLeafArity ready shard proofs and
+// of RecursionTreeArity ready merged nodes as long as there are enough and
+// the in-flight bound allows, the shard proofs first to free the larger
+// proofs sooner. Once Close has a last merge,
 // RecursionTreeArity merged nodes are left to it. Called with mu held.
 func (r *Reducer) startFullMerges() {
-	for r.inFlight < r.maxInFlight && len(r.shards) >= RecursionTreeArity {
-		r.start(&r.shards, RecursionTreeArity)
+	for r.inFlight < r.maxInFlight && len(r.shards) >= RecursionLeafArity {
+		r.start(&r.shards, RecursionLeafArity)
 	}
 	full := RecursionTreeArity
 	if r.last != nil {

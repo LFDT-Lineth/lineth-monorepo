@@ -2,6 +2,7 @@ package recursion
 
 import (
 	"fmt"
+	"sync/atomic"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
@@ -140,21 +141,14 @@ func (m *Machine) execDPath(i int, r *Run) error {
 		e := m.entry(r, t, k)
 		return int(e[0].Uint64())
 	}
-	if r.tableReads == nil {
-		r.tableReads = make([][]uint64, len(m.tables))
-	}
-	count := func(t Table, k int) {
-		if r.tableReads[t.tag] == nil {
-			r.tableReads[t.tag] = make([]uint64, t.n)
-		}
-		r.tableReads[t.tag][k]++
-	}
+	// paths may share a table, and execute concurrently
+	count := func(t Table, k int) { atomic.AddUint64(&r.tableReads[t.tag][k], 1) }
 	index := r.values[p.Index][0].Uint64()
 	if index>>H != 0 {
 		return fmt.Errorf("MerklePathDynamic: index %d does not fit a tree of height %d", index, H)
 	}
-	var rows []dpathRow
-	var p2 [][P2Width]field.Element
+	rows := make([]dpathRow, 0, H+G)
+	p2 := make([][P2Width]field.Element, 0, max(H+G-1, 0))
 	var cur Cell
 	started, fc := false, 0
 	for hc := H; hc >= 0; hc-- {
@@ -208,10 +202,7 @@ func (m *Machine) execDPath(i int, r *Run) error {
 	if fc != G {
 		return fmt.Errorf("MerklePathDynamic: %d of %d groups folded (heights in [0, %d], in order)", fc, G, H)
 	}
-	r.p2 = append(r.p2, p2...)
-	if r.dpathRows == nil {
-		r.dpathRows = make([][]dpathRow, len(m.dpaths))
-	}
+	r.dpathP2[i] = p2
 	r.dpathRows[i] = rows
 	return nil
 }
@@ -326,29 +317,31 @@ func (c dpathChip) define(m *module, bus *Bus) error {
 }
 
 func (c dpathChip) trace(cs *cols, r *Run) error {
-	cs.declare(dpathKind, dpathHc, dpathStarted, dpathFc, dpathPi, dpathB, dpathIdx)
-	for _, x := range []string{dpathCur, dpathOp, dpathOut} {
-		cs.declareLanes(x, CellWidth)
-	}
-	row := 0
-	for i := range c.m.dpaths {
-		for _, dr := range r.dpathRows[i] {
-			if dr.fold {
-				cs.set(dpathKind, row, 1)
+	kind, hc, started := cs.get(dpathKind), cs.get(dpathHc), cs.get(dpathStarted)
+	fc, pi, b, idx := cs.get(dpathFc), cs.get(dpathPi), cs.get(dpathB), cs.get(dpathIdx)
+	cur, op, out := cs.lanes(dpathCur, CellWidth), cs.lanes(dpathOp, CellWidth), cs.lanes(dpathOut, CellWidth)
+	n := len(c.m.dpaths)
+	starts := rowStarts(n, func(i int) int { return len(r.dpathRows[i]) })
+	cs.forEachStarts(starts, func(start, stop int) {
+		for i := start; i < stop; i++ {
+			for k, dr := range r.dpathRows[i] {
+				row := starts[i] + k
+				if dr.fold {
+					kind[row].SetOne()
+				}
+				if dr.started {
+					started[row].SetOne()
+				}
+				hc[row].SetUint64(uint64(dr.hc))
+				fc[row].SetUint64(uint64(dr.fc))
+				pi[row].SetUint64(uint64(dr.pi))
+				b[row].SetUint64(dr.b)
+				idx[row].SetUint64(dr.idx)
+				cur.setCell(row, dr.cur)
+				op.setCell(row, dr.op)
+				out.setCell(row, dr.out)
 			}
-			if dr.started {
-				cs.set(dpathStarted, row, 1)
-			}
-			cs.set(dpathHc, row, uint64(dr.hc))
-			cs.set(dpathFc, row, uint64(dr.fc))
-			cs.set(dpathPi, row, uint64(dr.pi))
-			cs.set(dpathB, row, dr.b)
-			cs.set(dpathIdx, row, dr.idx)
-			cs.setCell(dpathCur, row, dr.cur)
-			cs.setCell(dpathOp, row, dr.op)
-			cs.setCell(dpathOut, row, dr.out)
-			row++
 		}
-	}
+	})
 	return nil
 }

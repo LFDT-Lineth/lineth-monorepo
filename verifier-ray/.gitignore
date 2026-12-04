@@ -1,6 +1,10 @@
 .zig-cache/
 zig-out/
+# The retired RISC-V system and its proof image: still ignored so copies left
+# in older checkouts are not committed by accident.
 testdata/generated/riscv_system.zig
 testdata/riscv_proof_image.bin
 testdata/generated/devmode_system.zig
 testdata/devmode_proof_image.bin
+zig-pkg/
+testdata/fixture_proof_image.bin

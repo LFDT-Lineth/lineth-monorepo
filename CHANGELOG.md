@@ -54,6 +54,15 @@
 - *(coordinator, maru, docker)* Keep nested libs layout in images (#4543)
 - *(coordinator)* Add RISC-V rollup calculator and DA witness assembler (#4378)
 - *(maru)* Add and use native Engine API JSON-RPC client (#4397)
+- *(coordinator)* Store RISC-V rollups and their blobs in separate tables (#4591)
+- *(docker,misc)* [**breaking**] Harden Dockerfiles — non-root users, digest pinning, re-enable KICS (#4471)
+- *(coordinator)* Add the RISC-V rollup resume point (#4379)
+- *(coordinator)* Switch the RISC-V rollup coordinator to the DA stream (#4380)
+- *(coordinator)* JVM side of the compression lib (#4585)
+- *(coordinator)* Move startup DB cleanup to the conflation orchestrator, with a RISC-V path (#4449)
+- *(deps)* Upgrade teku lib version to 26.11.1 (#4649)
+- *(coordinator)* Wire the RISC-V rollup stage into ConflationAppV2 (#4530)
+- *(rollup-spec, coordinator, prover-ray)* Replace publicInputs with guestOutput in the l2-execution and rollup proof API (#4624)
 
 ### 🐛 Bug Fixes
 
@@ -119,6 +128,8 @@
 - *(coordinator, docker)* Let downstream images opt out of the license files (#4382)
 - *(postman)* Optimize docker image (#4424)
 - *(coordinator)* Resolve L1 gas fees asynchronously to avoid blocking the event loop (#4423) (#4432)
+- *(coordinator)* Submit each RISC-V blob once when adjacent rollups share a blob (#4605)
+- *(coordinator)* RISC-V switch test through the orchestrator, and read the V9 data rolling hash (#4693)
 
 ### 🚜 Refactor
 
@@ -133,10 +144,13 @@
 - *(coordinator)* Select batches insert query by DB schema version (#4145)
 - *(coordinator)* Move prover transport from per-proof-type to RiscvProverConfig (#4172)
 - *(coordinator)* Remove TracingModuleV2 and TracingModuleV4 support (#4180)
+- *(coordinator, prover-ray, riscv-guest)* Rename the DA carry-over fields to match DaStreamPosition (#4556)
+- *(coordinator)* Rename the per-blob prevDataRollingHash to parentDataRollingHash (#4602)
 
 ### ⚡ Performance
 
 - *(prover)* Limitless prover performance optimization (#3362)
+- *(prover)* Remove heap allocations from native Poseidon2 MDHasher (#4574)
 
 ### ⚙️ Miscellaneous Tasks
 
@@ -227,3 +241,8 @@
 - *(coordinator)* Review fixes — null safety, typos, concurrency and error handling (#2965) (#4421)
 - *(deps)* Bump Node.js to 24.22.3 (#4457)
 - *(maru, coordinator, tx-exclusion-api)* JAVA_TOOL_OPTIONS="-XX:-UseBASE64Intrinsics"  (#4540)
+- *(maru, coordinator, tx-exclusion-api)* Pin 25-noble image digest for the cve fix and remove the temp workaround (#4593)
+- *(maru)* Remove noisy p2p connection stack trace (#4542)
+- *(misc)* Apply a shared Vert.x options file to all test JVMs (#4604)
+- *(linea-besu)* Update docker base image version digest for cve fix (#4617)
+- *(misc)* Ci jvm test config fix (#4638)

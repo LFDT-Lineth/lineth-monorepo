@@ -10,7 +10,7 @@ import (
 const referenceAggregationRequest = "../../../rollup_spec/src/rollup_spec/prover_io/testdata/10-18-getZkRollupAggregationProofV1.request.json"
 
 // TestDecodeAggregationRequest_Golden decodes the reference fixture and checks
-// the envelope and the embedded rollup proofs with their PI.
+// the envelope and the embedded rollup proofs with their guestOutput.
 func TestDecodeAggregationRequest_Golden(t *testing.T) {
 	req, err := DecodeAggregationRequest(readSpecFixture(t, referenceAggregationRequest))
 	require.NoError(t, err)
@@ -23,19 +23,30 @@ func TestDecodeAggregationRequest_Golden(t *testing.T) {
 	assert.Equal(t, mustHex(t, "0xabcdef"), p0.Proof)
 	assert.Equal(t, uint64(10), p0.StartBlockNumber)
 	assert.Equal(t, mustHex(t, "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"), p0.ProgramVk)
-	assert.Equal(t, uint64(11), p0.PublicInputs.EndBlockNumber)
-	assert.Equal(t, filledHash(0x8d), p0.PublicInputs.EndDataRollingHash)
-	assert.Equal(t, uint64(0), p0.PublicInputs.ParentDataTailTakeBytes)
-	assert.Equal(t, uint64(0), p0.PublicInputs.FinalDataTailDiscardBytes)
-	assert.Equal(t, uint64(2), p0.PublicInputs.BlockCount)
-	require.Len(t, p0.PublicInputs.ProgramVks, 1)
-	assert.Equal(t, filledHash(0xaa), p0.PublicInputs.ProgramVks[0])
-	assert.Len(t, p0.PublicInputs.L2L1Messages, 2)
-	assert.Len(t, p0.PublicInputs.FilteredAddresses, 1)
-	assert.Empty(t, p0.PublicInputs.L2MessagingBlocksOffsets)
-
 	assert.Equal(t, uint64(12), req.RollupProofs[1].StartBlockNumber)
-	assert.Equal(t, uint64(18), req.RollupProofs[1].PublicInputs.EndBlockNumber)
+
+	outputs := embeddedGuestOutputs(t, unmarshalObject(t, readSpecFixture(t, referenceAggregationRequest)), rollupProofsKey)
+	for i, p := range req.RollupProofs {
+		assert.Equal(t, mustHex(t, outputs[i]), p.GuestOutput, "proof %d", i)
+	}
+}
+
+// TestDecodeAggregationRequest_GuestOutputOverPublicInputs checks that an
+// embedded rollup proof carrying both guestOutput and publicInputs is read from
+// guestOutput, and its publicInputs are ignored.
+func TestDecodeAggregationRequest_GuestOutputOverPublicInputs(t *testing.T) {
+	obj := unmarshalObject(t, readSpecFixture(t, referenceAggregationRequest))
+	outputs := embeddedGuestOutputs(t, obj, rollupProofsKey)
+	withPublicInputs(t, obj, rollupProofsKey, map[string]any{})
+	for i, p := range obj[proofRequestKey].(map[string]any)[rollupProofsKey].([]any) {
+		p.(map[string]any)[guestOutputKey] = outputs[i]
+	}
+
+	req, err := DecodeAggregationRequest(marshal(t, obj))
+	require.NoError(t, err)
+	for i, p := range req.RollupProofs {
+		assert.Equal(t, mustHex(t, outputs[i]), p.GuestOutput, "proof %d", i)
+	}
 }
 
 func TestDecodeAggregationRequest_InvalidJSON(t *testing.T) {
@@ -50,7 +61,6 @@ func TestDecodeAggregationRequest_InvalidShape(t *testing.T) {
 	proof0 := func(o map[string]any) map[string]any {
 		return pr(o)[rollupProofsKey].([]any)[0].(map[string]any)
 	}
-	pi0 := func(o map[string]any) map[string]any { return proof0(o)[publicInputsKey].(map[string]any) }
 
 	//nolint:goconst
 	cases := []struct {
@@ -65,19 +75,8 @@ func TestDecodeAggregationRequest_InvalidShape(t *testing.T) {
 		{"EmptyRollupProofs", func(o map[string]any) { pr(o)[rollupProofsKey] = []any{} }, rollupProofsKey},
 		{"ProofMissingProgramVk", func(o map[string]any) { delete(proof0(o), programVkKey) }, programVkKey},
 		{"ProofMissingProof", func(o map[string]any) { delete(proof0(o), proofKey) }, proofKey},
-		{"ProofMissingPublicInputs", func(o map[string]any) { delete(proof0(o), publicInputsKey) }, publicInputsKey},
-		{"PublicInputsMissingProgramVks", func(o map[string]any) { delete(pi0(o), programVksKey) }, programVksKey},
-		{"PublicInputsMissingHashField", func(o map[string]any) { delete(pi0(o), "endDataRollingHash") }, "endDataRollingHash"},
-		{"PublicInputsMissingParentDataTailTakeBytes",
-			func(o map[string]any) { delete(pi0(o), parentDataTailTakeBytesKey) }, parentDataTailTakeBytesKey},
-		{"PublicInputsMissingL2L1Messages",
-			func(o map[string]any) { delete(pi0(o), l2L1MessagesKey) }, l2L1MessagesKey},
-		{"PublicInputsMissingFilteredAddresses",
-			func(o map[string]any) { delete(pi0(o), filteredAddressesKey) }, filteredAddressesKey},
-		{"PublicInputsMissingBlockCount",
-			func(o map[string]any) { delete(pi0(o), blockCountKey) }, blockCountKey},
-		{"PublicInputsMissingOffsets",
-			func(o map[string]any) { delete(pi0(o), l2MessagingBlocksOffsetsKey) }, l2MessagingBlocksOffsetsKey},
+		{"ProofMissingGuestOutput", func(o map[string]any) { delete(proof0(o), guestOutputKey) }, guestOutputKey},
+		{"ProofGuestOutputNotHex", func(o map[string]any) { proof0(o)[guestOutputKey] = "0xzz" }, guestOutputKey},
 	}
 
 	for _, tc := range cases {
@@ -89,4 +88,14 @@ func TestDecodeAggregationRequest_InvalidShape(t *testing.T) {
 			assert.Contains(t, err.Error(), tc.wantErr)
 		})
 	}
+}
+
+// TestDecodeAggregationRequest_RequiresGuestOutput checks that an embedded
+// proof without guestOutput is rejected, also when it carries publicInputs.
+func TestDecodeAggregationRequest_RequiresGuestOutput(t *testing.T) {
+	obj := unmarshalObject(t, readSpecFixture(t, referenceAggregationRequest))
+	withPublicInputs(t, obj, rollupProofsKey, map[string]any{})
+
+	_, err := DecodeAggregationRequest(marshal(t, obj))
+	assert.ErrorContains(t, err, "proofRequest.rollupProofs[0].guestOutput")
 }

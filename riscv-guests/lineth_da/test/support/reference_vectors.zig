@@ -59,7 +59,7 @@ fn decodeHex(allocator: Allocator, hex: ?[]const u8) !?[]u8 {
 }
 
 fn loadCase(allocator: Allocator, io: std.Io, suite_dir: std.Io.Dir, name: []const u8) !Case {
-    const path = try std.fmt.allocPrint(allocator, "{s}/data.yaml", .{name});
+    const path = try allocator.print("{s}/data.yaml", .{name});
     defer allocator.free(path);
     const text = try suite_dir.readFileAlloc(io, path, allocator, .limited(1 << 20));
     defer allocator.free(text);
@@ -73,9 +73,9 @@ fn loadCase(allocator: Allocator, io: std.Io, suite_dir: std.Io.Dir, name: []con
 }
 
 fn openSuite(allocator: Allocator, io: std.Io, suite: []const u8) !std.Io.Dir {
-    const path = try std.fmt.allocPrint(allocator, "{s}/{s}/kzg-mainnet", .{ c_kzg_paths.tests_dir, suite });
+    const path = try allocator.print("{s}/{s}/kzg-mainnet", .{ c_kzg_paths.tests_dir, suite });
     defer allocator.free(path);
-    return std.Io.Dir.openDirAbsolute(io, path, .{ .iterate = true });
+    return std.Io.Dir.cwd().openDir(io, path, .{ .iterate = true });
 }
 
 /// Every case of the suite, such as `verify_blob_kzg_proof`; release them with `freeCases`.
@@ -130,7 +130,7 @@ fn yamlList(allocator: Allocator, text: []const u8, key: []const u8) ![]const []
 }
 
 fn loadBatchCase(allocator: Allocator, io: std.Io, suite_dir: std.Io.Dir, name: []const u8) !BatchCase {
-    const path = try std.fmt.allocPrint(allocator, "{s}/data.yaml", .{name});
+    const path = try allocator.print("{s}/data.yaml", .{name});
     defer allocator.free(path);
     const text = try suite_dir.readFileAlloc(io, path, allocator, .limited(1 << 24));
     defer allocator.free(text);

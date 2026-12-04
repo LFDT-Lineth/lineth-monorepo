@@ -29,21 +29,21 @@ pub fn run(alloc: std.mem.Allocator, io: std.Io, options: Options) !Run {
     var argv = std.ArrayList([]const u8).empty;
     try argv.append(alloc, "make");
     try argv.append(alloc, "-s");
-    try argv.append(alloc, try std.fmt.allocPrint(alloc, "-f{s}", .{options.makefile}));
+    try argv.append(alloc, try alloc.print("-f{s}", .{options.makefile}));
     try argv.append(alloc, @tagName(options.target));
-    try argv.append(alloc, try std.fmt.allocPrint(alloc, "BIN_EXT={s}", .{options.elf}));
-    try argv.append(alloc, try std.fmt.allocPrint(alloc, "IN_BYTES=@{s}", .{options.input}));
-    if (options.json) |json| try argv.append(alloc, try std.fmt.allocPrint(alloc, "JSON_EXT={s}", .{json}));
+    try argv.append(alloc, try alloc.print("BIN_EXT={s}", .{options.elf}));
+    try argv.append(alloc, try alloc.print("IN_BYTES=@{s}", .{options.input}));
+    if (options.json) |json| try argv.append(alloc, try alloc.print("JSON_EXT={s}", .{json}));
     const flags_variable = switch (options.target) {
         .@"elf-exec" => "ZKC_EXEC_FLAGS",
         .@"elf-trace" => "ZKC_TRACE_FLAGS",
     };
-    try argv.append(alloc, try std.fmt.allocPrint(alloc, "{s}={s}", .{ flags_variable, options.flags }));
+    try argv.append(alloc, try alloc.print("{s}={s}", .{ flags_variable, options.flags }));
 
     const process = try std.process.run(alloc, io, .{ .argv = argv.items });
     return .{
         .term = process.term,
-        .report = try std.fmt.allocPrint(alloc, "{s}\n{s}", .{ process.stdout, process.stderr }),
+        .report = try alloc.print("{s}\n{s}", .{ process.stdout, process.stderr }),
     };
 }
 

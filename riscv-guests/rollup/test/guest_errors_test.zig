@@ -28,12 +28,12 @@ test "every rejection of the statement exits with the category of its step" {
     // Blocks and senders.
     for ([_]anyerror{ error.MalformedBlock, error.SenderRecoveryFailed, error.BlockCountMismatch, error.SendersHashMismatch }) |err| try expectCode(6, err);
     // Chunk binding.
-    for ([_]anyerror{ error.MalformedChunk, error.NonCanonicalBlob, error.ChunkHashMismatch, error.BoundaryPreimageMismatch }) |err| try expectCode(7, err);
+    for ([_]anyerror{ error.MalformedChunk, error.NonCanonicalBlob, error.ChunkHashMismatch, error.ParentBlobDataRollingHashMismatch }) |err| try expectCode(7, err);
     try expectCode(8, error.BlobKzgMismatch);
     // Stream layout and segments.
     for ([_]anyerror{
         error.PartialBlobBeforeBlob,
-        error.InvalidTailTake,
+        error.InvalidParentCarryOverTail,
         error.MissingSegmentLength,
         error.InvalidSegmentLength,
         error.ChunkOwnsNoBytes,
@@ -51,9 +51,9 @@ test "every rejection of the statement exits with the category of its step" {
 test "every error the guest returns exits with a named category" {
     comptime {
         for (guest_error_sets) |Set| {
-            for (@typeInfo(Set).error_set.?) |e| {
-                if (guest_errors.exitCode(@field(Set, e.name)) == guest_errors.CODE_UNKNOWN) {
-                    @compileError("the guest returns '" ++ e.name ++ "', which exits with the unknown category: add an arm to guest_errors.exitCode");
+            for (@typeInfo(Set).error_set.error_names.?) |name| {
+                if (guest_errors.exitCode(@field(Set, name)) == guest_errors.CODE_UNKNOWN) {
+                    @compileError("the guest returns '" ++ name ++ "', which exits with the unknown category: add an arm to guest_errors.exitCode");
                 }
             }
         }

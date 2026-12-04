@@ -59,7 +59,7 @@ The field accelerator is an ECALL, not a custom opcode, so the predecoder needs 
   take their output witness from the unconstrained `hint_field_op_384`, which computes modular
   products in 768-bit VM arithmetic without adding `mulmod_384` rows.
 - The guest-side C interfaces are `lineth_zkvm_field_op_256` and `lineth_zkvm_field_op_384` in
-  `riscv-guests/lineth_accelerators/include/lineth_accelerators.h` (both wrappers invoke ECALL `0xF0`).
+  `riscv-guests/lineth_zkvm_abi/include/lineth_accelerators.h` (both wrappers invoke ECALL `0xF0`).
 
 Guest output is not a precompile: `write_output` issues the Linux `write` syscall (`a7=64`) with
 fd 4 (`GUEST_OUT`, public output) or fd 3 (`GUEST_LOG`, private log). See `process_syscall` in

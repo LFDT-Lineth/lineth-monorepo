@@ -5,42 +5,38 @@ import (
 	"fmt"
 )
 
-// SSZ layout of the l2-execution public inputs, as the guest encodes them
-// (riscv-guests/guest_common/src/core_serde/l2_execution_proof.zig): a fixed
-// head with the fixed-size fields in wire order and a 4-byte offset in place
-// of each of the three lists, then the lists.
+// SSZ layout of the rollup-aggregation public inputs
+// (rollup_aggregation/src/rollup_aggregation_ssz.zig): a fixed head ending with
+// four list offsets. List bounds from rollup_spec/rollup_aggregation_ssz.py.
 const (
-	publicInputsFixedSize = 284
-	maxL2L1Messages       = 1 << 16
-	maxFilteredAddresses  = 1 << 16
-	maxMessagingBlocks    = 1 << 16
+	aggregationPublicInputsFixedSize = 336
+	maxAggregationL2L1Roots          = 1 << 16
+	maxAggregationFilteredAddresses  = 1 << 16
+	maxProgramVks                    = 1 << 10
+	maxAggregationMessagingBlocks    = 1 << 16
 )
 
-// decodeGuestPublicInputs decodes the guest_log frame, schema id || SSZ(public
-// inputs), into the public inputs. Like the guest's own decoder, it accepts
-// only the canonical encoding. The hash is checked by [checkGuestOutputFrame].
-func decodeGuestPublicInputs(framed []byte) (PublicInputs, error) {
+// decodeAggregationPublicInputs decodes 0x0007 || SSZ(public inputs). It
+// accepts only the canonical encoding.
+func decodeAggregationPublicInputs(framed []byte) (AggregationPublicInputs, error) {
 	if len(framed) < guestOutputSchemaIDSize {
-		return PublicInputs{}, fmt.Errorf("%d bytes, shorter than the schema id", len(framed))
+		return AggregationPublicInputs{}, fmt.Errorf("%d bytes, shorter than the schema id", len(framed))
 	}
-	if id := binary.BigEndian.Uint16(framed); id != guestOutputSchemaID {
-		return PublicInputs{}, fmt.Errorf("schema id is 0x%04x, want 0x%04x", id, guestOutputSchemaID)
+	if id := binary.BigEndian.Uint16(framed); id != aggregationOutputSchemaID {
+		return AggregationPublicInputs{}, fmt.Errorf("schema id is 0x%04x, want 0x%04x", id, aggregationOutputSchemaID)
 	}
 	body := framed[guestOutputSchemaIDSize:]
-	if len(body) < publicInputsFixedSize {
-		return PublicInputs{}, fmt.Errorf("public inputs are %d bytes, shorter than the %d-byte fixed head",
-			len(body), publicInputsFixedSize)
+	if len(body) < aggregationPublicInputsFixedSize {
+		return AggregationPublicInputs{}, fmt.Errorf("public inputs are %d bytes, shorter than the %d-byte fixed head",
+			len(body), aggregationPublicInputsFixedSize)
 	}
 
 	var (
-		pi PublicInputs
+		pi AggregationPublicInputs
 		r  = sszReader{buf: body}
 	)
-	pi.ParentBlockHash = r.hash()
-	pi.EndBlockHash = r.hash()
 	pi.EndBlockNumber = r.u64()
 	pi.EndBlockTimestamp = r.u64()
-	messagesStart := r.offset()
 	pi.EndL1L2BridgeRollingHash = r.hash()
 	pi.EndL1L2BridgeRollingHashMessageNumber = r.u64()
 	pi.DynamicChainConfigHash = r.hash()
@@ -48,33 +44,47 @@ func decodeGuestPublicInputs(framed []byte) (PublicInputs, error) {
 	pi.ParentFtxNumber = r.u64()
 	pi.EndFtxRollingHash = r.hash()
 	pi.EndProcessedFtxNumber = r.u64()
+	pi.ParentDataRollingHash = r.hash()
+	pi.EndDataRollingHash = r.hash()
+	pi.ParentBlockHash = r.hash()
+	pi.EndBlockHash = r.hash()
+	pi.ParentSharedBlobCarryOverTailBytes = r.u64()
+	pi.FinalSharedBlobCarryOverTailBytes = r.u64()
+	pi.L2L1TreeDepth = r.u64()
+	rootsStart := r.offset()
 	filteredStart := r.offset()
-	pi.TxFromsHash = r.hash()
-	pi.BlockCount = r.u64()
+	programIDsStart := r.offset()
 	blocksStart := r.offset()
 
 	// The first list starts right after the fixed head and each list ends
 	// where the next one starts.
-	if messagesStart != publicInputsFixedSize {
-		return PublicInputs{}, fmt.Errorf("l2L1Messages offset is %d, want %d", messagesStart, publicInputsFixedSize)
+	if rootsStart != aggregationPublicInputsFixedSize {
+		return AggregationPublicInputs{}, fmt.Errorf("l2L1Roots offset is %d, want %d",
+			rootsStart, aggregationPublicInputsFixedSize)
 	}
-	if filteredStart < messagesStart || blocksStart < filteredStart || blocksStart > len(body) {
-		return PublicInputs{}, fmt.Errorf("list offsets out of order or past the end: %d, %d, %d in %d bytes",
-			messagesStart, filteredStart, blocksStart, len(body))
+	if filteredStart < rootsStart || programIDsStart < filteredStart || blocksStart < programIDsStart ||
+		blocksStart > len(body) {
+		return AggregationPublicInputs{}, fmt.Errorf("list offsets out of order or past the end: %d, %d, %d, %d in %d bytes",
+			rootsStart, filteredStart, programIDsStart, blocksStart, len(body))
 	}
 
+	hash := func(b []byte) [32]byte { return [32]byte(b) }
 	var err error
-	if pi.L2L1Messages, err = decodeList(body[messagesStart:filteredStart], "l2L1Messages", 32, maxL2L1Messages,
-		func(b []byte) [32]byte { return [32]byte(b) }); err != nil {
-		return PublicInputs{}, err
+	if pi.L2L1Roots, err = decodeList(body[rootsStart:filteredStart], "l2L1Roots", 32,
+		maxAggregationL2L1Roots, hash); err != nil {
+		return AggregationPublicInputs{}, err
 	}
-	if pi.FilteredAddresses, err = decodeList(body[filteredStart:blocksStart], "filteredAddresses", 20,
-		maxFilteredAddresses, func(b []byte) [20]byte { return [20]byte(b) }); err != nil {
-		return PublicInputs{}, err
+	if pi.FilteredAddresses, err = decodeList(body[filteredStart:programIDsStart], "filteredAddresses", 20,
+		maxAggregationFilteredAddresses, func(b []byte) [20]byte { return [20]byte(b) }); err != nil {
+		return AggregationPublicInputs{}, err
+	}
+	if pi.ProgramIDs, err = decodeList(body[programIDsStart:blocksStart], "programIds", 32,
+		maxProgramVks, hash); err != nil {
+		return AggregationPublicInputs{}, err
 	}
 	if pi.L2MessagingBlocksOffsets, err = decodeList(body[blocksStart:], "l2MessagingBlocksOffsets", 2,
-		maxMessagingBlocks, binary.LittleEndian.Uint16); err != nil {
-		return PublicInputs{}, err
+		maxAggregationMessagingBlocks, binary.LittleEndian.Uint16); err != nil {
+		return AggregationPublicInputs{}, err
 	}
 	return pi, nil
 }

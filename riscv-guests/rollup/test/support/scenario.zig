@@ -363,7 +363,7 @@ pub fn chainConflations(a: Allocator, counts: []const usize) ![]Conflation {
 /// One conflation for each of the incompressible blocks.
 pub fn incompressibleConflations(a: Allocator) ![]Conflation {
     const blocks = (try selection()).incompressible;
-    return splitConflations(a, incompressible_chain_id, blocks, &([_]usize{1} ** incompressible_blocks.block_count));
+    return splitConflations(a, incompressible_chain_id, blocks, &@as([incompressible_blocks.block_count]usize, @splat(1)));
 }
 
 /// Consecutive conflations of the Linea window's blocks.
@@ -434,8 +434,11 @@ pub const SegmentFault = enum {
 pub const Options = struct {
     parent_data_rolling_hash: Hash = @splat(0x47),
     /// The dataRollingHash before the first chunk, which a range starting inside that chunk opens.
-    boundary_prev_data_rolling_hash: Hash = @splat(0x39),
+    parent_blob_data_rolling_hash: Hash = @splat(0x39),
     dynamic_chain_config_hash: Hash = @splat(0xc0),
+    /// The position of the first proof in the chain of forced-transaction states, which the proofs
+    /// of a request that continues another start from where the proofs of that one end.
+    first_ftx_index: usize = 0,
     /// One blob chunk owning the whole stream by default.
     chunks: []const ChunkSpec = &.{.{}},
     /// The proofs of the conflations in order; a missing one is the default `ProofSpec`.
@@ -448,8 +451,8 @@ pub const Options = struct {
 pub const Request = struct {
     chain_id: u64,
     parent_data_rolling_hash: Hash,
-    parent_data_tail_take_bytes: u64,
-    boundary_prev_data_rolling_hash: ?Hash,
+    parent_shared_blob_carry_over_tail_bytes: u64,
+    parent_blob_data_rolling_hash: ?Hash,
     conflations: []rollup_ssz.ConflationWitness,
     chunks: []rollup_ssz.ChunkWitness,
     proofs: []l2_execution_proof.VerifiableL2ExecutionProof,
@@ -458,18 +461,18 @@ pub const Request = struct {
     /// The dataRollingHash after the last chunk.
     end_data_rolling_hash: Hash,
     /// The bytes of the last blob behind the last segment.
-    final_data_tail_discard_bytes: u64,
+    final_shared_blob_carry_over_tail_bytes: u64,
 
     /// The input over this request's slices, which it must outlive.
     pub fn input(self: *const Request) rollup_ssz.RollupProofPrivateInput {
         return .{
             .parent_data_rolling_hash = self.parent_data_rolling_hash,
-            .parent_data_tail_take_bytes = self.parent_data_tail_take_bytes,
+            .parent_shared_blob_carry_over_tail_bytes = self.parent_shared_blob_carry_over_tail_bytes,
             .chain_id = self.chain_id,
             .conflations = .{ .items = self.conflations },
             .chunks = .{ .items = self.chunks },
             .l2_execution_proofs = .{ .items = self.proofs },
-            .boundary_prev_data_rolling_hash = .{ .items = if (self.boundary_prev_data_rolling_hash) |*hash| @as(*const [1]Hash, @ptrCast(hash)) else &.{} },
+            .parent_blob_data_rolling_hash = .{ .items = if (self.parent_blob_data_rolling_hash) |*hash| @as(*const [1]Hash, @ptrCast(hash)) else &.{} },
         };
     }
 };
@@ -538,7 +541,7 @@ pub fn build(a: Allocator, conflations_in: []const Conflation, options: Options)
     var end_data_rolling_hash = parent_data_rolling_hash;
     var folded: []const Hash = chunk_hashes;
     if (take > 0) {
-        parent_data_rolling_hash = keccakPair(options.boundary_prev_data_rolling_hash, chunk_hashes[0]);
+        parent_data_rolling_hash = keccakPair(options.parent_blob_data_rolling_hash, chunk_hashes[0]);
         end_data_rolling_hash = parent_data_rolling_hash;
         folded = chunk_hashes[1..];
     }
@@ -548,21 +551,21 @@ pub fn build(a: Allocator, conflations_in: []const Conflation, options: Options)
     const proofs = try a.alloc(l2_execution_proof.VerifiableL2ExecutionProof, conflations_in.len);
     for (conflations_in, witnesses, proofs, 0..) |conflation, *witness, *proof, index| {
         witness.* = try sample_input.conflationOf(a, conflation.block_rlps);
-        proof.* = proofOf(conflation, index, if (index < options.proofs.len) options.proofs[index] else .{}, options.dynamic_chain_config_hash);
+        proof.* = try proofOf(a, conflation, options.first_ftx_index + index, if (index < options.proofs.len) options.proofs[index] else .{}, options.dynamic_chain_config_hash);
     }
     try prove(a, proofs);
 
     return .{
         .chain_id = conflations_in[0].chain_id,
         .parent_data_rolling_hash = parent_data_rolling_hash,
-        .parent_data_tail_take_bytes = take,
-        .boundary_prev_data_rolling_hash = if (take > 0) options.boundary_prev_data_rolling_hash else null,
+        .parent_shared_blob_carry_over_tail_bytes = take,
+        .parent_blob_data_rolling_hash = if (take > 0) options.parent_blob_data_rolling_hash else null,
         .conflations = witnesses,
         .chunks = chunks,
         .proofs = proofs,
         .segments = segments,
         .end_data_rolling_hash = end_data_rolling_hash,
-        .final_data_tail_discard_bytes = discard,
+        .final_shared_blob_carry_over_tail_bytes = discard,
     };
 }
 
@@ -590,8 +593,7 @@ pub fn ftxHash(index: usize) Hash {
     return keccak(&seed);
 }
 
-fn proofOf(conflation: Conflation, index: usize, spec: ProofSpec, chain_config_hash: Hash) l2_execution_proof.VerifiableL2ExecutionProof {
-    const senders = std.mem.sliceAsBytes(conflation.senders);
+fn proofOf(a: Allocator, conflation: Conflation, index: usize, spec: ProofSpec, chain_config_hash: Hash) Allocator.Error!l2_execution_proof.VerifiableL2ExecutionProof {
     return .{
         .program_vk = spec.program_vk,
         .proof = .{
@@ -609,7 +611,7 @@ fn proofOf(conflation: Conflation, index: usize, spec: ProofSpec, chain_config_h
                 .end_ftx_rolling_hash = ftxHash(index + 1),
                 .end_processed_ftx_number = 12 + 2 * index,
                 .filtered_addresses = .{ .items = spec.filtered_addresses },
-                .tx_froms_hash = keccak(senders),
+                .tx_froms_hash = try l2_execution_proof.txFromsHash(a, conflation.senders),
                 .block_count = conflation.block_rlps.len,
                 .l2_messaging_blocks_offsets = .{ .items = spec.messaging_offsets },
             },

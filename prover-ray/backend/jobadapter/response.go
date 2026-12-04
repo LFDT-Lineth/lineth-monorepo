@@ -9,33 +9,15 @@ import (
 
 // executionResponse is the success response body for getZkL2ExecutionProofV1.
 // It mirrors proof_io_v1.py::encode_response structurally. The adapter maps
-// proof bytes, publicInputs and programVk from backend.Result. Those values are
-// provisional until proof serialization and public-input extraction are wired.
+// the proof bytes, programVk and guestOutput from backend.Result.
 type executionResponse struct {
-	ProverVersion    string                `json:"proverVersion"`
-	ProofHex         string                `json:"proof"`
-	StartBlockNumber uint64                `json:"startBlockNumber"`
-	PublicInputs     executionPublicInputs `json:"publicInputs"`
-	ProgramVk        string                `json:"programVk"`
-}
-
-type executionPublicInputs struct {
-	ParentBlockHash                       string   `json:"parentBlockHash"`
-	EndBlockHash                          string   `json:"endBlockHash"`
-	EndBlockNumber                        uint64   `json:"endBlockNumber"`
-	EndBlockTimestamp                     uint64   `json:"endBlockTimestamp"`
-	L2L1Messages                          []string `json:"l2L1Messages"`
-	EndL1L2BridgeRollingHash              string   `json:"endL1L2BridgeRollingHash"`
-	EndL1L2BridgeRollingHashMessageNumber uint64   `json:"endL1L2BridgeRollingHashMessageNumber"`
-	DynamicChainConfigHash                string   `json:"dynamicChainConfigHash"`
-	ParentFtxRollingHash                  string   `json:"parentFtxRollingHash"`
-	ParentFtxNumber                       uint64   `json:"parentFtxNumber"`
-	EndFtxRollingHash                     string   `json:"endFtxRollingHash"`
-	EndProcessedFtxNumber                 uint64   `json:"endProcessedFtxNumber"`
-	FilteredAddresses                     []string `json:"filteredAddresses"`
-	TxFromsHash                           string   `json:"txFromsHash"`
-	BlockCount                            uint64   `json:"blockCount"`
-	L2MessagingBlocksOffsets              []uint16 `json:"l2MessagingBlocksOffsets"`
+	ProverVersion    string `json:"proverVersion"`
+	ProofHex         string `json:"proof"`
+	StartBlockNumber uint64 `json:"startBlockNumber"`
+	ProgramVk        string `json:"programVk"`
+	// GuestOutput is the guest output (hash || frame) of the result as hex, 0x
+	// when the result has none.
+	GuestOutput string `json:"guestOutput"`
 }
 
 // failureResponseBody is a temporary adapter-owned operational format, not a
@@ -53,8 +35,8 @@ func newExecutionResponse(result backend.Result, startBlockNumber uint64, prover
 		ProverVersion:    proverVersion,
 		ProofHex:         hexBytes(result.ProofBytes),
 		StartBlockNumber: startBlockNumber,
-		PublicInputs:     publicInputs(result.PublicInputs),
 		ProgramVk:        hexHash(result.ProgramVK),
+		GuestOutput:      hexBytes(result.GuestOutput),
 	}
 }
 
@@ -72,28 +54,6 @@ func hexAddressList(as [][20]byte) []string {
 		out[i] = hexBytes(a[:])
 	}
 	return out
-}
-
-func publicInputs(pi backend.PublicInputs) executionPublicInputs {
-	return executionPublicInputs{
-		ParentBlockHash:                       hexHash(pi.ParentBlockHash),
-		EndBlockHash:                          hexHash(pi.EndBlockHash),
-		EndBlockNumber:                        pi.EndBlockNumber,
-		EndBlockTimestamp:                     pi.EndBlockTimestamp,
-		L2L1Messages:                          hexHashList(pi.L2L1Messages),
-		EndL1L2BridgeRollingHash:              hexHash(pi.EndL1L2BridgeRollingHash),
-		EndL1L2BridgeRollingHashMessageNumber: pi.EndL1L2BridgeRollingHashMessageNumber,
-		DynamicChainConfigHash:                hexHash(pi.DynamicChainConfigHash),
-		ParentFtxRollingHash:                  hexHash(pi.ParentFtxRollingHash),
-		ParentFtxNumber:                       pi.ParentFtxNumber,
-		EndFtxRollingHash:                     hexHash(pi.EndFtxRollingHash),
-		EndProcessedFtxNumber:                 pi.EndProcessedFtxNumber,
-		FilteredAddresses:                     hexAddressList(pi.FilteredAddresses),
-		TxFromsHash:                           hexHash(pi.TxFromsHash),
-		BlockCount:                            pi.BlockCount,
-		// non-nil so an empty list marshals to [] not null.
-		L2MessagingBlocksOffsets: append([]uint16{}, pi.L2MessagingBlocksOffsets...),
-	}
 }
 
 func failureResponse(id string, code FailureCode, err error) failureResponseBody {

@@ -2,7 +2,7 @@
     .name = .guest_crypto_ctt,
     .version = "0.0.0",
     .fingerprint = 0x2b75fa46e7118444,
-    .minimum_zig_version = "0.16.0",
+    .minimum_zig_version = "0.17.1",
     .dependencies = .{
         // Shared build helpers: the guest target the allocator shim is built for.
         .build_common = .{ .path = "../build_common" },

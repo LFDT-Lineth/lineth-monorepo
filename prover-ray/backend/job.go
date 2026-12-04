@@ -33,7 +33,9 @@ type Job struct {
 	GuestProgramID [32]byte
 
 	// StartBlock and EndBlock identify the block range covered by Payload.
-	// Single-block jobs set both to the same block number.
+	// Single-block jobs set both to the same block number. Rollup and
+	// aggregation jobs set only StartBlock, except a dev-mock aggregation job,
+	// whose EndBlock comes from the request metadata.
 	StartBlock uint64
 	EndBlock   uint64
 
@@ -67,19 +69,14 @@ const (
 	ResultStatusFailed ResultStatus = "failed"
 	// ResultStatusNode is a proof of a strict subset of the trace's shards: a
 	// conglomeration node to be merged elsewhere, not a final proof.
-	// ProofBytes and PublicInputs are empty; Node and NumShards are set.
+	// ProofBytes is empty; Node and NumShards are set.
 	ResultStatusNode ResultStatus = "node"
 )
 
-// PublicInputs carries the 16 public output fields of the coordinator
-// response. dev-zkvm and dev-partial decode them from the guest's 0x0003
-// output, whose hash is all the trace carries (see
-// zkcdriver/risc5.RegisterPublicInputs).
-//
-// Count and field names follow the getZkL2ExecutionProofV1 response schema.
-type PublicInputs struct {
-	ParentBlockHash                       [32]byte
-	EndBlockHash                          [32]byte
+// AggregationPublicInputs are the rollup-aggregation guest's public inputs
+// (0x0007 output), named as in the getZkRollupAggregationProofV1 response, in
+// SSZ order.
+type AggregationPublicInputs struct {
 	EndBlockNumber                        uint64
 	EndBlockTimestamp                     uint64
 	EndL1L2BridgeRollingHash              [32]byte
@@ -89,11 +86,17 @@ type PublicInputs struct {
 	ParentFtxNumber                       uint64
 	EndFtxRollingHash                     [32]byte
 	EndProcessedFtxNumber                 uint64
+	ParentDataRollingHash                 [32]byte
+	EndDataRollingHash                    [32]byte
+	ParentBlockHash                       [32]byte
+	EndBlockHash                          [32]byte
+	ParentSharedBlobCarryOverTailBytes    uint64
+	FinalSharedBlobCarryOverTailBytes     uint64
+	L2L1TreeDepth                         uint64
+	L2L1Roots                             [][32]byte
 	FilteredAddresses                     [][20]byte
-	TxFromsHash                           [32]byte
-	BlockCount                            uint64
+	ProgramIDs                            [][32]byte
 	L2MessagingBlocksOffsets              []uint16
-	L2L1Messages                          [][32]byte
 }
 
 // Result is the backend's response for a completed [Job].
@@ -103,14 +106,19 @@ type Result struct {
 
 	// ProofBytes is the proof output for the mode. For full it is the serialized
 	// wiop.Proof (wire format not yet decided); for dev-zkvm and dev-partial it
-	// is the image of a devmode proof of the guest output hash; for dev-mock it
-	// is the mode's marker. nil when Status is not ResultStatusOK.
+	// is a devmode proof of the guest output hash: a gnark PLONK proof in the
+	// Solidity layout for an aggregation job, the image of a wiop devmode proof
+	// otherwise; for dev-mock it is the mode's marker. nil when Status is not
+	// ResultStatusOK.
 	ProofBytes []byte
 
-	PublicInputs PublicInputs
+	// AggregationPublicInputs are the public inputs of an aggregation job. The
+	// other jobs carry theirs in GuestOutput only.
+	AggregationPublicInputs AggregationPublicInputs
 
-	// GuestOutput is the guest's 0x0003 output (hash || frame) in dev-zkvm and
-	// dev-partial, for the runner's native runner check. nil in the other modes.
+	// GuestOutput is the guest's output (hash || frame) in dev-zkvm and
+	// dev-partial, for the response and the runner's native runner check. nil
+	// in the other modes.
 	GuestOutput []byte
 
 	// ProgramVK is the program VK in the statement of the proof, the response's

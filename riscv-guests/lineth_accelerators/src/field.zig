@@ -1,7 +1,7 @@
 // Field accelerator: one ECALL for multiplication, division and square root in a known 256-bit
 // or 384-bit prime field, proven by the arithmetization (arithmetization/src/main/lib/field/field.zkc).
 //
-// See include/lineth_accelerators.h for the contract.
+// See lineth_zkvm_abi/include/lineth_accelerators.h for the contract.
 
 /// ECALL number (a7). Kept in sync with FIELD_OP_SYSCALL in arithmetization/src/main/common/constants.zkc.
 const syscall_number: u64 = 0xF0;
@@ -20,11 +20,11 @@ inline fn fieldOpSyscall(op: u32, field: u32, out_addr: usize, a_addr: usize, b_
 }
 
 /// 256-bit (4-limb, 32-byte) field operation for LINETH_FIELD_* ids 1..7.
-pub fn lineth_zkvm_field_op_256(op: u32, field: u32, out: *[4]u64, a: *const [4]u64, b: *const [4]u64) callconv(.c) u32 {
+pub fn lineth_zkvm_field_op_256(op: u32, field: u32, out: [*c]u64, a: [*c]const u64, b: [*c]const u64) callconv(.c) u32 {
     return fieldOpSyscall(op, field, @intFromPtr(out), @intFromPtr(a), @intFromPtr(b));
 }
 
 /// 384-bit (6-limb, 48-byte) field operation for LINETH_FIELD_BLS12_381_FP (8).
-pub fn lineth_zkvm_field_op_384(op: u32, field: u32, out: *[6]u64, a: *const [6]u64, b: *const [6]u64) callconv(.c) u32 {
+pub fn lineth_zkvm_field_op_384(op: u32, field: u32, out: [*c]u64, a: [*c]const u64, b: [*c]const u64) callconv(.c) u32 {
     return fieldOpSyscall(op, field, @intFromPtr(out), @intFromPtr(a), @intFromPtr(b));
 }

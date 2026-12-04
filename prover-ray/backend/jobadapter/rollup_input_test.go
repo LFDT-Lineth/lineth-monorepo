@@ -13,11 +13,11 @@ import (
 func TestBuildRollupInput_MatchesSpec(t *testing.T) {
 	reference := readSpecFixture(t, referenceRollupRequest)
 
-	// No boundary hash (the spec needs no tail bytes then) and a calldata chunk.
+	// No parent blob data rolling hash (the spec needs no carry-over tail then) and a calldata chunk.
 	obj := unmarshalObject(t, reference)
 	pr := obj[proofRequestKey].(map[string]any)
-	pr[parentDataTailTakeBytesKey] = 0
-	delete(pr, boundaryPrevDataRollingHashKey)
+	pr[parentSharedBlobCarryOverTailBytesKey] = 0
+	delete(pr, parentBlobDataRollingHashKey)
 	chunk := pr[chunksKey].([]any)[0].(map[string]any)
 	chunk[isCalldataKey] = true
 	chunk[blobBytesKey] = "0x"
@@ -37,7 +37,9 @@ func TestBuildRollupInput_MatchesSpec(t *testing.T) {
 			require.NoError(t, err)
 			want, err := os.ReadFile("../../utils/ssz/testdata/" + tc.golden)
 			require.NoError(t, err)
-			got, err := ssz.EncodeRollupInput(buildRollupInput(req))
+			in, err := buildRollupInput(req)
+			require.NoError(t, err)
+			got, err := ssz.EncodeRollupInput(in)
 			require.NoError(t, err)
 			assert.Equal(t, want, got, "the input should equal the spec's encoding of the request")
 		})

@@ -29,7 +29,7 @@ func mustHex(t *testing.T, s string) []byte {
 }
 
 // TestDecodeRollupRequest_Golden decodes the reference fixture and checks the
-// envelope, chunk objects, boundary hash, and embedded proofs.
+// envelope, chunk objects, parent blob data rolling hash, and embedded proofs.
 func TestDecodeRollupRequest_Golden(t *testing.T) {
 	req, err := DecodeRollupRequest(readSpecFixture(t, referenceRollupRequest))
 	require.NoError(t, err)
@@ -38,10 +38,10 @@ func TestDecodeRollupRequest_Golden(t *testing.T) {
 	assert.Equal(t, vk[:], req.ProgramVk)
 	assert.Equal(t, uint64(59144), req.ChainID)
 	assert.Equal(t, filledHash(0x47), req.ParentDataRollingHash)
-	assert.Equal(t, uint64(68), req.ParentDataTailTakeBytes)
+	assert.Equal(t, uint64(68), req.ParentSharedBlobCarryOverTailBytes)
 
-	require.NotNil(t, req.BoundaryPrevDataRollingHash)
-	assert.Equal(t, filledHash(0x39), *req.BoundaryPrevDataRollingHash)
+	require.NotNil(t, req.ParentBlobDataRollingHash)
+	assert.Equal(t, filledHash(0x39), *req.ParentBlobDataRollingHash)
 
 	require.Len(t, req.Conflations, 2)
 	require.Len(t, req.Conflations[0].BlockRlps, 2)
@@ -63,29 +63,25 @@ func TestDecodeRollupRequest_Golden(t *testing.T) {
 	assert.Equal(t, mustHex(t, "0xabcdef"), p0.Proof)
 	assert.Equal(t, uint64(10), p0.StartBlockNumber)
 	assert.Equal(t, mustHex(t, "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), p0.ProgramVk)
-	assert.Equal(t, uint64(11), p0.PublicInputs.EndBlockNumber)
-	assert.Equal(t, uint64(1763000200), p0.PublicInputs.EndBlockTimestamp)
-	assert.Equal(t, filledHash(0xc0), p0.PublicInputs.DynamicChainConfigHash)
-	assert.Equal(t, uint64(2), p0.PublicInputs.BlockCount)
-	assert.Len(t, p0.PublicInputs.L2L1Messages, 1)
-	assert.Equal(t, filledHash(0x08), p0.PublicInputs.L2L1Messages[0])
-	assert.Empty(t, p0.PublicInputs.L2MessagingBlocksOffsets)
-	assert.Len(t, p0.PublicInputs.FilteredAddresses, 2)
-
 	assert.Equal(t, uint64(12), req.L2ExecutionProofs[1].StartBlockNumber)
-	assert.Equal(t, uint64(14), req.L2ExecutionProofs[1].PublicInputs.EndBlockNumber)
+
+	outputs := embeddedGuestOutputs(t, unmarshalObject(t, readSpecFixture(t, referenceRollupRequest)), l2ExecutionProofsKey)
+	for i, p := range req.L2ExecutionProofs {
+		assert.Equal(t, mustHex(t, outputs[i]), p.GuestOutput, "proof %d", i)
+	}
 }
 
-// TestDecodeRollupRequest_OptionalBoundaryHash verifies boundaryPrevDataRollingHash
-// is optional: absent, it decodes to nil with no cross-check.
+// TestDecodeRollupRequest_OptionalBoundaryHash verifies parentBlobDataRollingHash
+// is optional with no carry-over bytes: absent, it decodes to nil.
 func TestDecodeRollupRequest_OptionalBoundaryHash(t *testing.T) {
 	obj := unmarshalObject(t, readSpecFixture(t, referenceRollupRequest))
 	pr := obj[proofRequestKey].(map[string]any)
-	delete(pr, boundaryPrevDataRollingHashKey)
+	pr[parentSharedBlobCarryOverTailBytesKey] = 0
+	delete(pr, parentBlobDataRollingHashKey)
 
 	req, err := DecodeRollupRequest(marshal(t, obj))
 	require.NoError(t, err)
-	assert.Nil(t, req.BoundaryPrevDataRollingHash)
+	assert.Nil(t, req.ParentBlobDataRollingHash)
 }
 
 // TestDecodeRollupRequest_CalldataChunk verifies a calldata chunk decodes with
@@ -109,20 +105,39 @@ func TestDecodeRollupRequest_CalldataChunk(t *testing.T) {
 	assert.Empty(t, req.Chunks[0].KZGProof)
 }
 
+// TestDecodeRollupRequest_GuestOutputOverPublicInputs checks that an embedded
+// proof carrying both guestOutput and publicInputs is read from guestOutput,
+// and its publicInputs are ignored.
+func TestDecodeRollupRequest_GuestOutputOverPublicInputs(t *testing.T) {
+	obj := unmarshalObject(t, readSpecFixture(t, referenceRollupRequest))
+	outputs := embeddedGuestOutputs(t, obj, l2ExecutionProofsKey)
+	withPublicInputs(t, obj, l2ExecutionProofsKey, map[string]any{})
+	for i, p := range obj[proofRequestKey].(map[string]any)[l2ExecutionProofsKey].([]any) {
+		p.(map[string]any)[guestOutputKey] = outputs[i]
+	}
+
+	req, err := DecodeRollupRequest(marshal(t, obj))
+	require.NoError(t, err)
+	for i, p := range req.L2ExecutionProofs {
+		assert.Equal(t, mustHex(t, outputs[i]), p.GuestOutput, "proof %d", i)
+	}
+}
+
 func TestDecodeRollupRequest_InvalidJSON(t *testing.T) {
 	_, err := DecodeRollupRequest([]byte("not json"))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "parsing JSON")
 }
 
-// TestDecodeRollupRequest_InvalidShape sweeps the rollup envelope error paths.
+// TestDecodeRollupRequest_InvalidShape sweeps the rollup envelope error paths,
+// on the request in the publicInputs format so the public-input object has its
+// own cases.
 func TestDecodeRollupRequest_InvalidShape(t *testing.T) {
 	pr := func(o map[string]any) map[string]any { return o[proofRequestKey].(map[string]any) }
 	chunk0 := func(o map[string]any) map[string]any { return pr(o)[chunksKey].([]any)[0].(map[string]any) }
 	proof0 := func(o map[string]any) map[string]any {
 		return pr(o)[l2ExecutionProofsKey].([]any)[0].(map[string]any)
 	}
-	pi0 := func(o map[string]any) map[string]any { return proof0(o)[publicInputsKey].(map[string]any) }
 
 	//nolint:goconst
 	cases := []struct {
@@ -148,8 +163,10 @@ func TestDecodeRollupRequest_InvalidShape(t *testing.T) {
 			"same length"},
 		{"MissingParentDataRollingHash",
 			func(o map[string]any) { delete(pr(o), parentDataRollingHashKey) }, parentDataRollingHashKey},
-		{"MissingParentDataTailTakeBytes",
-			func(o map[string]any) { delete(pr(o), parentDataTailTakeBytesKey) }, parentDataTailTakeBytesKey},
+		{"MissingParentSharedBlobCarryOverTailBytes",
+			func(o map[string]any) { delete(pr(o), parentSharedBlobCarryOverTailBytesKey) }, parentSharedBlobCarryOverTailBytesKey},
+		{"MissingParentBlobDataRollingHashWithCarryOver",
+			func(o map[string]any) { delete(pr(o), parentBlobDataRollingHashKey) }, parentBlobDataRollingHashKey},
 		{"ConflationBlockRlpsEmpty",
 			func(o map[string]any) {
 				pr(o)[conflationsKey].([]any)[0].(map[string]any)[blockRlpsKey] = []any{}
@@ -197,13 +214,8 @@ func TestDecodeRollupRequest_InvalidShape(t *testing.T) {
 			kzgProofKey},
 		{"ProofMissingProgramVk", func(o map[string]any) { delete(proof0(o), programVkKey) }, programVkKey},
 		{"ProofMissingProof", func(o map[string]any) { delete(proof0(o), proofKey) }, proofKey},
-		{"ProofPublicInputsMissingField", func(o map[string]any) { delete(pi0(o), "endBlockHash") }, "endBlockHash"},
-		{"ProofPublicInputsMissingL2L1Messages",
-			func(o map[string]any) { delete(pi0(o), l2L1MessagesKey) }, l2L1MessagesKey},
-		{"ProofPublicInputsMissingBlockCount",
-			func(o map[string]any) { delete(pi0(o), blockCountKey) }, blockCountKey},
-		{"ProofPublicInputsMissingOffsets",
-			func(o map[string]any) { delete(pi0(o), l2MessagingBlocksOffsetsKey) }, l2MessagingBlocksOffsetsKey},
+		{"ProofMissingGuestOutput", func(o map[string]any) { delete(proof0(o), guestOutputKey) }, guestOutputKey},
+		{"ProofGuestOutputNotHex", func(o map[string]any) { proof0(o)[guestOutputKey] = "0xzz" }, guestOutputKey},
 	}
 
 	for _, tc := range cases {
@@ -215,6 +227,33 @@ func TestDecodeRollupRequest_InvalidShape(t *testing.T) {
 			assert.Contains(t, err.Error(), tc.wantErr)
 		})
 	}
+}
+
+// withPublicInputs replaces the guestOutput of each proof in the proofsKey list
+// of the request obj with the publicInputs object pi.
+func withPublicInputs(t *testing.T, obj map[string]any, proofsKey string, pi any) {
+	t.Helper()
+	for _, p := range obj[proofRequestKey].(map[string]any)[proofsKey].([]any) {
+		piObj, err := jsonMarshalObject(pi)
+		require.NoError(t, err)
+		proof := p.(map[string]any)
+		delete(proof, guestOutputKey)
+		proof[publicInputsKey] = piObj
+	}
+}
+
+// embeddedGuestOutputs returns the guestOutput of each proof in the proofsKey
+// list of the request obj.
+func embeddedGuestOutputs(t *testing.T, obj map[string]any, proofsKey string) []string {
+	t.Helper()
+	proofs := obj[proofRequestKey].(map[string]any)[proofsKey].([]any)
+	outputs := make([]string, 0, len(proofs))
+	for _, p := range proofs {
+		out, ok := p.(map[string]any)[guestOutputKey].(string)
+		require.True(t, ok, "each embedded proof should carry guestOutput")
+		outputs = append(outputs, out)
+	}
+	return outputs
 }
 
 func unmarshalObject(t *testing.T, data []byte) map[string]any {
@@ -229,4 +268,14 @@ func marshal(t *testing.T, v any) []byte {
 	data, err := json.Marshal(v)
 	require.NoError(t, err)
 	return data
+}
+
+// TestDecodeRollupRequest_RequiresGuestOutput checks that an embedded proof
+// without guestOutput is rejected, also when it carries publicInputs.
+func TestDecodeRollupRequest_RequiresGuestOutput(t *testing.T) {
+	obj := unmarshalObject(t, readSpecFixture(t, referenceRollupRequest))
+	withPublicInputs(t, obj, l2ExecutionProofsKey, map[string]any{})
+
+	_, err := DecodeRollupRequest(marshal(t, obj))
+	assert.ErrorContains(t, err, "proofRequest.l2ExecutionProofs[0].guestOutput")
 }

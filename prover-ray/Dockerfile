@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1
-#
 # One prover-ray image for all modes; the mode is set per pipeline in the mounted
 # config (CONFIG_FILE), not on the command line.
 # Build (from prover-ray/, so the positional context is prover-ray):
@@ -13,7 +11,7 @@
 ########################################
 # Go builder: the static prover binary
 ########################################
-FROM docker.io/library/golang:1.27.1-bookworm AS go-builder
+FROM docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS go-builder
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -24,10 +22,11 @@ COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/prover ./cmd/prover
 
 ########################################
-# Final runtime image: debian:bookworm-slim, with a shell so the CMD expands
-# $CONFIG_FILE and $WORKER_ID.
+# Final runtime image: alpine, with a shell (busybox sh) so the CMD expands
+# $CONFIG_FILE and $WORKER_ID. The prover and the Go toolchain are static
+# binaries, so nothing in the image needs glibc.
 ########################################
-FROM docker.io/library/debian:bookworm-slim AS final
+FROM docker.io/library/alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS final
 ARG VERSION
 ARG VCS_REF
 ARG BUILD_DATE
@@ -36,11 +35,28 @@ LABEL org.label-schema.version=$VERSION \
       org.label-schema.build-date=$BUILD_DATE \
       org.opencontainers.image.licenses="MIT OR Apache-2.0"
 
-COPY --from=go-builder /out/prover /opt/linea/prover-ray/prover
+# Go toolchain for gogen: zkc builds the circuit as Go code at run time. It goes
+# before the prover binary so this large, stable layer is not rebuilt on every release.
+COPY --from=go-builder /usr/local/go /usr/local/go
+COPY --from=go-builder /out/prover /opt/lineth/prover-ray/prover
 COPY --from=licenses LICENSE-APACHE LICENSE-MIT /licenses/
 
-ENV PATH="/opt/linea/prover-ray:${PATH}"
-WORKDIR /opt/linea/prover-ray
+# GOTOOLCHAIN=local: no download. CGO off: no C compiler. GOCACHE in /tmp: any user can write it.
+ENV PATH="/opt/lineth/prover-ray:/usr/local/go/bin:${PATH}" \
+    GOTOOLCHAIN=local \
+    CGO_ENABLED=0 \
+    GOCACHE=/tmp/go-build
+WORKDIR /opt/lineth/prover-ray
+
+# Run as a dedicated non-root user (uid 1000). Volumes mounted at runtime
+# (e.g. /data, guests/) must be readable/writable by uid 1000 — chown them
+# on the host (1000:1000) before docker run.
+RUN addgroup -g 1000 prover-ray \
+    && adduser -D -H -u 1000 -G prover-ray -h /opt/lineth/prover-ray prover-ray \
+    && chown prover-ray:prover-ray /opt/lineth/prover-ray
+
+# Numeric uid:gid — Kubernetes cannot verify runAsNonRoot against a named user.
+USER 1000:1000
 
 # Configuration is a TOML file. No default is baked in (fail loudly rather than
 # run a wrong config): mount one and point CONFIG_FILE at it. The CMD runs the
@@ -50,6 +66,6 @@ WORKDIR /opt/linea/prover-ray
 # dev-zkvm and dev-partial also need the guests folder (scripts/stage-guest.sh):
 #   docker run -e CONFIG_FILE=/data/config.toml -e WORKER_ID=prover-ray-0 \
 #              -v ./config-dev-zkvm.toml:/data/config.toml -v ./data:/data \
-#              -v ./guests:/opt/linea/prover-ray/guests:ro <image>
-ENV CONFIG_FILE="/opt/linea/prover-ray/config/config.toml"
+#              -v ./guests:/opt/lineth/prover-ray/guests:ro <image>
+ENV CONFIG_FILE="/opt/lineth/prover-ray/config/config.toml"
 CMD ["sh", "-c", "exec prover --config \"$CONFIG_FILE\" --local-id \"$WORKER_ID\""]

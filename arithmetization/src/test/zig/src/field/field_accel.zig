@@ -10,7 +10,7 @@ const field_op_384 = lineth_accel.lineth_zkvm_field_op_384;
 const Elem256 = [4]u64;
 const Elem384 = [6]u64;
 
-// LINETH_FIELD_OP_* (include/lineth_accelerators.h)
+// LINETH_FIELD_OP_* (riscv-guests/lineth_zkvm_abi/include/lineth_accelerators.h)
 const op_mul = 0;
 const op_div = 1;
 const op_sqrt = 2;

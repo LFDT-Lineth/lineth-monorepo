@@ -1,8 +1,5 @@
+const abi = @import("zkvm_abi");
 const lineth_std = @import("std.zig");
-const types = @import("zkvm_types.zig");
-
-pub const zkvm_status = types.zkvm_status;
-pub const zkvm_bytes_64 = types.zkvm_bytes_64;
 
 // The Poseidon2 state is 16 KoalaBear field elements. Each element is a
 // canonical value in [0, 2^31 - 2^24 + 1) and is laid out as a native
@@ -12,7 +9,7 @@ pub const zkvm_bytes_64 = types.zkvm_bytes_64;
 
 // Apply the Poseidon2 permutation to the state at `input`, writing the permuted
 // state to `output`. `input` and `output` may alias.
-pub fn lineth_zkvm_poseidon2_permutation(input: [*c]const zkvm_bytes_64, output: [*c]zkvm_bytes_64) callconv(.c) zkvm_status {
+pub fn lineth_zkvm_poseidon2_permutation(input: [*c]const abi.zkvm_bytes_64, output: [*c]abi.zkvm_bytes_64) callconv(.c) abi.zkvm_status {
     if (input == null or output == null) {
         lineth_std.panic();
     }
@@ -29,5 +26,5 @@ pub fn lineth_zkvm_poseidon2_permutation(input: [*c]const zkvm_bytes_64, output:
           // integer (@intFromPtr), so without this memory clobber the optimizer assumes the asm
           // touches no memory and may drop/reorder/stale-read the output buffer in the emitted ELF.
         : .{ .memory = true });
-    return .ZKVM_EOK;
+    return abi.ZKVM_EOK;
 }

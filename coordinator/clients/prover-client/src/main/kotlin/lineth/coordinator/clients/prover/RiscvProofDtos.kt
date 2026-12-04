@@ -5,8 +5,6 @@ import linea.clients.ChunkWitness
 import linea.clients.ConflationWitness
 import linea.clients.FinalizationPublicInputs
 import linea.clients.ForcedTransaction
-import linea.clients.L2ExecutionProofPublicInputs
-import linea.clients.RollupProofPublicInputs
 import linea.domain.BlockInterval
 import linea.domain.ExecutionPayload
 import linea.ethapi.ExecutionWitness
@@ -25,52 +23,6 @@ import kotlin.time.Instant
  *
  * The DTO <-> domain mapping helpers live at the bottom of this file.
  */
-
-/** The PI tuple emitted by an l2-execution proof (rollup_spec §2.1, `L2ExecutionProofPublicInput`). */
-data class L2ExecutionProofPublicInputsDto(
-  val parentBlockHash: String,
-  val endBlockHash: String,
-  val endBlockNumber: Long,
-  val endBlockTimestamp: Long,
-  val l2L1Messages: List<String>,
-  val endL1L2BridgeRollingHash: String,
-  val endL1L2BridgeRollingHashMessageNumber: Long,
-  val dynamicChainConfigHash: String,
-  val parentFtxRollingHash: String,
-  val parentFtxNumber: Long,
-  val endFtxRollingHash: String,
-  val endProcessedFtxNumber: Long,
-  /** Distinct, sorted ascending by byte value. */
-  val filteredAddresses: List<String>,
-  val txFromsHash: String,
-  val blockCount: Long,
-  val l2MessagingBlocksOffsets: List<Long>,
-)
-
-/** The PI tuple emitted by a rollup proof (rollup_spec §2.4, `RollupPublicInput`). */
-data class RollupProofPublicInputsDto(
-  val endBlockNumber: Long,
-  val endBlockTimestamp: Long,
-  val endL1L2BridgeRollingHash: String,
-  val endL1L2BridgeRollingHashMessageNumber: Long,
-  val dynamicChainConfigHash: String,
-  val parentFtxRollingHash: String,
-  val parentFtxNumber: Long,
-  val endFtxRollingHash: String,
-  val endProcessedFtxNumber: Long,
-  val parentDataRollingHash: String,
-  val endDataRollingHash: String,
-  val parentBlockHash: String,
-  val endBlockHash: String,
-  val parentDataTailTakeBytes: Int,
-  val finalDataTailDiscardBytes: Int,
-  val l2L1Messages: List<String>,
-  val filteredAddresses: List<String>,
-  /** Distinct, sorted ascending by byte value. */
-  val programVks: List<String>,
-  val blockCount: Long,
-  val l2MessagingBlocksOffsets: List<Long>,
-)
 
 data class MetaDataDto(
   val startBlockNumber: Long,
@@ -208,7 +160,8 @@ data class L2ExecutionProofResponseDto(
   val proverVersion: String? = null,
   val startBlockNumber: Long,
   val proof: String,
-  val publicInputs: L2ExecutionProofPublicInputsDto,
+  /** The guest's framed SSZ output, forwarded unchanged into the rollup request. */
+  val guestOutput: String,
   val programVk: String,
 )
 
@@ -261,10 +214,10 @@ data class RollupProofRequestParamsDto(
   val l2ExecutionProofIndexes: List<BlockIntervalDto>? = null,
   val chunks: List<ChunkWitnessDto>,
   val parentDataRollingHash: String,
-  val parentDataTailTakeBytes: Int,
-  /** Required only when [parentDataTailTakeBytes] > 0 (§3.4). */
+  val parentSharedBlobCarryOverTailBytes: Int,
+  /** Required only when [parentSharedBlobCarryOverTailBytes] > 0 (§3.4). */
   @get:JsonInclude(JsonInclude.Include.NON_NULL)
-  val boundaryPrevDataRollingHash: String? = null,
+  val parentBlobDataRollingHash: String? = null,
 ) {
   init {
     require((l2ExecutionProofs == null) != (l2ExecutionProofIndexes == null)) {
@@ -291,7 +244,8 @@ data class RollupProofResponseDto(
   val programVk: String,
   val proof: String,
   val startBlockNumber: Long,
-  val publicInputs: RollupProofPublicInputsDto,
+  /** The guest's framed SSZ output, forwarded unchanged into the rollup-aggregation request. */
+  val guestOutput: String,
 )
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -327,7 +281,7 @@ data class FileBasedRollupAggregationProofRequestDto(
 
 /**
  * The PI tuple emitted by a rollup-aggregation proof and submitted to L1 finalization (rollup_spec §2.4,
- * `FinalizationPublicInput`). Shares its first 15 scalars with [RollupProofPublicInputsDto].
+ * `FinalizationPublicInput`).
  */
 data class FinalizationPublicInputsDto(
   val endBlockNumber: Long,
@@ -343,8 +297,8 @@ data class FinalizationPublicInputsDto(
   val endDataRollingHash: String,
   val parentBlockHash: String,
   val endBlockHash: String,
-  val parentDataTailTakeBytes: Int,
-  val finalDataTailDiscardBytes: Int,
+  val parentSharedBlobCarryOverTailBytes: Int,
+  val finalSharedBlobCarryOverTailBytes: Int,
   val l2L1Roots: List<String>,
   val l2L1TreeDepth: Long,
   val filteredAddresses: List<String>,
@@ -364,48 +318,6 @@ data class RollupAggregationProofResponseDto(
 // ---------------------------------------------------------------------------------------------------------------------
 // to/fromDomainObject helper functions between the RISC-V proof DTOs (RiscvProofDtos.kt) and their domain twins.
 // ---------------------------------------------------------------------------------------------------------------------
-
-internal fun L2ExecutionProofPublicInputsDto.toDomainObject(): L2ExecutionProofPublicInputs {
-  return L2ExecutionProofPublicInputs(
-    parentBlockHash = parentBlockHash.decodeHex(),
-    endBlockHash = endBlockHash.decodeHex(),
-    endBlockNumber = endBlockNumber.toULong(),
-    endBlockTimestamp = Instant.fromEpochSeconds(endBlockTimestamp),
-    l2L1Messages = l2L1Messages.map { it.decodeHex() },
-    endL1L2BridgeRollingHash = endL1L2BridgeRollingHash.decodeHex(),
-    endL1L2BridgeRollingHashMessageNumber = endL1L2BridgeRollingHashMessageNumber.toULong(),
-    dynamicChainConfigHash = dynamicChainConfigHash.decodeHex(),
-    parentFtxRollingHash = parentFtxRollingHash.decodeHex(),
-    parentFtxNumber = parentFtxNumber.toULong(),
-    endFtxRollingHash = endFtxRollingHash.decodeHex(),
-    endFtxNumber = endProcessedFtxNumber.toULong(),
-    filteredAddresses = filteredAddresses.map { it.decodeHex() },
-    txFromsHash = txFromsHash.decodeHex(),
-    blockCount = blockCount.toULong(),
-    l2MessagingBlocksOffsets = l2MessagingBlocksOffsets.map { it.toULong() },
-  )
-}
-
-internal fun L2ExecutionProofPublicInputs.toDto(): L2ExecutionProofPublicInputsDto {
-  return L2ExecutionProofPublicInputsDto(
-    parentBlockHash = parentBlockHash.encodeHex(),
-    endBlockHash = endBlockHash.encodeHex(),
-    endBlockNumber = endBlockNumber.toLong(),
-    endBlockTimestamp = endBlockTimestamp.epochSeconds,
-    l2L1Messages = l2L1Messages.map { it.encodeHex() },
-    endL1L2BridgeRollingHash = endL1L2BridgeRollingHash.encodeHex(),
-    endL1L2BridgeRollingHashMessageNumber = endL1L2BridgeRollingHashMessageNumber.toLong(),
-    dynamicChainConfigHash = dynamicChainConfigHash.encodeHex(),
-    parentFtxRollingHash = parentFtxRollingHash.encodeHex(),
-    parentFtxNumber = parentFtxNumber.toLong(),
-    endFtxRollingHash = endFtxRollingHash.encodeHex(),
-    endProcessedFtxNumber = endFtxNumber.toLong(),
-    filteredAddresses = filteredAddresses.map { it.encodeHex() },
-    txFromsHash = txFromsHash.encodeHex(),
-    blockCount = blockCount.toLong(),
-    l2MessagingBlocksOffsets = l2MessagingBlocksOffsets.map { it.toLong() },
-  )
-}
 
 internal fun ExecutionPayload.toDto(): ExecutionPayloadDto {
   return ExecutionPayloadDto(
@@ -468,32 +380,6 @@ fun ForcedTransaction.toDto(): ForcedTransactionDto {
   )
 }
 
-/** Maps the rollup PI tuple DTO onto its domain twin (rollup_spec §2.4). */
-fun RollupProofPublicInputsDto.toDomainObject(): RollupProofPublicInputs {
-  return RollupProofPublicInputs(
-    endBlockNumber = endBlockNumber.toULong(),
-    endBlockTimestamp = Instant.fromEpochSeconds(endBlockTimestamp),
-    endL1L2BridgeMessageRollingHash = endL1L2BridgeRollingHash.decodeHex(),
-    endL1L2BridgeMessageNumber = endL1L2BridgeRollingHashMessageNumber.toULong(),
-    dynamicChainConfigHash = dynamicChainConfigHash.decodeHex(),
-    parentFtxRollingHash = parentFtxRollingHash.decodeHex(),
-    parentFtxNumber = parentFtxNumber.toULong(),
-    endFtxRollingHash = endFtxRollingHash.decodeHex(),
-    endFtxNumber = endProcessedFtxNumber.toULong(),
-    parentDataRollingHash = parentDataRollingHash.decodeHex(),
-    endDataRollingHash = endDataRollingHash.decodeHex(),
-    parentBlockHash = parentBlockHash.decodeHex(),
-    endBlockHash = endBlockHash.decodeHex(),
-    parentDataTailTakeBytes = parentDataTailTakeBytes,
-    finalDataTailDiscardBytes = finalDataTailDiscardBytes,
-    l2L1Messages = l2L1Messages.map { it.decodeHex() },
-    filteredAddresses = filteredAddresses.map { it.decodeHex() },
-    programVks = programVks.map { it.decodeHex() },
-    blockCount = blockCount.toULong(),
-    l2MessagingBlocksOffsets = l2MessagingBlocksOffsets.map { it.toULong() },
-  )
-}
-
 /** Maps the finalization PI tuple DTO onto its domain twin (rollup_spec §2.4). */
 fun FinalizationPublicInputsDto.toDomainObject(): FinalizationPublicInputs {
   return FinalizationPublicInputs(
@@ -510,8 +396,8 @@ fun FinalizationPublicInputsDto.toDomainObject(): FinalizationPublicInputs {
     endDataRollingHash = endDataRollingHash.decodeHex(),
     parentBlockHash = parentBlockHash.decodeHex(),
     endBlockHash = endBlockHash.decodeHex(),
-    parentDataTailTakeBytes = parentDataTailTakeBytes,
-    finalDataTailDiscardBytes = finalDataTailDiscardBytes,
+    parentSharedBlobCarryOverTailBytes = parentSharedBlobCarryOverTailBytes,
+    finalSharedBlobCarryOverTailBytes = finalSharedBlobCarryOverTailBytes,
     l2L1Roots = l2L1Roots.map { it.decodeHex() },
     l2L1TreeDepth = l2L1TreeDepth.toULong(),
     filteredAddresses = filteredAddresses.map { it.decodeHex() },

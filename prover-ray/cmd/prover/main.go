@@ -74,6 +74,7 @@ type pipeline struct {
 	nativeRunnerBin string
 	shardSize       uint64
 	shardWorkers    int
+	gogen           bool
 	guestsDir       string
 	priority        int
 }
@@ -94,8 +95,9 @@ func pipelineFor(cfg *config.Config, t backend.ProofType) (p pipeline, ok bool) 
 			mode:            backend.ProverMode(cfg.Execution.ProverMode),
 			requestsRootDir: cfg.Execution.RequestsRootDir,
 			nativeRunnerBin: cfg.Execution.NativeRunnerBin,
-			shardSize:       cfg.Execution.ShardSize,
-			shardWorkers:    cfg.Execution.ShardWorkers,
+			shardSize:       cfg.ShardSize,
+			shardWorkers:    cfg.ShardWorkers,
+			gogen:           cfg.GoGen,
 			guestsDir:       cfg.GuestsDir,
 			priority:        0,
 		}, true
@@ -106,6 +108,9 @@ func pipelineFor(cfg *config.Config, t backend.ProofType) (p pipeline, ok bool) 
 		return pipeline{
 			mode:            backend.ProverMode(cfg.Rollup.ProverMode),
 			requestsRootDir: cfg.Rollup.RequestsRootDir,
+			shardSize:       cfg.ShardSize,
+			shardWorkers:    cfg.ShardWorkers,
+			gogen:           cfg.GoGen,
 			guestsDir:       cfg.GuestsDir,
 			priority:        1,
 		}, true
@@ -116,6 +121,9 @@ func pipelineFor(cfg *config.Config, t backend.ProofType) (p pipeline, ok bool) 
 		return pipeline{
 			mode:            backend.ProverMode(cfg.Aggregation.ProverMode),
 			requestsRootDir: cfg.Aggregation.RequestsRootDir,
+			shardSize:       cfg.ShardSize,
+			shardWorkers:    cfg.ShardWorkers,
+			gogen:           cfg.GoGen,
 			guestsDir:       cfg.GuestsDir,
 			priority:        2,
 		}, true
@@ -124,19 +132,20 @@ func pipelineFor(cfg *config.Config, t backend.ProofType) (p pipeline, ok bool) 
 }
 
 // buildRunner builds the request-to-response runner for one pipeline, backed by an
-// in-process Core.
-func buildRunner(version string, p pipeline) (*jobadapter.Runner, error) {
+// in-process Core, and returns that Core for the caller to close.
+func buildRunner(version string, p pipeline) (*jobadapter.Runner, *backend.Core, error) {
 	core, err := backend.New(backend.Config{
-		Mode: p.mode, GuestsDir: p.guestsDir, ShardSize: p.shardSize, ShardWorkers: p.shardWorkers,
+		Mode: p.mode, GuestsDir: p.guestsDir, ShardSize: p.shardSize, ShardWorkers: p.shardWorkers, GoGen: p.gogen,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("building prover core: %w", err)
+		return nil, nil, fmt.Errorf("building prover core: %w", err)
 	}
 	opts := []jobadapter.RunnerOption{jobadapter.WithMode(p.mode)}
 	if p.nativeRunnerBin != "" {
 		opts = append(opts, jobadapter.WithNativeRunnerBin(p.nativeRunnerBin))
 	}
-	return jobadapter.NewRunner(core, version, opts...)
+	runner, err := jobadapter.NewRunner(core, version, opts...)
+	return runner, core, err
 }
 
 // runAdapter watches one queue per configured pipeline and spawns a "prover
@@ -284,10 +293,15 @@ func runProve(args []string) error {
 	if _, err := checkPipeline(proofType, p); err != nil {
 		return fmt.Errorf("invalid config %q: %w", path, err)
 	}
-	runner, err := buildRunner(cfg.Version, p)
+	runner, core, err := buildRunner(cfg.Version, p)
 	if err != nil {
 		return err
 	}
+	defer func() {
+		if err := core.Close(); err != nil {
+			logrus.Warnf("removing the gogen binaries: %v", err)
+		}
+	}()
 
 	body, err := readRequest(*inPath)
 	if err != nil {

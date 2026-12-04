@@ -4,24 +4,21 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils/ssz"
 )
 
 // Field keys for the rollup request. Keys in request.go (guestProgramIDKey,
-// chainIDKey, proofRequestKey, the byte sizes) are reused. parentDataRollingHashKey,
-// parentDataTailTakeBytesKey, filteredAddressesKey, l2L1MessagesKey,
-// endBlockNumberKey, blockCountKey, l2MessagingBlocksOffsetsKey, publicInputsKey,
-// proofKey, and startBlockNumberKey are also used by aggregation_request.go.
+// chainIDKey, proofRequestKey, the byte sizes) are reused. proofKey,
+// startBlockNumberKey and guestOutputKey are also used by aggregation_request.go.
 const (
 	decodeRollupOp = "DecodeRollupRequest"
 
-	conflationsKey                 = "conflations"
-	chunksKey                      = "chunks"
-	l2ExecutionProofsKey           = "l2ExecutionProofs"
-	parentDataRollingHashKey       = "parentDataRollingHash"
-	parentDataTailTakeBytesKey     = "parentDataTailTakeBytes"
-	boundaryPrevDataRollingHashKey = "boundaryPrevDataRollingHash"
+	conflationsKey                        = "conflations"
+	chunksKey                             = "chunks"
+	l2ExecutionProofsKey                  = "l2ExecutionProofs"
+	parentDataRollingHashKey              = "parentDataRollingHash"
+	parentSharedBlobCarryOverTailBytesKey = "parentSharedBlobCarryOverTailBytes"
+	parentBlobDataRollingHashKey          = "parentBlobDataRollingHash"
 
 	blockRlpsKey     = "blockRlps"
 	chunkHashKey     = "chunkHash"
@@ -36,10 +33,9 @@ const (
 	proofKey                    = "proof"
 	startBlockNumberKey         = "startBlockNumber"
 	publicInputsKey             = "publicInputs"
-	l2L1MessagesKey             = "l2L1Messages"
+	guestOutputKey              = "guestOutput"
 	filteredAddressesKey        = "filteredAddresses"
 	endBlockNumberKey           = "endBlockNumber"
-	blockCountKey               = "blockCount"
 	l2MessagingBlocksOffsetsKey = "l2MessagingBlocksOffsets"
 )
 
@@ -50,26 +46,27 @@ type (
 )
 
 // EmbeddedL2ExecutionProof is one l2ExecutionProof a rollup request carries for
-// the guest to verify. ProgramVk is its verifying-key hash.
+// the guest to verify. ProgramVk is its verifying-key hash. GuestOutput is the
+// l2-execution guest output (hash || frame).
 type EmbeddedL2ExecutionProof struct {
 	Proof            []byte
 	StartBlockNumber uint64
-	PublicInputs     backend.PublicInputs
+	GuestOutput      []byte
 	ProgramVk        []byte
 }
 
 // RollupRequest is a decoded getZkRollupProofV1 request. Conflations pair 1:1
-// with L2ExecutionProofs. BoundaryPrevDataRollingHash is optional.
+// with L2ExecutionProofs. ParentBlobDataRollingHash is optional.
 type RollupRequest struct {
-	ProgramVk               []byte
-	ChainID                 uint64
-	Conflations             []ConflationWitness
-	Chunks                  []ChunkWitness
-	ParentDataRollingHash   [32]byte
-	ParentDataTailTakeBytes uint64
+	ProgramVk                          []byte
+	ChainID                            uint64
+	Conflations                        []ConflationWitness
+	Chunks                             []ChunkWitness
+	ParentDataRollingHash              [32]byte
+	ParentSharedBlobCarryOverTailBytes uint64
 
-	BoundaryPrevDataRollingHash *[32]byte
-	L2ExecutionProofs           []EmbeddedL2ExecutionProof
+	ParentBlobDataRollingHash *[32]byte
+	L2ExecutionProofs         []EmbeddedL2ExecutionProof
 }
 
 // DecodeRollupRequest parses a getZkRollupProofV1 request and validates its
@@ -132,19 +129,25 @@ func DecodeRollupRequest(data []byte) (*RollupRequest, error) {
 		return nil, err
 	}
 
-	parentDataTailTakeBytes, err := getU64(proofRequest, parentDataTailTakeBytesKey, op, "proofRequest.")
+	parentSharedBlobCarryOverTailBytes, err := getU64(
+		proofRequest, parentSharedBlobCarryOverTailBytesKey, op, "proofRequest.",
+	)
 	if err != nil {
 		return nil, err
 	}
 
-	// boundaryPrevDataRollingHash is optional.
-	var boundaryPrev *[32]byte
-	if raw, ok := proofRequest[boundaryPrevDataRollingHashKey]; ok {
-		h, err := hash32Of(raw, op, "proofRequest."+boundaryPrevDataRollingHashKey)
+	// parentBlobDataRollingHash is optional, but required when carry-over bytes
+	// come from the parent blob.
+	var parentBlob *[32]byte
+	if raw, ok := proofRequest[parentBlobDataRollingHashKey]; ok {
+		h, err := hash32Of(raw, op, "proofRequest."+parentBlobDataRollingHashKey)
 		if err != nil {
 			return nil, err
 		}
-		boundaryPrev = &h
+		parentBlob = &h
+	} else if parentSharedBlobCarryOverTailBytes > 0 {
+		return nil, decErrf(op, "proofRequest.%s is required when proofRequest.%s > 0",
+			parentBlobDataRollingHashKey, parentSharedBlobCarryOverTailBytesKey)
 	}
 
 	conflations := make([]ConflationWitness, len(conflationsRaw))
@@ -175,14 +178,14 @@ func DecodeRollupRequest(data []byte) (*RollupRequest, error) {
 	}
 
 	return &RollupRequest{
-		ProgramVk:                   guestProgramID,
-		ChainID:                     chainID,
-		Conflations:                 conflations,
-		Chunks:                      chunks,
-		ParentDataRollingHash:       parentDataRollingHash,
-		ParentDataTailTakeBytes:     parentDataTailTakeBytes,
-		BoundaryPrevDataRollingHash: boundaryPrev,
-		L2ExecutionProofs:           proofs,
+		ProgramVk:                          guestProgramID,
+		ChainID:                            chainID,
+		Conflations:                        conflations,
+		Chunks:                             chunks,
+		ParentDataRollingHash:              parentDataRollingHash,
+		ParentSharedBlobCarryOverTailBytes: parentSharedBlobCarryOverTailBytes,
+		ParentBlobDataRollingHash:          parentBlob,
+		L2ExecutionProofs:                  proofs,
 	}, nil
 }
 
@@ -290,11 +293,7 @@ func decodeEmbeddedL2ExecutionProof(raw json.RawMessage, op, ctx string) (Embedd
 	if err != nil {
 		return EmbeddedL2ExecutionProof{}, err
 	}
-	piObj, err := getObject(obj, publicInputsKey, op, ctx)
-	if err != nil {
-		return EmbeddedL2ExecutionProof{}, err
-	}
-	pi, err := decodeEmbeddedPublicInputs(piObj, op, ctx+publicInputsKey+".")
+	guestOutput, err := getHexBytes(obj, guestOutputKey, op, ctx)
 	if err != nil {
 		return EmbeddedL2ExecutionProof{}, err
 	}
@@ -305,97 +304,9 @@ func decodeEmbeddedL2ExecutionProof(raw json.RawMessage, op, ctx string) (Embedd
 	return EmbeddedL2ExecutionProof{
 		Proof:            proof,
 		StartBlockNumber: startBlockNumber,
-		PublicInputs:     pi,
+		GuestOutput:      guestOutput,
 		ProgramVk:        programVk,
 	}, nil
-}
-
-// decodeEmbeddedPublicInputs decodes the backend.PublicInputs shape
-// embedded in an l2ExecutionProof.
-func decodeEmbeddedPublicInputs(
-	m map[string]json.RawMessage, op, ctx string,
-) (backend.PublicInputs, error) {
-	var pi backend.PublicInputs
-	var err error
-	h := func(key string) [32]byte {
-		if err != nil {
-			return [32]byte{}
-		}
-		var v [32]byte
-		v, err = getHash32(m, key, op, ctx)
-		return v
-	}
-	n := func(key string) uint64 {
-		if err != nil {
-			return 0
-		}
-		var v uint64
-		v, err = getU64(m, key, op, ctx)
-		return v
-	}
-	pi.ParentBlockHash = h("parentBlockHash")
-	pi.EndBlockHash = h("endBlockHash")
-	pi.EndBlockNumber = n(endBlockNumberKey)
-	pi.EndBlockTimestamp = n("endBlockTimestamp")
-	pi.EndL1L2BridgeRollingHash = h("endL1L2BridgeRollingHash")
-	pi.EndL1L2BridgeRollingHashMessageNumber = n("endL1L2BridgeRollingHashMessageNumber")
-	pi.DynamicChainConfigHash = h("dynamicChainConfigHash")
-	pi.ParentFtxRollingHash = h("parentFtxRollingHash")
-	pi.ParentFtxNumber = n("parentFtxNumber")
-	pi.EndFtxRollingHash = h("endFtxRollingHash")
-	pi.EndProcessedFtxNumber = n("endProcessedFtxNumber")
-	pi.TxFromsHash = h("txFromsHash")
-	pi.BlockCount = n(blockCountKey)
-	if err != nil {
-		return pi, err
-	}
-
-	offsetsRaw, err := getArray(m, l2MessagingBlocksOffsetsKey, op, ctx)
-	if err != nil {
-		return pi, err
-	}
-	offsets, err := uint16List(offsetsRaw, op, ctx+l2MessagingBlocksOffsetsKey)
-	if err != nil {
-		return pi, err
-	}
-	pi.L2MessagingBlocksOffsets = offsets
-
-	l2L1MessagesRaw, err := getArray(m, l2L1MessagesKey, op, ctx)
-	if err != nil {
-		return pi, err
-	}
-	l2L1Messages, err := hash32List(l2L1MessagesRaw, op, ctx+l2L1MessagesKey)
-	if err != nil {
-		return pi, err
-	}
-	pi.L2L1Messages = l2L1Messages
-
-	filteredRaw, err := getArray(m, filteredAddressesKey, op, ctx)
-	if err != nil {
-		return pi, err
-	}
-	filtered, err := addressList(filteredRaw, op, ctx+filteredAddressesKey)
-	if err != nil {
-		return pi, err
-	}
-	pi.FilteredAddresses = filtered
-	return pi, nil
-}
-
-// uint16List decodes a JSON array of integers into []uint16.
-func uint16List(raw []json.RawMessage, op, prefix string) ([]uint16, error) {
-	out := make([]uint16, len(raw))
-	for i, r := range raw {
-		v, err := uint64Of(r, op, fmt.Sprintf("%s[%d]", prefix, i))
-		if err != nil {
-			return nil, err
-		}
-		if v > 0xffff {
-			return nil, decErrf(op, "%s[%d] must fit in uint16, got %d", prefix, i, v)
-		}
-		out[i] = uint16(v)
-	}
-	return out, nil
 }
 
 func trimDot(ctx string) string {
