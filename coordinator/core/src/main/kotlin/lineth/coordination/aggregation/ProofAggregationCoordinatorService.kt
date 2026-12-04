@@ -6,6 +6,7 @@ import linea.clients.ProofAggregationProverClientV2
 import linea.domain.Aggregation
 import linea.domain.AggregationProofIndex
 import linea.domain.BlobAndBatchCounters
+import linea.domain.BlobCounters
 import linea.domain.BlobsToAggregate
 import linea.domain.BlockIntervals
 import linea.domain.CompressionProofIndex
@@ -31,7 +32,7 @@ class ProofAggregationCoordinatorService(
   private val config: Config,
   private val metricsFacade: MetricsFacade,
   private var nextBlockNumberToPoll: Long,
-  private val aggregationCalculator: AggregationCalculator,
+  private val aggregationCalculator: AggregationCalculator<BlobCounters>,
   private val aggregationProofHandler: AggregationProofHandler,
   private val aggregationProofRequestHandler: AggregationProofRequestHandler? = null,
   private val invalidityProofProvider: InvalidityProofProvider,
@@ -272,7 +273,7 @@ class ProofAggregationCoordinatorService(
   companion object {
     fun create(
       vertx: Vertx,
-      aggregationCalculator: AggregationCalculator,
+      aggregationCalculator: AggregationCalculator<BlobCounters>,
       aggregationCoordinatorPollingInterval: Duration,
       startBlockNumberInclusive: ULong,
       aggregationProofHandler: AggregationProofHandler,

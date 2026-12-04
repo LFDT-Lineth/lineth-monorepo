@@ -1,6 +1,6 @@
 package lineth.conflation.calculators
 
-import linea.domain.BlobCounters
+import linea.domain.AggregationUnit
 import linea.domain.BlobsToAggregate
 import linea.domain.BlockInterval
 import org.apache.logging.log4j.LogManager
@@ -10,7 +10,7 @@ class AggregationTriggerCalculatorByTargetBlockNumbers(
   private val targetEndBlockNumbers: Set<ULong>,
   private val triggerType: AggregationTriggerType = AggregationTriggerType.TARGET_BLOCK_NUMBER,
   private val log: Logger = LogManager.getLogger(AggregationTriggerCalculatorByTargetBlockNumbers::class.java),
-) : SyncAggregationTriggerCalculator {
+) : SyncAggregationTriggerCalculator<AggregationUnit> {
   private var firstBlobWasConsumed: Boolean = false
   private var inFlightAggregation: BlobsToAggregate? = null
 
@@ -72,16 +72,16 @@ class AggregationTriggerCalculatorByTargetBlockNumbers(
   }
 
   @Synchronized
-  override fun checkAggregationTrigger(blobCounters: BlobCounters): AggregationTrigger? =
-    checkAggregationTrigger(blob = blobCounters)
+  override fun checkAggregationTrigger(unit: AggregationUnit): AggregationTrigger? =
+    checkAggregationTrigger(blob = unit)
 
   @Synchronized
-  override fun newBlob(blobCounters: BlobCounters) {
+  override fun newBlob(unit: AggregationUnit) {
     inFlightAggregation =
       if (inFlightAggregation == null) {
-        BlobsToAggregate(blobCounters.startBlockNumber, blobCounters.endBlockNumber)
+        BlobsToAggregate(unit.startBlockNumber, unit.endBlockNumber)
       } else {
-        BlobsToAggregate(inFlightAggregation!!.startBlockNumber, blobCounters.endBlockNumber)
+        BlobsToAggregate(inFlightAggregation!!.startBlockNumber, unit.endBlockNumber)
       }
   }
 

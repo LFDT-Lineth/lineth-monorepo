@@ -1,10 +1,10 @@
 package lineth.conflation.calculators
 
-import linea.domain.BlobCounters
+import linea.domain.AggregationUnit
 import linea.domain.BlobsToAggregate
 
 class AggregationTriggerCalculatorByProofLimit(private val maxProofsPerAggregation: UInt) :
-  SyncAggregationTriggerCalculator {
+  SyncAggregationTriggerCalculator<AggregationUnit> {
   data class InFlightAggregation(
     val proofsCount: UInt,
     val blobsToAggregate: BlobsToAggregate,
@@ -12,22 +12,18 @@ class AggregationTriggerCalculatorByProofLimit(private val maxProofsPerAggregati
 
   private var inFlightAggregation: InFlightAggregation? = null
 
-  private fun countProofs(blobCounters: BlobCounters): UInt {
-    return blobCounters.numberOfBatches + 1u
-  }
-
   @Synchronized
-  override fun checkAggregationTrigger(blobCounters: BlobCounters): AggregationTrigger? {
-    val blobProofCount = countProofs(blobCounters)
-    if (blobProofCount > maxProofsPerAggregation) {
+  override fun checkAggregationTrigger(unit: AggregationUnit): AggregationTrigger? {
+    val unitProofCount = unit.proofsCount
+    if (unitProofCount > maxProofsPerAggregation) {
       throw IllegalArgumentException(
         "Number of proofs in one blob exceed the aggregation proof limit. " +
-          "blob = $blobCounters",
+          "blob = $unit",
       )
     }
 
     return if (inFlightAggregation != null) {
-      val newProofsCount = inFlightAggregation!!.proofsCount + blobProofCount
+      val newProofsCount = inFlightAggregation!!.proofsCount + unitProofCount
       if (newProofsCount > maxProofsPerAggregation) {
         AggregationTrigger(
           aggregationTriggerType = AggregationTriggerType.PROOF_LIMIT,
@@ -39,20 +35,20 @@ class AggregationTriggerCalculatorByProofLimit(private val maxProofsPerAggregati
           aggregation =
           BlobsToAggregate(
             inFlightAggregation!!.blobsToAggregate.startBlockNumber,
-            blobCounters.endBlockNumber,
+            unit.endBlockNumber,
           ),
         )
       } else {
         null
       }
     } else {
-      if (blobProofCount == maxProofsPerAggregation) {
+      if (unitProofCount == maxProofsPerAggregation) {
         AggregationTrigger(
           aggregationTriggerType = AggregationTriggerType.PROOF_LIMIT,
           aggregation =
           BlobsToAggregate(
-            blobCounters.startBlockNumber,
-            blobCounters.endBlockNumber,
+            unit.startBlockNumber,
+            unit.endBlockNumber,
           ),
         )
       } else {
@@ -62,15 +58,15 @@ class AggregationTriggerCalculatorByProofLimit(private val maxProofsPerAggregati
   }
 
   @Synchronized
-  override fun newBlob(blobCounters: BlobCounters) {
-    val blobProofCount = countProofs(blobCounters)
-    if (blobProofCount > maxProofsPerAggregation) {
+  override fun newBlob(unit: AggregationUnit) {
+    val unitProofCount = unit.proofsCount
+    if (unitProofCount > maxProofsPerAggregation) {
       throw IllegalArgumentException(
         "Number of proofs in one blob exceed the aggregation proof limit. " +
-          "blob = $blobCounters",
+          "blob = $unit",
       )
     }
-    val newProofsCount = (inFlightAggregation?.proofsCount ?: 0u) + blobProofCount
+    val newProofsCount = (inFlightAggregation?.proofsCount ?: 0u) + unitProofCount
     if (newProofsCount > maxProofsPerAggregation) {
       throw IllegalStateException("Proof count already overflowed, should have been reset before this new blob")
     } else {
@@ -79,8 +75,8 @@ class AggregationTriggerCalculatorByProofLimit(private val maxProofsPerAggregati
           proofsCount = newProofsCount,
           blobsToAggregate =
           BlobsToAggregate(
-            inFlightAggregation?.blobsToAggregate?.startBlockNumber ?: blobCounters.startBlockNumber,
-            blobCounters.endBlockNumber,
+            inFlightAggregation?.blobsToAggregate?.startBlockNumber ?: unit.startBlockNumber,
+            unit.endBlockNumber,
           ),
         )
     }

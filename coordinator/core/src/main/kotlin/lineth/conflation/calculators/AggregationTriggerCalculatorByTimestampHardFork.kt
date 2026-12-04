@@ -1,6 +1,6 @@
 package lineth.conflation.calculators
 
-import linea.domain.BlobCounters
+import linea.domain.AggregationUnit
 import linea.domain.BlobsToAggregate
 import org.apache.logging.log4j.LogManager
 import org.apache.logging.log4j.Logger
@@ -15,7 +15,7 @@ class AggregationTriggerCalculatorByTimestampHardFork(
   private val hardForkTimestamps: List<Instant>,
   initialTimestamp: Instant,
   private val log: Logger = LogManager.getLogger(AggregationTriggerCalculatorByTimestampHardFork::class.java),
-) : SyncAggregationTriggerCalculator {
+) : SyncAggregationTriggerCalculator<AggregationUnit> {
   private var lastProcessedTimestamp: Instant = initialTimestamp
   private var inFlightAggregation: BlobsToAggregate? = null
 
@@ -29,8 +29,8 @@ class AggregationTriggerCalculatorByTimestampHardFork(
   }
 
   @Synchronized
-  override fun checkAggregationTrigger(blobCounters: BlobCounters): AggregationTrigger? {
-    val blobEndTimestamp = blobCounters.endBlockTimestamp
+  override fun checkAggregationTrigger(unit: AggregationUnit): AggregationTrigger? {
+    val blobEndTimestamp = unit.endBlockTimestamp
 
     // Check if this blob crosses any hard fork timestamp boundary
     val applicableTimestamp =
@@ -42,7 +42,7 @@ class AggregationTriggerCalculatorByTimestampHardFork(
       log.info(
         "Hard fork detected at blob ending at blockNumber={} with timestamp={}, forkTimestamp={}. " +
           "Triggering aggregation.",
-        blobCounters.endBlockNumber,
+        unit.endBlockNumber,
         blobEndTimestamp,
         applicableTimestamp,
       )
@@ -57,13 +57,13 @@ class AggregationTriggerCalculatorByTimestampHardFork(
   }
 
   @Synchronized
-  override fun newBlob(blobCounters: BlobCounters) {
+  override fun newBlob(unit: AggregationUnit) {
     inFlightAggregation =
       BlobsToAggregate(
-        inFlightAggregation?.startBlockNumber ?: blobCounters.startBlockNumber,
-        blobCounters.endBlockNumber,
+        inFlightAggregation?.startBlockNumber ?: unit.startBlockNumber,
+        unit.endBlockNumber,
       )
-    lastProcessedTimestamp = blobCounters.endBlockTimestamp
+    lastProcessedTimestamp = unit.endBlockTimestamp
   }
 
   @Synchronized

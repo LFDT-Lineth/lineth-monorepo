@@ -1,10 +1,10 @@
 package lineth.conflation.calculators
 
-import linea.domain.BlobCounters
+import linea.domain.AggregationUnit
 import linea.domain.BlobsToAggregate
 
 class AggregationTriggerCalculatorByBlobLimit(private val maxBlobsPerAggregation: UInt) :
-  SyncAggregationTriggerCalculator {
+  SyncAggregationTriggerCalculator<AggregationUnit> {
   data class InFlightAggregation(
     val blobsCount: UInt,
     val blobsToAggregate: BlobsToAggregate,
@@ -18,15 +18,15 @@ class AggregationTriggerCalculatorByBlobLimit(private val maxBlobsPerAggregation
   }
 
   @Synchronized
-  override fun checkAggregationTrigger(blobCounters: BlobCounters): AggregationTrigger? {
+  override fun checkAggregationTrigger(unit: AggregationUnit): AggregationTrigger? {
     return if (willReachBlobLimitWithOneMoreBlob()) {
       AggregationTrigger(
         aggregationTriggerType = AggregationTriggerType.BLOB_LIMIT,
         aggregation =
         BlobsToAggregate(
           inFlightAggregation?.blobsToAggregate?.startBlockNumber
-            ?: blobCounters.startBlockNumber,
-          blobCounters.endBlockNumber,
+            ?: unit.startBlockNumber,
+          unit.endBlockNumber,
         ),
       )
     } else {
@@ -35,13 +35,13 @@ class AggregationTriggerCalculatorByBlobLimit(private val maxBlobsPerAggregation
   }
 
   @Synchronized
-  override fun newBlob(blobCounters: BlobCounters) {
+  override fun newBlob(unit: AggregationUnit) {
     val blobCount = (inFlightAggregation?.blobsCount ?: 0u) + 1u
     if (willReachBlobLimitWithOneMoreBlob()) {
       throw IllegalArgumentException(
         "Aggregation blob limit overflow: maxBlobsPerAggregation=$maxBlobsPerAggregation " +
           "blobsCount=$blobCount " +
-          "blob=${blobCounters.intervalString()}",
+          "blob=${unit.intervalString()}",
       )
     }
     inFlightAggregation =
@@ -50,8 +50,8 @@ class AggregationTriggerCalculatorByBlobLimit(private val maxBlobsPerAggregation
         blobsToAggregate =
         BlobsToAggregate(
           inFlightAggregation?.blobsToAggregate?.startBlockNumber
-            ?: blobCounters.startBlockNumber,
-          blobCounters.endBlockNumber,
+            ?: unit.startBlockNumber,
+          unit.endBlockNumber,
         ),
       )
   }

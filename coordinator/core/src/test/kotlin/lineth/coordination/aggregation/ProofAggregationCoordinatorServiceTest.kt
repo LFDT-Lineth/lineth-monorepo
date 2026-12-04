@@ -67,7 +67,7 @@ class ProofAggregationCoordinatorServiceTest {
   @Test
   fun `test aggregation flow`(vertx: Vertx) {
     // FIXME this it's only happy path, with should cover other scenarios
-    val mockAggregationCalculator = mock<AggregationCalculator>()
+    val mockAggregationCalculator = mock<AggregationCalculator<BlobCounters>>()
     val mockAggregationsRepository = mock<AggregationsRepository>()
     val mockProofAggregationClient = mock<ProofAggregationProverClientV2>()
     val mockAggregationL2StateProvider = mock<AggregationL2StateProvider>()

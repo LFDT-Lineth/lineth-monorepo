@@ -6,6 +6,7 @@ import linea.domain.BlobsToAggregate
 import linea.domain.BlockHeaderSummary
 import linea.kotlin.ByteArrayExt
 import lineth.conflation.SafeBlockProvider
+import lineth.coordination.riscv.aggregation.RollupToAggregate
 import net.consensys.FakeFixedClock
 import net.consensys.linea.metrics.MetricsFacade
 import net.consensys.linea.metrics.micrometer.MicrometerMetricsFacade
@@ -59,7 +60,7 @@ class GlobalAggregationCalculatorTest {
     aggregationSizeMultipleOf: Int = 1,
     metricsFacade: MetricsFacade = mock<MetricsFacade>(defaultAnswer = Mockito.RETURNS_DEEP_STUBS),
     aggregationHandler: AggregationHandler = AggregationHandler.NOOP_HANDLER,
-  ): AggregationCalculator {
+  ): AggregationCalculator<BlobCounters> {
     val aggTriggerByDeadline =
       aggregationDeadline?.let {
         AggregationTriggerCalculatorByDeadline(
@@ -789,25 +790,25 @@ class GlobalAggregationCalculatorTest {
 
   @Test
   fun `test aggregations when all reprocessed blobs trigger aggregation`() {
-    val aggregationTriggerOnReprocessCalculator = object : SyncAggregationTriggerCalculator {
+    val aggregationTriggerOnReprocessCalculator = object : SyncAggregationTriggerCalculator<BlobCounters> {
       private val seenBlobsSet = mutableSetOf<ULong>()
       private var inFlightAggregation: BlobsToAggregate? = null
-      override fun checkAggregationTrigger(blobCounters: BlobCounters): AggregationTrigger? {
-        return if (seenBlobsSet.contains(blobCounters.startBlockNumber)) {
+      override fun checkAggregationTrigger(unit: BlobCounters): AggregationTrigger? {
+        return if (seenBlobsSet.contains(unit.startBlockNumber)) {
           AggregationTrigger(
             AggregationTriggerType.TIME_LIMIT,
-            inFlightAggregation ?: BlobsToAggregate(blobCounters.startBlockNumber, blobCounters.endBlockNumber),
+            inFlightAggregation ?: BlobsToAggregate(unit.startBlockNumber, unit.endBlockNumber),
           )
         } else {
-          seenBlobsSet.add(blobCounters.startBlockNumber)
+          seenBlobsSet.add(unit.startBlockNumber)
           null
         }
       }
 
-      override fun newBlob(blobCounters: BlobCounters) {
+      override fun newBlob(unit: BlobCounters) {
         inFlightAggregation = BlobsToAggregate(
-          inFlightAggregation?.startBlockNumber ?: blobCounters.startBlockNumber,
-          blobCounters.endBlockNumber,
+          inFlightAggregation?.startBlockNumber ?: unit.startBlockNumber,
+          unit.endBlockNumber,
         )
       }
 
@@ -826,7 +827,7 @@ class GlobalAggregationCalculatorTest {
       BlobsToAggregate(8uL, 8uL),
     )
     val aggregationTriggerCalculator = AggregationTriggerCalculatorByProofLimit(proofsLimit.toUInt())
-    val globalAggregationCalculator = GlobalAggregationCalculator(
+    val globalAggregationCalculator = GlobalAggregationCalculator<BlobCounters>(
       0u,
       syncAggregationTrigger = listOf(aggregationTriggerCalculator, aggregationTriggerOnReprocessCalculator),
       deferredAggregationTrigger = emptyList(),
@@ -866,19 +867,19 @@ class GlobalAggregationCalculatorTest {
       ),
     )
     val syncAggregationTriggerCalculator = AggregationTriggerCalculatorByProofLimit(proofsLimit.toUInt())
-    val deferredAggregationTriggerCalculator = object : DeferredAggregationTriggerCalculator {
+    val deferredAggregationTriggerCalculator = object : DeferredAggregationTriggerCalculator<BlobCounters> {
       private var aggregationTriggerHandler = AggregationTriggerHandler.NOOP_HANDLER
       override fun onAggregationTrigger(aggregationTriggerHandler: AggregationTriggerHandler) {
         this.aggregationTriggerHandler = aggregationTriggerHandler
       }
 
-      override fun newBlob(blobCounters: BlobCounters) {}
+      override fun newBlob(unit: BlobCounters) {}
       override fun reset() {}
       fun triggerAggregation() {
         aggregationTriggerHandler.onAggregationTrigger(deferredAggregationTrigger)
       }
     }
-    val globalAggregationCalculator = GlobalAggregationCalculator(
+    val globalAggregationCalculator = GlobalAggregationCalculator<BlobCounters>(
       0u,
       syncAggregationTrigger = listOf(syncAggregationTriggerCalculator),
       deferredAggregationTrigger = listOf(deferredAggregationTriggerCalculator),
@@ -1298,5 +1299,103 @@ class GlobalAggregationCalculatorTest {
         )
       }.stream()
     }
+  }
+
+  private fun rollupsCalculator(
+    syncTriggers: List<SyncAggregationTriggerCalculator<RollupToAggregate>>,
+    metricsFacade: MetricsFacade = mock<MetricsFacade>(defaultAnswer = Mockito.RETURNS_DEEP_STUBS),
+  ): GlobalAggregationCalculator<RollupToAggregate> =
+    GlobalAggregationCalculator(
+      lastBlockNumber = 0UL,
+      syncAggregationTrigger = syncTriggers,
+      deferredAggregationTrigger = emptyList(),
+      metricsFacade = metricsFacade,
+      aggregationSizeMultipleOf = 1u,
+      metricsNames = GlobalAggregationCalculator.MetricsNames.RISCV_ROLLUPS,
+    )
+
+  @Test
+  fun `units of one proof each are cut by the proof limit`() {
+    val aggregations = mutableListOf<BlobsToAggregate>()
+    val calculator = rollupsCalculator(listOf(AggregationTriggerCalculatorByProofLimit(maxProofsPerAggregation = 3u)))
+    calculator.onAggregation { aggregations.add(it) }
+
+    (0UL until 7UL).forEach { calculator.newBlob(rollup(it * 10UL + 1UL, it * 10UL + 10UL)) }
+
+    assertThat(aggregations).containsExactly(BlobsToAggregate(1UL, 30UL), BlobsToAggregate(31UL, 60UL))
+  }
+
+  @Test
+  fun `units are cut by the blocks limit along with the other triggers`() {
+    val aggregations = mutableListOf<BlobsToAggregate>()
+    val calculator = rollupsCalculator(
+      listOf(
+        AggregationTriggerCalculatorByProofLimit(maxProofsPerAggregation = 100u),
+        AggregationTriggerCalculatorByBlocksLimit(maxBlocksPerAggregation = 25u),
+      ),
+    )
+    calculator.onAggregation { aggregations.add(it) }
+
+    (0UL until 5UL).forEach { calculator.newBlob(rollup(it * 10UL + 1UL, it * 10UL + 10UL)) }
+
+    assertThat(aggregations).containsExactly(BlobsToAggregate(1UL, 20UL), BlobsToAggregate(21UL, 40UL))
+  }
+
+  @Test
+  fun `units are cut by the data limit along with the other triggers`() {
+    val aggregations = mutableListOf<BlobsToAggregate>()
+    val calculator = rollupsCalculator(
+      listOf(
+        AggregationTriggerCalculatorByProofLimit(maxProofsPerAggregation = 100u),
+        AggregationTriggerCalculatorByDataLimit(maxDataBytesPerAggregation = 1_000UL) { it.dataSizeBytes },
+      ),
+    )
+    calculator.onAggregation { aggregations.add(it) }
+
+    listOf(400UL, 400UL, 400UL, 600UL, 100UL).forEachIndexed { i, dataSizeBytes ->
+      val start = i.toULong() * 10UL + 1UL
+      calculator.newBlob(rollup(start, start + 9UL, dataSizeBytes = dataSizeBytes))
+    }
+
+    // 400 + 400 + 400 overflows: cut before the third; 400 + 600 reaches the limit: cut with the fourth.
+    assertThat(aggregations).containsExactly(BlobsToAggregate(1UL, 20UL), BlobsToAggregate(21UL, 40UL))
+  }
+
+  @Test
+  fun `the pending metrics count the units' proofs and batches under the configured names`() {
+    val meterRegistry = SimpleMeterRegistry()
+    val calculator = rollupsCalculator(
+      listOf(AggregationTriggerCalculatorByProofLimit(maxProofsPerAggregation = 3u)),
+      MicrometerMetricsFacade(meterRegistry, "test"),
+    )
+
+    calculator.newBlob(rollup(1UL, 10UL, batchesCount = 2u))
+    calculator.newBlob(rollup(11UL, 20UL, batchesCount = 5u))
+
+    assertThat(meterRegistry.get("test.aggregation.riscv.proofs.ready").gauge().value()).isEqualTo(2.0)
+    assertThat(meterRegistry.get("test.aggregation.riscv.batches.ready").gauge().value()).isEqualTo(7.0)
+    assertThat(meterRegistry.get("test.aggregation.riscv.rollups.ready").gauge().value()).isEqualTo(2.0)
+    assertThat(meterRegistry.get("test.aggregation.riscv.calculator.rollups.accepted").counter().count()).isEqualTo(2.0)
+    assertThat(meterRegistry.get("test.aggregation.riscv.calculator.batches.accepted").counter().count()).isEqualTo(7.0)
+  }
+
+  @Test
+  fun `a pre-RISC-V and a RISC-V calculator report their own metrics side by side`() {
+    val meterRegistry = SimpleMeterRegistry()
+    val metricsFacade = MicrometerMetricsFacade(meterRegistry, "test")
+    val blobsCalculator = aggregationCalculator(proofLimit = 100u, metricsFacade = metricsFacade)
+    val rollupsCalculator = rollupsCalculator(
+      listOf(AggregationTriggerCalculatorByProofLimit(maxProofsPerAggregation = 100u)),
+      metricsFacade,
+    )
+
+    blobsCalculator.newBlob(blobCounters(startBlockNumber = 1UL, endBlockNumber = 10UL, numberOfBatches = 3u))
+    rollupsCalculator.newBlob(rollup(1UL, 10UL, batchesCount = 2u))
+    rollupsCalculator.newBlob(rollup(11UL, 20UL, batchesCount = 2u))
+
+    assertThat(meterRegistry.get("test.aggregation.proofs.ready").gauge().value()).isEqualTo(4.0)
+    assertThat(meterRegistry.get("test.aggregation.blobs.ready").gauge().value()).isEqualTo(1.0)
+    assertThat(meterRegistry.get("test.aggregation.riscv.proofs.ready").gauge().value()).isEqualTo(2.0)
+    assertThat(meterRegistry.get("test.aggregation.riscv.rollups.ready").gauge().value()).isEqualTo(2.0)
   }
 }

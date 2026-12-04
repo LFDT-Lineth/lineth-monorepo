@@ -1,7 +1,7 @@
 package lineth.conflation.calculators
 
 import linea.LongRunningService
-import linea.domain.BlobCounters
+import linea.domain.AggregationUnit
 import linea.domain.BlobsToAggregate
 import linea.timer.Timer
 import linea.timer.TimerFactory
@@ -20,7 +20,7 @@ class AggregationTriggerCalculatorByDeadline(
   private val config: Config,
   private val clock: Clock = Clock.System,
   private val latestBlockProvider: SafeBlockProvider,
-) : DeferredAggregationTriggerCalculator {
+) : DeferredAggregationTriggerCalculator<AggregationUnit> {
   data class Config(
     val aggregationDeadline: Duration,
     val noL2ActivityTimeout: Duration,
@@ -105,12 +105,12 @@ class AggregationTriggerCalculatorByDeadline(
   }
 
   @Synchronized
-  override fun newBlob(blobCounters: BlobCounters) {
+  override fun newBlob(unit: AggregationUnit) {
     if (inFlightAggregation == null) {
       inFlightAggregation =
         InFlightAggregation(
-          aggregationStartTimeStamp = blobCounters.startBlockTimestamp,
-          blobsToAggregate = BlobsToAggregate(blobCounters.startBlockNumber, blobCounters.endBlockNumber),
+          aggregationStartTimeStamp = unit.startBlockTimestamp,
+          blobsToAggregate = BlobsToAggregate(unit.startBlockNumber, unit.endBlockNumber),
         )
     } else {
       val current = checkNotNull(inFlightAggregation)
@@ -120,7 +120,7 @@ class AggregationTriggerCalculatorByDeadline(
           blobsToAggregate =
           BlobsToAggregate(
             current.blobsToAggregate.startBlockNumber,
-            blobCounters.endBlockNumber,
+            unit.endBlockNumber,
           ),
         )
     }
@@ -141,7 +141,7 @@ class AggregationTriggerCalculatorByDeadlineRunner(
   private val timerFactory: TimerFactory,
   private val deadlineCheckInterval: Duration,
   private val aggregationTriggerByDeadline: AggregationTriggerCalculatorByDeadline,
-) : DeferredAggregationTriggerCalculator by aggregationTriggerByDeadline, LongRunningService {
+) : DeferredAggregationTriggerCalculator<AggregationUnit> by aggregationTriggerByDeadline, LongRunningService {
   private val log: Logger = LogManager.getLogger(this::class.java)
 
   private var timer: Timer? = null
