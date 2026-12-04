@@ -62,6 +62,7 @@
 - *(coordinator)* Move startup DB cleanup to the conflation orchestrator, with a RISC-V path (#4449)
 - *(deps)* Upgrade teku lib version to 26.11.1 (#4649)
 - *(coordinator)* Wire the RISC-V rollup stage into ConflationAppV2 (#4530)
+- *(rollup-spec, coordinator, prover-ray)* Replace publicInputs with guestOutput in the l2-execution and rollup proof API (#4624)
 
 ### 🐛 Bug Fixes
 

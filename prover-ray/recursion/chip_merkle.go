@@ -201,7 +201,7 @@ func (p pathInst) walk(r *Run, compress func(k int, left, right Cell) Cell) []pa
 // [x⁻¹, b0] cell. It fails if the index does not fit the path's depth or the
 // path does not reach the root, which no trace could prove.
 func (m *Machine) execPath(i int, r *Run) error {
-	p := m.paths[i]
+	p, first := m.paths[i], r.pathComp[i]
 	depth := 0
 	for _, st := range p.steps {
 		if !st.inj {
@@ -212,16 +212,7 @@ func (m *Machine) execPath(i int, r *Run) error {
 	if index>>depth != 0 {
 		return fmt.Errorf("MerklePath: index %d does not fit a path of depth %d", index, depth)
 	}
-	r.pathComp = firstComp(r.pathComp, len(m.paths))
-	r.pathComp[i] = len(r.comps)
-	rows := p.walk(r, func(_ int, left, right Cell) Cell { return r.compress(left, right) })
-	for _, row := range rows {
-		left, right := row.cur, row.op
-		if row.b == 1 {
-			left, right = row.op, row.cur
-		}
-		r.p2 = append(r.p2, p2Input(left, right))
-	}
+	rows := p.walk(r, func(k int, left, right Cell) Cell { return r.compressAt(first+k, left, right) })
 	if rows[len(rows)-1].out != r.values[p.root] {
 		return fmt.Errorf("MerklePath: the path of leaf %d does not reach the root", index)
 	}

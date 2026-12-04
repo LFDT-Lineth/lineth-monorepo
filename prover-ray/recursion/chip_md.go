@@ -63,14 +63,10 @@ func p2Input(state, block Cell) [P2Width]field.Element {
 
 // execMD computes the digest, and records the compressions for the P2 core.
 func (m *Machine) execMD(i int, r *Run) {
-	d := m.mds[i]
-	r.mdComp = firstComp(r.mdComp, len(m.mds))
-	r.mdComp[i] = len(r.comps)
+	d, first := m.mds[i], r.mdComp[i]
 	st := r.values[d.init]
-	for _, b := range d.blocks {
-		blk := r.values[b]
-		r.p2 = append(r.p2, p2Input(st, blk))
-		st = r.compress(st, blk)
+	for k, b := range d.blocks {
+		st = r.compressAt(first+k, st, r.values[b])
 	}
 	r.values[d.out.addr] = st
 }
