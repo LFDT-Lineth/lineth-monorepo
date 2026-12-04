@@ -70,6 +70,8 @@ type Workspace struct {
 type stashCopy struct {
 	dst, words int
 	src        Buf
+	owned      bool
+	taken      func()
 }
 
 // Free releases the workspace memory.
@@ -112,7 +114,11 @@ func (ws *Workspace) Commit(table fri.MultiSizeTable, opt Options) (root field.O
 		syncStream(streamCompute)
 		for _, copies := range ws.stashed {
 			for i := range copies {
-				copies[i].src.Free()
+				if copies[i].owned {
+					copies[i].src.Free()
+				} else if copies[i].taken != nil {
+					copies[i].taken()
+				}
 			}
 		}
 		ws.stashed = nil
@@ -372,8 +378,8 @@ func (ws *Workspace) pack(table fri.MultiSizeTable) {
 		off := s.hostStageWord
 		for _, col := range table[s.i].Base {
 			src := unsafe.Pointer(&col[0])
-			if buf, ok := takeStash(src, s.n); ok {
-				ws.stashed[k] = append(ws.stashed[k], stashCopy{dst: s.stageOff + off - s.hostStageWord, words: s.n, src: buf})
+			if buf, owned, taken, ok := takeStash(src, s.n); ok {
+				ws.stashed[k] = append(ws.stashed[k], stashCopy{dst: s.stageOff + off - s.hostStageWord, words: s.n, src: buf, owned: owned, taken: taken})
 			} else {
 				jobs = append(jobs, job{host[off : off+s.n], src})
 			}
@@ -381,8 +387,8 @@ func (ws *Workspace) pack(table fri.MultiSizeTable) {
 		}
 		for _, col := range table[s.i].Ext {
 			src := unsafe.Pointer(&col[0])
-			if buf, ok := takeStash(src, 6*s.n); ok {
-				ws.stashed[k] = append(ws.stashed[k], stashCopy{dst: s.stageOff + off - s.hostStageWord, words: 6 * s.n, src: buf})
+			if buf, owned, taken, ok := takeStash(src, 6*s.n); ok {
+				ws.stashed[k] = append(ws.stashed[k], stashCopy{dst: s.stageOff + off - s.hostStageWord, words: 6 * s.n, src: buf, owned: owned, taken: taken})
 			} else {
 				jobs = append(jobs, job{host[off : off+6*s.n], src})
 			}

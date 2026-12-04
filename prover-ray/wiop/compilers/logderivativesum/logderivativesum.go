@@ -292,22 +292,21 @@ func (a *proverAction) Run(rt *wiop.Runtime) {
 		sizes[i] = e.zCol.Module.RuntimeSize(rt)
 	}
 	totals := make([]field.Ext, len(a.entries))
-	assign := func(i int, z []field.Ext, c, colTotal field.Ext) {
-		rt.AssignColumn(a.entries[i].zCol, &wiop.ConcreteVector{Plain: field.VecFromExt(z)})
+	assign := func(i int, z *wiop.ConcreteVector, c, colTotal field.Ext) {
+		rt.AssignColumn(a.entries[i].zCol, z)
 		rt.AssignCell(a.entries[i].Average, field.ElemFromExt(c))
 		totals[i] = colTotal
 	}
 	if zAccel != nil {
 		// One device: the columns run in turn.
 		for i, e := range a.entries {
-			z, c, colTotal := zAccel(rt, e.packed, sizes[i])
+			z, c, colTotal := zAccel(rt, e.zCol, e.packed, sizes[i])
 			assign(i, z, c, colTotal)
 		}
-		zAccelFlush()
 	} else {
 		parallel.ExecuteLargestFirst(sizes, func(i, workers int) {
 			z, c, colTotal := computeZ(rt, a.entries[i].packed, sizes[i], workers)
-			assign(i, z, c, colTotal)
+			assign(i, &wiop.ConcreteVector{Plain: field.VecFromExt(z)}, c, colTotal)
 		})
 	}
 
@@ -323,11 +322,7 @@ func (a *proverAction) Run(rt *wiop.Runtime) {
 
 // zAccel, when set, computes [computeZ] elsewhere (a GPU) with the same
 // results. It is set once, at init, by logderiv_gpu.go (`gpu` build tag).
-var zAccel func(rt *wiop.Runtime, packed []wiop.Fraction, n int) (z []field.Ext, c, total field.Ext)
-
-// zAccelFlush, set with zAccel, completes the Z columns zAccel returned: they
-// may be filled in the background until it returns.
-var zAccelFlush func()
+var zAccel func(rt *wiop.Runtime, zCol *wiop.Column, packed []wiop.Fraction, n int) (z *wiop.ConcreteVector, c, total field.Ext)
 
 // computeZ returns the Z column of a packed fraction group over n rows, its
 // average C and the total of its fractions.

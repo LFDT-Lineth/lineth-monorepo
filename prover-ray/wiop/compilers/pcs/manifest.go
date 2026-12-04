@@ -175,13 +175,19 @@ func columnSizeIndexWith(col *wiop.Column, sizeOf moduleSizeFunc) int {
 }
 
 // materializeColumns writes down every column of round as committed (padded to
-// its power-of-two size), in round.Columns order.
-func materializeColumns(round *wiop.Round, rt *wiop.Runtime) []paddedColumn {
+// its power-of-two size), in round.Columns order. A full-size device-backed
+// column (see [wiop.NewDeviceBackedVector]) stays unfilled without elision,
+// which reads no values: the commit takes it from the device, and fills it
+// itself when it reads the host values.
+func (c *compiled) materializeColumns(round *wiop.Round, rt *wiop.Runtime) []paddedColumn {
 	out := make([]paddedColumn, len(round.Columns))
 	for i, col := range round.Columns {
 		sizeIndex := columnSizeIndex(col, rt)
 		size := 1 << sizeIndex
-		assignment := rt.GetColumnAssignment(col)
+		assignment := rt.PeekColumnAssignment(col)
+		if c.elisionEnabled || assignment.Plain.Len() != size {
+			assignment.Materialize()
+		}
 		out[i] = paddedColumn{sizeIndex: sizeIndex, isExt: col.IsExtension}
 		if col.IsExtension {
 			out[i].ext = writeDownVectorExt(assignment, size, col.Module.Padding)

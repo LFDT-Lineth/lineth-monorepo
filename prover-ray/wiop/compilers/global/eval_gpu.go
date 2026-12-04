@@ -16,10 +16,11 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// gpuEval is [EvalProverAction.Run] with the LagrangeEval queries whose
-// columns are all committed to the device evaluated there, from the
-// committed plaintext (the column written down to its full size, so padding
-// needs no special case), while the others run on the CPU at the same time.
+// gpuEval is [EvalProverAction.Run] with the LagrangeEval queries evaluated
+// on the device: from the committed plaintext of the columns committed to the
+// device (the column written down to its full size, so padding needs no
+// special case), the other columns written down and uploaded. The queries the
+// device cannot evaluate run on the CPU at the same time.
 // Each claim is scale·Σ_j w_j·C[j] with w_j = ω^j/(z' − ω^j) and
 // scale = (z'^n − 1)/n, as wiop's evalPolynomialsShared computes it.
 func gpuEval(les []*wiop.LagrangeEval, rt *wiop.Runtime) {
@@ -64,7 +65,7 @@ type evalDomain struct {
 
 // evalTerm returns the domain of the CPU's evalPolynomialsShared for pv.
 func evalTerm(pv *wiop.ColumnView, rt *wiop.Runtime, z field.Ext) evalDomain {
-	cv := rt.GetColumnAssignment(pv.Column)
+	cv := rt.PeekColumnAssignment(pv.Column)
 	m := pv.Column.Module
 	d := evalDomain{n: cv.Plain.Len(), z: z}
 	if m.Padding != wiop.PaddingDirectionNone {
@@ -84,15 +85,15 @@ func gpuEvaluable(le *wiop.LagrangeEval, rt *wiop.Runtime) bool {
 		return false
 	}
 	for _, pv := range le.Polynomials {
-		dcol, ok := pcs.DeviceColumn(rt, pv.Column)
-		if !ok {
-			return false
-		}
-		if _, ok := gpu.CommittedPlaintext(dcol); !ok {
-			return false
-		}
 		d := evalTerm(pv, rt, p.AsExt())
-		if d.n == 0 || 1<<dcol.SizeLog2 != d.n {
+		if d.n == 0 || d.n&(d.n-1) != 0 {
+			return false
+		}
+		if _, ok := committedOnDevice(pv.Column, rt, d.n); ok {
+			continue
+		}
+		// Uploaded (a precomputed table column, say): read on the host.
+		if cv := rt.PeekColumnAssignment(pv.Column); !cv.HostReady() || (!pv.Column.IsExtension && !cv.Plain.IsBase()) {
 			return false
 		}
 	}
@@ -124,13 +125,33 @@ func evalOnDevice(le *wiop.LagrangeEval, rt *wiop.Runtime) {
 		gpu.LagrangeWeights(w, n, field.RootOfUnityBy(n), g.d.z)
 		cols := make([]gpu.Buf, len(g.terms))
 		isExt := make([]bool, len(g.terms))
+		var uploaded []gpu.Buf
 		for i, t := range g.terms {
-			dcol, _ := pcs.DeviceColumn(rt, le.Polynomials[t].Column)
-			cols[i], _ = gpu.CommittedPlaintext(dcol)
-			isExt[i] = dcol.IsExt
+			col := le.Polynomials[t].Column
+			isExt[i] = col.IsExtension
+			if buf, ok := committedOnDevice(col, rt, n); ok {
+				cols[i] = buf
+				continue
+			}
+			cv := rt.GetColumnAssignment(col)
+			if col.IsExtension {
+				host := make([]field.Ext, n)
+				writeColumnExt(cv, col.Module.Padding, host)
+				cols[i] = gpu.Alloc(6 * n)
+				cols[i].UploadExts(host)
+			} else {
+				host := make([]field.Element, n)
+				writeColumnBase(cv, col.Module.Padding, host)
+				cols[i] = gpu.Alloc(n)
+				cols[i].UploadElements(host)
+			}
+			uploaded = append(uploaded, cols[i])
 		}
 		sums := gpu.InnerProducts(cols, isExt, w, n)
 		w.Free()
+		for _, b := range uploaded {
+			b.Free()
+		}
 		// (z'^n − 1)/n
 		var one field.Ext
 		one.SetOne()
@@ -150,4 +171,14 @@ func evalOnDevice(le *wiop.LagrangeEval, rt *wiop.Runtime) {
 	for i, claim := range le.EvaluationClaims {
 		rt.AssignCell(claim, field.ElemFromExt(results[i]))
 	}
+}
+
+// committedOnDevice returns the committed plaintext of col, n rows, when its
+// round was committed to the device.
+func committedOnDevice(col *wiop.Column, rt *wiop.Runtime, n int) (gpu.Buf, bool) {
+	dcol, ok := pcs.DeviceColumn(rt, col)
+	if !ok || 1<<dcol.SizeLog2 != n || dcol.IsExt != col.IsExtension {
+		return gpu.Buf{}, false
+	}
+	return gpu.CommittedPlaintext(dcol)
 }

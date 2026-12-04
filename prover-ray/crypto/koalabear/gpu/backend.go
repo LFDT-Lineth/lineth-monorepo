@@ -50,8 +50,12 @@ func commitBackend(witness fri.MultiSizeTable) (fri.CommitterState, bool) {
 	backendMu.Lock()
 	defer backendMu.Unlock()
 	start := time.Now()
+	if backendCheck {
+		fillStashed() // the CPU commit reads every host column
+	}
 	_, tm, err := backendWS.Commit(witness, Options{Pinned: true})
 	if err != nil {
+		fillStashed()
 		logrus.Warnf("[gpu commit] falling back to the CPU: %v", err)
 		return fri.CommitterState{}, false
 	}

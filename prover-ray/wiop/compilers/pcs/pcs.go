@@ -859,7 +859,7 @@ type commitRoundAction struct {
 }
 
 func (a *commitRoundAction) Run(rt *wiop.Runtime) {
-	vectors := materializeColumns(a.round, rt)
+	vectors := a.c.materializeColumns(a.round, rt)
 	manifest := a.c.buildManifest(a.round, vectors)
 	if err := a.c.validateManifest(a.round, rt, manifest); err != nil {
 		panic(fmt.Errorf("pcs: commit: %w", err))
@@ -1184,7 +1184,7 @@ func roundMaxSizeIndexWith(round *wiop.Round, sizeOf moduleSizeFunc, manifest Co
 // commitToRound materializes a round's columns and commits the Present ones
 // (see [compiled.commitVectors]).
 func (c *compiled) commitToRound(round *wiop.Round, rt *wiop.Runtime, manifest ColumnManifest) *fri.CommitterState {
-	return c.commitVectors(round, runtimeSizeOf(rt), materializeColumns(round, rt), manifest)
+	return c.commitVectors(round, runtimeSizeOf(rt), c.materializeColumns(round, rt), manifest)
 }
 
 // commitVectors sorts a round's Present columns into a [fri.MultiSizeTable] by

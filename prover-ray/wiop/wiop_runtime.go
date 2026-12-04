@@ -2,6 +2,7 @@ package wiop
 
 import (
 	"fmt"
+	"runtime"
 	"sync"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/fiatshamir"
@@ -45,6 +46,10 @@ type Runtime struct {
 	// this Runtime. Populated lazily by [Runtime.AssignColumn] on the first
 	// column assignment to each dynamic module.
 	dynamicSizes map[int]int
+	// deviceCopies holds the device-backed column assignments (see
+	// [NewDeviceBackedVector]), whose device copies [Runtime.ReleaseDeviceCopies]
+	// frees.
+	deviceCopies *deviceCopies
 	// lock is a concurrency lock to prevent concurrent access to the maps in
 	// the runtime.
 	lock *sync.Mutex
@@ -78,7 +83,11 @@ func NewRuntime(sys *System) *Runtime {
 		dynamicSizes: make(map[int]int),
 		lock:         &sync.Mutex{},
 		Commitments:  make(map[int]field.Octuplet),
+		deviceCopies: &deviceCopies{},
 	}
+	// A runtime dropped without [Runtime.ReleaseDeviceCopies] frees them when
+	// it is collected.
+	runtime.AddCleanup(run, func(d *deviceCopies) { d.release() }, run.deviceCopies)
 	if len(sys.Rounds) == 0 {
 		panic("wiop: NewRuntime: system has no interactive rounds")
 	}
@@ -235,7 +244,37 @@ func (run *Runtime) AssignColumn(col *Column, v *ConcreteVector) {
 	}
 
 	run.columns[id] = v
+	if v.lazy != nil {
+		run.deviceCopies.add(v.lazy)
+	}
 }
+
+// deviceCopies is the device-backed vectors of a runtime.
+type deviceCopies struct {
+	mu   sync.Mutex
+	list []*lazyFill
+}
+
+func (d *deviceCopies) add(l *lazyFill) {
+	d.mu.Lock()
+	d.list = append(d.list, l)
+	d.mu.Unlock()
+}
+
+func (d *deviceCopies) release() {
+	d.mu.Lock()
+	list := d.list
+	d.list = nil
+	d.mu.Unlock()
+	for _, l := range list {
+		l.drop()
+	}
+}
+
+// ReleaseDeviceCopies frees the device copies of the device-backed columns
+// that were never read on the host (see [NewDeviceBackedVector]). Reading one
+// of them afterwards panics. [System.Prove] calls it once the proof is built.
+func (run *Runtime) ReleaseDeviceCopies() { run.deviceCopies.release() }
 
 // OverrideColumn replaces an existing assignment for col with v. Unlike
 // [Runtime.AssignColumn] it requires col to be already assigned and does not
@@ -261,9 +300,21 @@ func (run *Runtime) OverrideColumn(col *Column, v *ConcreteVector) {
 	run.columns[id] = v
 }
 
-// GetColumnAssignment returns the concrete assignment of col. Panics if col
-// has not been assigned yet.
+// GetColumnAssignment returns the concrete assignment of col, its values
+// filled in when it is device-backed (see [NewDeviceBackedVector]). Panics if
+// col has not been assigned yet.
 func (run *Runtime) GetColumnAssignment(col *Column) *ConcreteVector {
+	v := run.PeekColumnAssignment(col)
+	v.Materialize()
+	return v
+}
+
+// PeekColumnAssignment is [Runtime.GetColumnAssignment] without filling a
+// device-backed vector: its Plain has the right length and address, but holds
+// its values only when [ConcreteVector.HostReady]. For the readers that need
+// no values, or read them from the device copy; any other reader must call
+// [ConcreteVector.Materialize] first.
+func (run *Runtime) PeekColumnAssignment(col *Column) *ConcreteVector {
 	run.lock.Lock()
 	defer run.lock.Unlock()
 	v, ok := run.columns[col.Context.ID]

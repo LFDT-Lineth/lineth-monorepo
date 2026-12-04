@@ -131,6 +131,7 @@ func (sys *System) ProveTimed(assign func(rt *Runtime)) (assignDur time.Duration
 		}
 		ZZRoundCells = append(ZZRoundCells, fmt.Sprintf("r%d: %d cols, base cells %d, ext cells %d (x6 = %d)", r.ID, ncol, base, ext, 6*ext))
 	}
+	rt.ReleaseDeviceCopies()
 	s = time.Now()
 	field.TrimPools()
 	trim = time.Since(s)
@@ -141,7 +142,11 @@ func run(rt *Runtime, c *Column) bool {
 	if !rt.HasColumnAssignment(c) {
 		return false
 	}
-	v := rt.GetColumnAssignment(c).Plain
+	cv := rt.PeekColumnAssignment(c)
+	if !cv.HostReady() {
+		return false // device-backed: not read for the statistics
+	}
+	v := cv.Plain
 	if v.IsBase() {
 		for _, x := range v.AsBase() {
 			if !x.IsZero() {

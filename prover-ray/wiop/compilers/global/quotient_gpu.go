@@ -13,7 +13,6 @@ import (
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/gpu"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils/hugepage"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/internal/vecprog"
@@ -34,7 +33,6 @@ var (
 func init() {
 	if os.Getenv("PROVER_ACCEL") == "gpu" {
 		quotientAccel = gpuQuotient
-		quotientAccelFlush = flushShares
 		evalAccel = gpuEval
 		gpuCheck = os.Getenv("PROVER_ACCEL_CHECK") != ""
 		gpuTiming = os.Getenv("PROVER_ACCEL_TIMING") != ""
@@ -123,12 +121,15 @@ func gpuQuotient(q *moduleQuotient, rt *wiop.Runtime, sink shareSink) {
 	if !gpuCheck {
 		q.runGPU(rt, sink)
 	} else {
-		got := map[*wiop.Column][]field.Ext{}
-		q.runGPU(rt, func(col *wiop.Column, share []field.Ext) { got[col] = share })
-		flushShares()
+		got := map[*wiop.Column]*wiop.ConcreteVector{}
+		q.runGPU(rt, func(col *wiop.Column, share *wiop.ConcreteVector) { got[col] = share })
 		n := 0
-		q.run(rt, func(col *wiop.Column, share []field.Ext) {
-			if !slices.Equal(got[col], share) {
+		q.run(rt, func(col *wiop.Column, share *wiop.ConcreteVector) {
+			g, ok := got[col]
+			if ok {
+				g.Materialize()
+			}
+			if !ok || !slices.Equal(g.Plain.AsExt(), share.Plain.AsExt()) {
 				panic(fmt.Sprintf("global: GPU quotient: share %q of module %q differs from the CPU's", col.Context.Path(), q.m.Context.Path()))
 			}
 			n++
@@ -178,7 +179,7 @@ func (q *moduleQuotient) runGPU(rt *wiop.Runtime, sink shareSink) {
 	hostBase := make([]field.Element, n)
 	hostExt := make([]field.Ext, 0)
 	for c, col := range q.rootCols {
-		cv := rt.GetColumnAssignment(col)
+		cv := rt.PeekColumnAssignment(col)
 		dst := T.At(planeOf[c] * nR)
 		// A column committed to the device is read there, written down to
 		// n rows by the commit, as writeColumn* do.
@@ -192,6 +193,7 @@ func (q *moduleQuotient) runGPU(rt *wiop.Runtime, sink shareSink) {
 				continue
 			}
 		}
+		cv.Materialize()
 		if col.IsExtension {
 			if hostExt == nil || len(hostExt) < n {
 				hostExt = make([]field.Ext, n)
@@ -401,7 +403,7 @@ func (q *moduleQuotient) runGPU(rt *wiop.Runtime, sink shareSink) {
 			continue
 		}
 		for k := range ratio {
-			sink(bkt.shares[k], downloadShare(shares.At(k*6*n), n))
+			sink(bkt.shares[k], downloadShare(rt, bkt.shares[k], shares.At(k*6*n), n))
 		}
 		shares.Free()
 	}
@@ -419,7 +421,7 @@ func (q *moduleQuotient) runGPU(rt *wiop.Runtime, sink shareSink) {
 			}
 		}
 		for k := range acc.ratio {
-			sink(q.merged[k], downloadShare(acc.buf.At(k*6*n), n))
+			sink(q.merged[k], downloadShare(rt, q.merged[k], acc.buf.At(k*6*n), n))
 		}
 		for i := range mergedShares {
 			mergedShares[i].buf.Free()
@@ -451,27 +453,10 @@ func shareCoefs(n, ratio int) []field.Element {
 	return coefs
 }
 
-// downloadShare returns the host vector of a share's six planes of n values,
-// whose download runs in the background until [flushShares], and keeps the
-// device copy for the commit of the shares (see [gpu.StashExt]). Only the
-// device copy is read before the quotient action returns.
-func downloadShare(planes gpu.Buf, n int) []field.Ext {
+// downloadShare returns a share, six planes of n values, as a device-backed
+// column (see [gpuprog.DeviceBackedExt]).
+func downloadShare(rt *wiop.Runtime, col *wiop.Column, planes gpu.Buf, n int) *wiop.ConcreteVector {
 	aos := gpu.Alloc(6 * n)
 	gpu.PlanarToAoS(planes, n, aos, n)
-	out := make([]field.Ext, n)
-	hugepage.Advise(out)
-	pendingShares = append(pendingShares, aos.DownloadExtsAsync(out, func() { gpu.StashExt(out, aos) }))
-	return out
-}
-
-// pendingShares are the share downloads in flight; only the goroutine
-// running the quotient action touches the list.
-var pendingShares []*gpu.Pending
-
-// flushShares waits for every share download in flight.
-func flushShares() {
-	for _, p := range pendingShares {
-		p.Wait()
-	}
-	pendingShares = nil
+	return gpuprog.DeviceBackedExt(rt, col, aos, n)
 }

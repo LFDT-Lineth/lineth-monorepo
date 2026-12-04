@@ -111,6 +111,7 @@ func ZZDumpAssign(sys *System, assign func(rt *Runtime), input ZZInputAction, w 
 	put(uint64(len(cols)))
 	for _, c := range cols {
 		cv := rt.columns[c.id]
+		cv.Materialize()
 		put(uint64(c.round))
 		put(uint64(c.id))
 		put(uint64(cv.Padding[0]))

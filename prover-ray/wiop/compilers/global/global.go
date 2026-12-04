@@ -607,12 +607,12 @@ func (a *QuotientProverAction) Plan(ctx *wiop.PlanningContext) {
 }
 
 // shareSink receives a computed quotient share column.
-type shareSink func(col *wiop.Column, share []field.Ext)
+type shareSink func(col *wiop.Column, share *wiop.ConcreteVector)
 
 // assignShare is the [shareSink] assigning the share to the runtime.
 func assignShare(rt *wiop.Runtime) shareSink {
-	return func(col *wiop.Column, share []field.Ext) {
-		rt.AssignColumn(col, &wiop.ConcreteVector{Plain: field.VecFromExt(share)})
+	return func(col *wiop.Column, share *wiop.ConcreteVector) {
+		rt.AssignColumn(col, share)
 	}
 }
 
@@ -621,11 +621,6 @@ func assignShare(rt *wiop.Runtime) shareSink {
 // an accelerated backend (see quotient_gpu.go, `gpu` build tag) and never
 // changes afterwards.
 var quotientAccel func(q *moduleQuotient, rt *wiop.Runtime, sink shareSink)
-
-// quotientAccelFlush, set with quotientAccel, completes the host copies of
-// the shares quotientAccel handed to its sink: they may be filled in the
-// background until it returns.
-var quotientAccelFlush func()
 
 // Run computes and assigns the quotient share columns of every module.
 func (a *QuotientProverAction) Run(rt *wiop.Runtime) {
@@ -643,7 +638,6 @@ func (a *QuotientProverAction) Run(rt *wiop.Runtime) {
 		for _, i := range order {
 			quotientAccel(a.modules[i], rt, assignShare(rt))
 		}
-		quotientAccelFlush()
 		return
 	}
 	parallel.ExecuteLargestFirst(cost, func(i, _ int) { a.modules[i].run(rt, assignShare(rt)) })
@@ -793,7 +787,7 @@ func (q *moduleQuotient) run(rt *wiop.Runtime, sink shareSink) {
 			mergedShares = append(mergedShares, shares)
 		} else {
 			for k, share := range shares {
-				sink(bkt.shares[k], share)
+				sink(bkt.shares[k], &wiop.ConcreteVector{Plain: field.VecFromExt(share)})
 			}
 		}
 		if pooled {
@@ -820,7 +814,7 @@ func (q *moduleQuotient) run(rt *wiop.Runtime, sink shareSink) {
 			}
 		})
 		for k, share := range acc {
-			sink(q.merged[k], share)
+			sink(q.merged[k], &wiop.ConcreteVector{Plain: field.VecFromExt(share)})
 		}
 	}
 }

@@ -11,7 +11,6 @@ import (
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/gpu"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils/hugepage"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/internal/vecprog"
@@ -27,23 +26,23 @@ var gpuCheck, gpuTiming bool
 func init() {
 	if os.Getenv("PROVER_ACCEL") == "gpu" {
 		zAccel = gpuZ
-		zAccelFlush = flushZ
 		gpuCheck = os.Getenv("PROVER_ACCEL_CHECK") != ""
 		gpuTiming = os.Getenv("PROVER_ACCEL_TIMING") != ""
 	}
 }
 
-func gpuZ(rt *wiop.Runtime, packed []wiop.Fraction, n int) ([]field.Ext, field.Ext, field.Ext) {
+func gpuZ(rt *wiop.Runtime, zCol *wiop.Column, packed []wiop.Fraction, n int) (*wiop.ConcreteVector, field.Ext, field.Ext) {
 	start := time.Now()
-	z, c, total, ok := deviceZ(rt, packed, n)
+	z, c, total, ok := deviceZ(rt, zCol, packed, n)
 	if !ok {
 		// A Check failed: the CPU code raises the same panic.
-		return computeZ(rt, packed, n, 0)
+		wz, wc, wt := computeZ(rt, packed, n, 0)
+		return &wiop.ConcreteVector{Plain: field.VecFromExt(wz)}, wc, wt
 	}
 	if gpuCheck {
-		flushZ()
+		z.Materialize()
 		wz, wc, wt := computeZ(rt, packed, n, 0)
-		if !slices.Equal(wz, z) || wc != c || wt != total {
+		if !slices.Equal(wz, z.Plain.AsExt()) || wc != c || wt != total {
 			panic(fmt.Sprintf("logderivativesum: GPU Z column of %d rows differs from the CPU's", n))
 		}
 	}
@@ -55,7 +54,7 @@ func gpuZ(rt *wiop.Runtime, packed []wiop.Fraction, n int) ([]field.Ext, field.E
 
 // deviceZ is [computeZ] on the device; ok is false when a fraction has a zero
 // denominator under a non-zero filter.
-func deviceZ(rt *wiop.Runtime, packed []wiop.Fraction, n int) (z []field.Ext, c, total field.Ext, ok bool) {
+func deviceZ(rt *wiop.Runtime, zCol *wiop.Column, packed []wiop.Fraction, n int) (z *wiop.ConcreteVector, c, total field.Ext, ok bool) {
 	// The program of computeFilteredPrefixSum, rows standing for the device
 	// rows.
 	l := wiop.NewRowLowering(rt, n)
@@ -109,24 +108,8 @@ func deviceZ(rt *wiop.Runtime, packed []wiop.Fraction, n int) (z []field.Ext, c,
 	gpu.SubRamp(rows, n, n, cBuf)
 	aos := gpu.Alloc(6 * n)
 	gpu.PlanarToAoS(rows, n, aos, n)
-	z = make([]field.Ext, n)
-	hugepage.Advise(z)
-	// Z downloads in the background until [flushZ]; the r3 commit takes it
-	// from the device.
-	pendingZ = append(pendingZ, aos.DownloadExtsAsync(z, func() { gpu.StashExt(z, aos) }))
-	return z, c, total, true
-}
-
-// pendingZ are the Z downloads in flight; only the goroutine running the
-// logderivative action touches the list.
-var pendingZ []*gpu.Pending
-
-// flushZ waits for every Z download in flight.
-func flushZ() {
-	for _, p := range pendingZ {
-		p.Wait()
-	}
-	pendingZ = nil
+	// The r3 commit takes Z from the device.
+	return gpuprog.DeviceBackedExt(rt, zCol, aos, n), c, total, true
 }
 
 // committedColumns is a [gpuprog.HostLeaves] Device function: the device
@@ -149,7 +132,7 @@ func committedColumns(rt *wiop.Runtime) func(unsafe.Pointer, bool) (gpu.Buf, boo
 				if !ok {
 					continue
 				}
-				cv := rt.GetColumnAssignment(col)
+				cv := rt.PeekColumnAssignment(col)
 				if cv.Plain.Len() == 0 {
 					continue
 				}

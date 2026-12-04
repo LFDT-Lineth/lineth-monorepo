@@ -2,6 +2,7 @@ package wiop
 
 import (
 	"fmt"
+	"sync"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 )
@@ -60,6 +61,72 @@ type ConcreteVector struct {
 	// promise is the symbolic vector-promise this concrete value fulfils.
 	// Set once at construction, never mutated.
 	promise VectorPromise
+	// lazy is set on a device-backed vector, see [NewDeviceBackedVector].
+	lazy *lazyFill
+}
+
+// NewDeviceBackedVector returns the vector plain whose values are held
+// elsewhere, typically by a GPU prover path: plain has its final length but
+// holds nothing until fill writes it. [Runtime.GetColumnAssignment] runs fill
+// before handing the vector out, so a reader always sees the values;
+// [Runtime.PeekColumnAssignment] does not, for the readers that only need the
+// vector's length and identity, or read the values from the other copy.
+// release frees the other copy: it runs once plain is filled, or when the
+// runtime holding the vector is released (see [Runtime.ReleaseDeviceCopies]),
+// after which the vector can no longer be filled.
+func NewDeviceBackedVector(plain field.Vec, fill, release func()) *ConcreteVector {
+	return &ConcreteVector{Plain: plain, lazy: &lazyFill{fill: fill, release: release}}
+}
+
+// lazyFill is the pending fill of a device-backed vector.
+type lazyFill struct {
+	mu       sync.Mutex
+	filled   bool
+	released bool
+	fill     func()
+	release  func()
+}
+
+// Materialize fills a device-backed vector (see [NewDeviceBackedVector]); it
+// does nothing on any other vector, or on one already filled.
+func (cv *ConcreteVector) Materialize() {
+	l := cv.lazy
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.filled {
+		return
+	}
+	if l.released {
+		panic("wiop: a device-backed column is read after its runtime released its device copy")
+	}
+	l.fill()
+	l.filled, l.released = true, true
+	l.release()
+}
+
+// HostReady reports whether Plain holds the vector's values: always, but for
+// a device-backed vector not filled yet.
+func (cv *ConcreteVector) HostReady() bool {
+	l := cv.lazy
+	if l == nil {
+		return true
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.filled
+}
+
+// drop releases the device copy of a vector never filled.
+func (l *lazyFill) drop() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.released {
+		l.released = true
+		l.release()
+	}
 }
 
 // ElementAt returns the field element at logical row pos within the concrete

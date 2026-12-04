@@ -102,6 +102,10 @@ func (sys *System) Prove(assign func(rt *Runtime), proveOpts ...ProveOptions) (P
 		rt.AdvanceRound()
 	}
 
+	// No column is read past the last round: the device copies of the
+	// columns never read on the host are freed.
+	rt.ReleaseDeviceCopies()
+
 	// The pooled buffers of sizes no recent proof used are dropped, so that
 	// the pools follow the sizes of the latest proofs.
 	field.TrimPools()
