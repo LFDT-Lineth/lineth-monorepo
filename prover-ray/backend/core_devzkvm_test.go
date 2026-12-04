@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -117,19 +118,15 @@ func guestOutputs(frame []byte) map[string]bit.Array {
 }
 
 // TestProveDevZkVM runs dev-zkvm on guests that write a given output: it
-// returns the public inputs decoded from the output, the output itself, and a
-// devmode proof of the output hash.
+// returns the output and a devmode proof of the output hash.
 func TestProveDevZkVM(t *testing.T) {
 	hash, framed := referenceFrame(t)
 	badHash := slices.Clone(hash)
 	badHash[0] ^= 0xff
-	// A well-hashed frame whose public inputs are shorter than the fixed head.
-	shortFrame := framed[:guestOutputSchemaIDSize+10]
 
 	dir := t.TempDir()
 	valid := writeGuest(t, dir, minimal_elf.OutputAndLogELF(hash, framed))
 	wrongHash := writeGuest(t, dir, minimal_elf.OutputAndLogELF(badHash, framed))
-	shortInputs := writeGuest(t, dir, minimal_elf.OutputAndLogELF(keccak256(shortFrame), shortFrame))
 
 	c, err := New(Config{Mode: ProverModeDevZkVM, GuestsDir: dir})
 	require.NoError(t, err)
@@ -140,8 +137,7 @@ func TestProveDevZkVM(t *testing.T) {
 	t.Run("valid output", func(t *testing.T) {
 		result := prove(valid)
 		require.Equal(t, ResultStatusOK, result.Status, "prove err: %v", result.Err)
-		assert.Equal(t, referencePublicInputs(t), result.PublicInputs, "the public inputs should be decoded from the guest output")
-		assert.Equal(t, slices.Concat(hash, framed), result.GuestOutput, "the guest output should be returned for the native runner check")
+		assert.Equal(t, slices.Concat(hash, framed), result.GuestOutput, "the guest output should be returned for the response")
 		assert.Equal(t, devmodeImage(t, hash), result.ProofBytes, "the proof should be a devmode proof of the output hash")
 		assert.Equal(t, [32]byte{}, result.ProgramVK, "the VK should be the one in the devmode proof, zero in dev modes")
 	})
@@ -152,13 +148,8 @@ func TestProveDevZkVM(t *testing.T) {
 		assert.ErrorContains(t, result.Err, "hash does not match")
 	})
 
-	t.Run("public inputs do not decode", func(t *testing.T) {
-		result := prove(shortInputs)
-		assert.Equal(t, ResultStatusFailed, result.Status)
-		assert.ErrorContains(t, result.Err, "fixed head")
-	})
-
 	testProveRollup(t, ProverModeDevZkVM)
+	testProveAggregation(t, ProverModeDevZkVM)
 }
 
 // testProveRollup runs mode on a guest that writes the reference rollup output.
@@ -176,9 +167,6 @@ func testProveRollup(t *testing.T, mode ProverMode) {
 	t.Run("rollup output", func(t *testing.T) {
 		result := prove(ProofTypeRollup)
 		require.Equal(t, ResultStatusOK, result.Status, "prove err: %v", result.Err)
-		assert.Equal(t, referenceRollupPublicInputs(t), result.RollupPublicInputs,
-			"the rollup public inputs should be decoded from the guest output")
-		assert.Equal(t, PublicInputs{}, result.PublicInputs, "a rollup job has no l2-execution public inputs")
 		assert.Equal(t, slices.Concat(hash, framed), result.GuestOutput)
 		assert.Equal(t, devmodeImage(t, hash), result.ProofBytes, "the proof should be a devmode proof of the output hash")
 	})
@@ -188,11 +176,64 @@ func testProveRollup(t *testing.T, mode ProverMode) {
 		assert.Equal(t, ResultStatusFailed, result.Status)
 		assert.ErrorContains(t, result.Err, "schema id is 0x0005, want 0x0003")
 	})
+}
 
-	t.Run("aggregation has no guest output format yet", func(t *testing.T) {
+// testProveAggregation runs mode on a guest that writes the reference
+// aggregation output.
+func testProveAggregation(t *testing.T, mode ProverMode) {
+	t.Helper()
+	hash, framed := aggregationFrame(t, referenceAggregationOutput)
+	dir := t.TempDir()
+	aggregation := writeGuest(t, dir, minimal_elf.OutputAndLogELF(hash, framed))
+	c, err := New(Config{Mode: mode, GuestsDir: dir})
+	require.NoError(t, err)
+	prove := func(proofType ProofType) Result {
+		return c.Prove(context.Background(), Job{ID: string(mode), Type: proofType, GuestProgramID: aggregation})
+	}
+
+	t.Run("aggregation output", func(t *testing.T) {
 		result := prove(ProofTypeRollupAggregation)
+		require.Equal(t, ResultStatusOK, result.Status, "prove err: %v", result.Err)
+		assert.Equal(t, referenceAggregationPublicInputs(t), result.AggregationPublicInputs,
+			"the aggregation public inputs should be decoded from the guest output")
+		assert.Equal(t, slices.Concat(hash, framed), result.GuestOutput)
+		assert.Len(t, result.ProofBytes, solidityPLONKProofSize, "the proof should be a gnark PLONK proof for L1")
+	})
+
+	t.Run("aggregation output on a rollup job", func(t *testing.T) {
+		result := prove(ProofTypeRollup)
 		assert.Equal(t, ResultStatusFailed, result.Status)
-		assert.ErrorIs(t, result.Err, ErrNotImplemented)
+		assert.ErrorContains(t, result.Err, "schema id is 0x0007, want 0x0005")
+	})
+}
+
+// TestCore_Close checks that Close removes the gogen binaries of a Core, and
+// that it is a no-op when gogen is off.
+func TestCore_Close(t *testing.T) {
+	tmp := t.TempDir()
+	hash, framed := referenceFrame(t)
+	dir := t.TempDir()
+	id := writeGuest(t, dir, minimal_elf.OutputAndLogELF(hash, framed))
+
+	t.Run("gogen on", func(t *testing.T) {
+		_, err := exec.LookPath("go")
+		require.NoError(t, err, "the Go toolchain should be on PATH to run gogen")
+		t.Setenv("TMPDIR", tmp)
+		c, err := New(Config{Mode: ProverModeDevZkVM, GuestsDir: dir, GoGen: true})
+		require.NoError(t, err)
+		result := c.Prove(context.Background(), Job{ID: "close", Type: ProofTypeL2Execution, GuestProgramID: id})
+		require.Equal(t, ResultStatusOK, result.Status, "err: %v", result.Err)
+
+		require.NoError(t, c.Close())
+		left, err := filepath.Glob(filepath.Join(tmp, "zkcgen*"))
+		require.NoError(t, err)
+		assert.Empty(t, left, "Close should remove the gogen binaries")
+	})
+
+	t.Run("gogen off", func(t *testing.T) {
+		c, err := New(Config{Mode: ProverModeDevZkVM, GuestsDir: dir})
+		require.NoError(t, err)
+		assert.NoError(t, c.Close())
 	})
 }
 
@@ -218,12 +259,11 @@ func TestProveDevZkVM_GoGen(t *testing.T) {
 		require.Equal(t, ResultStatusOK, want.Status, "interpreter err: %v", want.Err)
 		require.Equal(t, ResultStatusOK, got.Status, "gogen err: %v", got.Err)
 		assert.Equal(t, want.GuestOutput, got.GuestOutput)
-		assert.Equal(t, want.PublicInputs, got.PublicInputs)
 	})
 
 	t.Run("gogen needs the Go toolchain", func(t *testing.T) {
 		t.Setenv("PATH", t.TempDir())
-		result := prove(generated)
+		result := prove(core(true))
 		assert.Equal(t, ResultStatusFailed, result.Status)
 		require.Error(t, result.Err, "gogen should fail without the Go toolchain")
 		assert.Equal(t, ResultStatusOK, prove(interpreter).Status, "the interpreter needs no Go toolchain")

@@ -10,7 +10,7 @@
 
 const std = @import("std");
 
-const accelerators = @import("zkvm_accelerators");
+const accelerators = @import("zkvm_calls");
 const blob_kzg = @import("encoding/blob_kzg.zig");
 const blob_payload = @import("encoding/blob_payload.zig");
 const rolling_hash = @import("encoding/rolling_hash.zig");
@@ -150,16 +150,16 @@ pub fn verifyDaChunks(
     if (blob_count > 0) {
         const blobs = try allocator.alloc([blob_kzg.blob_len]u8, blob_count);
         defer allocator.free(blobs);
-        const commitments = try allocator.alloc([blob_kzg.commitment_len]u8, blob_count);
+        const commitments = try allocator.alloc(blob_kzg.Commitment, blob_count);
         defer allocator.free(commitments);
-        const proofs = try allocator.alloc([blob_kzg.proof_len]u8, blob_count);
+        const proofs = try allocator.alloc(blob_kzg.Proof, blob_count);
         defer allocator.free(proofs);
         var next: usize = 0;
         for (chunks) |chunk| {
             if (chunk.is_calldata.value) continue;
             blobs[next] = chunk.blob_bytes.bytes[0..blob_kzg.blob_len].*;
-            commitments[next] = chunk.kzg_commitment.bytes[0..blob_kzg.commitment_len].*;
-            proofs[next] = chunk.kzg_proof.bytes[0..blob_kzg.proof_len].*;
+            commitments[next].data = chunk.kzg_commitment.bytes[0..blob_kzg.commitment_len].*;
+            proofs[next].data = chunk.kzg_proof.bytes[0..blob_kzg.proof_len].*;
             next += 1;
         }
         if (!blob_kzg.verifyBatch(blobs, commitments, proofs)) return error.BlobKzgMismatch;

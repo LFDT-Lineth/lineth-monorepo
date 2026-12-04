@@ -1,4 +1,4 @@
-# L2 execution guest CI pipeline.
+# RISC-V guest CI pipeline.
 #
 # Builds each guest as a statically-linked rv64im ELF (l2-execution with KECCAK_ACCEL=false — the
 # production proving config), converts it to zkc's JSON input, and executes it under zkc in fast
@@ -13,10 +13,10 @@
 # verifier and devmode prover) builds against prover-ray HEAD, so a package allowlist would silently
 # miss refactors. That includes the reference output bytes the guests' codec is checked against.
 #
-# In the full pipeline the production ELF build is the single prerequisite for every automatic L2
+# In the full pipeline the production ELF build is the single prerequisite for every automatic
 # guest check. A broken guest build therefore prevents the expensive host reference suite and ZkC
 # execution/trace jobs from starting in parallel.
-name: l2-execution guest pipeline
+name: RISC-V guest pipeline
 
 on:
   pull_request:
@@ -31,7 +31,6 @@ on:
       - "arithmetization/src/main/lib/**" # zkc stdlib used by the interpreter
       - "arithmetization/src/test/Makefile" # elf-exec / elf-to-json / linker-script
       - "arithmetization/cmd/elf_to_json/**"
-      - "arithmetization/gopkg/elfmapping/**"
       - "arithmetization/gopkg/predecoding/**"
       - "arithmetization/go.mod"
       - "arithmetization/go.sum"
@@ -53,7 +52,6 @@ on:
       - "arithmetization/src/main/lib/**"
       - "arithmetization/src/test/Makefile"
       - "arithmetization/cmd/elf_to_json/**"
-      - "arithmetization/gopkg/elfmapping/**"
       - "arithmetization/gopkg/predecoding/**"
       - "arithmetization/go.mod"
       - "arithmetization/go.sum"
@@ -119,7 +117,6 @@ jobs:
               - "arithmetization/src/main/lib/**"
               - "arithmetization/src/test/Makefile"
               - "arithmetization/cmd/elf_to_json/**"
-              - "arithmetization/gopkg/elfmapping/**"
               - "arithmetization/gopkg/predecoding/**"
               - "arithmetization/go.mod"
               - "arithmetization/go.sum"
@@ -191,6 +188,38 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 1
+
+  # Each released guest stages its release ELF from a fresh checkout, as the release workflow's
+  # publish job does.
+  release-asset:
+    name: release ELF staging (${{ matrix.guest }})
+    needs: changes
+    if: needs.changes.outputs.guest == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    runs-on: gha-lfdt-lineth-ss-ubuntu-24-amd64-med
+    strategy:
+      fail-fast: false
+      matrix:
+        guest: [l2-execution, rollup, rollup-aggregation]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+
+      - name: Setup RISC-V guests environment (Zig + caches)
+        uses: ./.github/actions/setup-riscv-guests
+
+      - name: Install Go
+        uses: ./.github/actions/setup-go
+        with:
+          go-version: "1.27.4"
+          cache-dependency-path: "**/*.sum"
+          cache: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+
+      - name: Stage release ELF
+        env:
+          GUEST: ${{ matrix.guest }}
+        run: make -C riscv-guests release-asset GUEST="$GUEST" RELEASE_VERSION=0.0.0-ci RELEASE_DIR="$RUNNER_TEMP/release-assets"
 
   host-tests:
     name: Guest unit tests (host)
@@ -351,7 +380,7 @@ jobs:
           needs-zkevm-fixtures: 'true'
 
       - name: Install Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
           cache-dependency-path: "**/*.sum"

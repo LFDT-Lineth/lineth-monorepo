@@ -1,10 +1,26 @@
 ## [unreleased]
 
+### 🐛 Bug Fixes
+
+- *(coordinator)* Read the RISC-V start data rolling hash at the finalization tag, and switch test follow-ups (#4700)
+## [3.2.0] - 2026-12-03
+
+### 🚀 Features
+
+- *(rollup-spec, coordinator, prover-ray)* Replace publicInputs with guestOutput in the l2-execution and rollup proof API (#4624)
+## [3.1.0] - 2026-12-03
+
 ### 🚀 Features
 
 - *(coordinator)* Add the RISC-V rollup resume point (#4379)
 - *(coordinator)* Switch the RISC-V rollup coordinator to the DA stream (#4380)
 - *(coordinator)* JVM side of the compression lib (#4585)
+- *(coordinator)* Move startup DB cleanup to the conflation orchestrator, with a RISC-V path (#4449)
+- *(coordinator)* Wire the RISC-V rollup stage into ConflationAppV2 (#4530)
+
+### 🐛 Bug Fixes
+
+- *(coordinator)* RISC-V switch test through the orchestrator, and read the V9 data rolling hash (#4693)
 ## [3.0.0] - 2026-11-26
 
 ### 🚀 Features

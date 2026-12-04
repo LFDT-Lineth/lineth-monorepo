@@ -1,0 +1,8 @@
+{{if .Options.EmitImport}}const e6check = {{.Options.E6CheckImport}};
+
+{{end}}// e6check system: "{{zig .System.SourceName}}"
+const system_{{.Index}}_e6check_checks = [_]e6check.Check{
+{{range .System.Checks}}    .{ .cell = .{ .round = {{.Cell.Round}}, .index = {{.Cell.Index}} }, .lanes = .{ {{range $i, $l := .Lanes}}{{if $i}}, {{end}}.{ .round = {{$l.Round}}, .index = {{$l.Index}} }{{end}} } },
+{{end}}};
+
+const system_{{.Index}}_e6check = e6check.System{ .checks = &system_{{.Index}}_e6check_checks };

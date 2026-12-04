@@ -126,7 +126,8 @@ class BundleSelectionTimeoutTest : AbstractSendBundleTest() {
     // creation attempt alongside the explicit one below. The background scheduler
     // uses the default 5s build window, which permits ~10 selection retries — any
     // one of which can complete the bundle inside the plugin selection budget.
-    buildBlocksInBackground = false
+    // Waits for an in-flight background build too, which would otherwise race ours.
+    stopBackgroundBlockBuilding()
 
     // Mirror singleBundleSelectionTimeout's per-tx work (2_000 iter,
     // MAX_TX_GAS_LIMIT / 10). The plugin selection budget is ~100ms (2% of the 5s
@@ -147,16 +148,26 @@ class BundleSelectionTimeoutTest : AbstractSendBundleTest() {
     // The previous shape (9 txs × 7_000 iter, MAX_TX_GAS_LIMIT / 3) made each tx
     // large enough that on a fast runner the whole bundle could finish inside
     // the budget — no timeout, calls[1] gets committed, test fails.
-    val calls = generateMulmodCalls(
+    //
+    // The first bundle shares the same budget and must always fit in it, so its single tx
+    // does almost no work: at 2_000 iterations it took ~45ms on fast CI runners but over
+    // 100ms on slow ones, timing out itself instead of the big bundle.
+    val bundle1Calls = generateMulmodCalls(
       accounts.primaryBenefactor,
       mulmodExecutor,
       1,
+      1,
+      2,
+      MAX_TX_GAS_LIMIT / 10,
+    )
+    val bundle2Calls = generateMulmodCalls(
+      accounts.primaryBenefactor,
+      mulmodExecutor,
+      2,
       31,
       2_000,
       MAX_TX_GAS_LIMIT / 10,
     )
-    val bundle1Calls = calls.copyOfRange(0, 1)
-    val bundle2Calls = calls.copyOfRange(1, 31)
 
     val sendBundleRequestSmall = SendBundleRequest(
       BundleParams(bundle1Calls.map { it.rawTx }.toTypedArray(), Integer.toHexString(2)),
@@ -174,7 +185,7 @@ class BundleSelectionTimeoutTest : AbstractSendBundleTest() {
     // to be not selected, due to the fact the first tx in the bundle was executed.
     val followingBundleCount = 5
     val followingBundlesCalls = (0..followingBundleCount)
-      .map { i -> calls.copyOfRange(1, 2 + i) }
+      .map { i -> bundle2Calls.copyOfRange(0, 1 + i) }
     val followingSendBundleRequests = followingBundlesCalls
       .map { SendBundleRequest(BundleParams(it.map { it.rawTx }.toTypedArray(), Integer.toHexString(2))) }
 
@@ -207,7 +218,7 @@ class BundleSelectionTimeoutTest : AbstractSendBundleTest() {
       .contains(BigInteger.TWO)
 
     // first bundle is successful
-    minerNode.verify(eth.expectSuccessfulTransactionReceipt(calls[0].txHash))
+    minerNode.verify(eth.expectSuccessfulTransactionReceipt(bundle1Calls[0].txHash))
 
     val log = getLog()
     assertThat(log)

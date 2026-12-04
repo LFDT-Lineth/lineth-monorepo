@@ -168,7 +168,8 @@ type pathRow struct {
 }
 
 // walk runs a path from its leaf: the rows, and the running hash it ends with.
-func (p pathInst) walk(r *Run) []pathRow {
+// Its k-th compression is compress(k, left, right).
+func (p pathInst) walk(r *Run, compress func(k int, left, right Cell) Cell) []pathRow {
 	cur := r.values[p.leaf]
 	index := r.values[p.index][0].Uint64()
 	x := field.One()
@@ -186,7 +187,7 @@ func (p pathInst) walk(r *Run) []pathRow {
 		if bit == 1 {
 			left, right = op, cur
 		}
-		out := compressCell(left, right)
+		out := compress(k, left, right)
 		rows[k] = pathRow{cur: cur, op: op, out: out, b: bit, idx: index, x: x}
 		cur = out
 		if !st.inj {
@@ -199,7 +200,8 @@ func (p pathInst) walk(r *Run) []pathRow {
 // execPath records the path's compressions for the P2 core and computes its
 // [x⁻¹, b0] cell. It fails if the index does not fit the path's depth or the
 // path does not reach the root, which no trace could prove.
-func (m *Machine) execPath(p pathInst, r *Run) error {
+func (m *Machine) execPath(i int, r *Run) error {
+	p, first := m.paths[i], r.pathComp[i]
 	depth := 0
 	for _, st := range p.steps {
 		if !st.inj {
@@ -210,14 +212,7 @@ func (m *Machine) execPath(p pathInst, r *Run) error {
 	if index>>depth != 0 {
 		return fmt.Errorf("MerklePath: index %d does not fit a path of depth %d", index, depth)
 	}
-	rows := p.walk(r)
-	for _, row := range rows {
-		left, right := row.cur, row.op
-		if row.b == 1 {
-			left, right = row.op, row.cur
-		}
-		r.p2 = append(r.p2, p2Input(left, right))
-	}
+	rows := p.walk(r, func(k int, left, right Cell) Cell { return r.compressAt(first+k, left, right) })
 	if rows[len(rows)-1].out != r.values[p.root] {
 		return fmt.Errorf("MerklePath: the path of leaf %d does not reach the root", index)
 	}
@@ -337,33 +332,36 @@ func (c merkleChip) define(m *module, bus *Bus) error {
 }
 
 func (c merkleChip) trace(cs *cols, r *Run) error {
-	cs.declare(merkleB, merkleIdx, merkleF, merkleX, merkleB0)
-	for _, x := range []string{merkleCur, merkleS, merkleOut} {
-		cs.declareLanes(x, CellWidth)
-	}
-	row := 0
-	for _, p := range c.m.paths {
-		b0 := r.values[p.index][0].Uint64() & 1
-		for k, pr := range p.walk(r) {
-			st := p.steps[k]
-			fv := field.One()
-			if pr.b == 1 && !st.inj && p.gens != nil {
-				fv = p.gens[st.lvl]
+	b, idx, f, x, cb0 := cs.get(merkleB), cs.get(merkleIdx), cs.get(merkleF), cs.get(merkleX), cs.get(merkleB0)
+	cur, s, out := cs.lanes(merkleCur, CellWidth), cs.lanes(merkleS, CellWidth), cs.lanes(merkleOut, CellWidth)
+	paths := c.m.paths
+	starts := rowStarts(len(paths), func(i int) int { return len(paths[i].steps) })
+	cs.forEachStarts(starts, func(start, stop int) {
+		for i := start; i < stop; i++ {
+			p := paths[i]
+			b0 := r.values[p.index][0].Uint64() & 1
+			first := firstOf(r.pathComp, i)
+			digest := func(k int, left, right Cell) Cell { return r.digest(r.compIndex(first, k), left, right) }
+			for k, pr := range p.walk(r, digest) {
+				row := starts[i] + k
+				st := p.steps[k]
+				f[row].SetOne()
+				if pr.b == 1 && !st.inj && p.gens != nil {
+					f[row] = p.gens[st.lvl]
+				}
+				b[row].SetUint64(pr.b)
+				idx[row].SetUint64(pr.idx)
+				x[row] = pr.x
+				cb0[row].SetUint64(b0)
+				cur.setCell(row, pr.cur)
+				s.setCell(row, pr.op)
+				out.setCell(row, pr.out)
 			}
-			cs.set(merkleB, row, pr.b)
-			cs.set(merkleIdx, row, pr.idx)
-			cs.setElem(merkleF, row, fv)
-			cs.setElem(merkleX, row, pr.x)
-			cs.set(merkleB0, row, b0)
-			cs.setCell(merkleCur, row, pr.cur)
-			cs.setCell(merkleS, row, pr.op)
-			cs.setCell(merkleOut, row, pr.out)
-			row++
 		}
-	}
+	})
 	// padding rows: b = 0, so f = 1 (g is 0 there)
-	for ; row < cs.n; row++ {
-		cs.set(merkleF, row, 1)
+	for row := starts[len(paths)]; row < cs.n; row++ {
+		f[row].SetOne()
 	}
 	return nil
 }
