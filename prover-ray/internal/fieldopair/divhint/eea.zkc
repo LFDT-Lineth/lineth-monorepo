@@ -1,0 +1,177 @@
+// Microbench of a DIV hint by the binary extended Euclidean algorithm
+// (hint_div_eea), against the hint of arithmetization PR #4495
+// (hint_field_op_384, copied verbatim), which the other operations still use.
+// See README.md.
+//
+// Input: as in fermat.zkc. For DIV, the result must equal fermat.zkc's.
+
+const FIELD_OP_MUL:u2 = 0
+const FIELD_OP_DIV:u2 = 1
+const FIELD_OP_SQRT:u2 = 2
+
+pub input data(address:u2) -> (data:u16)
+pub output result(address:u1) -> (result:u384)
+
+// data[0] = op, data[1] = field, data[2] = number of calls
+fn main() {
+    var op:u2 = data[0] as u2
+    var field:u4 = data[1] as u4
+    var n:u16 = data[2]
+    var acc:u384 = 0x2b8e5a3f1c7d9e0a4b6c8d2e1f3a5b7c9d0e2f4a6b8c1d3e5f7a9b0c2d4e6f81
+    var b:u384 = 0x1f2e3d4c5b6a79881726354453627180918a7b6c5d4e3f201f2e3d4c5b6a7988
+    var ns:u1
+    for i:u16 = 0; i < n; i = i + 1 {
+        if op == FIELD_OP_DIV {
+            acc = hint_div_eea(field, acc, b)
+        } else {
+            acc, ns = hint_field_op_384(op, field, acc, b)
+        }
+    }
+    result[0] = acc
+    return
+}
+
+static FIELD_MODULUS(field:u4) -> (p:u384, p_is_3_mod_4:u1, is_384:u1) {
+    (0, 0, 0),
+    // 1: secp256k1 Fp
+    (0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f, 1, 0),
+    // 2: secp256k1 Fr
+    (0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141, 0, 0),
+    // 3: secp256r1 Fp
+    (0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff, 1, 0),
+    // 4: secp256r1 Fr
+    (0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551, 0, 0),
+    // 5: BN254 Fp
+    (0x30644e72e131a029b85045b68181585d97816a916871ca8d3c208c16d87cfd47, 1, 0),
+    // 6: BN254 Fr
+    (0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001, 0, 0),
+    // 7: BLS12-381 Fr
+    (0x73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001, 0, 0),
+    // 8: BLS12-381 Fp
+    (0x1a0111ea397fe69a4b1ba7b6434bacd764774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffaaab, 1, 1),
+    (0, 0, 0),
+    (0, 0, 0),
+    (0, 0, 0),
+    (0, 0, 0),
+    (0, 0, 0),
+    (0, 0, 0),
+    (0, 0, 0)
+}
+
+
+#[native]
+fn hint_field_op_384(op:u2, field:u4, a:u384, b:u384) -> (res:u384, non_square:u1) {
+    var p:u384
+    p, _, _ = FIELD_MODULUS[field]
+    if p == 0 {
+        fail
+    }
+    // Initialize `acc * base^exp mod p`:
+    //   MUL: a * b^1   |   DIV: a * b^(p-2) (or 0 if b == 0)   |   SQRT: 1 * a^((p+1)/4)
+    var quarter:u382, low:u2
+    quarter::low = p
+    var is_mul:u1 = op == FIELD_OP_MUL ? 1:0
+    var is_div:u1 = op == FIELD_OP_DIV ? 1:0
+    var is_sqrt:u1 = op == FIELD_OP_SQRT ? 1:0
+    var b_is_zero:u1 = b == 0 ? 1:0
+    var div_zero:u1 = is_div * b_is_zero
+    var acc:u384 = is_sqrt == 1 ? 1:(div_zero == 1 ? 0:a)
+    var base:u384 = is_sqrt == 1 ? a:b
+    var exp:u384 = is_mul == 1 ? 1:(is_div == 1 ? (b_is_zero == 1 ? 0:p - 2):(quarter as u384) + 1)
+    // SQRT runs one extra step at exp == 0 to compute acc^2 mod p and set non_square.
+    var check_sq:u1 = is_sqrt
+    var init_nz:u1 = exp != 0 ? 1:0
+    var cont:u1 = ((init_nz as u2) + (check_sq as u2)) != 0 ? 1:0
+    non_square = 0
+
+    while cont == 1 {
+        var exp_zero:u1 = exp == 0 ? 1:0
+        var half:u383
+        var bit:u1
+        half::bit = exp
+
+        // Pick product operands:
+        //   exp > 0, bit == 1 -> acc * base   (fold odd bit into acc, clear low bit)
+        //   exp > 0, bit == 0 -> base * base  (square base, halve exp)
+        //   exp == 0          -> acc * acc    (SQRT post-check against a)
+        var use_acc:u1 = ((exp_zero as u2) + (bit as u2)) != 0 ? 1:0
+        var x:u384 = use_acc == 1 ? acc:base
+        var y:u384 = exp_zero == 1 ? acc:base
+        var prod:u384 = (((x as u768) * (y as u768)) % (p as u768)) as u384
+
+        // Update state for whichever of the three step kinds just ran.
+        var sq_ne_a:u1 = prod != a ? 1:0
+        non_square = exp_zero == 1 ? sq_ne_a:non_square
+        check_sq = exp_zero == 1 ? 0:check_sq
+        var do_mul:u1 = (1 - exp_zero) * bit
+        var do_sq:u1 = (1 - exp_zero) * (1 - bit)
+        acc = do_mul == 1 ? prod:acc
+        base = do_sq == 1 ? prod:base
+        exp = exp_zero == 1 ? 0:(bit == 1 ? exp - 1:(half as u384))
+        var next_nz:u1 = exp != 0 ? 1:0
+        cont = ((next_nz as u2) + (check_sq as u2)) != 0 ? 1:0
+    }
+    res = acc
+}
+
+// a / b mod p by the binary extended Euclid inverse of b (p odd), then one
+// product: shifts and subtractions instead of an exponentiation.
+#[native]
+fn hint_div_eea(field:u4, a:u384, b:u384) -> (res:u384) {
+    var p:u384
+    p, _, _ = FIELD_MODULUS[field]
+    if p == 0 {
+        fail
+    }
+    // Invariants: x1 * b = u and x2 * b = v (mod p).
+    var u:u384 = b
+    var v:u384 = p
+    var x1:u384 = 1
+    var x2:u384 = 0
+    var cont:u1 = b > 1 ? 1:0
+    while cont == 1 {
+        var uh:u383, ub:u1
+        uh::ub = u
+        var vh:u383, vb:u1
+        vh::vb = v
+        // the element to halve: x1 if u is even, else x2 (if v is even)
+        var x:u384 = ub == 0 ? x1:x2
+        // x / 2 mod p: (x + p) / 2 when x is odd
+        var xq:u383, xo:u1
+        xq::xo = x
+        var xs:u385 = xo == 1 ? (x as u385) + (p as u385):(x as u385)
+        var xh:u384, xb:u1
+        xh::xb = xs
+        // both odd: subtract the smaller from the larger
+        var u_ge_v:u1 = u >= v ? 1:0
+        var big:u384 = u_ge_v == 1 ? u:v
+        var small:u384 = u_ge_v == 1 ? v:u
+        var xbig:u384 = u_ge_v == 1 ? x1:x2
+        var xsmall:u384 = u_ge_v == 1 ? x2:x1
+        var borrow:u1, xd:u384
+        borrow::xd = (xbig - xsmall) as u385
+        // xbig - xsmall + p wraps to the right value below 2^384
+        var xw:u385 = (xd as u385) + (p as u385)
+        var xwh:u1, xwl:u384
+        xwh::xwl = xw
+        var xdiff:u384 = borrow == 1 ? xwl:xd
+        var diff:u384 = big - small
+        var halve_u:u1 = 1 - ub
+        var halve_v:u1 = ub * (1 - vb)
+        var sub:u1 = ub * vb
+        var sub_u:u1 = sub * u_ge_v
+        var sub_v:u1 = sub * (1 - u_ge_v)
+        var u_sub:u384 = sub_u == 1 ? diff:u
+        var x1_sub:u384 = sub_u == 1 ? xdiff:x1
+        var v_sub:u384 = sub_v == 1 ? diff:v
+        var x2_sub:u384 = sub_v == 1 ? xdiff:x2
+        u = halve_u == 1 ? (uh as u384):u_sub
+        x1 = halve_u == 1 ? xh:x1_sub
+        v = halve_v == 1 ? (vh as u384):v_sub
+        x2 = halve_v == 1 ? xh:x2_sub
+        cont = (u != 1) && (v != 1) ? 1:0
+    }
+    var inv:u384 = u == 1 ? x1:x2
+    inv = b == 0 ? 0:inv
+    res = (((a as u768) * (inv as u768)) % (p as u768)) as u384
+}
