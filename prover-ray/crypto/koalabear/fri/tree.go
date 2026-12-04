@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/bits"
 	"runtime"
+	"sync"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils"
@@ -41,6 +42,128 @@ type Tree struct {
 	// hash is the Merkle hash the tree is built with; the zero value is
 	// KoalaBear Poseidon2.
 	hash MerkleHash
+	// lazy, when set, holds the nodes instead of Nodes (nil): see
+	// [NewLazyTree].
+	lazy *lazyNodes
+}
+
+// TreeNodes is the nodes of a [Tree] held elsewhere, a commit backend's
+// device memory, and read on demand.
+type TreeNodes interface {
+	// Len is the number of nodes.
+	Len() int
+	// Get returns the nodes idx.
+	Get(idx []int) []field.Octuplet
+	// Release frees the nodes.
+	Release()
+}
+
+// lazyNodes caches the nodes of a [TreeNodes] read so far.
+type lazyNodes struct {
+	src   TreeNodes
+	mu    sync.Mutex
+	cache map[int]field.Octuplet
+}
+
+// NewLazyTree returns the KoalaBear Poseidon2 tree whose nodes src holds;
+// the methods of the tree read the few nodes they need (see
+// [Tree.PrefetchBranches]). Nodes stays nil.
+func NewLazyTree(src TreeNodes, injections [][][]field.Octuplet) *Tree {
+	return &Tree{Injections: injections, hash: MerkleHashKoalaBear, lazy: &lazyNodes{src: src, cache: map[int]field.Octuplet{}}}
+}
+
+// fetch caches the nodes idx not cached yet. The caller holds mu.
+func (l *lazyNodes) fetch(idx []int) {
+	var missing []int
+	seen := map[int]bool{}
+	for _, i := range idx {
+		if _, ok := l.cache[i]; !ok && !seen[i] {
+			seen[i] = true
+			missing = append(missing, i)
+		}
+	}
+	if len(missing) == 0 {
+		return
+	}
+	for j, o := range l.src.Get(missing) {
+		l.cache[missing[j]] = o
+	}
+}
+
+// numNodes is the number of nodes of t.
+func (t *Tree) numNodes() int {
+	if t.lazy != nil {
+		return t.lazy.src.Len()
+	}
+	return len(t.Nodes)
+}
+
+// nodes returns the nodes idx of t.
+func (t *Tree) nodes(idx ...int) []field.Octuplet {
+	res := make([]field.Octuplet, len(idx))
+	if t.lazy == nil {
+		for j, i := range idx {
+			res[j] = t.Nodes[i]
+		}
+		return res
+	}
+	t.lazy.mu.Lock()
+	defer t.lazy.mu.Unlock()
+	t.lazy.fetch(idx)
+	for j, i := range idx {
+		res[j] = t.lazy.cache[i]
+	}
+	return res
+}
+
+// nodeRange returns a copy of the nodes [start, end).
+func (t *Tree) nodeRange(start, end int) []field.Octuplet {
+	if t.lazy == nil {
+		return append([]field.Octuplet(nil), t.Nodes[start:end]...)
+	}
+	idx := make([]int, end-start)
+	for i := range idx {
+		idx[i] = start + i
+	}
+	return t.nodes(idx...)
+}
+
+// branchNodes returns the indices of the leaf and of the siblings that
+// OpenBranchToDepth(idx, depth) reads.
+func (t *Tree) branchNodes(idx, depth int) []int {
+	current := t.NumLeaves() - 1 + idx
+	res := []int{current}
+	for level := t.NumLevel() - 2; level >= depth; level-- {
+		parent := (current - 1) / 2
+		res = append(res, 2*parent+2-(idx&1))
+		idx >>= 1
+		current = parent
+	}
+	return res
+}
+
+// PrefetchBranches reads, in one go, the nodes that OpenBranchToDepth reads
+// for the leaves idx; it does nothing on a tree held in host memory.
+func (t *Tree) PrefetchBranches(idx []int, depth int) {
+	if t.lazy == nil {
+		return
+	}
+	var all []int
+	for _, i := range idx {
+		all = append(all, t.branchNodes(i, depth)...)
+	}
+	t.lazy.mu.Lock()
+	defer t.lazy.mu.Unlock()
+	t.lazy.fetch(all)
+}
+
+// release frees the nodes of t: to the octuplet pool, or the lazy source.
+func (t *Tree) release() {
+	if t.lazy != nil {
+		t.lazy.src.Release()
+		return
+	}
+	field.OctupletPool.Put(t.Nodes)
 }
 
 // Branch is a Merkle opening proof for a single leaf. The branch does  not open
@@ -370,19 +493,19 @@ func hashLevelGroups(
 
 // Root returns the Merkle root digest. Build must be called first.
 func (t *Tree) Root() field.Octuplet {
-	return t.Nodes[0]
+	return t.nodes(0)[0]
 }
 
 // NumLevel returns the number of levels in the tree. It verifies
 // that numNode = 2^numLevel - 1
 func (t *Tree) NumLevel() int {
 	// 2n−1 nodes for n leaves: log2(2n) levels, including n = 1.
-	return utils.Log2Ceil(len(t.Nodes) + 1)
+	return utils.Log2Ceil(t.numNodes() + 1)
 }
 
 // NumLeaves returns the number of leaves in the tree
 func (t *Tree) NumLeaves() int {
-	return (len(t.Nodes) + 1) / 2
+	return (t.numNodes() + 1) / 2
 }
 
 // injectedInto returns the digests injected into internal node k, in
@@ -427,26 +550,20 @@ func (t *Tree) OpenBranchToDepth(idx, depth int) Branch {
 
 	var (
 		current     = t.NumLeaves() - 1 + idx
-		idxRemBits  = idx
 		numSiblings = t.NumLevel() - 1
 		branch      = Branch{
 			Siblings:    make([]field.Octuplet, numSiblings-depth),
 			AuxSiblings: make([][]field.Octuplet, numSiblings-depth),
-			Leaf:        t.Nodes[current],
 		}
+		path = t.nodes(t.branchNodes(idx, depth)...)
 	)
+	branch.Leaf = path[0]
 
 	for level := numSiblings - 1; level >= depth; level-- {
 
-		var (
-			parent  = (current - 1) / 2
-			currBit = idxRemBits & 1
-			sibling = 2*parent + 2 - currBit
-		)
-
+		parent := (current - 1) / 2
 		branch.AuxSiblings[level-depth] = t.injectedInto(parent)
-		branch.Siblings[level-depth] = t.Nodes[sibling]
-		idxRemBits >>= 1
+		branch.Siblings[level-depth] = path[numSiblings-level]
 		current = parent
 	}
 
@@ -468,7 +585,7 @@ func (t *Tree) OpenCap(depth int) MerkleCap {
 	frontierStart := 1<<depth - 1
 	frontierEnd := 2*frontierStart + 1
 	treeCap := MerkleCap{
-		Nodes: append([]field.Octuplet(nil), t.Nodes[frontierStart:frontierEnd]...),
+		Nodes: t.nodeRange(frontierStart, frontierEnd),
 		Aux:   make([]*field.Octuplet, frontierStart),
 	}
 	for i := range frontierStart {

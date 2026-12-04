@@ -230,12 +230,44 @@ func shapeOnly(witness fri.MultiSizeTable) fri.MultiSizeTable {
 	return enc
 }
 
-// hostTree copies the tree of the last commit of ws to the host.
-func (ws *Workspace) hostTree(witness fri.MultiSizeTable) *fri.Tree {
+// devNodes is a [fri.TreeNodes]: the n tree nodes of a detached commit, at
+// word off of its arena. The arena is freed with the commit's codewords.
+type devNodes struct {
+	dc  *deviceCommit
+	off int
+	n   int
+}
+
+func (d *devNodes) Len() int { return d.n }
+
+func (d *devNodes) Get(idx []int) []field.Octuplet {
+	d.dc.mu.Lock()
+	defer d.dc.mu.Unlock()
+	if d.dc.arena.ptr == nil {
+		panic("gpu: a committed tree is read after its commit was released")
+	}
+	rows := make([]uint32, len(idx))
+	for j, i := range idx {
+		rows[j] = uint32(8 * i)
+	}
+	dev := Alloc(len(rows) + 8*len(rows))
+	defer dev.Free()
+	dev.Upload(rows)
+	out := dev.At(len(rows))
+	nodes := unsafe.Add(d.dc.arena.ptr, 4*d.off)
+	must(C.kb_gather_rows((*C.uint32_t)(nodes), 1, 8, dev.u32(), C.int(len(rows)), out.u32(), streamCompute))
+	res := make([]field.Octuplet, len(idx))
+	out.Download(unsafe.Slice((*uint32)(unsafe.Pointer(&res[0])), 8*len(res)))
+	return res
+}
+
+// Release implements [fri.TreeNodes]: the commit's Release frees the arena.
+func (d *devNodes) Release() {}
+
+// hostInjections copies the digests the last commit of ws injected into its
+// tree (one level per non-bottom size, per group) to the host.
+func (ws *Workspace) hostInjections(witness fri.MultiSizeTable) [][][]field.Octuplet {
 	syncStream(streamCompute)
-	nNodes := 2*ws.numLeaves - 1
-	nodes := field.OctupletPool.Get(2 * ws.numLeaves)[:nNodes]
-	d2hSync(unsafe.Pointer(&nodes[0]), ws.dev, 4*ws.nodesOff, 32*nNodes)
 	levels := bits.Len(uint(ws.numLeaves)) - 1
 	inj := make([][][]field.Octuplet, levels)
 	bottom := len(witness) - 1
@@ -250,7 +282,7 @@ func (ws *Workspace) hostTree(witness fri.MultiSizeTable) *fri.Tree {
 			inj[s.i] = append(inj[s.i], d)
 		}
 	}
-	return fri.NewTreeFromLevels(nodes, inj)
+	return inj
 }
 
 // deepMinN is the smallest codeword the DEEP backend takes when every
@@ -261,19 +293,32 @@ var deepMu sync.Mutex
 
 // deepBackend computes [fri.DeepInput] on the device, see [fri.Level.EvalsAt].
 func deepBackend(in *fri.DeepInput) ([]field.Ext, bool) {
+	dev, ok := deepCore(in, nil)
+	if !ok {
+		return nil, false
+	}
+	out := field.ExtPool.Get(in.N)
+	dev.DownloadExts(out)
+	layers.put(out, dev)
+	return out, true
+}
+
+// deepCore computes in on the device into an AoS extension vector, with the
+// running codeword from runningDev when it is set, else from in.Running.
+func deepCore(in *fri.DeepInput, runningDev *devLayer) (Buf, bool) {
 	onDevice := false
 	for _, g := range in.Groups {
 		for _, c := range g.Columns {
 			if c.Device != nil {
 				if _, ok := c.Device.Codewords.(*deviceCommit); !ok {
-					return nil, false
+					return Buf{}, false
 				}
 				onDevice = true
 			}
 		}
 	}
 	if len(in.Groups) == 0 || (!onDevice && in.N < deepMinN) {
-		return nil, false
+		return Buf{}, false
 	}
 	deepMu.Lock()
 	defer deepMu.Unlock()
@@ -299,7 +344,10 @@ func deepBackend(in *fri.DeepInput) ([]field.Ext, bool) {
 		planar(dbi, in.DenomBaseInv)
 	}
 	var runningPtr *C.uint32_t
-	if in.Running != nil {
+	if runningDev != nil {
+		AoSToPlanar(runningDev.buf, running, n, n)
+		runningPtr = running.u32()
+	} else if in.Running != nil {
 		if src, ok := layers.take(in.Running); ok {
 			AoSToPlanar(src, running, n, n)
 			src.Free()
@@ -367,12 +415,9 @@ func deepBackend(in *fri.DeepInput) ([]field.Ext, bool) {
 		must(C.kb_deep_points(g.u32(), C.uint32_t(n), C.int(logn), (*C.KbDeepPoint)(desc.At(colBytes/4).ptr), C.int(len(pts)),
 			dbi.u32(), evals.u32(), runningPtr, desc.At((colBytes+ptBytes)/4).u32(), init, streamCompute))
 	}
-	out := field.ExtPool.Get(n)
 	dev := Alloc(6 * n)
 	PlanarToAoS(evals, n, dev, n)
-	dev.DownloadExts(out)
-	layers.put(out, dev)
-	return out, true
+	return dev, true
 }
 
 // layerCache keeps the device copies (AoS) of the last few extension
@@ -448,36 +493,21 @@ func foldBackend(layer []field.Ext, alpha field.Ext, genInv field.Element, tree 
 	deepMu.Lock()
 	defer deepMu.Unlock()
 	start := time.Now()
-	half := n / 2
 	src, ok := layers.take(layer)
 	if !ok {
 		src = Alloc(6 * n)
 		src.UploadExts(layer)
 	}
 	defer src.Free()
-	consts := Alloc(6)
-	defer consts.Free()
-	consts.UploadExts([]field.Ext{alpha})
-	var inv2, one field.Element
-	one.SetOne()
-	inv2.SetUint64(2)
-	inv2.Inverse(&inv2)
-	dev := Alloc(6 * half)
-	must(C.kb_fold(src.u32(), dev.u32(), C.uint32_t(half), C.int(bits.TrailingZeros(uint(half))), C.uint32_t(genInv[0]),
-		C.uint32_t(inv2[0]), C.uint32_t(one[0]), consts.u32(), streamCompute))
+	dev, nb := foldCore(src, n, alpha, genInv, tree)
 	var nodes []field.Octuplet
 	if tree {
-		nn := 2*half - 1
-		nb := Alloc(8 * nn)
-		defer nb.Free()
-		must(C.kb_ext_leaves(dev.u32(), nb.At(8*(half-1)).u32(), C.uint32_t(half), streamCompute))
-		for L := half / 2; L > 0; L /= 2 {
-			must(C.kb_tree_level(nb.u32(), C.uint32_t(L), nil, 0, streamCompute))
-		}
-		nodes = field.OctupletPool.Get(2 * half)[:nn]
+		nn := n - 1
+		nodes = field.OctupletPool.Get(n)[:nn]
 		nb.Download(unsafe.Slice((*uint32)(unsafe.Pointer(&nodes[0])), 8*nn))
+		nb.Free()
 	}
-	next := field.ExtPool.Get(half)
+	next := field.ExtPool.Get(n / 2)
 	dev.DownloadExts(next)
 	layers.put(next, dev)
 	if backendTiming {
@@ -485,6 +515,232 @@ func foldBackend(layer []field.Ext, alpha field.Ext, genInv field.Element, tree 
 	}
 	return next, nodes, true
 }
+
+// foldCore folds the AoS layer src of n values into a new AoS vector, and
+// with tree builds the nodes of its Merkle tree (heap order, n/2·2−1
+// octuplets) into nb.
+func foldCore(src Buf, n int, alpha field.Ext, genInv field.Element, tree bool) (dev, nb Buf) {
+	half := n / 2
+	consts := Alloc(6)
+	defer consts.Free()
+	consts.UploadExts([]field.Ext{alpha})
+	var inv2, one field.Element
+	one.SetOne()
+	inv2.SetUint64(2)
+	inv2.Inverse(&inv2)
+	dev = Alloc(6 * half)
+	must(C.kb_fold(src.u32(), dev.u32(), C.uint32_t(half), C.int(bits.TrailingZeros(uint(half))), C.uint32_t(genInv[0]),
+		C.uint32_t(inv2[0]), C.uint32_t(one[0]), consts.u32(), streamCompute))
+	if tree {
+		nn := 2*half - 1
+		nb = Alloc(8 * nn)
+		must(C.kb_ext_leaves(dev.u32(), nb.At(8*(half-1)).u32(), C.uint32_t(half), streamCompute))
+		for L := half / 2; L > 0; L /= 2 {
+			must(C.kb_tree_level(nb.u32(), C.uint32_t(L), nil, 0, streamCompute))
+		}
+	}
+	return dev, nb
+}
+
+// layerBackend is [fri.LayerBackend] on the device: the layers of the
+// opening and the trees of the folded layers stay in device memory.
+type layerBackend struct{}
+
+// devLayer is a [fri.DeviceLayer]: n extension values, AoS.
+type devLayer struct {
+	buf Buf
+	n   int
+}
+
+func (l *devLayer) Len() int { return l.n }
+
+func (l *devLayer) Download() []field.Ext {
+	out := field.ExtPool.Get(l.n)
+	l.buf.DownloadExts(out)
+	return out
+}
+
+func (l *devLayer) Release() { l.buf.Free() }
+
+func (layerBackend) Deep(in *fri.DeepInput, running fri.DeviceLayer) (fri.DeviceLayer, bool) {
+	var rl *devLayer
+	if running != nil {
+		var ok bool
+		if rl, ok = running.(*devLayer); !ok {
+			return nil, false
+		}
+	}
+	start := time.Now()
+	dev, ok := deepCore(in, rl)
+	if !ok {
+		return nil, false
+	}
+	if backendTiming {
+		logrus.Infof("[gpu deep, resident] N %d, %d groups: %v", in.N, len(in.Groups), time.Since(start))
+	}
+	return &devLayer{buf: dev, n: in.N}, true
+}
+
+func (layerBackend) Fold(layer fri.DeviceLayer, alpha field.Ext, genInv field.Element, tree bool) (fri.DeviceLayer, fri.DeviceTree, bool) {
+	l, ok := layer.(*devLayer)
+	if !ok || l.n < foldMinN {
+		return nil, nil, false
+	}
+	deepMu.Lock()
+	defer deepMu.Unlock()
+	start := time.Now()
+	dev, nb := foldCore(l.buf, l.n, alpha, genInv, tree)
+	var t fri.DeviceTree
+	if tree {
+		t = newDevTree(nb, l.n-1)
+	}
+	if backendTiming {
+		logrus.Infof("[gpu fold, resident] layer %d, tree %v: %v", l.n, tree, time.Since(start))
+	}
+	return &devLayer{buf: dev, n: l.n / 2}, t, true
+}
+
+// devTree is a [fri.DeviceTree]: the nn nodes in device memory, heap order,
+// with no injections, and a host cache of the nodes read so far.
+type devTree struct {
+	nb    Buf
+	nn    int
+	mu    sync.Mutex
+	nodes map[int]field.Octuplet
+}
+
+func newDevTree(nb Buf, nn int) *devTree {
+	t := &devTree{nb: nb, nn: nn, nodes: map[int]field.Octuplet{}}
+	t.fetch([]int{0})
+	return t
+}
+
+// fetch reads the nodes idx into the cache, in one gather.
+func (t *devTree) fetch(idx []int) {
+	if len(idx) == 0 {
+		return
+	}
+	rows := make([]uint32, len(idx))
+	for j, i := range idx {
+		rows[j] = uint32(8 * i)
+	}
+	dev := Alloc(len(rows) + 8*len(rows))
+	defer dev.Free()
+	dev.Upload(rows)
+	out := dev.At(len(rows))
+	must(C.kb_gather_rows(t.nb.u32(), 1, 8, dev.u32(), C.int(len(rows)), out.u32(), streamCompute))
+	words := make([]uint32, 8*len(rows))
+	out.Download(words)
+	for j, i := range idx {
+		var o field.Octuplet
+		copy(unsafe.Slice((*uint32)(unsafe.Pointer(&o)), 8), words[8*j:])
+		t.nodes[i] = o
+	}
+}
+
+// node returns node i, fetching it when it is not cached. The caller holds
+// t.mu.
+func (t *devTree) node(i int) field.Octuplet {
+	o, ok := t.nodes[i]
+	if !ok {
+		t.fetch([]int{i})
+		o = t.nodes[i]
+	}
+	return o
+}
+
+func (t *devTree) numLeaves() int { return (t.nn + 1) / 2 }
+func (t *devTree) numLevel() int  { return bits.Len(uint(t.nn)) } // nn = 2^L − 1
+
+func (t *devTree) Root() field.Octuplet {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.node(0)
+}
+
+func (t *devTree) OpenCap(depth int) fri.MerkleCap {
+	if depth < 0 || depth > t.numLevel()-1 {
+		panic("fri: treeCap depth out of bounds")
+	}
+	if depth == 0 {
+		return fri.MerkleCap{}
+	}
+	start := 1<<depth - 1
+	end := 2*start + 1
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var missing []int
+	for i := start; i < end; i++ {
+		if _, ok := t.nodes[i]; !ok {
+			missing = append(missing, i)
+		}
+	}
+	t.fetch(missing)
+	c := fri.MerkleCap{Nodes: make([]field.Octuplet, end-start), Aux: make([]*field.Octuplet, start)}
+	for i := start; i < end; i++ {
+		c.Nodes[i-start] = t.nodes[i]
+	}
+	return c
+}
+
+// branchNodes calls f with the leaf node and the siblings of the branch of
+// leaf idx down to depth, from the leaf up, as fri.Tree.OpenBranchToDepth
+// walks it.
+func (t *devTree) branchNodes(idx, depth int, f func(level, node int)) {
+	current := t.numLeaves() - 1 + idx
+	f(-1, current)
+	for level := t.numLevel() - 2; level >= depth; level-- {
+		parent := (current - 1) / 2
+		f(level, 2*parent+2-(idx&1))
+		idx >>= 1
+		current = parent
+	}
+}
+
+func (t *devTree) Prefetch(idx []int, depth int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	seen := map[int]bool{}
+	var missing []int
+	for _, i := range idx {
+		t.branchNodes(i, depth, func(_, node int) {
+			if _, ok := t.nodes[node]; !ok && !seen[node] {
+				seen[node] = true
+				missing = append(missing, node)
+			}
+		})
+	}
+	t.fetch(missing)
+}
+
+func (t *devTree) OpenBranchToDepth(idx, depth int) fri.Branch {
+	if idx < 0 || idx >= t.numLeaves() {
+		panic("out of bound opening")
+	}
+	if depth < 0 || depth > t.numLevel()-1 {
+		panic("fri: cap depth out of bounds")
+	}
+	n := t.numLevel() - 1 - depth
+	b := fri.Branch{Siblings: make([]field.Octuplet, n), AuxSiblings: make([][]field.Octuplet, n)}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.branchNodes(idx, depth, func(level, node int) {
+		if level < 0 {
+			b.Leaf = t.node(node)
+		} else {
+			b.Siblings[level-depth] = t.node(node)
+		}
+	})
+	return b
+}
+
+func (t *devTree) Nodes() []field.Octuplet {
+	nodes := make([]field.Octuplet, t.nn)
+	t.nb.Download(unsafe.Slice((*uint32)(unsafe.Pointer(&nodes[0])), 8*t.nn))
+	return nodes
+}
+
+func (t *devTree) Release() { t.nb.Free() }
 
 // timedDeepBackend is [deepBackend], timed in timing mode.
 func timedDeepBackend(in *fri.DeepInput) ([]field.Ext, bool) {

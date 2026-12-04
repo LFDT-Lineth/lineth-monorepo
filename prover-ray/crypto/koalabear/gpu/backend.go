@@ -33,6 +33,7 @@ func init() {
 		fri.SetCommitBackend(commitBackend)
 		fri.SetDeepBackend(timedDeepBackend, backendCheck)
 		fri.SetFoldBackend(foldBackend)
+		fri.SetLayerBackend(layerBackend{})
 	}
 }
 
@@ -82,8 +83,13 @@ func commitBackend(witness fri.MultiSizeTable) (fri.CommitterState, bool) {
 		dc.host = want.EncodedTable
 		st = fri.CommitterState{EncodedTable: want.EncodedTable, Tree: full.Tree, Device: dc}
 	case backendResident:
-		tree := backendWS.hostTree(witness)
-		st = fri.CommitterState{EncodedTable: shapeOnly(witness), Tree: tree, Device: backendWS.detach(len(witness))}
+		// The tree stays in the arena too: the opening reads the few nodes
+		// of its branches.
+		inj := backendWS.hostInjections(witness)
+		nodesOff, nNodes := backendWS.nodesOff, 2*backendWS.numLeaves-1
+		dc := backendWS.detach(len(witness))
+		tree := fri.NewLazyTree(&devNodes{dc: dc, off: nodesOff, n: nNodes}, inj)
+		st = fri.CommitterState{EncodedTable: shapeOnly(witness), Tree: tree, Device: dc}
 	default:
 		st = backendWS.state(witness)
 		if backendCheck {

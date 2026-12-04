@@ -79,6 +79,9 @@ func (sys *System) Prove(assign func(rt *Runtime), proveOpts ...ProveOptions) (P
 	}
 
 	rt := NewRuntime(sys)
+	// The device copies of the columns never read on the host are freed once
+	// the proof, whose cells may read them, is built.
+	defer rt.ReleaseDeviceCopies()
 	assign(rt)
 
 	// Runs all the prover action and advances the Fiat-Shamir transcript
@@ -101,10 +104,6 @@ func (sys *System) Prove(assign func(rt *Runtime), proveOpts ...ProveOptions) (P
 
 		rt.AdvanceRound()
 	}
-
-	// No column is read past the last round: the device copies of the
-	// columns never read on the host are freed.
-	rt.ReleaseDeviceCopies()
 
 	// The pooled buffers of sizes no recent proof used are dropped, so that
 	// the pools follow the sizes of the latest proofs.

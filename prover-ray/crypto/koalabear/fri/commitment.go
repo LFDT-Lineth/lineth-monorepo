@@ -172,7 +172,7 @@ func (st *CommitterState) Release() {
 		}
 	}
 	if st.Tree != nil {
-		field.OctupletPool.Put(st.Tree.Nodes)
+		st.Tree.release()
 	}
 	if st.Device != nil {
 		st.Device.Release()

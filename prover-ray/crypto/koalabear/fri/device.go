@@ -215,3 +215,53 @@ func foldAndTree(hash MerkleHash, layer []field.Ext, alpha field.Ext, domain *ff
 	}
 	return next, buildTreeExt(hash, next)
 }
+
+// DeviceLayer is a FRI layer (a DEEP combination or a folded layer) that a
+// [LayerBackend] holds in its own (device) memory, so that the folds of the
+// opening chain without bringing the layers to the host.
+type DeviceLayer interface {
+	// Len is the number of values.
+	Len() int
+	// Download returns a copy of the values in a slice of field.ExtPool.
+	Download() []field.Ext
+	// Release frees the layer.
+	Release()
+}
+
+// DeviceTree is the Merkle tree of a folded layer kept by a [LayerBackend],
+// as buildTreeExt builds it (no injections).
+type DeviceTree interface {
+	layerTree
+	// Prefetch fetches, ahead of OpenBranchToDepth calls, the nodes of the
+	// branches of the leaves idx down to depth.
+	Prefetch(idx []int, depth int)
+	// Nodes returns a copy of every node, in heap order (checks only).
+	Nodes() []field.Octuplet
+	// Release frees the tree.
+	Release()
+}
+
+// LayerBackend computes the layers of the opening in its own memory: see
+// [ProverState.Fold]. Either method may decline, and the prover then brings
+// the layer to the host and runs the host path ([DeepBackend],
+// [FoldBackend] or the CPU).
+type LayerBackend interface {
+	// Deep is the [DeepBackend] call of in (whose Running is nil) with the
+	// running codeword running, nil for zero. It does not take running.
+	Deep(in *DeepInput, running DeviceLayer) (DeviceLayer, bool)
+	// Fold is the [FoldBackend] call of layer, with the tree when tree is
+	// set. It does not take layer.
+	Fold(layer DeviceLayer, alpha field.Ext, genInv field.Element, tree bool) (DeviceLayer, DeviceTree, bool)
+}
+
+var layerBackend LayerBackend
+
+// SetLayerBackend installs b for the openings of the process, once, from an
+// init function, as [SetCommitBackend]. The check flag of [SetDeepBackend]
+// also applies to it.
+func SetLayerBackend(b LayerBackend) {
+	if layerBackend != nil {
+		panic("fri: SetLayerBackend called twice")
+	}
+	layerBackend = b
+}

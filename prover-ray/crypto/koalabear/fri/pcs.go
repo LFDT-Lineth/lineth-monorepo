@@ -1300,6 +1300,15 @@ func (pcs *PCS) Open(state *ProverState, queryPositions []int) OpeningProof {
 func (pcs *PCS) openInputQueries(inputs []CommitterState, queryPositions []int) []InputQuery {
 	// Queries only read the committed trees and tables, so they are opened
 	// concurrently.
+	// A tree held in device memory reads the nodes of every branch at once.
+	for _, committed := range inputs {
+		depth := pcs.Params.merkleCapDepth(committed.Tree.NumLevel() - 1)
+		idx := make([]int, len(queryPositions))
+		for k, q := range queryPositions {
+			idx[k] = inputBranchLeaf(pcs.Params, committed, q)
+		}
+		committed.Tree.PrefetchBranches(idx, depth)
+	}
 	res := make([]InputQuery, len(queryPositions))
 	parallel.Execute(len(queryPositions), func(start, end int) {
 		for queryIdx := start; queryIdx < end; queryIdx++ {
@@ -1330,7 +1339,7 @@ func (pcs *PCS) openInputCaps(inputs []CommitterState) []InputCap {
 		}
 		frontierStart := (1 << info.depth) - 1
 		frontierEnd := 2*frontierStart + 1
-		caps[i].Nodes = append([]field.Octuplet(nil), committed.Tree.Nodes[frontierStart:frontierEnd]...)
+		caps[i].Nodes = committed.Tree.nodeRange(frontierStart, frontierEnd)
 		caps[i].Tables = revealedInputTables(&committed, info)
 	})
 	return caps
@@ -1375,6 +1384,25 @@ func (pcs *PCS) inputOpeningCommitments() ([]CommitterState, error) {
 
 func openInputTreeOpening(p Params, committed CommitterState, queryPosition int) InputTreeOpening {
 	return openInputTreeOpeningToDepth(p, committed, queryPosition, 0)
+}
+
+// inputBranchLeaf is the leaf of committed's tree whose branch
+// openInputTreeOpeningToDepth opens for queryPosition.
+func inputBranchLeaf(p Params, committed CommitterState, queryPosition int) int {
+	numLeaves := committed.Tree.NumLeaves()
+	pair := committed.EncodedTable.grouped()
+	if pair {
+		numLeaves *= 2
+	}
+	codewordSize := 1 << p.LogCodewordSize
+	if numLeaves > codewordSize || codewordSize%numLeaves != 0 {
+		panic("fri: openInputTreeOpening: tree size incompatible with domain size")
+	}
+	leafIndex := queryPosition / (codewordSize / numLeaves)
+	if pair {
+		return leafIndex >> 1
+	}
+	return leafIndex
 }
 
 func openInputTreeOpeningToDepth(p Params, committed CommitterState, queryPosition, capDepth int) InputTreeOpening {

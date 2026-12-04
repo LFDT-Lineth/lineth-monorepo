@@ -2,6 +2,7 @@ package fri
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils/parallel"
@@ -44,7 +45,21 @@ type ProverState struct {
 	// codeword: the running codeword is zero until the first level joins, and
 	// is never materialized before (see zeroLayerTree).
 	running []field.Ext
-	trees   []layerTree // trees[1..min(round, numRounds-1)]; the final layer has no tree
+	// runningDev holds the running codeword instead of running when the
+	// layer backend computed it (see [LayerBackend]); at most one of the two
+	// is set.
+	runningDev DeviceLayer
+	trees      []layerTree // trees[1..min(round, numRounds-1)]; the final layer has no tree
+}
+
+// runningToHost brings a running codeword the layer backend holds to the
+// host.
+func (st *ProverState) runningToHost() {
+	if st.runningDev != nil {
+		st.running = st.runningDev.Download()
+		st.runningDev.Release()
+		st.runningDev = nil
+	}
 }
 
 // NewProverState validates the levels, builds the folding schedule, and seeds
@@ -111,34 +126,72 @@ func (st *ProverState) Fold(alpha field.Ext) field.Octuplet {
 	}
 
 	j := st.round
+	tree := j+1 < st.p.numRounds() // the last fold's layer gets no tree
+	// The layer backend keeps the layers on the device while it takes them.
+	device := layerBackend != nil && st.p.MerkleHash == MerkleHashKoalaBear
 
 	primary := st.running
+	var primaryDev DeviceLayer
+	want := 1 << (st.p.LogCodewordSize - j)
 	if l, ok := st.plan.levelAtRound[j]; ok {
 		var alphaDeep field.Ext
 		alphaDeep.Square(&alpha)
-		primary = st.levels[l].EvalsAt(alphaDeep, st.running)
-		if want := 1 << (st.p.LogCodewordSize - j); len(primary) != want {
-			panic(fmt.Sprintf("fri: ProverState.Fold: levels[%d].EvalsAt returned %d values, want %d", l, len(primary), want))
+		if device && st.running == nil {
+			primaryDev, _ = st.levels[l].evalsAtDevice(alphaDeep, st.runningDev)
 		}
+		if primaryDev == nil {
+			st.runningToHost()
+			primary = st.levels[l].EvalsAt(alphaDeep, st.running)
+			if len(primary) != want {
+				panic(fmt.Sprintf("fri: ProverState.Fold: levels[%d].EvalsAt returned %d values, want %d", l, len(primary), want))
+			}
+		} else if primaryDev.Len() != want {
+			panic(fmt.Sprintf("fri: ProverState.Fold: levels[%d].EvalsAt returned %d values, want %d", l, primaryDev.Len(), want))
+		}
+	} else {
+		primaryDev = st.runningDev
 	}
 
 	// The zero codeword (nil) folds into the zero codeword. The layer folded
 	// from, and the running codeword it was combined from, are dead once
 	// folded: the tree committing to the running codeword holds its own copy
 	// of the values, which is what the queries open.
-	previous := st.running
-	st.running = nil
-	var foldedTree *Tree
+	previous, previousDev := st.running, st.runningDev
+	st.running, st.runningDev = nil, nil
+	var foldedTree layerTree
+	if primaryDev != nil {
+		next, t, ok := layerBackend.Fold(primaryDev, alpha, st.p.domains[j].GeneratorInv, tree)
+		if ok {
+			if deepCheck {
+				st.checkDeviceFold(primaryDev, next, t, alpha, j, tree)
+			}
+			st.runningDev = next
+			if tree {
+				foldedTree = t
+			}
+		} else {
+			primary = primaryDev.Download()
+		}
+		primaryDev.Release()
+	}
+	if previousDev != nil && previousDev != primaryDev {
+		previousDev.Release()
+	}
 	if primary != nil {
-		// The last fold's layer gets no tree: it is checked against the
-		// final polynomial below.
-		st.running, foldedTree = foldAndTree(st.p.MerkleHash, primary, alpha, st.p.domains[j], j+1 < st.p.numRounds())
+		var t *Tree
+		st.running, t = foldAndTree(st.p.MerkleHash, primary, alpha, st.p.domains[j], tree)
+		if t != nil {
+			foldedTree = t
+		}
 		field.ExtPool.Put(primary)
 	}
 	if previous != nil && (primary == nil || &previous[0] != &primary[0]) {
 		field.ExtPool.Put(previous)
 	}
 	st.round = j + 1
+	if j+1 == st.p.numRounds() {
+		st.runningToHost() // the final polynomial is revealed
+	}
 
 	if j+1 == st.p.numRounds() && st.running == nil {
 		st.FinalPoly = make([]field.Ext, 1<<st.p.logFinalPolySize)
@@ -164,14 +217,14 @@ func (st *ProverState) Fold(alpha field.Ext) field.Octuplet {
 		return field.Octuplet{}
 	}
 
-	var tree layerTree
-	if st.running == nil {
-		tree = zeroLayerTree{height: int(st.p.LogCodewordSize - j - 1), hash: st.p.MerkleHash}
+	var lt layerTree
+	if st.running == nil && st.runningDev == nil {
+		lt = zeroLayerTree{height: int(st.p.LogCodewordSize - j - 1), hash: st.p.MerkleHash}
 	} else {
-		tree = foldedTree
+		lt = foldedTree
 	}
-	st.trees[j+1] = tree
-	root := tree.Root()
+	st.trees[j+1] = lt
+	root := lt.Root()
 	st.RoundRoots[j] = root // root of layer j+1 → RoundRoots[(j+1)-1]
 	return root
 }
@@ -195,6 +248,17 @@ func (st *ProverState) Open(openedPositions []int) Proof {
 		}
 	}
 
+	// The device trees fetch the nodes of every branch at once.
+	for j := 1; j < len(st.trees); j++ {
+		if dt, ok := st.trees[j].(DeviceTree); ok {
+			idx := make([]int, len(openedPositions))
+			for k, pos := range openedPositions {
+				idx[k] = pos >> j
+			}
+			dt.Prefetch(idx, capDepths[j])
+		}
+	}
+
 	// Queries only read the committed layers, so they are opened concurrently.
 	parallel.Execute(int(st.p.NumQueries), func(start, end int) {
 		for k := start; k < end; k++ {
@@ -215,10 +279,38 @@ func (st *ProverState) Release() {
 		field.ExtPool.Put(st.running)
 		st.running = nil
 	}
+	if st.runningDev != nil {
+		st.runningDev.Release()
+		st.runningDev = nil
+	}
 	for j, tree := range st.trees {
-		if t, ok := tree.(*Tree); ok {
+		switch t := tree.(type) {
+		case *Tree:
 			field.OctupletPool.Put(t.Nodes)
+		case DeviceTree:
+			t.Release()
 		}
 		st.trees[j] = nil
 	}
+}
+
+// checkDeviceFold compares a fold of the layer backend with the CPU's.
+func (st *ProverState) checkDeviceFold(layer, next DeviceLayer, t DeviceTree, alpha field.Ext, j uint8, tree bool) {
+	host := layer.Download()
+	want := foldLayerInternally(host, alpha, st.p.domains[j])
+	got := next.Download()
+	if !slices.Equal(want, got) {
+		panic("fri: the layer backend's fold differs from the CPU's")
+	}
+	if tree {
+		wt := buildTreeExt(st.p.MerkleHash, want)
+		gotNodes := t.Nodes()
+		if !slices.Equal(wt.Nodes, gotNodes) {
+			panic("fri: the layer backend's layer tree differs from the CPU's")
+		}
+		field.OctupletPool.Put(wt.Nodes)
+	}
+	field.ExtPool.Put(host)
+	field.ExtPool.Put(want)
+	field.ExtPool.Put(got)
 }

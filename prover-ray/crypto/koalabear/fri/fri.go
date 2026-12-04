@@ -344,6 +344,50 @@ func (l Level) EvalsAt(alphaDeep field.Ext, running []field.Ext) []field.Ext {
 	return l.evalsAt(alphaDeep, running, deepBackend != nil)
 }
 
+// evalsAtDevice is [Level.EvalsAt] through the layer backend, with the
+// running codeword on the device (nil for zero); ok is false when the
+// backend declines or the level has no columns.
+func (l Level) evalsAtDevice(alphaDeep field.Ext, running DeviceLayer) (DeviceLayer, bool) {
+	if layerBackend == nil || len(l.Columns) == 0 {
+		return nil, false
+	}
+	n := l.Columns[0].codewordLen()
+	if running != nil && running.Len() != n {
+		panic(fmt.Sprintf("fri: Level.EvalsAt: running codeword has %d values, want %d", running.Len(), n))
+	}
+	powers, runningPower := l.powers()
+	table := powerTable(alphaDeep, runningPower)
+	alphaPow := make([]field.Ext, len(l.Columns))
+	for c, p := range powers {
+		alphaPow[c] = table[p]
+	}
+	alphaTop := table[runningPower]
+	groups := groupColumnsByClaimPoints(l.Columns, alphaPow)
+	out, ok := layerBackend.Deep(l.deepInput(groups, alphaPow, alphaTop, nil, n), running)
+	if !ok {
+		return nil, false
+	}
+	if deepCheck && l.hostColumns() {
+		var host []field.Ext
+		if running != nil {
+			host = running.Download()
+		}
+		want := l.evalsAt(alphaDeep, host, false)
+		got := out.Download()
+		for i := range want {
+			if want[i] != got[i] {
+				panic(fmt.Sprintf("fri: Level.EvalsAt: the layer backend's evaluation %d of %d differs from the CPU's", i, len(want)))
+			}
+		}
+		field.ExtPool.Put(want)
+		field.ExtPool.Put(got)
+		if host != nil {
+			field.ExtPool.Put(host)
+		}
+	}
+	return out, true
+}
+
 func (l Level) evalsAt(alphaDeep field.Ext, running []field.Ext, accel bool) []field.Ext {
 	if len(l.Columns) == 0 {
 		if running == nil {
