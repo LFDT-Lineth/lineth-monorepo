@@ -41,8 +41,15 @@ install_zig() {
         Darwin-x86_64) host=x86_64-macos sha=$ZIG_MACOS_X64_SHA256 ;;
         *) fail "unsupported host for Zig: $(uname -sm)" ;;
     esac
-    "$INSTALL" "https://ziglang.org/download/$version/zig-$host-$version.tar.xz" "$sha" \
-        "$HOME/.local/zig-$version" zig
+    # Zig asks automated downloads to try its community mirrors in random order, with ziglang.org as
+    # the fallback; any copy is accepted only if it matches the pinned sha256.
+    local file="zig-$host-$version.tar.xz" base
+    for base in $(curl -fsSL https://ziglang.org/download/community-mirrors.txt 2>/dev/null | sort -R) \
+        "https://ziglang.org/download/$version"; do
+        "$INSTALL" "$base/$file" "$sha" "$HOME/.local/zig-$version" zig && return 0
+        echo "install-deps.sh: $base failed, trying the next source" >&2
+    done
+    fail "could not download $file from any mirror or ziglang.org"
 }
 
 nim_version() {
