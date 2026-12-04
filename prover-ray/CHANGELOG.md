@@ -3,6 +3,7 @@
 ### 🚀 Features
 
 - *(prover-ray)* Remove the native runner check (#4730)
+- *(prover-ray)* The conglomeration root publishes the statement only and has its own arity (#4711)
 ## [1.2.0] - 2026-12-04
 
 ### 🚀 Features
