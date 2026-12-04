@@ -4,10 +4,10 @@ import io.vertx.core.Vertx
 import linea.LongRunningService
 import linea.clients.ProofAggregationProverClientV2
 import linea.domain.Aggregation
+import linea.domain.AggregationInterval
 import linea.domain.AggregationProofIndex
 import linea.domain.BlobAndBatchCounters
 import linea.domain.BlobCounters
-import linea.domain.BlobsToAggregate
 import linea.domain.BlockIntervals
 import linea.domain.CompressionProofIndex
 import linea.domain.ProofsToAggregate
@@ -147,21 +147,21 @@ class ProofAggregationCoordinatorService(
   }
 
   @Synchronized
-  override fun onAggregation(blobsToAggregate: BlobsToAggregate) {
-    log.debug("new aggregation={}", blobsToAggregate.intervalString())
+  override fun onAggregation(aggregation: AggregationInterval) {
+    log.debug("new aggregation={}", aggregation.intervalString())
     val compressionBlobs = mutableListOf<BlobAndBatchCounters>()
-    while (pendingBlobs.isNotEmpty() && blobsToAggregate.contains(pendingBlobs.peek().blobCounters)) {
+    while (pendingBlobs.isNotEmpty() && aggregation.contains(pendingBlobs.peek().blobCounters)) {
       compressionBlobs.add(pendingBlobs.poll())
     }
-    assert(compressionBlobs.first().blobCounters.startBlockNumber == blobsToAggregate.startBlockNumber)
-    assert(compressionBlobs.last().blobCounters.endBlockNumber == blobsToAggregate.endBlockNumber)
+    assert(compressionBlobs.first().blobCounters.startBlockNumber == aggregation.startBlockNumber)
+    assert(compressionBlobs.last().blobCounters.endBlockNumber == aggregation.endBlockNumber)
 
     val batchCount =
       compressionBlobs.sumOf { blobCounters ->
         blobCounters.blobCounters.numberOfBatches
       }
 
-    aggregationSizeInBlocksHistogram.record(blobsToAggregate.blocksRange.count().toDouble())
+    aggregationSizeInBlocksHistogram.record(aggregation.blocksRange.count().toDouble())
     aggregationSizeInBatchesHistogram.record(batchCount.toDouble())
     aggregationSizeInBlobsHistogram.record(compressionBlobs.size.toDouble())
 
@@ -194,7 +194,7 @@ class ProofAggregationCoordinatorService(
         )
       },
     ) {
-      log.debug("creating aggregation proof request: aggregation={}", blobsToAggregate.intervalString())
+      log.debug("creating aggregation proof request: aggregation={}", aggregation.intervalString())
       aggregationProofCreation(
         executionProofsIndexes = blockIntervals,
         compressionProofIndexes = compressionProofIndexes,
@@ -204,8 +204,8 @@ class ProofAggregationCoordinatorService(
       .thenApply { aggregationProofIndex ->
         val unProvenAggregation =
           Aggregation(
-            startBlockNumber = blobsToAggregate.startBlockNumber,
-            endBlockNumber = blobsToAggregate.endBlockNumber,
+            startBlockNumber = aggregation.startBlockNumber,
+            endBlockNumber = aggregation.endBlockNumber,
             startBlockTimestamp = aggregationStartBlockTimestamp,
             batchCount = batchCount.toULong(),
             aggregationProof = null,

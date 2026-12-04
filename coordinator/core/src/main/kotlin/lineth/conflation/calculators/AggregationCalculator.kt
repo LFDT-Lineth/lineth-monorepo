@@ -1,10 +1,10 @@
 package lineth.conflation.calculators
 
+import linea.domain.AggregationInterval
 import linea.domain.AggregationUnit
-import linea.domain.BlobsToAggregate
 
 fun interface AggregationHandler {
-  fun onAggregation(blobsToAggregate: BlobsToAggregate)
+  fun onAggregation(aggregation: AggregationInterval)
 
   companion object {
     internal val NOOP_HANDLER: AggregationHandler = AggregationHandler { }
@@ -44,7 +44,7 @@ enum class AggregationTriggerType {
 
 data class AggregationTrigger(
   val aggregationTriggerType: AggregationTriggerType,
-  val aggregation: BlobsToAggregate,
+  val aggregation: AggregationInterval,
 )
 
 fun interface AggregationTriggerHandler {

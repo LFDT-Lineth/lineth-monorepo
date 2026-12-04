@@ -1,7 +1,7 @@
 package lineth.conflation.calculators
 
+import linea.domain.AggregationInterval
 import linea.domain.AggregationUnit
-import linea.domain.BlobsToAggregate
 import org.apache.logging.log4j.LogManager
 import org.apache.logging.log4j.Logger
 import kotlin.time.Instant
@@ -17,7 +17,7 @@ class AggregationTriggerCalculatorByTimestampHardFork(
   private val log: Logger = LogManager.getLogger(AggregationTriggerCalculatorByTimestampHardFork::class.java),
 ) : SyncAggregationTriggerCalculator<AggregationUnit> {
   private var lastProcessedTimestamp: Instant = initialTimestamp
-  private var inFlightAggregation: BlobsToAggregate? = null
+  private var inFlightAggregation: AggregationInterval? = null
 
   init {
     require(hardForkTimestamps.isNotEmpty()) {
@@ -59,7 +59,7 @@ class AggregationTriggerCalculatorByTimestampHardFork(
   @Synchronized
   override fun newBlob(unit: AggregationUnit) {
     inFlightAggregation =
-      BlobsToAggregate(
+      AggregationInterval(
         inFlightAggregation?.startBlockNumber ?: unit.startBlockNumber,
         unit.endBlockNumber,
       )

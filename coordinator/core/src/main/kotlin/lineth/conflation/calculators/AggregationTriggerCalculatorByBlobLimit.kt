@@ -1,13 +1,13 @@
 package lineth.conflation.calculators
 
+import linea.domain.AggregationInterval
 import linea.domain.AggregationUnit
-import linea.domain.BlobsToAggregate
 
 class AggregationTriggerCalculatorByBlobLimit(private val maxBlobsPerAggregation: UInt) :
   SyncAggregationTriggerCalculator<AggregationUnit> {
   data class InFlightAggregation(
     val blobsCount: UInt,
-    val blobsToAggregate: BlobsToAggregate,
+    val aggregation: AggregationInterval,
   )
 
   private var inFlightAggregation: InFlightAggregation? = null
@@ -23,8 +23,8 @@ class AggregationTriggerCalculatorByBlobLimit(private val maxBlobsPerAggregation
       AggregationTrigger(
         aggregationTriggerType = AggregationTriggerType.BLOB_LIMIT,
         aggregation =
-        BlobsToAggregate(
-          inFlightAggregation?.blobsToAggregate?.startBlockNumber
+        AggregationInterval(
+          inFlightAggregation?.aggregation?.startBlockNumber
             ?: unit.startBlockNumber,
           unit.endBlockNumber,
         ),
@@ -47,9 +47,9 @@ class AggregationTriggerCalculatorByBlobLimit(private val maxBlobsPerAggregation
     inFlightAggregation =
       InFlightAggregation(
         blobsCount = blobCount,
-        blobsToAggregate =
-        BlobsToAggregate(
-          inFlightAggregation?.blobsToAggregate?.startBlockNumber
+        aggregation =
+        AggregationInterval(
+          inFlightAggregation?.aggregation?.startBlockNumber
             ?: unit.startBlockNumber,
           unit.endBlockNumber,
         ),

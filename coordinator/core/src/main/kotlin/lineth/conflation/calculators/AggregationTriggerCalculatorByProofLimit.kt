@@ -1,13 +1,13 @@
 package lineth.conflation.calculators
 
+import linea.domain.AggregationInterval
 import linea.domain.AggregationUnit
-import linea.domain.BlobsToAggregate
 
 class AggregationTriggerCalculatorByProofLimit(private val maxProofsPerAggregation: UInt) :
   SyncAggregationTriggerCalculator<AggregationUnit> {
   data class InFlightAggregation(
     val proofsCount: UInt,
-    val blobsToAggregate: BlobsToAggregate,
+    val aggregation: AggregationInterval,
   )
 
   private var inFlightAggregation: InFlightAggregation? = null
@@ -27,14 +27,14 @@ class AggregationTriggerCalculatorByProofLimit(private val maxProofsPerAggregati
       if (newProofsCount > maxProofsPerAggregation) {
         AggregationTrigger(
           aggregationTriggerType = AggregationTriggerType.PROOF_LIMIT,
-          aggregation = inFlightAggregation!!.blobsToAggregate,
+          aggregation = inFlightAggregation!!.aggregation,
         )
       } else if (newProofsCount == maxProofsPerAggregation) {
         AggregationTrigger(
           aggregationTriggerType = AggregationTriggerType.PROOF_LIMIT,
           aggregation =
-          BlobsToAggregate(
-            inFlightAggregation!!.blobsToAggregate.startBlockNumber,
+          AggregationInterval(
+            inFlightAggregation!!.aggregation.startBlockNumber,
             unit.endBlockNumber,
           ),
         )
@@ -46,7 +46,7 @@ class AggregationTriggerCalculatorByProofLimit(private val maxProofsPerAggregati
         AggregationTrigger(
           aggregationTriggerType = AggregationTriggerType.PROOF_LIMIT,
           aggregation =
-          BlobsToAggregate(
+          AggregationInterval(
             unit.startBlockNumber,
             unit.endBlockNumber,
           ),
@@ -73,9 +73,9 @@ class AggregationTriggerCalculatorByProofLimit(private val maxProofsPerAggregati
       inFlightAggregation =
         InFlightAggregation(
           proofsCount = newProofsCount,
-          blobsToAggregate =
-          BlobsToAggregate(
-            inFlightAggregation?.blobsToAggregate?.startBlockNumber ?: unit.startBlockNumber,
+          aggregation =
+          AggregationInterval(
+            inFlightAggregation?.aggregation?.startBlockNumber ?: unit.startBlockNumber,
             unit.endBlockNumber,
           ),
         )

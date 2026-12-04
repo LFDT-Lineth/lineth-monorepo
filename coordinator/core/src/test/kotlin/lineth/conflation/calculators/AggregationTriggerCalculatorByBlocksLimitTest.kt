@@ -1,6 +1,6 @@
 package lineth.conflation.calculators
 
-import linea.domain.BlobsToAggregate
+import linea.domain.AggregationInterval
 import lineth.coordination.riscv.aggregation.RollupToAggregate
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -13,7 +13,7 @@ class AggregationTriggerCalculatorByBlocksLimitTest {
     calculator.checkAggregationTrigger(unit).also { if (it == null) calculator.newBlob(unit) }
 
   private fun blocksLimitTrigger(start: ULong, end: ULong) =
-    AggregationTrigger(AggregationTriggerType.BLOCKS_LIMIT, BlobsToAggregate(start, end))
+    AggregationTrigger(AggregationTriggerType.BLOCKS_LIMIT, AggregationInterval(start, end))
 
   @Test
   fun `units under the limit do not trigger`() {

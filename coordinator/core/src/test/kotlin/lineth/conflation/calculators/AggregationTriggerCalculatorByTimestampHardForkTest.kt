@@ -1,6 +1,6 @@
 package lineth.conflation.calculators
 
-import linea.domain.BlobsToAggregate
+import linea.domain.AggregationInterval
 import linea.domain.blobCounters
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -79,7 +79,7 @@ class AggregationTriggerCalculatorByTimestampHardForkTest {
     assertThat(result).isEqualTo(
       AggregationTrigger(
         aggregationTriggerType = AggregationTriggerType.HARD_FORK,
-        aggregation = BlobsToAggregate(1UL, 10UL),
+        aggregation = AggregationInterval(1UL, 10UL),
       ),
     )
   }
@@ -96,7 +96,7 @@ class AggregationTriggerCalculatorByTimestampHardForkTest {
     assertThat(result).isEqualTo(
       AggregationTrigger(
         aggregationTriggerType = AggregationTriggerType.HARD_FORK,
-        aggregation = BlobsToAggregate(1UL, 10UL),
+        aggregation = AggregationInterval(1UL, 10UL),
       ),
     )
   }
@@ -142,7 +142,7 @@ class AggregationTriggerCalculatorByTimestampHardForkTest {
     // Second blob crosses first fork
     val firstTrigger = calculator.checkAggregationTrigger(secondBlob)
     assertThat(firstTrigger?.aggregationTriggerType).isEqualTo(AggregationTriggerType.HARD_FORK)
-    assertThat(firstTrigger?.aggregation).isEqualTo(BlobsToAggregate(1UL, 10UL))
+    assertThat(firstTrigger?.aggregation).isEqualTo(AggregationInterval(1UL, 10UL))
 
     // Reset and add more blobs
     calculator.reset()
@@ -152,7 +152,7 @@ class AggregationTriggerCalculatorByTimestampHardForkTest {
     // Fourth blob crosses second fork
     val secondTrigger = calculator.checkAggregationTrigger(fourthBlob)
     assertThat(secondTrigger?.aggregationTriggerType).isEqualTo(AggregationTriggerType.HARD_FORK)
-    assertThat(secondTrigger?.aggregation).isEqualTo(BlobsToAggregate(11UL, 30UL))
+    assertThat(secondTrigger?.aggregation).isEqualTo(AggregationInterval(11UL, 30UL))
   }
 
   @Test
@@ -196,7 +196,7 @@ class AggregationTriggerCalculatorByTimestampHardForkTest {
     assertThat(result).isEqualTo(
       AggregationTrigger(
         aggregationTriggerType = AggregationTriggerType.HARD_FORK,
-        aggregation = BlobsToAggregate(1UL, 20UL),
+        aggregation = AggregationInterval(1UL, 20UL),
       ),
     )
   }

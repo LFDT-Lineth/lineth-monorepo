@@ -1,8 +1,8 @@
 package lineth.conflation.calculators
 
+import linea.domain.AggregationInterval
 import linea.domain.AggregationUnit
 import linea.domain.BlobCounters
-import linea.domain.BlobsToAggregate
 import lineth.metrics.LineaMetricsCategory
 import net.consensys.linea.metrics.Counter
 import net.consensys.linea.metrics.MetricsFacade
@@ -163,7 +163,7 @@ class GlobalAggregationCalculator<T : AggregationUnit>(
       unitsInAggregation.size,
     )
 
-    val updatedAggregation = BlobsToAggregate(
+    val updatedAggregation = AggregationInterval(
       startBlockNumber = unitsInUpdatedAggregation.first().startBlockNumber,
       endBlockNumber = unitsInUpdatedAggregation.last().endBlockNumber,
     )

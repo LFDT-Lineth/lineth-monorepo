@@ -1,7 +1,7 @@
 package lineth.conflation.calculators
 
+import linea.domain.AggregationInterval
 import linea.domain.AggregationUnit
-import linea.domain.BlobsToAggregate
 
 /**
  * Caps the number of blocks an aggregation spans at [maxBlocksPerAggregation]. Adding a unit that would exceed it cuts
@@ -15,7 +15,7 @@ class AggregationTriggerCalculatorByBlocksLimit(
     require(maxBlocksPerAggregation > 0u) { "maxBlocksPerAggregation must be > 0" }
   }
 
-  private var inFlightAggregation: BlobsToAggregate? = null
+  private var inFlightAggregation: AggregationInterval? = null
 
   @Synchronized
   override fun checkAggregationTrigger(unit: AggregationUnit): AggregationTrigger? {
@@ -30,14 +30,14 @@ class AggregationTriggerCalculatorByBlocksLimit(
     return when {
       // Only reachable with an aggregation in flight: the unit alone fits, as required above.
       blocksWithUnit > limit -> trigger(current!!)
-      blocksWithUnit == limit -> trigger(BlobsToAggregate(startBlockNumber, unit.endBlockNumber))
+      blocksWithUnit == limit -> trigger(AggregationInterval(startBlockNumber, unit.endBlockNumber))
       else -> null
     }
   }
 
   @Synchronized
   override fun newBlob(unit: AggregationUnit) {
-    inFlightAggregation = BlobsToAggregate(
+    inFlightAggregation = AggregationInterval(
       inFlightAggregation?.startBlockNumber ?: unit.startBlockNumber,
       unit.endBlockNumber,
     )
@@ -48,6 +48,6 @@ class AggregationTriggerCalculatorByBlocksLimit(
     inFlightAggregation = null
   }
 
-  private fun trigger(aggregation: BlobsToAggregate) =
+  private fun trigger(aggregation: AggregationInterval) =
     AggregationTrigger(aggregationTriggerType = AggregationTriggerType.BLOCKS_LIMIT, aggregation = aggregation)
 }

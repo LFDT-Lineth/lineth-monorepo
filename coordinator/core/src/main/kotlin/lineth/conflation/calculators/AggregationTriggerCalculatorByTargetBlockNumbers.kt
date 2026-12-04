@@ -1,7 +1,7 @@
 package lineth.conflation.calculators
 
+import linea.domain.AggregationInterval
 import linea.domain.AggregationUnit
-import linea.domain.BlobsToAggregate
 import linea.domain.BlockInterval
 import org.apache.logging.log4j.LogManager
 import org.apache.logging.log4j.Logger
@@ -12,7 +12,7 @@ class AggregationTriggerCalculatorByTargetBlockNumbers(
   private val log: Logger = LogManager.getLogger(AggregationTriggerCalculatorByTargetBlockNumbers::class.java),
 ) : SyncAggregationTriggerCalculator<AggregationUnit> {
   private var firstBlobWasConsumed: Boolean = false
-  private var inFlightAggregation: BlobsToAggregate? = null
+  private var inFlightAggregation: AggregationInterval? = null
 
   internal fun <T : BlockInterval> checkAggregationTrigger(blob: T): AggregationTrigger? {
     log.debug(
@@ -58,7 +58,7 @@ class AggregationTriggerCalculatorByTargetBlockNumbers(
         AggregationTrigger(
           aggregationTriggerType = triggerType,
           aggregation =
-          BlobsToAggregate(
+          AggregationInterval(
             startBlockNumber = inFlightAggregation?.startBlockNumber ?: blob.startBlockNumber,
             endBlockNumber = blob.endBlockNumber,
           ),
@@ -79,9 +79,9 @@ class AggregationTriggerCalculatorByTargetBlockNumbers(
   override fun newBlob(unit: AggregationUnit) {
     inFlightAggregation =
       if (inFlightAggregation == null) {
-        BlobsToAggregate(unit.startBlockNumber, unit.endBlockNumber)
+        AggregationInterval(unit.startBlockNumber, unit.endBlockNumber)
       } else {
-        BlobsToAggregate(inFlightAggregation!!.startBlockNumber, unit.endBlockNumber)
+        AggregationInterval(inFlightAggregation!!.startBlockNumber, unit.endBlockNumber)
       }
   }
 

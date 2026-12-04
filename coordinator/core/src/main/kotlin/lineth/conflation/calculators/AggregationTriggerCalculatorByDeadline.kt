@@ -1,8 +1,8 @@
 package lineth.conflation.calculators
 
 import linea.LongRunningService
+import linea.domain.AggregationInterval
 import linea.domain.AggregationUnit
-import linea.domain.BlobsToAggregate
 import linea.timer.Timer
 import linea.timer.TimerFactory
 import linea.timer.TimerSchedule
@@ -29,7 +29,7 @@ class AggregationTriggerCalculatorByDeadline(
 
   data class InFlightAggregation(
     val aggregationStartTimeStamp: Instant,
-    val blobsToAggregate: BlobsToAggregate,
+    val aggregation: AggregationInterval,
   )
 
   private var inFlightAggregation: InFlightAggregation? = null
@@ -69,11 +69,11 @@ class AggregationTriggerCalculatorByDeadline(
       val noActivityOnL2 = clock.now().minus(config.noL2ActivityTimeout) > it.timestamp
       log.debug(
         "Aggregation deadline checking trigger criteria lastBlockNumber={} latestL2SafeBlock={} noActivityOnL2={}",
-        inFlightAggregation.blobsToAggregate.endBlockNumber,
+        inFlightAggregation.aggregation.endBlockNumber,
         it.number,
         noActivityOnL2,
       )
-      if (it.number == inFlightAggregation.blobsToAggregate.endBlockNumber && noActivityOnL2) {
+      if (it.number == inFlightAggregation.aggregation.endBlockNumber && noActivityOnL2) {
         true
       } else {
         false
@@ -92,7 +92,7 @@ class AggregationTriggerCalculatorByDeadline(
           inFlightAggregationBeforeCheck != null &&
           this.inFlightAggregation == inFlightAggregationBeforeCheck
         ) {
-          val aggregation = inFlightAggregationBeforeCheck.blobsToAggregate
+          val aggregation = inFlightAggregationBeforeCheck.aggregation
           log.info("aggregation deadline reached at block={}", aggregation.endBlockNumber)
           aggregationTriggerHandler.onAggregationTrigger(
             AggregationTrigger(
@@ -110,16 +110,16 @@ class AggregationTriggerCalculatorByDeadline(
       inFlightAggregation =
         InFlightAggregation(
           aggregationStartTimeStamp = unit.startBlockTimestamp,
-          blobsToAggregate = BlobsToAggregate(unit.startBlockNumber, unit.endBlockNumber),
+          aggregation = AggregationInterval(unit.startBlockNumber, unit.endBlockNumber),
         )
     } else {
       val current = checkNotNull(inFlightAggregation)
       inFlightAggregation =
         InFlightAggregation(
           aggregationStartTimeStamp = current.aggregationStartTimeStamp,
-          blobsToAggregate =
-          BlobsToAggregate(
-            current.blobsToAggregate.startBlockNumber,
+          aggregation =
+          AggregationInterval(
+            current.aggregation.startBlockNumber,
             unit.endBlockNumber,
           ),
         )

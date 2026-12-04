@@ -1,7 +1,7 @@
 package lineth.conflation.calculators
 
+import linea.domain.AggregationInterval
 import linea.domain.AggregationUnit
-import linea.domain.BlobsToAggregate
 
 /**
  * Caps the data an aggregation holds at [maxDataBytesPerAggregation], summing [dataSizeBytes] over its units. Adding a
@@ -19,7 +19,7 @@ class AggregationTriggerCalculatorByDataLimit<in T : AggregationUnit>(
     require(maxDataBytesPerAggregation > 0UL) { "maxDataBytesPerAggregation must be > 0" }
   }
 
-  private data class InFlightAggregation(val dataBytes: ULong, val aggregation: BlobsToAggregate)
+  private data class InFlightAggregation(val dataBytes: ULong, val aggregation: AggregationInterval)
 
   private var inFlightAggregation: InFlightAggregation? = null
 
@@ -55,8 +55,8 @@ class AggregationTriggerCalculatorByDataLimit<in T : AggregationUnit>(
   }
 
   private fun extend(current: InFlightAggregation?, unit: T) =
-    BlobsToAggregate(current?.aggregation?.startBlockNumber ?: unit.startBlockNumber, unit.endBlockNumber)
+    AggregationInterval(current?.aggregation?.startBlockNumber ?: unit.startBlockNumber, unit.endBlockNumber)
 
-  private fun trigger(aggregation: BlobsToAggregate) =
+  private fun trigger(aggregation: AggregationInterval) =
     AggregationTrigger(aggregationTriggerType = AggregationTriggerType.DATA_LIMIT, aggregation = aggregation)
 }
