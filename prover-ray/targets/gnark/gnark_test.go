@@ -1,6 +1,7 @@
 package gnark_test
 
 import (
+	"fmt"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -89,7 +90,8 @@ func TestWrapper(t *testing.T) {
 			"guest-output": {new(big.Int).Add(guestOutput, one), programVK},
 			"program-vk":   {guestOutput, new(big.Int).Add(programVK, one)},
 		} {
-			assert.Error(t, gnark.Verify(w.VerifyingKey(), plonkProof, statement[0], statement[1]),
+			assert.ErrorContains(t, gnark.Verify(w.VerifyingKey(), plonkProof, statement[0], statement[1]),
+				"algebraic relation does not hold",
 				"a changed %s must be rejected", name)
 		}
 	})
@@ -156,7 +158,10 @@ func TestLoadSRS(t *testing.T) {
 	t.Run("wrong-lagrange-size", func(t *testing.T) {
 		// The canonical SRS is larger than the Lagrange one ccs needs.
 		_, _, err := gnark.LoadSRS(ccs, canonicalPath, canonicalPath)
-		assert.ErrorContains(t, err, "Lagrange SRS", "a Lagrange SRS of the wrong size must be rejected")
+		_, sizeLagrange := plonk.SRSSize(ccs)
+		assert.EqualError(t, err,
+			fmt.Sprintf("gnark: Lagrange SRS %q has %d points, want %d", canonicalPath, len(srs.Pk.G1), sizeLagrange),
+			"a Lagrange SRS of the wrong size must be rejected")
 	})
 
 	t.Run("tampered-lagrange", func(t *testing.T) {
@@ -168,13 +173,16 @@ func TestLoadSRS(t *testing.T) {
 		writeDump(t, tamperedPath, tampered)
 
 		_, _, err := gnark.LoadSRS(ccs, canonicalPath, tamperedPath)
-		assert.ErrorContains(t, err, "not the Lagrange form",
+		assert.EqualError(t, err,
+			fmt.Sprintf("gnark: Lagrange SRS %q: not the Lagrange form of the canonical SRS", tamperedPath),
 			"a Lagrange SRS that does not match the canonical one must be rejected")
 	})
 
 	t.Run("missing-file", func(t *testing.T) {
-		_, _, err := gnark.LoadSRS(ccs, filepath.Join(dir, "nope"), "")
-		assert.ErrorContains(t, err, "opening", "a missing SRS file must be reported")
+		missing := filepath.Join(dir, "nope")
+		_, _, err := gnark.LoadSRS(ccs, missing, "")
+		require.ErrorIs(t, err, os.ErrNotExist, "a missing SRS file must be reported as not existing")
+		assert.ErrorContains(t, err, fmt.Sprintf("gnark: opening %q", missing), "the error must name the file")
 	})
 }
 
@@ -189,15 +197,24 @@ func writeDump(t *testing.T, path string, srs *kzg.SRS) {
 
 // TestLoadAssets_Missing checks that a directory without assets is reported.
 func TestLoadAssets_Missing(t *testing.T) {
-	_, err := gnark.LoadAssets(newSystem(t), t.TempDir())
-	require.ErrorContains(t, err, gnark.CircuitFile, "a missing circuit file must be reported")
-	_, err = gnark.LoadVerifyingKey(t.TempDir())
-	assert.ErrorContains(t, err, gnark.VerifyingKeyFile, "a missing verifying key must be reported")
+	dir := t.TempDir()
+	_, err := gnark.LoadAssets(newSystem(t), dir)
+	require.ErrorIs(t, err, os.ErrNotExist, "a missing circuit file must be reported as not existing")
+	require.ErrorContains(t, err, fmt.Sprintf("gnark: opening %q", filepath.Join(dir, gnark.CircuitFile)),
+		"the error must name the circuit file")
+
+	_, err = gnark.LoadVerifyingKey(dir)
+	require.ErrorIs(t, err, os.ErrNotExist, "a missing verifying key must be reported as not existing")
+	assert.ErrorContains(t, err, fmt.Sprintf("gnark: opening %q", filepath.Join(dir, gnark.VerifyingKeyFile)),
+		"the error must name the verifying-key file")
 }
 
 // TestEncodeSolidity_WrongCurve checks that a proof over another curve is
 // rejected.
 func TestEncodeSolidity_WrongCurve(t *testing.T) {
-	_, err := gnark.EncodeSolidity(plonk.NewProof(ecc.BLS12_381))
-	assert.ErrorContains(t, err, "want a BN254 PLONK proof")
+	proof := plonk.NewProof(ecc.BLS12_381)
+	_, err := gnark.EncodeSolidity(proof)
+	assert.EqualError(t, err,
+		fmt.Sprintf("gnark: EncodeSolidity: got a %T, want a BN254 PLONK proof", proof),
+		"a non-BN254 proof must be rejected")
 }
