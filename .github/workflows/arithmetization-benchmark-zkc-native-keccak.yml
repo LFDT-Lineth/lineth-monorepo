@@ -29,7 +29,6 @@ on:
       - '.github/actions/setup-arithmetization-riscv/**'
       - '.github/actions/setup-zig/**'
       - 'riscv-guests/.zigversion'
-      - 'riscv-guests/scripts/**'
       - '.github/workflows/arithmetization-benchmark-zkc-native-keccak.yml'
       - '.github/workflows/arithmetization-*.yml'
   push:
@@ -42,7 +41,6 @@ on:
      - '.github/actions/setup-arithmetization-riscv/**'
      - '.github/actions/setup-zig/**'
      - 'riscv-guests/.zigversion'
-     - 'riscv-guests/scripts/**'
      - '.github/workflows/arithmetization-benchmark-zkc-native-keccak.yml'
      - '.github/workflows/arithmetization-*.yml'
   workflow_dispatch:
