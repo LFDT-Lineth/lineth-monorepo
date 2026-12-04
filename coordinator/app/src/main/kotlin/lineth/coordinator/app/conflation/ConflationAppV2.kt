@@ -142,11 +142,11 @@ class ConflationAppV2(
     )
 
     val batchProofHandler = BatchProofHandlerImpl(batchesRepository)
-    val l2ExecutionProofHandler = L2ExecutionProofHandler { proof, proofIndex ->
+    val l2ExecutionProofHandler = L2ExecutionProofHandler { _, proofIndex ->
       batchProofHandler.acceptNewBatch(
         Batch(
-          startBlockNumber = proof.startBlockNumber,
-          endBlockNumber = proof.endBlockNumber,
+          startBlockNumber = proofIndex.startBlockNumber,
+          endBlockNumber = proofIndex.endBlockNumber,
           proofIndexHash = proofIndex.hash,
         ),
       )

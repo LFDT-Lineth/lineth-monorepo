@@ -2,6 +2,7 @@ package recursion
 
 import (
 	"fmt"
+	"sync/atomic"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
@@ -140,21 +141,14 @@ func (m *Machine) execDPath(i int, r *Run) error {
 		e := m.entry(r, t, k)
 		return int(e[0].Uint64())
 	}
-	if r.tableReads == nil {
-		r.tableReads = make([][]uint64, len(m.tables))
-	}
-	count := func(t Table, k int) {
-		if r.tableReads[t.tag] == nil {
-			r.tableReads[t.tag] = make([]uint64, t.n)
-		}
-		r.tableReads[t.tag][k]++
-	}
+	// paths may share a table, and execute concurrently
+	count := func(t Table, k int) { atomic.AddUint64(&r.tableReads[t.tag][k], 1) }
 	index := r.values[p.Index][0].Uint64()
 	if index>>H != 0 {
 		return fmt.Errorf("MerklePathDynamic: index %d does not fit a tree of height %d", index, H)
 	}
-	var rows []dpathRow
-	var p2 [][P2Width]field.Element
+	rows := make([]dpathRow, 0, H+G)
+	p2 := make([][P2Width]field.Element, 0, max(H+G-1, 0))
 	var cur Cell
 	started, fc := false, 0
 	for hc := H; hc >= 0; hc-- {
@@ -208,10 +202,7 @@ func (m *Machine) execDPath(i int, r *Run) error {
 	if fc != G {
 		return fmt.Errorf("MerklePathDynamic: %d of %d groups folded (heights in [0, %d], in order)", fc, G, H)
 	}
-	r.p2 = append(r.p2, p2...)
-	if r.dpathRows == nil {
-		r.dpathRows = make([][]dpathRow, len(m.dpaths))
-	}
+	r.dpathP2[i] = p2
 	r.dpathRows[i] = rows
 	return nil
 }
