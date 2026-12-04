@@ -8,7 +8,8 @@
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
-INSTALL="$DIR/scripts/install-pinned-toolchain.sh"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
 export PATH="$HOME/.local/bin:$PATH"
 
 # sha256 of zig-<host>-<.zigversion>.tar.xz (minisign-verified); update with .zigversion.
@@ -30,6 +31,29 @@ fail() {
     exit 1
 }
 
+sha256() {
+    if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1
+}
+
+# Downloads a release .tar.xz, checks it against its pinned sha256, unpacks it into <dir> without its
+# top folder and links each <bin> (a path inside <dir>) into ~/.local/bin. Returns non-zero on
+# failure, so callers can try another source.
+install_tarball() {
+    local url="$1" sha="$2" dir="$3" got bin
+    shift 3
+    curl --fail --location --silent --show-error "$url" -o "$TMP/archive.tar.xz" || return 1
+    got="$(sha256 "$TMP/archive.tar.xz")"
+    if [ "$got" != "$sha" ]; then
+        echo "install-deps.sh: sha256 mismatch for ${url##*/}: expected $sha, got $got" >&2
+        return 1
+    fi
+    rm -rf "$dir" && mkdir -p "$dir" "$HOME/.local/bin" || return 1
+    tar -xJf "$TMP/archive.tar.xz" --strip-components=1 -C "$dir" || return 1
+    for bin in "$@"; do
+        ln -sfn "$dir/$bin" "$HOME/.local/bin/${bin##*/}" || return 1
+    done
+}
+
 install_zig() {
     local version host sha
     version="$(cat "$DIR/.zigversion")"
@@ -46,7 +70,7 @@ install_zig() {
     local file="zig-$host-$version.tar.xz" base
     for base in $(curl -fsSL https://ziglang.org/download/community-mirrors.txt 2>/dev/null | sort -R) \
         "https://ziglang.org/download/$version"; do
-        "$INSTALL" "$base/$file" "$sha" "$HOME/.local/zig-$version" zig && return 0
+        install_tarball "$base/$file" "$sha" "$HOME/.local/zig-$version" zig && return 0
         echo "install-deps.sh: $base failed, trying the next source" >&2
     done
     fail "could not download $file from any mirror or ziglang.org"
@@ -66,20 +90,17 @@ constantine_ready() {
 }
 
 install_nim_tarball() {
-    "$INSTALL" "https://nim-lang.org/download/nim-$NIM_VERSION-$1.tar.xz" "$2" "$HOME/.local/nim-$NIM_VERSION" \
-        bin/nim bin/nimble
+    local url="https://nim-lang.org/download/nim-$NIM_VERSION-$1.tar.xz"
+    install_tarball "$url" "$2" "$HOME/.local/nim-$NIM_VERSION" bin/nim bin/nimble || fail "could not install $url"
 }
 
 install_choosenim_nim() {
-    local name="choosenim-${CHOOSENIM_VERSION}_linux_amd64" tmp
-    tmp="$(mktemp -d)"
+    local name="choosenim-${CHOOSENIM_VERSION}_linux_amd64"
     curl --fail --location --silent --show-error \
-        "https://github.com/nim-lang/choosenim/releases/download/v$CHOOSENIM_VERSION/$name" -o "$tmp/$name"
-    printf '%s  %s\n' "$CHOOSENIM_LINUX_X64_SHA256" "$tmp/$name" | sha256sum --check --status ||
-        fail "sha256 mismatch for $name"
+        "https://github.com/nim-lang/choosenim/releases/download/v$CHOOSENIM_VERSION/$name" -o "$TMP/$name"
+    [ "$(sha256 "$TMP/$name")" = "$CHOOSENIM_LINUX_X64_SHA256" ] || fail "sha256 mismatch for $name"
     mkdir -p "$HOME/.local/bin"
-    install -m 0755 "$tmp/$name" "$HOME/.local/bin/choosenim"
-    rm -rf "$tmp"
+    install -m 0755 "$TMP/$name" "$HOME/.local/bin/choosenim"
     "$HOME/.local/bin/choosenim" "$NIM_VERSION" -y --choosenimDir:"$HOME/.choosenim" --nimbleDir:"$HOME/.local"
 }
 
