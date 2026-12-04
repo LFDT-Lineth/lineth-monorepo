@@ -191,7 +191,8 @@ open class Web3JLinethRollupSmartContractClientReadOnly(
   }
 
   override fun currentDataRollingHash(blockParameter: BlockParameter): SafeFuture<ByteArray> {
-    return getVersion()
+    // The version at the read block: around the V9 upgrade, LATEST can be V9 while an older block still runs V8.
+    return getVersion(blockParameter)
       .thenCompose { version ->
         when (version) {
           LinethRollupContractVersion.V6,
