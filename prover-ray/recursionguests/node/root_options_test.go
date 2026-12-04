@@ -55,17 +55,13 @@ func TestNewRoot_TargetOptions(t *testing.T) {
 			var inv field.Ext
 			inv.Inverse(&bus)
 			b.Pub[6] = field.ElemFromExt(inv)
-			proof, pub, err := leaf.ProveChildren(field.Octuplet{}, a, b)
+			proof, leafPub, err := leaf.ProveChildren(field.Octuplet{}, a, b)
 			require.NoError(t, err, "the leaf node should prove")
 
-			proof, pub, err = root.ProveChildren(internal.Key(), node.Child{Proof: proof, Pub: pub, Leaf: true})
+			proof, pub, err := root.ProveChildren(internal.Key(), node.Child{Proof: proof, Pub: leafPub, Leaf: true})
 			require.NoError(t, err, "the root should prove")
 			require.NoError(t, root.Verify(proof, pub), "the root proof should verify")
-			product := pub[6].AsExt()
-			require.True(t, product.IsOne(), "the root should expose a balanced bus")
-			got, err := node.KeyBoxOf(pub)
-			require.NoError(t, err, "the root should expose a key box")
-			require.Equal(t, internal.KeyBox(), got, "the root should expose the internal program's box")
+			requirePubEqual(t, leafPub[:len(l.Statement())], pub, "the root should expose the statement only")
 		})
 	}
 }
