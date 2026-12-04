@@ -21,6 +21,7 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/messagebus"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/risc5"
 	"github.com/LFDT-Lineth/zkc/pkg/util"
@@ -156,7 +157,13 @@ func New(cfg Config) (*Core, error) {
 	if mode == ProverModeDevPartial {
 		return newDevPartial(cfg, mode)
 	}
+	return newFull(cfg, mode)
+}
 
+// newFull builds a Core that proves: the R5 arithmetization and its public
+// inputs, compiled with a size-oblivious PCS and pcsOpts on top, for the
+// tests to lower the PCS parameters of the shard proofs.
+func newFull(cfg Config, mode ProverMode, pcsOpts ...pcs.Option) (*Core, error) {
 	binFile, err := os.Open(cfg.CircuitBinPath)
 	if err != nil {
 		return nil, fmt.Errorf("opening circuit bin %q: %w", cfg.CircuitBinPath, err)
@@ -177,8 +184,13 @@ func New(cfg Config) (*Core, error) {
 
 	// Shared randomness is off: no preflight computes γ yet. Unsound: the bus
 	// coins then depend on round 0 only, not on the trace.
+	//
+	// The PCS is size-oblivious, the opening the in-machine verifier of the
+	// leaf program verifies (see conglomeration.NewRecursionMerger): its
+	// layout does not depend on the shard's module sizes.
 	if err := compilers.CompileFull(sys,
 		compilers.ConfigureMessageBus(messagebus.WithoutSharedRandomness()),
+		compilers.ConfigurePCS(append([]pcs.Option{pcs.WithSizeOblivious()}, pcsOpts...)...),
 	); err != nil {
 		return nil, fmt.Errorf("compiling the wiop system: %w", err)
 	}

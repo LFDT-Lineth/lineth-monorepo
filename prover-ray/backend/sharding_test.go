@@ -9,8 +9,9 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/embedded"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/conglomeration"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursion/verifier/verifiertest"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursion/verifier"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/messagebus"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/wioptest"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver"
 	minimal_elf "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/minimal-elf"
@@ -20,8 +21,9 @@ import (
 
 // shardedTestCore builds a Core with the all-in-one minimal ELF as its only
 // guest and the given shard size, merging through the recursion merger, and
-// returns the guest's Program ID. The guest runs ~300 instructions, so a shard
-// size of 100 yields 3 shards.
+// returns the guest's Program ID. The shard proofs are real, at a low FRI
+// query count, and the merges verify them with the in-machine verifier. The
+// guest runs ~300 instructions, so a shard size of 100 yields 3 shards.
 func shardedTestCore(t *testing.T, shardSize uint64) (*Core, [32]byte) {
 	t.Helper()
 	binF, err := embedded.CompiledBinaryFile()
@@ -35,9 +37,11 @@ func shardedTestCore(t *testing.T, shardSize uint64) (*Core, [32]byte) {
 	elf, _ := minimal_elf.AllInOneElfProgram()
 	id := writeGuest(t, dir, elf)
 
-	c, err := New(Config{CircuitBinPath: binPath, GuestsDir: dir, ShardSize: shardSize})
+	// the shard proofs at 2 queries: the leaf program verifies every query
+	c, err := newFull(Config{CircuitBinPath: binPath, GuestsDir: dir, ShardSize: shardSize}, ProverModeFull,
+		pcs.WithFRINumQueries(2))
 	require.NoError(t, err)
-	merger, err := conglomeration.NewRecursionMerger(c.sys, verifiertest.NewMock, wioptest.TestingCompileOptions()...)
+	merger, err := conglomeration.NewRecursionMerger(c.sys, verifier.New, wioptest.TestingCompileOptions()...)
 	require.NoError(t, err)
 	c.merger = merger
 	c.root, err = merger.NewRoot(wioptest.TestingCompileOptions()...)
