@@ -85,10 +85,9 @@ E2E_FALLBACK_IMAGE_TAG :=
 # e2e-ci-build-l2-execution-guest and e2e-ci-build-rollup-guest), so the suite never runs against a stale prover-ray.
 export RISCV_PROVER_MODE := dev-zkvm
 export LINEA_PROVER_RAY_TAG := $(E2E_IMAGE_TAG)
-E2E_L2_EXECUTION_GUEST_ARTIFACTS := tmp/e2e-l2-execution-guest-artifacts
-export RISCV_L2_EXECUTION_GUEST_ARTIFACTS := $(CURDIR)/$(E2E_L2_EXECUTION_GUEST_ARTIFACTS)
-E2E_ROLLUP_GUEST_ARTIFACTS := tmp/e2e-rollup-guest-artifacts
-export RISCV_ROLLUP_GUEST_ARTIFACTS := $(CURDIR)/$(E2E_ROLLUP_GUEST_ARTIFACTS)
+e2e_guest_artifacts = tmp/e2e-$(1)-guest-artifacts
+export RISCV_L2_EXECUTION_GUEST_ARTIFACTS := $(CURDIR)/$(call e2e_guest_artifacts,l2-execution)
+export RISCV_ROLLUP_GUEST_ARTIFACTS := $(CURDIR)/$(call e2e_guest_artifacts,rollup)
 else ifeq ($(E2E_STACK),zkevm)
 E2E_START_TARGET := $(if $(OVERRIDE_COMPOSE_FILE),start-env-with-tracing-v2-ci-override OVERRIDE_COMPOSE_FILE=$(abspath $(OVERRIDE_COMPOSE_FILE)),start-env-with-tracing-v2-ci)
 E2E_TEST_SCRIPT := test:local
@@ -121,21 +120,13 @@ else
 	@echo "No local images to build for E2E_STACK=$(E2E_STACK)"
 endif
 
-# Built once here, outside tmp/local, which env retries wipe. Cleared first: the
-# export merges, so a stale Program-ID-named ELF would make staging ambiguous.
-e2e-ci-build-l2-execution-guest:
+# Built natively, like start-env-with-riscv does, once here and outside tmp/local, which env
+# retries wipe. Cleared first: a stale Program-ID-named ELF would make staging ambiguous.
+e2e-ci-build-l2-execution-guest e2e-ci-build-rollup-guest: e2e-ci-build-%-guest:
 ifeq ($(E2E_STACK),riscv)
-	rm -rf "$(CURDIR)/$(E2E_L2_EXECUTION_GUEST_ARTIFACTS)"
-	$(MAKE) -C riscv-guests docker-artifacts GUEST=l2-execution OUT="$(CURDIR)/$(E2E_L2_EXECUTION_GUEST_ARTIFACTS)"
-else
-	@echo "No guest to build for E2E_STACK=$(E2E_STACK)"
-endif
-
-# Built natively: the Docker guest build cannot build the rollup guest (it depends on verifier-ray).
-e2e-ci-build-rollup-guest:
-ifeq ($(E2E_STACK),riscv)
-	rm -rf "$(CURDIR)/$(E2E_ROLLUP_GUEST_ARTIFACTS)"
-	$(MAKE) -C riscv-guests release-asset GUEST=rollup RELEASE_VERSION=0.0.0-dev RELEASE_DIR="$(CURDIR)/$(E2E_ROLLUP_GUEST_ARTIFACTS)"
+	rm -rf "$(CURDIR)/$(call e2e_guest_artifacts,$*)"
+	$(MAKE) -C riscv-guests release-asset GUEST=$* RELEASE_VERSION=0.0.0-dev \
+		RELEASE_DIR="$(CURDIR)/$(call e2e_guest_artifacts,$*)"
 else
 	@echo "No guest to build for E2E_STACK=$(E2E_STACK)"
 endif
