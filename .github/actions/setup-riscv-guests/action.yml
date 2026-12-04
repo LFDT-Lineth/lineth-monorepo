@@ -22,9 +22,7 @@ runs:
     # Install Nim and clang for the freestanding Constantine build.
     - name: Install constantine build deps (nim, clang)
       shell: bash
-      run: |
-        riscv-guests/scripts/install-deps.sh constantine
-        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      run: riscv-guests/scripts/install-deps.sh constantine
 
     # Zig package fetches (zesu, zesu-zkvm) land in each guest's zig-pkg/.
     - name: Cache Zig package fetches

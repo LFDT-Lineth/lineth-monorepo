@@ -16,7 +16,6 @@ on:
       # - 'arithmetization/src/test/main.go'
       # - 'arithmetization/src/main/riscv/main.zkc'
       - '.github/workflows/verifier-ray.yml'
-      # setup-zig installs the Zig pinned here.
       - 'riscv-guests/.zigversion'
   push:
     branches:
@@ -32,7 +31,6 @@ on:
       # - 'arithmetization/src/test/main.go'
       # - 'arithmetization/src/main/riscv/main.zkc'
       - '.github/workflows/verifier-ray.yml'
-      # setup-zig installs the Zig pinned here.
       - 'riscv-guests/.zigversion'
   workflow_call:
   workflow_dispatch:

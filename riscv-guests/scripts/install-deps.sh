@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Installs what the native guest build is missing: the Zig in .zigversion, Nim with nimble and
 # LLVM clang for the freestanding Constantine build, and Go. Zig and Nim go into ~/.local. Steps
-# whose tools are already there are skipped; name steps to run only those (CI installs Zig itself
-# and runs `install-deps.sh constantine`).
+# whose tools are already there are skipped; name steps to run only those (CI runs `zig` in
+# setup-zig and `constantine` in the setup actions).
 #
 # Usage: scripts/install-deps.sh [constantine] [zig] [go]   (default: all three)
 set -euo pipefail
