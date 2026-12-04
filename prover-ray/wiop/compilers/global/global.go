@@ -620,7 +620,9 @@ func assignShare(rt *wiop.Runtime) shareSink {
 // [moduleQuotient.run], with the same results. It is set once, at init, by
 // an accelerated backend (see quotient_gpu.go, `gpu` build tag) and never
 // changes afterwards.
-var quotientAccel func(q *moduleQuotient, rt *wiop.Runtime, sink shareSink)
+//
+// It receives every module of the action, in the order to run them.
+var quotientAccel func(qs []*moduleQuotient, rt *wiop.Runtime, sink shareSink)
 
 // Run computes and assigns the quotient share columns of every module.
 func (a *QuotientProverAction) Run(rt *wiop.Runtime) {
@@ -635,9 +637,11 @@ func (a *QuotientProverAction) Run(rt *wiop.Runtime) {
 			order[i] = i
 		}
 		slices.SortStableFunc(order, func(x, y int) int { return cost[y] - cost[x] })
-		for _, i := range order {
-			quotientAccel(a.modules[i], rt, assignShare(rt))
+		qs := make([]*moduleQuotient, len(order))
+		for k, i := range order {
+			qs[k] = a.modules[i]
 		}
+		quotientAccel(qs, rt, assignShare(rt))
 		return
 	}
 	parallel.ExecuteLargestFirst(cost, func(i, _ int) { a.modules[i].run(rt, assignShare(rt)) })

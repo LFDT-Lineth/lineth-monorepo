@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/bits"
 	"os"
+	"runtime"
 	"slices"
 	"sync"
 	"time"
@@ -32,7 +33,7 @@ var (
 
 func init() {
 	if os.Getenv("PROVER_ACCEL") == "gpu" {
-		quotientAccel = gpuQuotient
+		quotientAccel = gpuQuotients
 		evalAccel = gpuEval
 		gpuCheck = os.Getenv("PROVER_ACCEL_CHECK") != ""
 		gpuTiming = os.Getenv("PROVER_ACCEL_TIMING") != ""
@@ -115,14 +116,54 @@ func uploadSmall(v []field.Element) gpu.Buf {
 	return b
 }
 
-// gpuQuotient is [moduleQuotient.run] on the device.
-func gpuQuotient(q *moduleQuotient, rt *wiop.Runtime, sink shareSink) {
+// gpuQuotients runs the modules qs on the device in turn, their programs
+// prepared on the CPU cores ahead of it (see [quotientPrep]).
+func gpuQuotients(qs []*moduleQuotient, rt *wiop.Runtime, sink shareSink) {
+	type prepared struct {
+		p      *quotientPrep
+		panicV any
+	}
+	results := make([]chan prepared, len(qs))
+	for i := range results {
+		results[i] = make(chan prepared, 1)
+	}
+	next := make(chan int, len(qs))
+	for i := range qs {
+		next <- i
+	}
+	close(next)
+	for range min(runtime.GOMAXPROCS(0), len(qs)) {
+		go func() {
+			for i := range next {
+				func() {
+					defer func() {
+						if v := recover(); v != nil {
+							results[i] <- prepared{panicV: v}
+						}
+					}()
+					results[i] <- prepared{p: qs[i].prepareGPU(rt)}
+				}()
+			}
+		}()
+	}
+	for i, q := range qs {
+		r := <-results[i]
+		if r.panicV != nil {
+			panic(r.panicV)
+		}
+		gpuQuotient(q, rt, sink, r.p)
+	}
+}
+
+// gpuQuotient is [moduleQuotient.run] on the device, with the programs of
+// prep.
+func gpuQuotient(q *moduleQuotient, rt *wiop.Runtime, sink shareSink, prep *quotientPrep) {
 	start := time.Now()
 	if !gpuCheck {
-		q.runGPU(rt, sink)
+		q.runPrepared(rt, sink, prep)
 	} else {
 		got := map[*wiop.Column]*wiop.ConcreteVector{}
-		q.runGPU(rt, func(col *wiop.Column, share *wiop.ConcreteVector) { got[col] = share })
+		q.runPrepared(rt, func(col *wiop.Column, share *wiop.ConcreteVector) { got[col] = share }, prep)
 		n := 0
 		q.run(rt, func(col *wiop.Column, share *wiop.ConcreteVector) {
 			g, ok := got[col]
@@ -144,7 +185,100 @@ func gpuQuotient(q *moduleQuotient, rt *wiop.Runtime, sink shareSink) {
 	}
 }
 
-func (q *moduleQuotient) runGPU(rt *wiop.Runtime, sink shareSink) {
+// quotientPrep is the CPU part of the GPU quotient of a module, which
+// depends on no device buffer: the bucket programs, lowered and compiled
+// over host placeholder tables (tokens), which [moduleQuotient.runPrepared]
+// binds to the device tables. Modules are prepared concurrently, ahead of
+// the device.
+type quotientPrep struct {
+	toksBase [][]field.Element
+	toksExt  [][]field.Ext
+	colTok   map[wiop.ObjectID]int // column -> index in toksBase or toksExt
+	selPos   []int                 // the Lagrange selector positions
+	selTok   map[int][]field.Element
+	cancels  [][]int // the cancelled positions of each cancellation token
+	cancelTk [][]field.Element
+	exports  []vecprog.Export // one per bucket
+}
+
+// prepareGPU lowers and compiles the bucket programs of q.
+func (q *moduleQuotient) prepareGPU(rt *wiop.Runtime) *quotientPrep {
+	n := q.m.RuntimeSize(rt)
+	R := q.maxRatio
+	coinExt := rt.GetCoinValue(q.mergeCoin).Ext
+	p := &quotientPrep{colTok: map[wiop.ObjectID]int{}, selTok: map[int][]field.Element{}}
+	for _, col := range q.rootCols {
+		if col.IsExtension {
+			p.colTok[col.Context.ID] = len(p.toksExt)
+			p.toksExt = append(p.toksExt, make([]field.Ext, 1))
+		} else {
+			p.colTok[col.Context.ID] = len(p.toksBase)
+			p.toksBase = append(p.toksBase, make([]field.Element, 1))
+		}
+	}
+	for i := range q.buckets {
+		for _, v := range bktVanishings(&q.buckets[i]) {
+			pos := map[int]struct{}{}
+			collectLagrangeSelectorPositions(v.Expression, pos)
+			for ps := range pos {
+				if _, ok := p.selTok[ps]; !ok {
+					p.selTok[ps] = make([]field.Element, 1)
+					p.selPos = append(p.selPos, ps)
+				}
+			}
+		}
+	}
+	slices.Sort(p.selPos)
+	cancelTok := map[string][]field.Element{}
+	cancellation := func(cancelled []int) []field.Element {
+		if len(cancelled) == 0 {
+			return nil
+		}
+		key := fmt.Sprint(cancelled)
+		if tok, ok := cancelTok[key]; ok {
+			return tok
+		}
+		tok := make([]field.Element, 1)
+		cancelTok[key] = tok
+		p.cancels = append(p.cancels, cancelled)
+		p.cancelTk = append(p.cancelTk, tok)
+		return tok
+	}
+	var coinPow field.Ext
+	coinPow.SetOne()
+	for bi := range q.buckets {
+		bkt := &q.buckets[bi]
+		ratio := bkt.ratio
+		if q.merged == nil {
+			coinPow.SetOne()
+		}
+		b := vecprog.NewBuilder()
+		leaf := func(expr wiop.Expression) int {
+			switch e := expr.(type) {
+			case *wiop.ColumnView:
+				offset := ((e.ShiftingOffset % n) + n) % n
+				if e.Column.IsExtension {
+					return b.Ext(p.toksExt[p.colTok[e.Column.Context.ID]], offset)
+				}
+				return b.Base(p.toksBase[p.colTok[e.Column.Context.ID]], offset)
+			case *wiop.LagrangeSelector:
+				return b.Base(p.selTok[e.Position], 0)
+			}
+			panic(fmt.Sprintf("wiop/compilers: unsupported expression type %T in the quotient", expr))
+		}
+		lowering := wiop.NewExpressionLowering(rt, b, leaf)
+		for _, v := range bktVanishings(bkt) {
+			b.Accumulate(lowering.Lower(v.Expression), cancellation(v.CancelledPositions), coinPow)
+			coinPow.Mul(&coinPow, &coinExt)
+		}
+		p.exports = append(p.exports, b.Compile(n, ratio, R/ratio).Export())
+	}
+	return p
+}
+
+// runPrepared is [moduleQuotient.run] on the device, with the programs of
+// prep.
+func (q *moduleQuotient) runPrepared(rt *wiop.Runtime, sink shareSink, prep *quotientPrep) {
 	n := q.m.RuntimeSize(rt)
 	if !q.m.IsDynamic() && n != q.m.Size() {
 		panic(fmt.Sprintf("wiop/compilers: global quotient prover action called with runtime size %d but module size is %d", n, q.m.Size()))
@@ -152,7 +286,6 @@ func (q *moduleQuotient) runGPU(rt *wiop.Runtime, sink shareSink) {
 	logn := bits.Len(uint(n)) - 1
 	R := q.maxRatio
 	nR := n * R
-	coinExt := rt.GetCoinValue(q.mergeCoin).Ext
 
 	// --- Columns on the R cosets: one plane per base column, six per
 	// extension column, each holding the R cosets of n values. The planes are
@@ -229,24 +362,16 @@ func (q *moduleQuotient) runGPU(rt *wiop.Runtime, sink shareSink) {
 		gpu.NTT(T.At(k*n), nR, P, logn)
 	}
 
-	// Leaves: placeholder host tables, each standing for a device table.
+	// Leaves: the placeholder host tables of prep, each standing for a
+	// device table.
 	leafBase := map[*field.Element]gpu.Leaf{}
 	leafExt := map[*field.Ext]gpu.Leaf{}
-	colTok := map[wiop.ObjectID]int{} // column -> index in toks
-	var toksBase [][]field.Element
-	var toksExt [][]field.Ext
 	for c, col := range q.rootCols {
 		lf := gpu.Leaf{Table: T.At(planeOf[c] * nR), PlaneStride: nR}
 		if col.IsExtension {
-			tok := make([]field.Ext, 1)
-			leafExt[&tok[0]] = lf
-			colTok[col.Context.ID] = len(toksExt)
-			toksExt = append(toksExt, tok)
+			leafExt[&prep.toksExt[prep.colTok[col.Context.ID]][0]] = lf
 		} else {
-			tok := make([]field.Element, 1)
-			leafBase[&tok[0]] = lf
-			colTok[col.Context.ID] = len(toksBase)
-			toksBase = append(toksBase, tok)
+			leafBase[&prep.toksBase[prep.colTok[col.Context.ID]][0]] = lf
 		}
 	}
 
@@ -257,68 +382,43 @@ func (q *moduleQuotient) runGPU(rt *wiop.Runtime, sink shareSink) {
 			owned[i].Free()
 		}
 	}()
-	selTok := map[int][]field.Element{}
-	for i := range q.buckets {
-		for _, v := range bktVanishings(&q.buckets[i]) {
-			pos := map[int]struct{}{}
-			collectLagrangeSelectorPositions(v.Expression, pos)
-			for p := range pos {
-				if _, ok := selTok[p]; ok {
-					continue
-				}
-				pp := ((p % n) + n) % n
-				var omegaP, numCoef, one field.Element
-				omegaP.ExpInt64(field.RootOfUnityBy(n), int64(pp))
-				numCoef.Mul(&omegaP, ptr(invOf(n)))
-				one.SetOne()
-				num := make([]field.Element, R)
-				for k, s := range cosetShifts(n, R) {
-					num[k].ExpInt64(s, int64(n))
-					num[k].Sub(&num[k], &one)
-					num[k].Mul(&num[k], &numCoef)
-				}
-				numBuf := uploadSmall(num)
-				out := gpu.Alloc(nR)
-				gpu.Selector(out, n, R, shiftsTable(n, R), rootPowers(n), numBuf, omegaP)
-				owned = append(owned, numBuf, out)
-				tok := make([]field.Element, 1)
-				leafBase[&tok[0]] = gpu.Leaf{Table: out}
-				selTok[p] = tok
-			}
+	for _, p := range prep.selPos {
+		pp := ((p % n) + n) % n
+		var omegaP, numCoef, one field.Element
+		omegaP.ExpInt64(field.RootOfUnityBy(n), int64(pp))
+		numCoef.Mul(&omegaP, ptr(invOf(n)))
+		one.SetOne()
+		num := make([]field.Element, R)
+		for k, s := range cosetShifts(n, R) {
+			num[k].ExpInt64(s, int64(n))
+			num[k].Sub(&num[k], &one)
+			num[k].Mul(&num[k], &numCoef)
 		}
+		numBuf := uploadSmall(num)
+		out := gpu.Alloc(nR)
+		gpu.Selector(out, n, R, shiftsTable(n, R), rootPowers(n), numBuf, omegaP)
+		owned = append(owned, numBuf, out)
+		leafBase[&prep.selTok[p][0]] = gpu.Leaf{Table: out}
 	}
-	cancelTok := map[string][]field.Element{}
 	cancelBuf := map[*field.Element]gpu.Buf{}
-	cancellation := func(cancelled []int) []field.Element {
-		if len(cancelled) == 0 {
-			return nil
-		}
-		key := fmt.Sprint(cancelled)
-		if tok, ok := cancelTok[key]; ok {
-			return tok
-		}
+	for i, cancelled := range prep.cancels {
 		omega := field.RootOfUnityBy(n)
 		roots := make([]field.Element, len(cancelled)+1)
-		for i, pos := range cancelled {
+		for j, pos := range cancelled {
 			if pos < 0 {
 				pos += n
 			}
-			roots[i].ExpInt64(omega, int64(pos))
+			roots[j].ExpInt64(omega, int64(pos))
 		}
 		roots[len(cancelled)].SetOne()
 		rootsBuf := uploadSmall(roots)
 		out := gpu.Alloc(nR)
 		gpu.Cancellation(out, n, R, shiftsTable(n, R), rootPowers(n), rootsBuf, len(cancelled))
 		owned = append(owned, rootsBuf, out)
-		tok := make([]field.Element, 1)
-		cancelTok[key] = tok
-		cancelBuf[&tok[0]] = out
-		return tok
+		cancelBuf[&prep.cancelTk[i][0]] = out
 	}
 
 	// --- Buckets ---
-	var coinPow field.Ext
-	coinPow.SetOne()
 	type deviceShares struct {
 		buf   gpu.Buf
 		ratio int
@@ -328,34 +428,11 @@ func (q *moduleQuotient) runGPU(rt *wiop.Runtime, sink shareSink) {
 		bkt := &q.buckets[bi]
 		ratio := bkt.ratio
 		N := n * ratio
-		if q.merged == nil {
-			coinPow.SetOne()
-		}
 		annInv := bkt.annInv
 		if annInv == nil {
 			annInv = annihilatorInverses(n, ratio)
 		}
-
-		b := vecprog.NewBuilder()
-		leaf := func(expr wiop.Expression) int {
-			switch e := expr.(type) {
-			case *wiop.ColumnView:
-				offset := ((e.ShiftingOffset % n) + n) % n
-				if e.Column.IsExtension {
-					return b.Ext(toksExt[colTok[e.Column.Context.ID]], offset)
-				}
-				return b.Base(toksBase[colTok[e.Column.Context.ID]], offset)
-			case *wiop.LagrangeSelector:
-				return b.Base(selTok[e.Position], 0)
-			}
-			panic(fmt.Sprintf("wiop/compilers: unsupported expression type %T in the quotient", expr))
-		}
-		lowering := wiop.NewExpressionLowering(rt, b, leaf)
-		for _, v := range bktVanishings(bkt) {
-			b.Accumulate(lowering.Lower(v.Expression), cancellation(v.CancelledPositions), coinPow)
-			coinPow.Mul(&coinPow, &coinExt)
-		}
-		ex := b.Compile(n, ratio, R/ratio).Export()
+		ex := prep.exports[bi]
 		prog := gpuprog.Encode(&ex, gpuprog.Resolver{
 			Leaf: func(nd *vecprog.ExportNode) gpu.Leaf {
 				if nd.Padded {
