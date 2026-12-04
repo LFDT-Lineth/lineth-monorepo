@@ -1,7 +1,7 @@
 package lineth.conflation.calculators
 
+import linea.domain.AggregationInterval
 import linea.domain.BlobCounters
-import linea.domain.BlobsToAggregate
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertDoesNotThrow
@@ -49,7 +49,7 @@ class AggregationTriggerCalculatorByProofLimitTest {
       .isEqualTo(
         AggregationTrigger(
           aggregationTriggerType = AggregationTriggerType.PROOF_LIMIT,
-          aggregation = BlobsToAggregate(blobCounters.first().startBlockNumber, blobCounters.last().endBlockNumber),
+          aggregation = AggregationInterval(blobCounters.first().startBlockNumber, blobCounters.last().endBlockNumber),
         ),
       )
   }
@@ -80,7 +80,7 @@ class AggregationTriggerCalculatorByProofLimitTest {
       .isEqualTo(
         AggregationTrigger(
           aggregationTriggerType = AggregationTriggerType.PROOF_LIMIT,
-          aggregation = BlobsToAggregate(
+          aggregation = AggregationInterval(
             blobCounters.first().startBlockNumber,
             blobCounters[blobCounters.size - 2].endBlockNumber, // Last blob [size-1] should not be included
           ),
@@ -127,7 +127,7 @@ class AggregationTriggerCalculatorByProofLimitTest {
       .isEqualTo(
         AggregationTrigger(
           aggregationTriggerType = AggregationTriggerType.PROOF_LIMIT,
-          aggregation = BlobsToAggregate(
+          aggregation = AggregationInterval(
             blobCountersAfterReset.first().startBlockNumber,
             blobCountersAfterReset.last().endBlockNumber,
           ),
@@ -167,7 +167,7 @@ class AggregationTriggerCalculatorByProofLimitTest {
     assertThat(aggregationTrigger1).isNotNull()
     assertThat(aggregationTrigger1!!.aggregationTriggerType).isEqualTo(AggregationTriggerType.PROOF_LIMIT)
     assertThat(aggregationTrigger1.aggregation).isEqualTo(
-      BlobsToAggregate(
+      AggregationInterval(
         blobCounters.first().startBlockNumber,
         blobCounters[blobCounters.size - 2].endBlockNumber,
       ),
@@ -188,7 +188,7 @@ class AggregationTriggerCalculatorByProofLimitTest {
     assertThat(aggregationTrigger2).isNotNull()
     assertThat(aggregationTrigger2!!.aggregationTriggerType).isEqualTo(AggregationTriggerType.PROOF_LIMIT)
     assertThat(aggregationTrigger2.aggregation).isEqualTo(
-      BlobsToAggregate(
+      AggregationInterval(
         aggregationTrigger1.aggregation.endBlockNumber + 1u,
         blobCounters[blobCounters.size - 2].endBlockNumber,
       ),
@@ -217,7 +217,9 @@ class AggregationTriggerCalculatorByProofLimitTest {
     val aggregationTrigger = aggregationTriggerCalculator.checkAggregationTrigger(blob)
     assertThat(aggregationTrigger).isNotNull()
     assertThat(aggregationTrigger!!.aggregationTriggerType).isEqualTo(AggregationTriggerType.PROOF_LIMIT)
-    assertThat(aggregationTrigger.aggregation).isEqualTo(BlobsToAggregate(blob.startBlockNumber, blob.endBlockNumber))
+    assertThat(
+      aggregationTrigger.aggregation,
+    ).isEqualTo(AggregationInterval(blob.startBlockNumber, blob.endBlockNumber))
 
     // Calculator should be reset after aggregation trigger
     aggregationTriggerCalculator.reset()

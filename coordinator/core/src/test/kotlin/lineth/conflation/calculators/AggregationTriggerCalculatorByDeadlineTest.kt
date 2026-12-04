@@ -1,7 +1,7 @@
 package lineth.conflation.calculators
 
+import linea.domain.AggregationInterval
 import linea.domain.BlobCounters
-import linea.domain.BlobsToAggregate
 import linea.domain.BlockHeaderSummary
 import linea.kotlin.ByteArrayExt
 import lineth.conflation.SafeBlockProvider
@@ -163,7 +163,7 @@ class AggregationTriggerCalculatorByDeadlineTest {
     val aggregationTrigger = deadlineTriggered.get()
     assertThat(aggregationTrigger).isNotNull
     assertThat(aggregationTrigger!!.aggregationTriggerType).isEqualTo(AggregationTriggerType.TIME_LIMIT)
-    assertThat(aggregationTrigger.aggregation).isEqualTo(BlobsToAggregate(blobStartBlockNumber, blobEndBlockNumber))
+    assertThat(aggregationTrigger.aggregation).isEqualTo(AggregationInterval(blobStartBlockNumber, blobEndBlockNumber))
   }
 
   @Test
@@ -258,7 +258,7 @@ class AggregationTriggerCalculatorByDeadlineTest {
     val aggregationTrigger = deadlineTriggered.get()
     assertThat(aggregationTrigger).isNotNull
     assertThat(aggregationTrigger!!.aggregationTriggerType).isEqualTo(AggregationTriggerType.TIME_LIMIT)
-    assertThat(aggregationTrigger.aggregation).isEqualTo(BlobsToAggregate(blobStartBlockNumber, blobEndBlockNumber))
+    assertThat(aggregationTrigger.aggregation).isEqualTo(AggregationInterval(blobStartBlockNumber, blobEndBlockNumber))
   }
 
   @Test
@@ -374,6 +374,6 @@ class AggregationTriggerCalculatorByDeadlineTest {
     val aggregationTrigger = deadlineTriggered.get()
     assertThat(aggregationTrigger).isNotNull
     assertThat(aggregationTrigger!!.aggregationTriggerType).isEqualTo(AggregationTriggerType.TIME_LIMIT)
-    assertThat(aggregationTrigger.aggregation).isEqualTo(BlobsToAggregate(blobStartBlockNumber, latestBlockNumber))
+    assertThat(aggregationTrigger.aggregation).isEqualTo(AggregationInterval(blobStartBlockNumber, latestBlockNumber))
   }
 }

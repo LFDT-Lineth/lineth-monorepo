@@ -5,10 +5,10 @@ import io.vertx.core.Vertx
 import io.vertx.junit5.VertxExtension
 import linea.clients.ProofAggregationProverClientV2
 import linea.domain.Aggregation
+import linea.domain.AggregationInterval
 import linea.domain.AggregationProofIndex
 import linea.domain.BlobAndBatchCounters
 import linea.domain.BlobCounters
-import linea.domain.BlobsToAggregate
 import linea.domain.BlockIntervals
 import linea.domain.CompressionProofIndex
 import linea.domain.InvalidityProofIndex
@@ -67,7 +67,7 @@ class ProofAggregationCoordinatorServiceTest {
   @Test
   fun `test aggregation flow`(vertx: Vertx) {
     // FIXME this it's only happy path, with should cover other scenarios
-    val mockAggregationCalculator = mock<AggregationCalculator>()
+    val mockAggregationCalculator = mock<AggregationCalculator<BlobCounters>>()
     val mockAggregationsRepository = mock<AggregationsRepository>()
     val mockProofAggregationClient = mock<ProofAggregationProverClientV2>()
     val mockAggregationL2StateProvider = mock<AggregationL2StateProvider>()
@@ -120,8 +120,8 @@ class ProofAggregationCoordinatorServiceTest {
         }
       }
 
-    val blobsToAggregate1 = BlobsToAggregate(11u, 33u)
-    val blobsToAggregate2 = BlobsToAggregate(34u, 60u)
+    val blobsToAggregate1 = AggregationInterval(11u, 33u)
+    val blobsToAggregate2 = AggregationInterval(34u, 60u)
 
     whenever(mockAggregationCalculator.newBlob(any<BlobCounters>())).thenAnswer {
       if (it.getArgument<BlobCounters>(0) == blob1[1].blobCounters) {

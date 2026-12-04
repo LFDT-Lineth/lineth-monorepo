@@ -1,7 +1,8 @@
 package lineth.conflation.calculators
 
+import linea.domain.AggregationInterval
+import linea.domain.AggregationUnit
 import linea.domain.BlobCounters
-import linea.domain.BlobsToAggregate
 import lineth.metrics.LineaMetricsCategory
 import net.consensys.linea.metrics.Counter
 import net.consensys.linea.metrics.MetricsFacade
@@ -10,89 +11,109 @@ import org.apache.logging.log4j.Logger
 import java.util.PriorityQueue
 import kotlin.time.Instant
 
-class GlobalAggregationCalculator(
+/**
+ * Groups consecutive units of type [T] into aggregations, as its triggers decide.
+ *
+ * @param metricsNames names of this calculator's metrics: two calculators running side by side (pre-RISC-V and RISC-V
+ *   during the cutover) need distinct names.
+ */
+class GlobalAggregationCalculator<T : AggregationUnit>(
   private var lastBlockNumber: ULong,
-  private val syncAggregationTrigger: List<SyncAggregationTriggerCalculator>,
-  private val deferredAggregationTrigger: List<DeferredAggregationTriggerCalculator>,
+  private val syncAggregationTrigger: List<SyncAggregationTriggerCalculator<T>>,
+  private val deferredAggregationTrigger: List<DeferredAggregationTriggerCalculator<T>>,
   metricsFacade: MetricsFacade,
   private val aggregationSizeMultipleOf: UInt,
-) : AggregationCalculator {
+  metricsNames: MetricsNames = MetricsNames.BLOBS,
+) : AggregationCalculator<T> {
+  /**
+   * Metric names, as `<prefix><name>`; [unitName] names the units (e.g. "blobs") in the per-unit metrics.
+   */
+  data class MetricsNames(val prefix: String, val unitName: String) {
+    companion object {
+      /** The pre-RISC-V calculator's names, unprefixed. */
+      val BLOBS = MetricsNames(prefix = "", unitName = "blobs")
+
+      /** The RISC-V calculator's names. */
+      val RISCV_ROLLUPS = MetricsNames(prefix = "riscv.", unitName = "rollups")
+    }
+  }
+
   private var aggregationHandler: AggregationHandler = AggregationHandler.NOOP_HANDLER
 
   private val log: Logger = LogManager.getLogger(this::class.java)
-  private val pendingBlobs = PriorityQueue<BlobCounters> { b1, b2 ->
-    b1.startBlockNumber.compareTo(b2.startBlockNumber)
+  private val pendingUnits = PriorityQueue<T> { u1, u2 ->
+    u1.startBlockNumber.compareTo(u2.startBlockNumber)
   }
 
-  private val blobsCounter: Counter = metricsFacade.createCounter(
+  private val unitsCounter: Counter = metricsFacade.createCounter(
     category = LineaMetricsCategory.AGGREGATION,
-    name = "calculator.blobs.accepted",
-    description = "Number of blobs accepted by aggregation calculator",
+    name = "${metricsNames.prefix}calculator.${metricsNames.unitName}.accepted",
+    description = "Number of ${metricsNames.unitName} accepted by aggregation calculator",
   )
   private val batchesCounter: Counter = metricsFacade.createCounter(
     category = LineaMetricsCategory.AGGREGATION,
-    name = "calculator.batches.accepted",
+    name = "${metricsNames.prefix}calculator.batches.accepted",
     description = "Number of batches accepted by aggregation calculator",
   )
 
   init {
     require(syncAggregationTrigger.size + deferredAggregationTrigger.size > 0) { "Specify at least one trigger" }
     deferredAggregationTrigger.forEach { it.onAggregationTrigger(this::handleAggregationTrigger) }
-    // pendingBlobs is a non thread-safe PriorityQueue mutated under this object's monitor,
+    // pendingUnits is a non thread-safe PriorityQueue mutated under this object's monitor,
     // so gauges must read it under the same lock
     metricsFacade.createGauge(
       category = LineaMetricsCategory.AGGREGATION,
-      name = "proofs.ready",
+      name = "${metricsNames.prefix}proofs.ready",
       description = "Number of proofs pending for aggregation",
       measurementSupplier = {
-        synchronized(this) { pendingBlobs.size + pendingBlobs.sumOf { it.numberOfBatches }.toLong() }
+        synchronized(this) { pendingUnits.sumOf { it.proofsCount }.toLong() }
       },
     )
     metricsFacade.createGauge(
       category = LineaMetricsCategory.AGGREGATION,
-      name = "batches.ready",
+      name = "${metricsNames.prefix}batches.ready",
       description = "Number of batches pending for aggregation",
       measurementSupplier = {
-        synchronized(this) { pendingBlobs.sumOf { it.numberOfBatches }.toLong() }
+        synchronized(this) { pendingUnits.sumOf { it.batchesCount }.toLong() }
       },
     )
     metricsFacade.createGauge(
       category = LineaMetricsCategory.AGGREGATION,
-      name = "blobs.ready",
-      description = "Number of blobs pending for aggregation",
+      name = "${metricsNames.prefix}${metricsNames.unitName}.ready",
+      description = "Number of ${metricsNames.unitName} pending for aggregation",
       measurementSupplier = {
-        synchronized(this) { pendingBlobs.size }
+        synchronized(this) { pendingUnits.size }
       },
     )
   }
 
-  private fun processBlob(blobCounters: BlobCounters) {
-    log.trace("Processing blob={}", blobCounters.intervalString())
+  private fun processUnit(unit: T) {
+    log.trace("Processing blob={}", unit.intervalString())
 
-    pendingBlobs.add(blobCounters)
+    pendingUnits.add(unit)
     val aggregationTriggers =
-      syncAggregationTrigger.mapNotNull { it.checkAggregationTrigger(blobCounters) }
+      syncAggregationTrigger.mapNotNull { it.checkAggregationTrigger(unit) }
 
     if (aggregationTriggers.isNotEmpty()) {
       val aggregationTrigger = aggregationTriggers.first()
       handleAggregationTrigger(aggregationTrigger)
     } else {
-      // Only add new blob to the trigger calculators if there was no aggregation trigger.
-      // If there was an aggregation trigger this blob will be reprocessed after handling the aggregation trigger.
-      syncAggregationTrigger.forEach { it.newBlob(blobCounters) }
-      deferredAggregationTrigger.forEach { it.newBlob(blobCounters) }
+      // Only add the new unit to the trigger calculators if there was no aggregation trigger.
+      // If there was an aggregation trigger this unit will be reprocessed after handling the aggregation trigger.
+      syncAggregationTrigger.forEach { it.newBlob(unit) }
+      deferredAggregationTrigger.forEach { it.newBlob(unit) }
     }
   }
 
   @Synchronized
-  override fun newBlob(blobCounters: BlobCounters) {
-    log.trace("New blob={}", blobCounters.intervalString())
+  override fun newBlob(unit: T) {
+    log.trace("New blob={}", unit.intervalString())
 
-    ensureBlobIsInOrder(blobCounters.startBlockNumber)
-    lastBlockNumber = blobCounters.endBlockNumber
-    blobsCounter.increment()
-    batchesCounter.increment(blobCounters.numberOfBatches.toDouble())
-    processBlob(blobCounters)
+    ensureUnitIsInOrder(unit.startBlockNumber)
+    lastBlockNumber = unit.endBlockNumber
+    unitsCounter.increment()
+    batchesCounter.increment(unit.batchesCount.toDouble())
+    processUnit(unit)
   }
 
   override fun onAggregation(aggregationHandler: AggregationHandler) {
@@ -105,46 +126,46 @@ class GlobalAggregationCalculator(
 
     val aggregation = aggregationTrigger.aggregation
 
-    if (pendingBlobs.isEmpty() ||
-      pendingBlobs.find { it.startBlockNumber == aggregation.startBlockNumber } == null ||
-      pendingBlobs.find { it.endBlockNumber == aggregation.endBlockNumber } == null
+    if (pendingUnits.isEmpty() ||
+      pendingUnits.find { it.startBlockNumber == aggregation.startBlockNumber } == null ||
+      pendingUnits.find { it.endBlockNumber == aggregation.endBlockNumber } == null
     ) {
       val exception = IllegalStateException(
         "Aggregation triggered when pending blobs do not contain blobs within aggregation interval. " +
           "aggregationTrigger=$aggregationTrigger " +
-          "pendingBlobs=${pendingBlobs.map { it.intervalString() }}",
+          "pendingBlobs=${pendingUnits.map { it.intervalString() }}",
       )
       log.error(exception.message, exception)
       throw exception
     }
 
-    val blobsInAggregation = mutableListOf<BlobCounters>()
-    while (pendingBlobs.isNotEmpty() &&
-      pendingBlobs.peek().startBlockNumber >= aggregation.startBlockNumber &&
-      pendingBlobs.peek().endBlockNumber <= aggregation.endBlockNumber
+    val unitsInAggregation = mutableListOf<T>()
+    while (pendingUnits.isNotEmpty() &&
+      pendingUnits.peek().startBlockNumber >= aggregation.startBlockNumber &&
+      pendingUnits.peek().endBlockNumber <= aggregation.endBlockNumber
     ) {
-      blobsInAggregation.add(pendingBlobs.poll())
+      unitsInAggregation.add(pendingUnits.poll())
     }
 
-    val blobsNotInAggregation = mutableListOf<BlobCounters>()
-    while (pendingBlobs.isNotEmpty()) {
-      blobsNotInAggregation.add(pendingBlobs.poll())
+    val unitsNotInAggregation = mutableListOf<T>()
+    while (pendingUnits.isNotEmpty()) {
+      unitsNotInAggregation.add(pendingUnits.poll())
     }
 
     val updatedAggregationSize = getUpdatedAggregationSize(
-      blobsInAggregation.size.toUInt(),
+      unitsInAggregation.size.toUInt(),
       aggregationSizeMultipleOf,
     )
 
-    val blobsInUpdatedAggregation = blobsInAggregation.subList(0, updatedAggregationSize.toInt())
-    val blobsNotInUpdatedAggregation = blobsInAggregation.subList(
+    val unitsInUpdatedAggregation = unitsInAggregation.subList(0, updatedAggregationSize.toInt())
+    val unitsNotInUpdatedAggregation = unitsInAggregation.subList(
       updatedAggregationSize.toInt(),
-      blobsInAggregation.size,
+      unitsInAggregation.size,
     )
 
-    val updatedAggregation = BlobsToAggregate(
-      startBlockNumber = blobsInUpdatedAggregation.first().startBlockNumber,
-      endBlockNumber = blobsInUpdatedAggregation.last().endBlockNumber,
+    val updatedAggregation = AggregationInterval(
+      startBlockNumber = unitsInUpdatedAggregation.first().startBlockNumber,
+      endBlockNumber = unitsInUpdatedAggregation.last().endBlockNumber,
     )
 
     log.info(
@@ -153,9 +174,9 @@ class GlobalAggregationCalculator(
       aggregationTrigger.aggregationTriggerType.name,
       aggregation.intervalString(),
       updatedAggregation.intervalString(),
-      blobsInUpdatedAggregation.size,
-      blobsInUpdatedAggregation.sumOf { it.numberOfBatches },
-      blobsInUpdatedAggregation.map { it.intervalString() },
+      unitsInUpdatedAggregation.size,
+      unitsInUpdatedAggregation.sumOf { it.batchesCount },
+      unitsInUpdatedAggregation.map { it.intervalString() },
       aggregationSizeMultipleOf,
     )
 
@@ -164,13 +185,13 @@ class GlobalAggregationCalculator(
 
     aggregationHandler.onAggregation(updatedAggregation)
 
-    // Reprocess the remaining blobs only after handling the current aggregation as the reprocessing can trigger
+    // Reprocess the remaining units only after handling the current aggregation as the reprocessing can trigger
     // another aggregation
-    val blobsToReprocess = (blobsNotInUpdatedAggregation + blobsNotInAggregation).sortedBy { it.startBlockNumber }
+    val unitsToReprocess = (unitsNotInUpdatedAggregation + unitsNotInAggregation).sortedBy { it.startBlockNumber }
 
-    blobsToReprocess.forEach {
+    unitsToReprocess.forEach {
       log.trace("Reprocessing blob={}", it.intervalString())
-      processBlob(it)
+      processUnit(it)
     }
   }
 
@@ -180,7 +201,7 @@ class GlobalAggregationCalculator(
     deferredAggregationTrigger.forEach { it.reset() }
   }
 
-  private fun ensureBlobIsInOrder(blockNumber: ULong) {
+  private fun ensureUnitIsInOrder(blockNumber: ULong) {
     if (blockNumber != (lastBlockNumber + 1u)) {
       val error = IllegalArgumentException(
         "Blobs to aggregate must be sequential: lastBlockNumber=$lastBlockNumber, startBlockNumber=$blockNumber for " +
@@ -208,10 +229,10 @@ class GlobalAggregationCalculator(
       aggregationProofsLimit: UInt,
       aggregationBlobLimit: UInt?,
       aggregationSizeMultipleOf: UInt,
-      aggregationDeadlineCalculator: DeferredAggregationTriggerCalculator? = null,
+      aggregationDeadlineCalculator: DeferredAggregationTriggerCalculator<BlobCounters>? = null,
       metricsFacade: MetricsFacade,
-    ): GlobalAggregationCalculator {
-      val syncAggregationTriggerCalculators = mutableListOf(
+    ): GlobalAggregationCalculator<BlobCounters> {
+      val syncAggregationTriggerCalculators = mutableListOf<SyncAggregationTriggerCalculator<BlobCounters>>(
         AggregationTriggerCalculatorByProofLimit(maxProofsPerAggregation = aggregationProofsLimit),
         AggregationTriggerCalculatorByTargetBlockNumbers(targetEndBlockNumbers = aggregationTargetEndBlockNumbers),
       ).apply {

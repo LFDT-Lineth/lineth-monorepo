@@ -1,11 +1,12 @@
 package lineth.conflation.calculators
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import linea.domain.AggregationInterval
 import linea.domain.BlobCounters
-import linea.domain.BlobsToAggregate
 import linea.domain.BlockHeaderSummary
 import linea.kotlin.ByteArrayExt
 import lineth.conflation.SafeBlockProvider
+import lineth.coordination.riscv.aggregation.RollupToAggregate
 import net.consensys.FakeFixedClock
 import net.consensys.linea.metrics.MetricsFacade
 import net.consensys.linea.metrics.micrometer.MicrometerMetricsFacade
@@ -59,7 +60,7 @@ class GlobalAggregationCalculatorTest {
     aggregationSizeMultipleOf: Int = 1,
     metricsFacade: MetricsFacade = mock<MetricsFacade>(defaultAnswer = Mockito.RETURNS_DEEP_STUBS),
     aggregationHandler: AggregationHandler = AggregationHandler.NOOP_HANDLER,
-  ): AggregationCalculator {
+  ): AggregationCalculator<BlobCounters> {
     val aggTriggerByDeadline =
       aggregationDeadline?.let {
         AggregationTriggerCalculatorByDeadline(
@@ -145,8 +146,8 @@ class GlobalAggregationCalculatorTest {
   fun when_new_blob_proofs_equals_proof_limit_verify_aggregation() {
     val proofLimit = 15u
 
-    val actualAggregations = mutableListOf<BlobsToAggregate>()
-    val expectedAggregations = mutableListOf<BlobsToAggregate>()
+    val actualAggregations = mutableListOf<AggregationInterval>()
+    val expectedAggregations = mutableListOf<AggregationInterval>()
     val globalAggregationCalculator = aggregationCalculator(proofLimit = proofLimit) { blobsToAggregate ->
       actualAggregations.add(blobsToAggregate)
       SafeFuture.completedFuture(Unit)
@@ -170,8 +171,8 @@ class GlobalAggregationCalculatorTest {
         endBlockNumber = 30u,
       ),
     )
-    expectedAggregations.add(BlobsToAggregate(1u, 10u))
-    expectedAggregations.add(BlobsToAggregate(11u, 30u))
+    expectedAggregations.add(AggregationInterval(1u, 10u))
+    expectedAggregations.add(AggregationInterval(11u, 30u))
 
     // This blob with #proofs = proofLimit will trigger aggregation. ProofCount after adding this blob is 0
     globalAggregationCalculator.newBlob(
@@ -181,7 +182,7 @@ class GlobalAggregationCalculatorTest {
         endBlockNumber = 45u,
       ),
     )
-    expectedAggregations.add(BlobsToAggregate(31u, 45u))
+    expectedAggregations.add(AggregationInterval(31u, 45u))
 
     // This blob with #proofs = 5 will not trigger aggregation. ProofCount after adding this blob is equal to 5
     globalAggregationCalculator.newBlob(
@@ -201,7 +202,7 @@ class GlobalAggregationCalculatorTest {
         endBlockNumber = 70u,
       ),
     )
-    expectedAggregations.add(BlobsToAggregate(46u, 70u))
+    expectedAggregations.add(AggregationInterval(46u, 70u))
 
     // This blob with #proofs = proofLimit will trigger aggregation and will be included in aggregation
     globalAggregationCalculator.newBlob(
@@ -211,15 +212,15 @@ class GlobalAggregationCalculatorTest {
         endBlockNumber = 85u,
       ),
     )
-    expectedAggregations.add(BlobsToAggregate(71u, 85u))
+    expectedAggregations.add(AggregationInterval(71u, 85u))
     assertThat(actualAggregations).containsExactlyElementsOf(expectedAggregations)
   }
 
   @Test
   fun when_new_blobs_exceed_proof_limit_verify_trigger_type_and_aggregation() {
     val proofsLimit = 15u
-    val actualAggregations = mutableListOf<BlobsToAggregate>()
-    val expectedAggregations = mutableListOf<BlobsToAggregate>()
+    val actualAggregations = mutableListOf<AggregationInterval>()
+    val expectedAggregations = mutableListOf<AggregationInterval>()
     val globalAggregationCalculator = aggregationCalculator(proofLimit = proofsLimit) { blobsToAggregate ->
       actualAggregations.add(blobsToAggregate)
       SafeFuture.completedFuture(Unit)
@@ -243,7 +244,7 @@ class GlobalAggregationCalculatorTest {
         endBlockNumber = 30u,
       ),
     )
-    expectedAggregations.add(BlobsToAggregate(1u, 10u))
+    expectedAggregations.add(AggregationInterval(1u, 10u))
 
     // This new blob with 10 proofs will trigger aggregation but not included in it.
     // Proof count after adding this blob is 10
@@ -255,7 +256,7 @@ class GlobalAggregationCalculatorTest {
       ),
     )
 
-    expectedAggregations.add(BlobsToAggregate(11u, 30u))
+    expectedAggregations.add(AggregationInterval(11u, 30u))
 
     // This blob with 5 proofs will trigger aggregation including the previous blob and this one.
     globalAggregationCalculator.newBlob(
@@ -265,14 +266,14 @@ class GlobalAggregationCalculatorTest {
         endBlockNumber = 61u,
       ),
     )
-    expectedAggregations.add(BlobsToAggregate(31u, 61u))
+    expectedAggregations.add(AggregationInterval(31u, 61u))
     assertThat(actualAggregations).containsExactlyElementsOf(expectedAggregations)
   }
 
   @Test
   fun when_blob_limit_reached_verify_aggregation() {
     val blobLimit = 3u
-    val actualAggregations = mutableListOf<BlobsToAggregate>()
+    val actualAggregations = mutableListOf<AggregationInterval>()
     val globalAggregationCalculator = aggregationCalculator(blobLimit = blobLimit) { blobsToAggregate ->
       actualAggregations.add(blobsToAggregate)
       SafeFuture.completedFuture(Unit)
@@ -308,13 +309,13 @@ class GlobalAggregationCalculatorTest {
     )
 
     assertThat(actualAggregations).hasSize(1)
-    assertThat(actualAggregations[0]).isEqualTo(BlobsToAggregate(1u, 15u))
+    assertThat(actualAggregations[0]).isEqualTo(AggregationInterval(1u, 15u))
   }
 
   @Test
   fun when_blob_limit_exceeded_verify_multiple_aggregations() {
     val blobLimit = 2u
-    val actualAggregations = mutableListOf<BlobsToAggregate>()
+    val actualAggregations = mutableListOf<AggregationInterval>()
     val globalAggregationCalculator = aggregationCalculator(blobLimit = blobLimit) { blobsToAggregate ->
       actualAggregations.add(blobsToAggregate)
       SafeFuture.completedFuture(Unit)
@@ -339,7 +340,7 @@ class GlobalAggregationCalculatorTest {
     )
 
     assertThat(actualAggregations).hasSize(1)
-    assertThat(actualAggregations[0]).isEqualTo(BlobsToAggregate(1u, 10u))
+    assertThat(actualAggregations[0]).isEqualTo(AggregationInterval(1u, 10u))
 
     // Add third blob
     globalAggregationCalculator.newBlob(
@@ -360,13 +361,13 @@ class GlobalAggregationCalculatorTest {
     )
 
     assertThat(actualAggregations).hasSize(2)
-    assertThat(actualAggregations[1]).isEqualTo(BlobsToAggregate(11u, 20u))
+    assertThat(actualAggregations[1]).isEqualTo(AggregationInterval(11u, 20u))
   }
 
   @Test
   fun when_blob_limit_with_single_blob_aggregation() {
     val blobLimit = 1u
-    val actualAggregations = mutableListOf<BlobsToAggregate>()
+    val actualAggregations = mutableListOf<AggregationInterval>()
     val globalAggregationCalculator = aggregationCalculator(blobLimit = blobLimit) { blobsToAggregate ->
       actualAggregations.add(blobsToAggregate)
       SafeFuture.completedFuture(Unit)
@@ -398,16 +399,16 @@ class GlobalAggregationCalculatorTest {
     )
 
     assertThat(actualAggregations).hasSize(3)
-    assertThat(actualAggregations[0]).isEqualTo(BlobsToAggregate(1u, 5u))
-    assertThat(actualAggregations[1]).isEqualTo(BlobsToAggregate(6u, 10u))
-    assertThat(actualAggregations[2]).isEqualTo(BlobsToAggregate(11u, 15u))
+    assertThat(actualAggregations[0]).isEqualTo(AggregationInterval(1u, 5u))
+    assertThat(actualAggregations[1]).isEqualTo(AggregationInterval(6u, 10u))
+    assertThat(actualAggregations[2]).isEqualTo(AggregationInterval(11u, 15u))
   }
 
   @Test
   fun when_blob_limit_combined_with_proof_limit_verify_aggregation() {
     val blobLimit = 3u
     val proofLimit = 50u
-    val actualAggregations = mutableListOf<BlobsToAggregate>()
+    val actualAggregations = mutableListOf<AggregationInterval>()
     val globalAggregationCalculator = aggregationCalculator(
       blobLimit = blobLimit,
       proofLimit = proofLimit,
@@ -436,7 +437,7 @@ class GlobalAggregationCalculatorTest {
     )
 
     assertThat(actualAggregations).hasSize(1)
-    assertThat(actualAggregations[0]).isEqualTo(BlobsToAggregate(1u, 5u)) // Only first blob aggregated
+    assertThat(actualAggregations[0]).isEqualTo(AggregationInterval(1u, 5u)) // Only first blob aggregated
 
     // Continue with third blob - should not trigger aggregation yet
     globalAggregationCalculator.newBlob(
@@ -457,7 +458,7 @@ class GlobalAggregationCalculatorTest {
     )
 
     assertThat(actualAggregations).hasSize(2)
-    assertThat(actualAggregations[1]).isEqualTo(BlobsToAggregate(6u, 20u))
+    assertThat(actualAggregations[1]).isEqualTo(AggregationInterval(6u, 20u))
   }
 
   @Test
@@ -499,7 +500,7 @@ class GlobalAggregationCalculatorTest {
     val aggregationDeadline = 100.milliseconds
     val aggregationDeadlineDelay = 50.milliseconds
 
-    var aggregation: BlobsToAggregate? = null
+    var aggregation: AggregationInterval? = null
     val globalAggregationCalculator =
       aggregationCalculator(
         proofLimit = 1500u,
@@ -550,7 +551,7 @@ class GlobalAggregationCalculatorTest {
     globalAggregationCalculator.newBlob(blob2)
     aggregationTriggerCalculatorByDeadline.checkAggregation().get()
 
-    assertThat(aggregation).isEqualTo(BlobsToAggregate(blob1.startBlockNumber, blob2.endBlockNumber))
+    assertThat(aggregation).isEqualTo(AggregationInterval(blob1.startBlockNumber, blob2.endBlockNumber))
     verify(safeBlockProvider, times(1)).getLatestSafeBlockHeader()
   }
 
@@ -670,7 +671,7 @@ class GlobalAggregationCalculatorTest {
     val secondBlobStartTimestamp = firstBlobEndBlockTimeStamp.plus(20.milliseconds)
     val secondBlobEndTimestamp = secondBlobStartTimestamp.plus(30.milliseconds)
 
-    val aggregations = ConcurrentLinkedQueue<BlobsToAggregate>()
+    val aggregations = ConcurrentLinkedQueue<AggregationInterval>()
     val aggregationCount = AtomicInteger()
     val blockAggregation1ProcessingUntilComplete = SafeFuture<Unit>()
     val blockAggregation2ProcessingUntilComplete = SafeFuture<Unit>()
@@ -761,8 +762,8 @@ class GlobalAggregationCalculatorTest {
     assertThat(aggregationCount.get()).isEqualTo(2)
     assertThat(aggregations.size).isEqualTo(2)
     assertThat(aggregations.toList().sortedBy { it.startBlockNumber }).containsExactly(
-      BlobsToAggregate(startBlockNumber = firstBlobStartBlockNumber, endBlockNumber = firstBlobEndBlockNumber),
-      BlobsToAggregate(startBlockNumber = secondBlobStartBlockNumber, endBlockNumber = secondBlobEndBlockNumber),
+      AggregationInterval(startBlockNumber = firstBlobStartBlockNumber, endBlockNumber = firstBlobEndBlockNumber),
+      AggregationInterval(startBlockNumber = secondBlobStartBlockNumber, endBlockNumber = secondBlobEndBlockNumber),
     )
   }
 
@@ -773,9 +774,9 @@ class GlobalAggregationCalculatorTest {
     aggregationSizeMultipleOf: Int,
     blobs: List<BlobCounters>,
     proofsLimit: Int,
-    expectedAggregations: List<BlobsToAggregate>,
+    expectedAggregations: List<AggregationInterval>,
   ) {
-    val actualAggregations = mutableListOf<BlobsToAggregate>()
+    val actualAggregations = mutableListOf<AggregationInterval>()
     val globalAggregationCalculator = aggregationCalculator(
       proofLimit = proofsLimit.toUInt(),
       aggregationSizeMultipleOf = aggregationSizeMultipleOf,
@@ -789,25 +790,25 @@ class GlobalAggregationCalculatorTest {
 
   @Test
   fun `test aggregations when all reprocessed blobs trigger aggregation`() {
-    val aggregationTriggerOnReprocessCalculator = object : SyncAggregationTriggerCalculator {
+    val aggregationTriggerOnReprocessCalculator = object : SyncAggregationTriggerCalculator<BlobCounters> {
       private val seenBlobsSet = mutableSetOf<ULong>()
-      private var inFlightAggregation: BlobsToAggregate? = null
-      override fun checkAggregationTrigger(blobCounters: BlobCounters): AggregationTrigger? {
-        return if (seenBlobsSet.contains(blobCounters.startBlockNumber)) {
+      private var inFlightAggregation: AggregationInterval? = null
+      override fun checkAggregationTrigger(unit: BlobCounters): AggregationTrigger? {
+        return if (seenBlobsSet.contains(unit.startBlockNumber)) {
           AggregationTrigger(
             AggregationTriggerType.TIME_LIMIT,
-            inFlightAggregation ?: BlobsToAggregate(blobCounters.startBlockNumber, blobCounters.endBlockNumber),
+            inFlightAggregation ?: AggregationInterval(unit.startBlockNumber, unit.endBlockNumber),
           )
         } else {
-          seenBlobsSet.add(blobCounters.startBlockNumber)
+          seenBlobsSet.add(unit.startBlockNumber)
           null
         }
       }
 
-      override fun newBlob(blobCounters: BlobCounters) {
-        inFlightAggregation = BlobsToAggregate(
-          inFlightAggregation?.startBlockNumber ?: blobCounters.startBlockNumber,
-          blobCounters.endBlockNumber,
+      override fun newBlob(unit: BlobCounters) {
+        inFlightAggregation = AggregationInterval(
+          inFlightAggregation?.startBlockNumber ?: unit.startBlockNumber,
+          unit.endBlockNumber,
         )
       }
 
@@ -819,21 +820,21 @@ class GlobalAggregationCalculatorTest {
     val aggregationSizeMultipleOf = 4
     val blobs = regularBlobs(8)
     val expectedAggregations = listOf(
-      BlobsToAggregate(1uL, 4uL),
-      BlobsToAggregate(5uL, 5uL),
-      BlobsToAggregate(6uL, 6uL),
-      BlobsToAggregate(7uL, 7uL),
-      BlobsToAggregate(8uL, 8uL),
+      AggregationInterval(1uL, 4uL),
+      AggregationInterval(5uL, 5uL),
+      AggregationInterval(6uL, 6uL),
+      AggregationInterval(7uL, 7uL),
+      AggregationInterval(8uL, 8uL),
     )
     val aggregationTriggerCalculator = AggregationTriggerCalculatorByProofLimit(proofsLimit.toUInt())
-    val globalAggregationCalculator = GlobalAggregationCalculator(
+    val globalAggregationCalculator = GlobalAggregationCalculator<BlobCounters>(
       0u,
       syncAggregationTrigger = listOf(aggregationTriggerCalculator, aggregationTriggerOnReprocessCalculator),
       deferredAggregationTrigger = emptyList(),
       metricsFacade = mock<MetricsFacade>(defaultAnswer = Mockito.RETURNS_DEEP_STUBS),
       aggregationSizeMultipleOf = aggregationSizeMultipleOf.toUInt(),
     )
-    val actualAggregations = mutableListOf<BlobsToAggregate>()
+    val actualAggregations = mutableListOf<AggregationInterval>()
     val aggregationHandler = AggregationHandler { blobsToAggregate ->
       actualAggregations.add(blobsToAggregate)
       SafeFuture.completedFuture(Unit)
@@ -850,35 +851,35 @@ class GlobalAggregationCalculatorTest {
     val blobs = regularBlobs(6, 2)
     val deferredAggregationTrigger = AggregationTrigger(
       aggregationTriggerType = AggregationTriggerType.TIME_LIMIT,
-      aggregation = BlobsToAggregate(
+      aggregation = AggregationInterval(
         startBlockNumber = blobs[0].startBlockNumber,
         endBlockNumber = blobs[2].endBlockNumber,
       ),
     )
     val expectedAggregations = listOf(
-      BlobsToAggregate(
+      AggregationInterval(
         startBlockNumber = blobs[0].startBlockNumber,
         endBlockNumber = blobs[1].endBlockNumber,
       ),
-      BlobsToAggregate(
+      AggregationInterval(
         startBlockNumber = blobs[2].startBlockNumber,
         endBlockNumber = blobs[3].endBlockNumber,
       ),
     )
     val syncAggregationTriggerCalculator = AggregationTriggerCalculatorByProofLimit(proofsLimit.toUInt())
-    val deferredAggregationTriggerCalculator = object : DeferredAggregationTriggerCalculator {
+    val deferredAggregationTriggerCalculator = object : DeferredAggregationTriggerCalculator<BlobCounters> {
       private var aggregationTriggerHandler = AggregationTriggerHandler.NOOP_HANDLER
       override fun onAggregationTrigger(aggregationTriggerHandler: AggregationTriggerHandler) {
         this.aggregationTriggerHandler = aggregationTriggerHandler
       }
 
-      override fun newBlob(blobCounters: BlobCounters) {}
+      override fun newBlob(unit: BlobCounters) {}
       override fun reset() {}
       fun triggerAggregation() {
         aggregationTriggerHandler.onAggregationTrigger(deferredAggregationTrigger)
       }
     }
-    val globalAggregationCalculator = GlobalAggregationCalculator(
+    val globalAggregationCalculator = GlobalAggregationCalculator<BlobCounters>(
       0u,
       syncAggregationTrigger = listOf(syncAggregationTriggerCalculator),
       deferredAggregationTrigger = listOf(deferredAggregationTriggerCalculator),
@@ -899,7 +900,7 @@ class GlobalAggregationCalculatorTest {
       deferredAggregationTriggerCalculator.triggerAggregation()
     }
 
-    val actualAggregations = mutableListOf<BlobsToAggregate>()
+    val actualAggregations = mutableListOf<AggregationInterval>()
     val aggregationHandler = AggregationHandler { blobsToAggregate ->
       actualAggregations.add(blobsToAggregate)
       enableDeferredTrigger.set(true)
@@ -944,7 +945,7 @@ class GlobalAggregationCalculatorTest {
     val beforeHardFork = Instant.fromEpochMilliseconds(1900)
     val afterHardFork = Instant.fromEpochMilliseconds(2100)
 
-    val actualAggregations = mutableListOf<BlobsToAggregate>()
+    val actualAggregations = mutableListOf<AggregationInterval>()
     val globalAggregationCalculator = aggregationCalculator(
       proofLimit = 1500u,
       hardForkTimestamps = listOf(hardForkTimestamp),
@@ -978,7 +979,7 @@ class GlobalAggregationCalculatorTest {
     )
 
     assertThat(actualAggregations).hasSize(1)
-    assertThat(actualAggregations[0]).isEqualTo(BlobsToAggregate(1u, 10u))
+    assertThat(actualAggregations[0]).isEqualTo(AggregationInterval(1u, 10u))
   }
 
   @Test
@@ -988,7 +989,7 @@ class GlobalAggregationCalculatorTest {
     val beforeHardFork = Instant.fromEpochMilliseconds(1900)
     val afterHardFork = Instant.fromEpochMilliseconds(2100)
 
-    val actualAggregations = mutableListOf<BlobsToAggregate>()
+    val actualAggregations = mutableListOf<AggregationInterval>()
     val globalAggregationCalculator = aggregationCalculator(
       proofLimit = 1500u,
       hardForkTimestamps = listOf(hardForkTimestamp),
@@ -1022,7 +1023,7 @@ class GlobalAggregationCalculatorTest {
 
     // Should trigger aggregation of the first blob (which ended before hard fork)
     assertThat(actualAggregations).hasSize(1)
-    assertThat(actualAggregations[0]).isEqualTo(BlobsToAggregate(1u, 10u))
+    assertThat(actualAggregations[0]).isEqualTo(AggregationInterval(1u, 10u))
   }
 
   @Test
@@ -1031,7 +1032,7 @@ class GlobalAggregationCalculatorTest {
     val firstHardFork = Instant.fromEpochMilliseconds(2000)
     val secondHardFork = Instant.fromEpochMilliseconds(3000)
 
-    val actualAggregations = mutableListOf<BlobsToAggregate>()
+    val actualAggregations = mutableListOf<AggregationInterval>()
     val globalAggregationCalculator = aggregationCalculator(
       proofLimit = 1500u,
       hardForkTimestamps = listOf(firstHardFork, secondHardFork),
@@ -1065,7 +1066,7 @@ class GlobalAggregationCalculatorTest {
 
     // Should trigger first aggregation
     assertThat(actualAggregations).hasSize(1)
-    assertThat(actualAggregations[0]).isEqualTo(BlobsToAggregate(1u, 10u))
+    assertThat(actualAggregations[0]).isEqualTo(AggregationInterval(1u, 10u))
 
     // Third blob between hard forks
     globalAggregationCalculator.newBlob(
@@ -1093,7 +1094,7 @@ class GlobalAggregationCalculatorTest {
 
     // Should trigger second aggregation
     assertThat(actualAggregations).hasSize(2)
-    assertThat(actualAggregations[1]).isEqualTo(BlobsToAggregate(11u, 30u))
+    assertThat(actualAggregations[1]).isEqualTo(AggregationInterval(11u, 30u))
   }
 
   @Test
@@ -1103,7 +1104,7 @@ class GlobalAggregationCalculatorTest {
     val beforeHardFork = Instant.fromEpochMilliseconds(1900)
     val afterHardFork = Instant.fromEpochMilliseconds(2100)
 
-    val actualAggregations = mutableListOf<BlobsToAggregate>()
+    val actualAggregations = mutableListOf<AggregationInterval>()
     val globalAggregationCalculator = aggregationCalculator(
       proofLimit = 10u, // Low proof limit to trigger aggregation
       hardForkTimestamps = listOf(hardForkTimestamp),
@@ -1126,7 +1127,7 @@ class GlobalAggregationCalculatorTest {
 
     // Should trigger aggregation due to proof limit
     assertThat(actualAggregations).hasSize(1)
-    assertThat(actualAggregations[0]).isEqualTo(BlobsToAggregate(1u, 10u))
+    assertThat(actualAggregations[0]).isEqualTo(AggregationInterval(1u, 10u))
 
     // Second blob before hard fork
     globalAggregationCalculator.newBlob(
@@ -1152,7 +1153,7 @@ class GlobalAggregationCalculatorTest {
 
     // Should trigger second aggregation due to hard fork
     assertThat(actualAggregations).hasSize(2)
-    assertThat(actualAggregations[1]).isEqualTo(BlobsToAggregate(11u, 20u))
+    assertThat(actualAggregations[1]).isEqualTo(AggregationInterval(11u, 20u))
   }
 
   companion object {
@@ -1161,7 +1162,7 @@ class GlobalAggregationCalculatorTest {
       val aggregationSizeMultipleOf: Int,
       val blobs: List<BlobCounters>,
       val proofsLimit: Int,
-      val expectedAggregations: List<BlobsToAggregate>,
+      val expectedAggregations: List<AggregationInterval>,
     )
 
     private fun checkAggregationSizesNotExceedingMaxAggregationSize(endSize: UInt, maxAggregationSize: UInt) {
@@ -1194,10 +1195,10 @@ class GlobalAggregationCalculatorTest {
         blobs = regularBlobs(15) + mutableListOf(blob(16, 20, 14)),
         proofsLimit = 15,
         expectedAggregations = listOf(
-          BlobsToAggregate(1u, 7u),
-          BlobsToAggregate(8u, 14u),
-          BlobsToAggregate(15u, 15u),
-          BlobsToAggregate(16u, 20u),
+          AggregationInterval(1u, 7u),
+          AggregationInterval(8u, 14u),
+          AggregationInterval(15u, 15u),
+          AggregationInterval(16u, 20u),
         ),
       ),
       AggregationSizeConstraintTestCase(
@@ -1206,11 +1207,11 @@ class GlobalAggregationCalculatorTest {
         blobs = regularBlobs(15) + mutableListOf(blob(16, 20, 10), blob(21, 25, 14)),
         proofsLimit = 15,
         expectedAggregations = listOf(
-          BlobsToAggregate(1u, 6u),
-          BlobsToAggregate(7u, 12u),
-          BlobsToAggregate(13u, 14u),
-          BlobsToAggregate(15u, 20u),
-          BlobsToAggregate(21u, 25u),
+          AggregationInterval(1u, 6u),
+          AggregationInterval(7u, 12u),
+          AggregationInterval(13u, 14u),
+          AggregationInterval(15u, 20u),
+          AggregationInterval(21u, 25u),
         ),
       ),
       AggregationSizeConstraintTestCase(
@@ -1219,8 +1220,8 @@ class GlobalAggregationCalculatorTest {
         blobs = regularBlobs(15),
         proofsLimit = 15,
         expectedAggregations = listOf(
-          BlobsToAggregate(1u, 6u),
-          BlobsToAggregate(7u, 12u),
+          AggregationInterval(1u, 6u),
+          AggregationInterval(7u, 12u),
         ),
       ),
       AggregationSizeConstraintTestCase(
@@ -1229,8 +1230,8 @@ class GlobalAggregationCalculatorTest {
         blobs = regularBlobs(15),
         proofsLimit = 15,
         expectedAggregations = listOf(
-          BlobsToAggregate(1u, 4u),
-          BlobsToAggregate(5u, 8u),
+          AggregationInterval(1u, 4u),
+          AggregationInterval(5u, 8u),
         ),
       ),
       AggregationSizeConstraintTestCase(
@@ -1239,7 +1240,7 @@ class GlobalAggregationCalculatorTest {
         blobs = regularBlobs(15),
         proofsLimit = 21,
         expectedAggregations = listOf(
-          BlobsToAggregate(1u, 10u),
+          AggregationInterval(1u, 10u),
         ),
       ),
       AggregationSizeConstraintTestCase(
@@ -1248,8 +1249,8 @@ class GlobalAggregationCalculatorTest {
         blobs = regularBlobs(30),
         proofsLimit = 26,
         expectedAggregations = listOf(
-          BlobsToAggregate(1u, 12u),
-          BlobsToAggregate(13u, 24u),
+          AggregationInterval(1u, 12u),
+          AggregationInterval(13u, 24u),
         ),
       ),
       AggregationSizeConstraintTestCase(
@@ -1258,9 +1259,9 @@ class GlobalAggregationCalculatorTest {
         blobs = regularBlobs(30),
         proofsLimit = 26,
         expectedAggregations = listOf(
-          BlobsToAggregate(1u, 7u),
-          BlobsToAggregate(8u, 14u),
-          BlobsToAggregate(15u, 21u),
+          AggregationInterval(1u, 7u),
+          AggregationInterval(8u, 14u),
+          AggregationInterval(15u, 21u),
         ),
       ),
       AggregationSizeConstraintTestCase(
@@ -1269,9 +1270,9 @@ class GlobalAggregationCalculatorTest {
         blobs = regularBlobs(30),
         proofsLimit = 26,
         expectedAggregations = listOf(
-          BlobsToAggregate(1u, 8u),
-          BlobsToAggregate(9u, 16u),
-          BlobsToAggregate(17u, 24u),
+          AggregationInterval(1u, 8u),
+          AggregationInterval(9u, 16u),
+          AggregationInterval(17u, 24u),
         ),
       ),
       AggregationSizeConstraintTestCase(
@@ -1280,8 +1281,8 @@ class GlobalAggregationCalculatorTest {
         blobs = regularBlobs(30),
         proofsLimit = 26,
         expectedAggregations = listOf(
-          BlobsToAggregate(1u, 9u),
-          BlobsToAggregate(10u, 18u),
+          AggregationInterval(1u, 9u),
+          AggregationInterval(10u, 18u),
         ),
       ),
     )
@@ -1298,5 +1299,103 @@ class GlobalAggregationCalculatorTest {
         )
       }.stream()
     }
+  }
+
+  private fun rollupsCalculator(
+    syncTriggers: List<SyncAggregationTriggerCalculator<RollupToAggregate>>,
+    metricsFacade: MetricsFacade = mock<MetricsFacade>(defaultAnswer = Mockito.RETURNS_DEEP_STUBS),
+  ): GlobalAggregationCalculator<RollupToAggregate> =
+    GlobalAggregationCalculator(
+      lastBlockNumber = 0UL,
+      syncAggregationTrigger = syncTriggers,
+      deferredAggregationTrigger = emptyList(),
+      metricsFacade = metricsFacade,
+      aggregationSizeMultipleOf = 1u,
+      metricsNames = GlobalAggregationCalculator.MetricsNames.RISCV_ROLLUPS,
+    )
+
+  @Test
+  fun `units of one proof each are cut by the proof limit`() {
+    val aggregations = mutableListOf<AggregationInterval>()
+    val calculator = rollupsCalculator(listOf(AggregationTriggerCalculatorByProofLimit(maxProofsPerAggregation = 3u)))
+    calculator.onAggregation { aggregations.add(it) }
+
+    (0UL until 7UL).forEach { calculator.newBlob(rollup(it * 10UL + 1UL, it * 10UL + 10UL)) }
+
+    assertThat(aggregations).containsExactly(AggregationInterval(1UL, 30UL), AggregationInterval(31UL, 60UL))
+  }
+
+  @Test
+  fun `units are cut by the blocks limit along with the other triggers`() {
+    val aggregations = mutableListOf<AggregationInterval>()
+    val calculator = rollupsCalculator(
+      listOf(
+        AggregationTriggerCalculatorByProofLimit(maxProofsPerAggregation = 100u),
+        AggregationTriggerCalculatorByBlocksLimit(maxBlocksPerAggregation = 25u),
+      ),
+    )
+    calculator.onAggregation { aggregations.add(it) }
+
+    (0UL until 5UL).forEach { calculator.newBlob(rollup(it * 10UL + 1UL, it * 10UL + 10UL)) }
+
+    assertThat(aggregations).containsExactly(AggregationInterval(1UL, 20UL), AggregationInterval(21UL, 40UL))
+  }
+
+  @Test
+  fun `units are cut by the data limit along with the other triggers`() {
+    val aggregations = mutableListOf<AggregationInterval>()
+    val calculator = rollupsCalculator(
+      listOf(
+        AggregationTriggerCalculatorByProofLimit(maxProofsPerAggregation = 100u),
+        AggregationTriggerCalculatorByDataLimit(maxDataBytesPerAggregation = 1_000UL) { it.dataSizeBytes },
+      ),
+    )
+    calculator.onAggregation { aggregations.add(it) }
+
+    listOf(400UL, 400UL, 400UL, 600UL, 100UL).forEachIndexed { i, dataSizeBytes ->
+      val start = i.toULong() * 10UL + 1UL
+      calculator.newBlob(rollup(start, start + 9UL, dataSizeBytes = dataSizeBytes))
+    }
+
+    // 400 + 400 + 400 overflows: cut before the third; 400 + 600 reaches the limit: cut with the fourth.
+    assertThat(aggregations).containsExactly(AggregationInterval(1UL, 20UL), AggregationInterval(21UL, 40UL))
+  }
+
+  @Test
+  fun `the pending metrics count the units' proofs and batches under the configured names`() {
+    val meterRegistry = SimpleMeterRegistry()
+    val calculator = rollupsCalculator(
+      listOf(AggregationTriggerCalculatorByProofLimit(maxProofsPerAggregation = 3u)),
+      MicrometerMetricsFacade(meterRegistry, "test"),
+    )
+
+    calculator.newBlob(rollup(1UL, 10UL, batchesCount = 2u))
+    calculator.newBlob(rollup(11UL, 20UL, batchesCount = 5u))
+
+    assertThat(meterRegistry.get("test.aggregation.riscv.proofs.ready").gauge().value()).isEqualTo(2.0)
+    assertThat(meterRegistry.get("test.aggregation.riscv.batches.ready").gauge().value()).isEqualTo(7.0)
+    assertThat(meterRegistry.get("test.aggregation.riscv.rollups.ready").gauge().value()).isEqualTo(2.0)
+    assertThat(meterRegistry.get("test.aggregation.riscv.calculator.rollups.accepted").counter().count()).isEqualTo(2.0)
+    assertThat(meterRegistry.get("test.aggregation.riscv.calculator.batches.accepted").counter().count()).isEqualTo(7.0)
+  }
+
+  @Test
+  fun `a pre-RISC-V and a RISC-V calculator report their own metrics side by side`() {
+    val meterRegistry = SimpleMeterRegistry()
+    val metricsFacade = MicrometerMetricsFacade(meterRegistry, "test")
+    val blobsCalculator = aggregationCalculator(proofLimit = 100u, metricsFacade = metricsFacade)
+    val rollupsCalculator = rollupsCalculator(
+      listOf(AggregationTriggerCalculatorByProofLimit(maxProofsPerAggregation = 100u)),
+      metricsFacade,
+    )
+
+    blobsCalculator.newBlob(blobCounters(startBlockNumber = 1UL, endBlockNumber = 10UL, numberOfBatches = 3u))
+    rollupsCalculator.newBlob(rollup(1UL, 10UL, batchesCount = 2u))
+    rollupsCalculator.newBlob(rollup(11UL, 20UL, batchesCount = 2u))
+
+    assertThat(meterRegistry.get("test.aggregation.proofs.ready").gauge().value()).isEqualTo(4.0)
+    assertThat(meterRegistry.get("test.aggregation.blobs.ready").gauge().value()).isEqualTo(1.0)
+    assertThat(meterRegistry.get("test.aggregation.riscv.proofs.ready").gauge().value()).isEqualTo(2.0)
+    assertThat(meterRegistry.get("test.aggregation.riscv.rollups.ready").gauge().value()).isEqualTo(2.0)
   }
 }
