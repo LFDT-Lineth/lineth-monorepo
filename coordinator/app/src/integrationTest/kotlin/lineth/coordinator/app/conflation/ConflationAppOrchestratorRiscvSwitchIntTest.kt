@@ -155,8 +155,8 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
 
     assertThat(conflationAppV1Starts.get()).isEqualTo(1)
 
-    // L2 passes the cutover: ConflationAppV2 delivers the cutover block, then pauses until L1 finalizes every
-    // pre-RISC-V block, before any RISC-V batch or rollup.
+    // L2 passes the cutover: ConflationAppV2 finds the cutover block and starts paused, importing no block until L1
+    // finalizes every pre-RISC-V block.
     l2.setLatestBlockTag(lastChainBlock)
     await().atMost(timeout).until { riscvPause.paused }
     assertThat(lastConsecutiveBatchEnd(cutoverBlock)).isNull()
