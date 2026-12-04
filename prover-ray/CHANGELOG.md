@@ -1,3 +1,8 @@
+## [unreleased]
+
+### 🚀 Features
+
+- *(prover-ray)* Remove the native runner check (#4730)
 ## [1.2.0] - 2026-12-04
 
 ### 🚀 Features

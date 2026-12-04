@@ -43,12 +43,12 @@ Each guest verifies the proof type of the layer below: a devmode proof below `de
   - the next layer can verify it;
   - but anyone can make one, so it proves nothing;
   - its program VK is zero.
-- If a native runner is set, the guest output must also be equal to its output (temporary, see below).
 
 ### dev-partial
 
 - Runs the guest and traces it, in pieces called shards when `shard_size` is set. A real block needs it.
 - `shard_size` and `shard_workers` are top-level settings, like `gogen`, for every pipeline.
+- `dev-mock` and `dev-zkvm` ignore `shard_size` and `shard_workers`. The prover logs a warning at startup when an ignored setting is set.
 - `shard_workers` sets how many shards are traced and checked at the same time (default: one). Memory measured with 500000 instructions per shard:
   - each shard in progress: about 30 to 35 GiB;
   - plus the trace checkpoints, shared by all the shards: about 85 MB per shard of the block.
@@ -64,7 +64,6 @@ Each guest verifies the proof type of the layer below: a devmode proof below `de
   - its program VK is zero, as nothing is committed.
 - For aggregation, the proof is a gnark (BN254 PLONK) proof of the same statement, in the layout of the gnark Solidity verifier, which L1 reads. Anyone can make one too.
 - Needs a lot of memory: more than 50 GB for the small test block.
-- If a native runner is set, the guest output must also be equal to its output (temporary, see below).
 
 ### dev-full-dummy-wrap (aggregation only)
 
@@ -75,13 +74,6 @@ Each guest verifies the proof type of the layer below: a devmode proof below `de
 
 - The production path.
 - Real proofs, merged by real recursion.
-
-### Native runner check
-
-- The native runner runs the same guest code outside the VM.
-- Set it with `native_runner_bin` in `[execution]`, as a path or a name found on `PATH`: optional in `dev-zkvm` and `dev-partial`. When it is set in these two modes, the prover does not start if it cannot be run.
-- `dev-mock` and `full` ignore it, and `dev-mock` and `dev-zkvm` ignore `shard_size` and `shard_workers`. The prover logs a warning at startup when an ignored setting is set.
-- The check will be dropped once the VM passes the RISC-V compliance tests, or before a second guest version goes live.
 
 ### gogen
 
