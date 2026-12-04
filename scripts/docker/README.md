@@ -127,8 +127,7 @@ The image holds only the Go prover. Guest ELFs are released
 separately (see `riscv-guests/README.md`) and mounted in the guests folder at run
 time; one prover-ray version can serve several guests. Without a second argument
 the smoke test builds the guest natively from `riscv-guests` at the same commit
-(`make -C riscv-guests install-deps` installs the toolchain); the release gate passes
-the one it builds with `make -C riscv-guests docker-artifacts`.
+(`make -C riscv-guests install-deps` installs the toolchain), as the release gate does.
 
 Mount a config at `CONFIG_FILE` with the stack's shared queue paths and select
 `execution.prover_mode = "dev-mock"` or `"dev-zkvm"`, as in

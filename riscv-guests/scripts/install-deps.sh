@@ -2,7 +2,7 @@
 # Installs what the native guest build is missing: the Zig in .zigversion, Nim with nimble and
 # LLVM clang for the freestanding Constantine build, and Go. Zig and Nim go into ~/.local. Steps
 # whose tools are already there are skipped; name steps to run only those. Run it through
-# `make -C riscv-guests install-deps [STEPS=...]`, which puts ~/.local/bin on PATH.
+# `make -C riscv-guests install-deps`, which puts ~/.local/bin on PATH.
 #
 # Usage: scripts/install-deps.sh [zig] [constantine] [go]   (default: all three)
 set -euo pipefail

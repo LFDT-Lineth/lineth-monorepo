@@ -25,7 +25,7 @@ export PATH := $(HOME)/.local/bin:$(PATH)
 PACKAGES := $(patsubst %/build.zig,%,$(wildcard */build.zig))
 FMT_EXCLUDES := $(foreach p,$(PACKAGES),--exclude $(p)/zig-pkg --exclude $(p)/zig-out --exclude $(p)/.zig-cache)
 
-.PHONY: compile test fetch clean fmt fmt-check help install-constantine-deps install-deps release-check release-asset docker-artifacts
+.PHONY: compile test fetch clean fmt fmt-check help install-constantine-deps install-deps release-check release-asset
 
 # Each common target fans out to every guest's own Makefile.
 compile test fetch clean:
@@ -45,20 +45,9 @@ release-check:
 release-asset:
 	$(MAKE) -C $(GUEST_DIR) release-asset RELEASE_DIR="$(abspath $(RELEASE_DIR))" ZIG="$(ZIG)" RELEASE_VERSION="$(RELEASE_VERSION)"
 
-# Installs what the native guest build is missing (see scripts/install-deps.sh); STEPS picks steps.
+# Installs what the native guest build is missing (see scripts/install-deps.sh).
 install-deps:
-	@$(CURDIR)/scripts/install-deps.sh $(STEPS)
-
-# release-asset in Docker (see Dockerfile), used by the prover-ray release gate.
-DOCKER ?= docker
-OUT ?= $(RELEASE_DIR)
-docker-artifacts:
-	@test -n "$(GUEST)" || { echo "GUEST is required (e.g. GUEST=l2-execution)" >&2; exit 1; }
-	$(DOCKER) buildx build --platform linux/amd64 --target artifacts \
-		--build-arg GUEST="$(GUEST)" \
-		--build-arg RELEASE_VERSION="$(or $(RELEASE_VERSION),0.0.0-dev)" \
-		--output type=local,dest="$(abspath $(OUT))" \
-		$(CURDIR)
+	@$(CURDIR)/scripts/install-deps.sh
 
 # Toolchain for the freestanding Constantine build: Nim, nimble, and LLVM clang. CI and the
 # guest_crypto_ctt build name this target.
@@ -85,6 +74,4 @@ help:
 	@echo "  make fmt-check   # verify formatting without writing (the CI gate)"
 	@echo "  make install-constantine-deps    # install nim/nimble/clang for the guest_crypto_ctt build"
 	@echo "  make install-deps                # install whatever the native guest build is missing"
-	@echo "  make docker-artifacts GUEST=l2-execution [RELEASE_VERSION=x] [OUT=dir]"
-	@echo "                   # build the guest ELF in Docker, named for prover-ray's guests folder"
 	@echo ""

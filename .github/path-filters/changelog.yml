@@ -12,8 +12,7 @@ riscv-l2-execution:
   - 'riscv-guests/guest_crypto_ctt/**'
   - 'riscv-guests/.zigversion'
   - 'riscv-guests/Makefile'
-  - 'riscv-guests/Dockerfile'
-  - 'riscv-guests/.dockerignore'
+  - 'riscv-guests/scripts/**'
 riscv-rollup:
   - 'riscv-guests/rollup/**'
   - 'riscv-guests/lineth_da/**'
@@ -23,8 +22,7 @@ riscv-rollup:
   - 'riscv-guests/lineth_accelerators/**'
   - 'riscv-guests/.zigversion'
   - 'riscv-guests/Makefile'
-  - 'riscv-guests/Dockerfile'
-  - 'riscv-guests/.dockerignore'
+  - 'riscv-guests/scripts/**'
 riscv-rollup-aggregation:
   - 'riscv-guests/rollup_aggregation/**'
   - 'riscv-guests/lineth_recursion/**'
@@ -34,8 +32,7 @@ riscv-rollup-aggregation:
   - 'riscv-guests/lineth_accelerators/**'
   - 'riscv-guests/.zigversion'
   - 'riscv-guests/Makefile'
-  - 'riscv-guests/Dockerfile'
-  - 'riscv-guests/.dockerignore'
+  - 'riscv-guests/scripts/**'
 riscv-lineth-da:
   - 'riscv-guests/lineth_da/**'
   - 'riscv-guests/guest_common/**'
