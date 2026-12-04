@@ -79,7 +79,7 @@ func TestCore_BuildInputs_DoesNotMutateCachedProgram(t *testing.T) {
 }
 
 // TestNew checks that New needs no guest ELF, the guest being loaded per job,
-// and that full proves the circuit embedded in the prover.
+// and that full uses the circuit embedded in the prover.
 func TestNew(t *testing.T) {
 	c, err := New(Config{GuestsDir: t.TempDir()})
 	require.NoError(t, err, "an empty guests folder is enough to start")
@@ -108,7 +108,7 @@ func TestNew_Errors(t *testing.T) {
 		wantErr string
 	}{
 		{"MissingGuestsDir",
-			Config{},
+			Config{Mode: ProverModeFull},
 			"guests folder"},
 		{"DevZkVMMissingGuestsDir",
 			Config{Mode: ProverModeDevZkVM},
