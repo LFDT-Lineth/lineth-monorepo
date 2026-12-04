@@ -9,7 +9,7 @@ import (
 )
 
 func TestNew_DevMock_NeedsNoArtifacts(t *testing.T) {
-	// dev-mock must construct with neither a circuit bin nor a guest ELF.
+	// dev-mock must construct with neither a circuit nor a guest ELF.
 	c, err := New(Config{Mode: ProverModeDevMock})
 	require.NoError(t, err)
 	require.NotNil(t, c)

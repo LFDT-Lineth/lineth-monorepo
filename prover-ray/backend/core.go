@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -128,9 +127,10 @@ func (c *Core) loadGuest(id [32]byte) (guestProgram, error) {
 	return g, nil
 }
 
-// New loads the circuit binary, calls [zkcdriver.NewZkCDriver] to define all
-// columns and constraints, and returns a [Core] ready to prove. The guest ELF is
-// loaded per job, from [Job.GuestProgramID].
+// New compiles the R5 arithmetization embedded in the prover, calls
+// [zkcdriver.NewZkCDriver] to define all columns and constraints, and returns a
+// [Core] ready to prove. The guest ELF is loaded per job, from
+// [Job.GuestProgramID].
 func New(cfg Config) (*Core, error) {
 	mode := cfg.Mode
 	if mode == "" {
@@ -139,7 +139,7 @@ func New(cfg Config) (*Core, error) {
 	if !mode.Valid() {
 		return nil, fmt.Errorf("invalid prover mode %q", cfg.Mode)
 	}
-	// dev-mock runs no guest, so it loads no circuit bin or guest ELF.
+	// dev-mock runs no guest, so it compiles no circuit and loads no guest ELF.
 	if !mode.needsArtifacts() {
 		return &Core{cfg: cfg, mode: mode}, nil
 	}
@@ -157,17 +157,10 @@ func New(cfg Config) (*Core, error) {
 		return newDevPartial(cfg, mode)
 	}
 
-	binFile, err := os.Open(cfg.CircuitBinPath)
+	sys, driver, err := newR5Driver(mode, cfg.ShardSize)
 	if err != nil {
-		return nil, fmt.Errorf("opening circuit bin %q: %w", cfg.CircuitBinPath, err)
+		return nil, err
 	}
-	defer binFile.Close()
-
-	sys := wiop.NewSystemf(wiopSystemName)
-	sys.NewRound()
-
-	// round 0 is reserved for the idential data, variable data per shard goes to round 1
-	driver := zkcdriver.NewZkCDriver(sys, zkcdriver.Settings{TraceRound: 1, ShardSize: cfg.ShardSize}, binFile)
 
 	// Must run after the arithmetization is defined, so the guest_output columns
 	// and the program round exist, and before the compiler passes, which
@@ -252,27 +245,39 @@ func newDevZkVM(cfg Config, mode ProverMode) (*Core, error) {
 	}, nil
 }
 
+// newR5Driver compiles the R5 arithmetization embedded in the prover and defines
+// its columns and constraints in a new system. It warns when shardSize is zero:
+// the whole execution is then one shard.
+func newR5Driver(mode ProverMode, shardSize uint64) (*wiop.System, *zkcdriver.ZkCDriver, error) {
+	binf, err := embedded.CompiledBinaryFile()
+	if err != nil {
+		return nil, nil, fmt.Errorf("compiling R5 arithmetization: %w", err)
+	}
+	bin, err := binf.MarshalBinary()
+	if err != nil {
+		return nil, nil, fmt.Errorf("encoding R5 arithmetization: %w", err)
+	}
+	if shardSize == 0 {
+		logrus.Warnf("%s without shard_size: a real block does not fit in one shard", mode)
+	}
+
+	sys := wiop.NewSystemf(wiopSystemName)
+	sys.NewRound()
+
+	// round 0 is reserved for the idential data, variable data per shard goes to round 1
+	settings := zkcdriver.Settings{TraceRound: 1, ShardSize: shardSize}
+	return sys, zkcdriver.NewZkCDriver(sys, settings, bytes.NewReader(bin)), nil
+}
+
 // newDevPartial builds a Core that checks the trace: the R5 arithmetization and
 // its public inputs, compiled as in full but without a PCS, so that proving a
 // trace commits to nothing and checks it against every constraint. Its proofs
 // are devmode proofs.
 func newDevPartial(cfg Config, mode ProverMode) (*Core, error) {
-	binf, err := embedded.CompiledBinaryFile()
+	sys, driver, err := newR5Driver(mode, cfg.ShardSize)
 	if err != nil {
-		return nil, fmt.Errorf("compiling R5 arithmetization: %w", err)
+		return nil, err
 	}
-	bin, err := binf.MarshalBinary()
-	if err != nil {
-		return nil, fmt.Errorf("encoding R5 arithmetization: %w", err)
-	}
-
-	sys := wiop.NewSystemf(wiopSystemName)
-	sys.NewRound()
-	if cfg.ShardSize == 0 {
-		logrus.Warnf("dev-partial without shard_size: a real block does not fit in one shard")
-	}
-	settings := zkcdriver.Settings{TraceRound: 1, ShardSize: cfg.ShardSize}
-	driver := zkcdriver.NewZkCDriver(sys, settings, bytes.NewReader(bin))
 	risc5.RegisterPublicInputs(sys)
 	// Every pass but the PCS, as in full. Without a PCS no column data enters
 	// the transcript, so every coin is fixed and the same on every shard: fine

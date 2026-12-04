@@ -2,11 +2,8 @@ package backend
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"testing"
 
-	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/embedded"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/conglomeration"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursion/verifier/verifiertest"
@@ -24,18 +21,11 @@ import (
 // size of 100 yields 3 shards.
 func shardedTestCore(t *testing.T, shardSize uint64) (*Core, [32]byte) {
 	t.Helper()
-	binF, err := embedded.CompiledBinaryFile()
-	require.NoError(t, err)
-	binBytes, err := binF.MarshalBinary()
-	require.NoError(t, err)
-	binPath := filepath.Join(t.TempDir(), "circuit.bin")
-	require.NoError(t, os.WriteFile(binPath, binBytes, 0o600))
-
 	dir := t.TempDir()
 	elf, _ := minimal_elf.AllInOneElfProgram()
 	id := writeGuest(t, dir, elf)
 
-	c, err := New(Config{CircuitBinPath: binPath, GuestsDir: dir, ShardSize: shardSize})
+	c, err := New(Config{GuestsDir: dir, ShardSize: shardSize})
 	require.NoError(t, err)
 	merger, err := conglomeration.NewRecursionMerger(c.sys, verifiertest.NewMock, wioptest.TestingCompileOptions()...)
 	require.NoError(t, err)
