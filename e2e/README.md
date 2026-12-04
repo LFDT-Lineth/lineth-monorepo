@@ -78,22 +78,22 @@ pnpm -F e2e run test:riscv:local
 
 The stack runs prover-ray in dev-zkvm: it builds the l2-execution and rollup guests from the checkout and executes them, and the coordinator uses the native DA codec.
 The guests are built natively, so this needs Zig, Nim, clang and Go; the stack installs what is missing (`make -C riscv-guests install-deps`; on Linux, Nim and LLVM come from `sudo apt-get` and Go must already be installed).
-Set `RISCV_PROVER_MODE=dev-mock` on both commands for placeholder proofs, with no guest build.
+Set `LINETH_RISCV_PROVER_MODE=dev-mock` on both commands for placeholder proofs, with no guest build.
 
 To run released guests instead, download them and pass their folders:
 
 ```bash
 gh release download releases/riscv-rollup/v0.1.0-rc1 --pattern 'rollup-v*.elf' --dir tmp/rollup-guest
-RISCV_ROLLUP_GUEST_ARTIFACTS=$PWD/tmp/rollup-guest make start-env-with-riscv
+LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS=$PWD/tmp/rollup-guest make start-env-with-riscv
 ```
 
-`RISCV_L2_EXECUTION_GUEST_ARTIFACTS` does the same for the l2-execution guest.
+`LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS` does the same for the l2-execution guest.
 
-To run prover-ray from the checkout, build its image and set `LINEA_PROVER_RAY_TAG`:
+To run prover-ray from the checkout, build its image and set `LINETH_PROVER_RAY_TAG`:
 
 ```bash
 make -C prover-ray docker-build IMAGE_TAG=local
-LINEA_PROVER_RAY_TAG=local make start-env-with-riscv
+LINETH_PROVER_RAY_TAG=local make start-env-with-riscv
 ```
 
 CI runs this suite on pushes to `main` only, in dev-zkvm with prover-ray and the guests built from the commit.

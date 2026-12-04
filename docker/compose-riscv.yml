@@ -42,13 +42,13 @@ services:
   prover-ray:
     container_name: prover-ray
     hostname: prover-ray
-    image: consensys/lineth-prover-ray:${LINEA_PROVER_RAY_TAG:-1.1.0-20261203-cba51ac}
+    image: consensys/lineth-prover-ray:${LINETH_PROVER_RAY_TAG:-1.1.0-20261203-cba51ac}
     profiles: ["riscv"]
     environment:
       CONFIG_FILE: /opt/lineth/prover-ray/config/config.toml
       WORKER_ID: prover-ray-0
     volumes:
-      - ./config/prover/riscv/prover-ray-config.${RISCV_PROVER_MODE:-dev-zkvm}.toml:/opt/lineth/prover-ray/config/config.toml:ro
+      - ./config/prover/riscv/prover-ray-config.${LINETH_RISCV_PROVER_MODE:-dev-zkvm}.toml:/opt/lineth/prover-ray/config/config.toml:ro
       - ../tmp/local/prover/riscv:/data/prover/riscv
       # Guest ELFs by Program ID; dev-zkvm stages them (see start-env-with-riscv).
       - ../tmp/local/prover-ray/guests:/opt/lineth/prover-ray/guests:ro
