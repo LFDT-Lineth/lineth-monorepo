@@ -1,14 +1,29 @@
 #!/usr/bin/env bash
-# Installs what the native guest build is missing: the Zig in .zigversion (into ~/.local), Nim and
-# LLVM (install-constantine-deps), and Go. Steps whose tools are already there are skipped; name
-# steps to run only those. Run it with `make -C riscv-guests install-deps [STEPS=...]`, which puts
-# ~/.local/bin on PATH and passes the pinned sha256 of each host's Zig tarball.
+# Installs what the native guest build is missing: the Zig in .zigversion, Nim with nimble and
+# LLVM clang for the freestanding Constantine build, and Go. Zig and Nim go into ~/.local. Steps
+# whose tools are already there are skipped; name steps to run only those. Run it through
+# `make -C riscv-guests install-deps [STEPS=...]`, which puts ~/.local/bin on PATH.
 #
 # Usage: scripts/install-deps.sh [zig] [constantine] [go]   (default: all three)
-# Env:   ZIG_LINUX_X64_SHA256, ZIG_LINUX_ARM64_SHA256, ZIG_MACOS_ARM64_SHA256, ZIG_MACOS_X64_SHA256
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
+INSTALL="$DIR/scripts/install-pinned-toolchain.sh"
+
+# sha256 of zig-<host>-<.zigversion>.tar.xz (minisign-verified); update with .zigversion.
+ZIG_LINUX_X64_SHA256=3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
+ZIG_LINUX_ARM64_SHA256=a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795
+ZIG_MACOS_ARM64_SHA256=75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d
+ZIG_MACOS_X64_SHA256=9af07b20319fbd0c92ee46ad23e81d6a782b1aaea2cfb8dcbff35f1d2c7ddbb7
+
+NIM_VERSION=2.2.10
+CHOOSENIM_VERSION=0.8.16
+CHOOSENIM_LINUX_X64_SHA256=1034e03564b3e5b5321646f9ce290cc4d3cdff0cf0e9b523d43f0db8b9a45c74
+# The sha256 values of the Nim tarballs are the contents of the published nim-lang.org .sha256 files.
+NIM_LINUX_ARM64_SHA256=cd86a6e2bcbf029c4870aa51df5c0169345dbf9959889112fd15d403c13ae33a
+NIM_MACOSX_ARM64_SHA256=9a3b012d0680d11d6163dd2f145470b090c1045f5e634f42daf119bea1cb2b5e
+NIM_MACOSX_X64_SHA256=35df59b9bbe9f5dfcdf40a82b41037e6ac499e2ec0be6688cd3dd0e55c8bc851
+
 fail() {
     echo "install-deps.sh: $*" >&2
     exit 1
@@ -19,20 +34,74 @@ install_zig() {
     version="$(cat "$DIR/.zigversion")"
     [ "$(zig version 2>/dev/null || true)" != "$version" ] || return 0
     case "$(uname -s)-$(uname -m)" in
-        Linux-x86_64) host=x86_64-linux sha="${ZIG_LINUX_X64_SHA256:-}" ;;
-        Linux-aarch64) host=aarch64-linux sha="${ZIG_LINUX_ARM64_SHA256:-}" ;;
-        Darwin-arm64) host=aarch64-macos sha="${ZIG_MACOS_ARM64_SHA256:-}" ;;
-        Darwin-x86_64) host=x86_64-macos sha="${ZIG_MACOS_X64_SHA256:-}" ;;
+        Linux-x86_64) host=x86_64-linux sha=$ZIG_LINUX_X64_SHA256 ;;
+        Linux-aarch64) host=aarch64-linux sha=$ZIG_LINUX_ARM64_SHA256 ;;
+        Darwin-arm64) host=aarch64-macos sha=$ZIG_MACOS_ARM64_SHA256 ;;
+        Darwin-x86_64) host=x86_64-macos sha=$ZIG_MACOS_X64_SHA256 ;;
         *) fail "unsupported host for Zig: $(uname -sm)" ;;
     esac
-    [ -n "$sha" ] || fail "no pinned sha256 for the $host Zig tarball (run make -C riscv-guests install-deps)"
-    "$DIR/scripts/install-pinned-toolchain.sh" \
-        "https://ziglang.org/download/$version/zig-$host-$version.tar.xz" "$sha" "$HOME/.local/zig-$version" zig
+    "$INSTALL" "https://ziglang.org/download/$version/zig-$host-$version.tar.xz" "$sha" \
+        "$HOME/.local/zig-$version" zig
+}
+
+nim_version() {
+    nim --version 2>/dev/null | sed -n '1s/.*Version \([0-9][0-9.]*\).*/\1/p'
+}
+
+# The Constantine build runs nim, nimble, clang, llvm-ar and llvm-nm.
+constantine_ready() {
+    local tool
+    for tool in nim nimble clang llvm-ar llvm-nm; do
+        command -v "$tool" >/dev/null || return 1
+    done
+    [ "$(nim_version)" = "$NIM_VERSION" ]
+}
+
+install_nim_tarball() {
+    "$INSTALL" "https://nim-lang.org/download/nim-$NIM_VERSION-$1.tar.xz" "$2" "$HOME/.local/nim-$NIM_VERSION" \
+        bin/nim bin/nimble
+}
+
+install_choosenim_nim() {
+    local name="choosenim-${CHOOSENIM_VERSION}_linux_amd64" tmp
+    tmp="$(mktemp -d)"
+    curl --fail --location --silent --show-error \
+        "https://github.com/nim-lang/choosenim/releases/download/v$CHOOSENIM_VERSION/$name" -o "$tmp/$name"
+    printf '%s  %s\n' "$CHOOSENIM_LINUX_X64_SHA256" "$tmp/$name" | sha256sum --check --status ||
+        fail "sha256 mismatch for $name"
+    mkdir -p "$HOME/.local/bin"
+    install -m 0755 "$tmp/$name" "$HOME/.local/bin/choosenim"
+    rm -rf "$tmp"
+    "$HOME/.local/bin/choosenim" "$NIM_VERSION" -y --choosenimDir:"$HOME/.choosenim" --nimbleDir:"$HOME/.local"
 }
 
 install_constantine() {
-    make -C "$DIR" --no-print-directory check-constantine-deps 2>/dev/null ||
-        make -C "$DIR" --no-print-directory install-constantine-deps
+    # Homebrew's LLVM is keg-only; the guest build looks for it there too.
+    if [ "$(uname -s)" = Darwin ] && command -v brew >/dev/null; then
+        PATH="$(brew --prefix llvm)/bin:$PATH"
+    fi
+    constantine_ready && return 0
+
+    if [ "$(uname -s)" = Darwin ]; then
+        command -v brew >/dev/null || fail "Homebrew not found: https://brew.sh"
+        brew list llvm >/dev/null 2>&1 || brew install llvm
+        case "$(uname -m)" in
+            arm64) install_nim_tarball macosx_arm64 "$NIM_MACOSX_ARM64_SHA256" ;;
+            x86_64) install_nim_tarball macosx_x64 "$NIM_MACOSX_X64_SHA256" ;;
+            *) fail "unsupported architecture for Nim: $(uname -m)" ;;
+        esac
+    else
+        local sudo=""
+        command -v sudo >/dev/null && sudo=sudo
+        $sudo apt-get update -qq
+        $sudo apt-get install -y --no-install-recommends build-essential ca-certificates clang curl git llvm xz-utils
+        case "$(uname -m)" in
+            x86_64 | amd64) install_choosenim_nim ;;
+            aarch64 | arm64) install_nim_tarball linux_arm64 "$NIM_LINUX_ARM64_SHA256" ;;
+            *) fail "unsupported architecture for Nim: $(uname -m)" ;;
+        esac
+    fi
+    constantine_ready || fail "need Nim $NIM_VERSION, nimble, clang, llvm-ar and llvm-nm; found Nim $(nim_version)"
 }
 
 install_go() {
