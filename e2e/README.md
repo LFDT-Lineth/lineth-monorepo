@@ -76,12 +76,12 @@ make start-env-with-riscv
 pnpm -F e2e run test:riscv:local
 ```
 
-Set `RISCV_PROVER_MODE=dev-zkvm` on both commands to execute the guest instead of returning placeholder proofs.
+Set `LINETH_RISCV_PROVER_MODE=dev-zkvm` on both commands to execute the guest instead of returning placeholder proofs.
 dev-zkvm needs a prover-ray image built from the current checkout, as CI does:
 
 ```bash
 make -C prover-ray docker-build IMAGE_TAG=local
-LINEA_PROVER_RAY_TAG=local RISCV_PROVER_MODE=dev-zkvm make start-env-with-riscv
+LINETH_PROVER_RAY_TAG=local LINETH_RISCV_PROVER_MODE=dev-zkvm make start-env-with-riscv
 ```
 
 dev-zkvm builds the l2-execution and rollup guests from the checkout, and the coordinator then uses the native DA codec.
@@ -90,12 +90,12 @@ To run released guests instead, download them and pass their folders:
 
 ```bash
 gh release download releases/riscv-rollup/v0.1.0-rc1 --pattern 'rollup-v*.elf' --dir tmp/rollup-guest
-LINEA_PROVER_RAY_TAG=local RISCV_PROVER_MODE=dev-zkvm RISCV_ROLLUP_GUEST_ARTIFACTS=$PWD/tmp/rollup-guest make start-env-with-riscv
+LINETH_PROVER_RAY_TAG=local LINETH_RISCV_PROVER_MODE=dev-zkvm LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS=$PWD/tmp/rollup-guest make start-env-with-riscv
 ```
 
-`RISCV_L2_EXECUTION_GUEST_ARTIFACTS` does the same for the l2-execution guest.
+`LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS` does the same for the l2-execution guest.
 
-On Apple Silicon, build prover-ray natively and add `LINEA_PROVER_RAY_PLATFORM=linux/arm64`.
+On Apple Silicon, build prover-ray natively and add `LINETH_PROVER_RAY_PLATFORM=linux/arm64`.
 
 CI runs this suite on pushes to `main` only, in dev-zkvm with prover-ray and the guests built from the commit.
 Each guest ELF is cached by its inputs (`riscv-guests/`, plus `verifier-ray/` and its generated devmode system for the rollup guest), so commits that leave a guest alone reuse the last build.

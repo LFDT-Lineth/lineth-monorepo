@@ -23,7 +23,7 @@ type Pipeline = keyof typeof PIPELINE_DIRS;
 const execFileAsync = promisify(execFile);
 
 // Must match the prover-ray config mounted by `make start-env-with-riscv`.
-const proverMode = process.env.RISCV_PROVER_MODE ?? "dev-mock";
+const proverMode = process.env.LINETH_RISCV_PROVER_MODE ?? "dev-mock";
 const proofTimeoutMs = proverMode === "dev-zkvm" ? 20 * 60_000 : 2 * 60_000;
 // conflation.rollup.deadline in coordinator-config-riscv.toml, plus proving.
 const rollupTimeoutMs = proofTimeoutMs + 5 * 60_000;
