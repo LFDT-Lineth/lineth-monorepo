@@ -4,6 +4,7 @@
 
 - *(rollup-spec, coordinator, prover-ray)* Replace publicInputs with guestOutput in the l2-execution and rollup proof API (#4624)
 - *(prover-ray)* Use the gogen manager for execution and the tracing fast pass (#4717)
+- *(prover-ray)* Compile the embedded circuit at startup in full mode (#4721)
 
 ### ⚡ Performance
 
