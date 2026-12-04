@@ -30,6 +30,65 @@ var p2Perm = gp2.NewPermutation(P2Width, P2FullRounds, P2PartialRounds)
 // poseidon2.Compress computes it.
 func compressCell(state, block Cell) Cell { return Cell(poseidon2.Compress(state, block)) }
 
+// compression is a compression the execution computed: its state, block and
+// digest.
+type compression struct {
+	state, block, out Cell
+}
+
+// compress returns the compression of state and block, and records it in
+// r.comps. Execution only: it appends to the run.
+func (r *Run) compress(state, block Cell) Cell {
+	out := compressCell(state, block)
+	r.comps = append(r.comps, compression{state, block, out})
+	return out
+}
+
+// digest returns the compression of state and block, which is the
+// execution's k-th (r.comps[k]) in an honest run: its digest if it is, else
+// computed (a run changed after its execution, as the tests' cheats, traces
+// as its values say). Safe to call concurrently: it records nothing.
+func (r *Run) digest(k int, state, block Cell) Cell {
+	if k < len(r.comps) {
+		if c := &r.comps[k]; c.state == state && c.block == block {
+			return c.out
+		}
+	}
+	return compressCell(state, block)
+}
+
+// firstComp returns the slice firsts, of n instances, with every entry -1
+// (not executed): the instances' first compressions, set as they execute.
+func firstComp(firsts []int, n int) []int {
+	if firsts != nil {
+		return firsts
+	}
+	firsts = make([]int, n)
+	for i := range firsts {
+		firsts[i] = -1
+	}
+	return firsts
+}
+
+// firstOf returns the first compression of instance i in firsts, -1 if it
+// did not execute.
+func firstOf(firsts []int, i int) int {
+	if firsts == nil {
+		return -1
+	}
+	return firsts[i]
+}
+
+// compIndex returns the index in r.comps of the k-th compression of an
+// instance whose first is first, or len(r.comps) (none) if it did not
+// execute.
+func (r *Run) compIndex(first, k int) int {
+	if first < 0 {
+		return len(r.comps)
+	}
+	return first + k
+}
+
 // p2Diag16 is the diagonal of the width-16 internal matrix, M = 1·1ᵀ + diag,
 // as used by gnark-crypto's matMulInternalInPlace (which does not export it;
 // the AIR needs it as constraint coefficients). TestPoseidon2AIR proves the
@@ -66,8 +125,8 @@ func p2Diag16() [P2Width]field.Element {
 	return d
 }
 
-// p2Diag is the internal matrix's diagonal, computed once (matInternal runs
-// 21 times per permutation).
+// p2Diag is the internal matrix's diagonal, computed once: the AIR's
+// coefficients (matInternal applies it without multiplications).
 var p2Diag = p2Diag16()
 
 // matExternal applies circ(2·M4, M4, …, M4) in place (gnark-crypto's
@@ -97,19 +156,39 @@ func matExternal(s []field.Element) {
 	}
 }
 
-// matInternal applies 1·1ᵀ + diag in place (gnark-crypto's
-// matMulInternalInPlace).
+// matInternal applies 1·1ᵀ + diag in place, as gnark-crypto's
+// matMulInternalInPlace: the diagonal's entries, ±2^k and ±3 (p2Diag lists
+// them), by doublings, halvings and additions rather than multiplications,
+// and the sum reduced once (16 canonical Montgomery values fit a uint64).
 func matInternal(s []field.Element) {
-	var sum field.Element
+	var acc uint64
 	for i := range s {
-		sum.Add(&sum, &s[i])
+		acc += uint64(s[i][0])
 	}
-	for i, d := range p2Diag {
-		var t field.Element
-		t.Mul(&s[i], &d)
-		s[i].Add(&sum, &t)
-	}
+	sum := field.Element{uint32(acc % koalaQ)}
+	var t field.Element
+	s[0].Sub(&sum, t.Double(&s[0]))
+	s[1].Add(&sum, &s[1])
+	s[2].Add(&sum, t.Double(&s[2]))
+	t.Set(&s[3]).Halve()
+	s[3].Add(&sum, &t)
+	s[4].Add(&sum, t.Double(&s[4]).Add(&t, &s[4]))
+	s[5].Add(&sum, t.Double(&s[5]).Double(&t))
+	t.Set(&s[6]).Halve()
+	s[6].Sub(&sum, &t)
+	s[7].Sub(&sum, t.Double(&s[7]).Add(&t, &s[7]))
+	s[8].Sub(&sum, t.Double(&s[8]).Double(&t))
+	s[9].Add(&sum, t.Mul2ExpNegN(&s[9], 8))
+	s[10].Add(&sum, t.Mul2ExpNegN(&s[10], 3))
+	s[11].Add(&sum, t.Mul2ExpNegN(&s[11], 24))
+	s[12].Sub(&sum, t.Mul2ExpNegN(&s[12], 8))
+	s[13].Sub(&sum, t.Mul2ExpNegN(&s[13], 3))
+	s[14].Sub(&sum, t.Mul2ExpNegN(&s[14], 4))
+	s[15].Sub(&sum, t.Mul2ExpNegN(&s[15], 24))
 }
+
+// koalaQ is the KoalaBear modulus, 2^31 − 2^24 + 1.
+const koalaQ = 1<<31 - 1<<24 + 1
 
 // p2ME and p2MI are the external and internal matrices, dense: the linear
 // layers applied to unit vectors.

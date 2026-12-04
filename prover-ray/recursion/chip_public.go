@@ -83,9 +83,9 @@ func (c publicChip) define(m *module, bus *Bus) error {
 }
 
 func (c publicChip) trace(cs *cols, r *Run) error {
-	cs.declareLanes(publicV, CellWidth)
+	v := cs.lanes(publicV, CellWidth)
 	for row, p := range c.m.publics {
-		cs.setCell(publicV, row, r.values[p.s.addr])
+		v.setCell(row, r.values[p.s.addr])
 	}
 	return nil
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,9 +12,11 @@ import (
 	"time"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/guests"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/jobadapter"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/jobadapter/subprocess"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/config"
+	minimal_elf "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/minimal-elf"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -113,6 +116,42 @@ func TestRunProve_DevMock(t *testing.T) {
 	assert.Len(t, pi, 16, "all public-input fields present (placeholder zeros)")
 	assert.Equal(t, resp["startBlockNumber"], pi["endBlockNumber"],
 		"single-block request: endBlockNumber must match the request, not stay zero")
+}
+
+// TestRunProve_RemovesGoGenBinaries checks that a prove run with gogen leaves
+// no gogen binaries behind, also when the job fails.
+func TestRunProve_RemovesGoGenBinaries(t *testing.T) {
+	_, err := exec.LookPath("go")
+	require.NoError(t, err, "the Go toolchain should be on PATH to run gogen")
+	dir, tmp := t.TempDir(), t.TempDir()
+	guestsDir := filepath.Join(dir, "guests")
+	require.NoError(t, os.Mkdir(guestsDir, 0o700))
+	id := guests.ProgramID(minimal_elf.MinimalElfProgram)
+	elfPath := filepath.Join(guestsDir, fmt.Sprintf("test-v0.0.0-%x.elf", id[:]))
+	require.NoError(t, os.WriteFile(elfPath, minimal_elf.MinimalElfProgram, 0o600)) //nolint:gosec // G703: test-controlled path
+	cfg := filepath.Join(dir, "config.toml")
+	require.NoError(t, os.WriteFile(cfg, []byte("version = \"t\"\ngogen = true\nguests_dir = \""+guestsDir+
+		"\"\n[execution]\nprover_mode = \"dev-zkvm\"\nrequests_root_dir = \""+dir+"\"\n"), 0o600))
+
+	var req map[string]any
+	reqData, err := os.ReadFile(filepath.Join(fixtureDir, "request_single_block.json"))
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(reqData, &req))
+	req["guestProgramId"] = fmt.Sprintf("0x%x", id[:])
+	reqData, err = json.Marshal(req)
+	require.NoError(t, err)
+	inPath := filepath.Join(dir, "request.json")
+	require.NoError(t, os.WriteFile(inPath, reqData, 0o600)) //nolint:gosec // G703: test-controlled path
+
+	// The minimal guest writes no l2-execution output, so the job fails after
+	// the gogen binary is built.
+	t.Setenv("TMPDIR", tmp)
+	err = run([]string{cmdProve, flagConfig, cfg, flagIn, inPath, flagOut, filepath.Join(dir, "response.json")})
+	require.Error(t, err)
+
+	left, err := filepath.Glob(filepath.Join(tmp, "zkcgen*"))
+	require.NoError(t, err)
+	assert.Empty(t, left, "the prove run should remove its gogen binaries")
 }
 
 func TestRunProve_RequiresInOut(t *testing.T) {
