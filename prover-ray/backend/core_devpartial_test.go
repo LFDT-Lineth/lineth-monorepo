@@ -91,7 +91,7 @@ func TestProveDevPartial(t *testing.T) {
 	t.Run("valid output", func(t *testing.T) {
 		result := prove(valid)
 		require.Equal(t, ResultStatusOK, result.Status, "prove err: %v", result.Err)
-		assert.Equal(t, slices.Concat(hash, framed), result.GuestOutput, "the guest output should be returned for the native runner check")
+		assert.Equal(t, slices.Concat(hash, framed), result.GuestOutput, "the guest output should be returned for the response")
 		assert.Equal(t, devmodeImage(t, hash), result.ProofBytes, "the proof should be a devmode proof of the output hash")
 		assert.Equal(t, [32]byte{}, result.ProgramVK,
 			"the VK should be the one in the devmode proof, zero as nothing is committed")

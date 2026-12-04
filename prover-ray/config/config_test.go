@@ -25,14 +25,12 @@ guests_dir = "/data/guests"
 [execution]
 prover_mode = "dev-zkvm"
 requests_root_dir = "/opt/lineth/prover-ray/requests"
-native_runner_bin = "/opt/lineth/prover-ray/l2_execution_runner"
 `))
 	require.NoError(t, err)
 	assert.Equal(t, "0.0.0-riscv", cfg.Version)
 	assert.Equal(t, 4, cfg.LogLevel)
 	assert.Equal(t, "dev-zkvm", cfg.Execution.ProverMode)
 	assert.Equal(t, "/opt/lineth/prover-ray/requests", cfg.Execution.RequestsRootDir)
-	assert.Equal(t, "/opt/lineth/prover-ray/l2_execution_runner", cfg.Execution.NativeRunnerBin)
 	assert.Equal(t, "/data/guests", cfg.GuestsDir)
 }
 
@@ -92,6 +90,18 @@ guest_elf = "/opt/lineth/prover-ray/evm_execution_guest"
 `))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "guest_elf", "guest_elf is replaced by guests_dir and must not be silently ignored")
+}
+
+func TestNewConfigFromFile_NativeRunnerRejected(t *testing.T) {
+	_, err := NewConfigFromFile(writeConfig(t, `
+version = "t"
+
+[execution]
+prover_mode = "dev-zkvm"
+native_runner_bin = "/opt/lineth/prover-ray/l2_execution_runner"
+`))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "native_runner_bin", "the native runner check is removed: its setting must not be silently ignored")
 }
 
 func TestNewConfigFromFile_UnknownKeyRejected(t *testing.T) {

@@ -58,26 +58,26 @@ func (l layers) allows(t backend.ProofType) bool {
 	return false
 }
 
-// settings says how a mode treats execution.native_runner_bin and the
-// top-level shard_size, shard_workers and gogen.
-type settings struct{ nativeRunner, shardSize, shardWorkers, gogen use }
+// settings says how a mode treats the top-level shard_size, shard_workers and
+// gogen.
+type settings struct{ shardSize, shardWorkers, gogen use }
 
 // modeSettings says how each mode treats these settings:
 //
-//	mode                 native_runner_bin  shard_size  shard_workers  gogen
-//	dev-mock             ignored            ignored     ignored        ignored
-//	dev-zkvm             optional           ignored     ignored        optional
-//	dev-partial          optional           optional    optional       optional
-//	full                 ignored            optional    optional       optional
-//	dev-full-dummy-wrap  -                  -           -              -        (planned, aggregation only)
+//	mode                 shard_size  shard_workers  gogen
+//	dev-mock             ignored     ignored        ignored
+//	dev-zkvm             ignored     ignored        optional
+//	dev-partial          optional    optional       optional
+//	full                 optional    optional       optional
+//	dev-full-dummy-wrap  -           -              -        (planned, aggregation only)
 var modeSettings = map[backend.ProverMode]settings{
-	backend.ProverModeDevMock:    {nativeRunner: ignored, shardSize: ignored, shardWorkers: ignored, gogen: ignored},
-	backend.ProverModeDevZkVM:    {nativeRunner: optional, shardSize: ignored, shardWorkers: ignored, gogen: optional},
-	backend.ProverModeDevPartial: {nativeRunner: optional, shardSize: optional, shardWorkers: optional, gogen: optional},
-	backend.ProverModeFull:       {nativeRunner: ignored, shardSize: optional, shardWorkers: optional, gogen: optional},
+	backend.ProverModeDevMock:    {shardSize: ignored, shardWorkers: ignored, gogen: ignored},
+	backend.ProverModeDevZkVM:    {shardSize: ignored, shardWorkers: ignored, gogen: optional},
+	backend.ProverModeDevPartial: {shardSize: optional, shardWorkers: optional, gogen: optional},
+	backend.ProverModeFull:       {shardSize: optional, shardWorkers: optional, gogen: optional},
 	// Planned, not a mode yet. It runs on aggregation only.
 	// backend.ProverModeDevFullDummyWrap: {
-	// 	nativeRunner: ignored, shardSize: ignored, shardWorkers: ignored, gogen: ignored,
+	// 	shardSize: ignored, shardWorkers: ignored, gogen: ignored,
 	// },
 }
 
@@ -104,17 +104,7 @@ func checkPipeline(t backend.ProofType, p pipeline) (warnings []string, err erro
 		return nil, fmt.Errorf("%s.prover_mode %q is not supported yet: use dev-mock", sectionNames[t], p.mode)
 	}
 
-	// 3. When the mode uses the native runner (modeSettings), it must be a
-	// program that can be run: a path, or a name found on PATH.
-	runnerSet := p.nativeRunnerBin != ""
-	if uses.nativeRunner != ignored && runnerSet {
-		// The same lookup as the one that starts the runner.
-		if _, err := exec.LookPath(p.nativeRunnerBin); err != nil {
-			return nil, fmt.Errorf("execution.native_runner_bin: %w", err)
-		}
-	}
-
-	// 4. gogen needs the Go toolchain on PATH, the same lookup as zkc's. It is on
+	// 3. gogen needs the Go toolchain on PATH, the same lookup as zkc's. It is on
 	// by default, so a mode that ignores it does not warn.
 	if uses.gogen != ignored && p.gogen {
 		if _, err := exec.LookPath("go"); err != nil {
@@ -123,7 +113,7 @@ func checkPipeline(t backend.ProofType, p pipeline) (warnings []string, err erro
 		}
 	}
 
-	// 5. Warn about each setting that is set but ignored by this pipeline.
+	// 4. Warn about each setting that is set but ignored by this pipeline.
 	warn := func(key string) {
 		warnings = append(warnings, fmt.Sprintf("%s is ignored in %s.prover_mode %q", key, sectionNames[t], p.mode))
 	}
@@ -136,9 +126,6 @@ func checkPipeline(t backend.ProofType, p pipeline) (warnings []string, err erro
 		warn("shard_workers")
 	case p.shardWorkers > 1 && p.shardSize == 0:
 		warnings = append(warnings, "shard_workers is ignored without shard_size: there is one shard")
-	}
-	if uses.nativeRunner == ignored && runnerSet {
-		warn("execution.native_runner_bin")
 	}
 	return warnings, nil
 }
