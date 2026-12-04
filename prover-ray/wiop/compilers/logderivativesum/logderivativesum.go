@@ -303,6 +303,7 @@ func (a *proverAction) Run(rt *wiop.Runtime) {
 			z, c, colTotal := zAccel(rt, e.packed, sizes[i])
 			assign(i, z, c, colTotal)
 		}
+		zAccelFlush()
 	} else {
 		parallel.ExecuteLargestFirst(sizes, func(i, workers int) {
 			z, c, colTotal := computeZ(rt, a.entries[i].packed, sizes[i], workers)
@@ -323,6 +324,10 @@ func (a *proverAction) Run(rt *wiop.Runtime) {
 // zAccel, when set, computes [computeZ] elsewhere (a GPU) with the same
 // results. It is set once, at init, by logderiv_gpu.go (`gpu` build tag).
 var zAccel func(rt *wiop.Runtime, packed []wiop.Fraction, n int) (z []field.Ext, c, total field.Ext)
+
+// zAccelFlush, set with zAccel, completes the Z columns zAccel returned: they
+// may be filled in the background until it returns.
+var zAccelFlush func()
 
 // computeZ returns the Z column of a packed fraction group over n rows, its
 // average C and the total of its fractions.

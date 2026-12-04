@@ -27,6 +27,7 @@ var gpuCheck, gpuTiming bool
 func init() {
 	if os.Getenv("PROVER_ACCEL") == "gpu" {
 		zAccel = gpuZ
+		zAccelFlush = flushZ
 		gpuCheck = os.Getenv("PROVER_ACCEL_CHECK") != ""
 		gpuTiming = os.Getenv("PROVER_ACCEL_TIMING") != ""
 	}
@@ -40,6 +41,7 @@ func gpuZ(rt *wiop.Runtime, packed []wiop.Fraction, n int) ([]field.Ext, field.E
 		return computeZ(rt, packed, n, 0)
 	}
 	if gpuCheck {
+		flushZ()
 		wz, wc, wt := computeZ(rt, packed, n, 0)
 		if !slices.Equal(wz, z) || wc != c || wt != total {
 			panic(fmt.Sprintf("logderivativesum: GPU Z column of %d rows differs from the CPU's", n))
@@ -109,10 +111,22 @@ func deviceZ(rt *wiop.Runtime, packed []wiop.Fraction, n int) (z []field.Ext, c,
 	gpu.PlanarToAoS(rows, n, aos, n)
 	z = make([]field.Ext, n)
 	hugepage.Advise(z)
-	aos.DownloadExts(z)
-	// The r3 commit takes Z from the device.
-	gpu.StashExt(z, aos)
+	// Z downloads in the background until [flushZ]; the r3 commit takes it
+	// from the device.
+	pendingZ = append(pendingZ, aos.DownloadExtsAsync(z, func() { gpu.StashExt(z, aos) }))
 	return z, c, total, true
+}
+
+// pendingZ are the Z downloads in flight; only the goroutine running the
+// logderivative action touches the list.
+var pendingZ []*gpu.Pending
+
+// flushZ waits for every Z download in flight.
+func flushZ() {
+	for _, p := range pendingZ {
+		p.Wait()
+	}
+	pendingZ = nil
 }
 
 // committedColumns is a [gpuprog.HostLeaves] Device function: the device

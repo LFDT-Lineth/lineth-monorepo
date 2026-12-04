@@ -255,14 +255,21 @@ func (b Buf) downloadStaged(dst []uint32) {
 			must(C.kb_host_alloc(&stageBuf[i], stageChunk))
 		}
 	}
+	// The copy stream must see the buffer's queued producers.
+	syncStream(streamCompute)
+	b.copyOut(dst)
+}
+
+// copyOut runs the chunked transfer of [Buf.downloadStaged] on the copy
+// stream, which must already be ordered after the producers of b. The caller
+// holds stageMu and has allocated the staging buffers.
+func (b Buf) copyOut(dst []uint32) {
 	const chunkWords = stageChunk / 4
 	nChunks := (len(dst) + chunkWords - 1) / chunkWords
 	issue := func(c int) {
 		lo, hi := c*chunkWords, min((c+1)*chunkWords, len(dst))
 		must(C.kb_d2h(stageBuf[c%2], unsafe.Add(b.ptr, 4*lo), C.size_t(4*(hi-lo)), streamCopy))
 	}
-	// The copy stream must see the buffer's queued producers.
-	syncStream(streamCompute)
 	issue(0)
 	for c := range nChunks {
 		syncStream(streamCopy) // chunk c is in its buffer
@@ -276,6 +283,43 @@ func (b Buf) downloadStaged(dst []uint32) {
 			copy(out[start:stop], src[start:stop])
 		})
 	}
+}
+
+// Pending is a download running in the background, see
+// [Buf.DownloadExtsAsync].
+type Pending struct{ done chan struct{} }
+
+// Wait blocks until the download, and what runs after it, is done.
+func (p *Pending) Wait() { <-p.done }
+
+// DownloadExtsAsync is [Buf.DownloadExts] in the background: the transfer is
+// ordered after the work queued so far on the compute stream, without
+// waiting for it, and the call returns at once. then, when not nil, runs once
+// dst is written. b must stay valid, and dst unread, until [Pending.Wait]
+// returns. It must be called from the goroutine queueing the device work.
+func (b Buf) DownloadExtsAsync(dst []field.Ext, then func()) *Pending {
+	p := &Pending{done: make(chan struct{})}
+	if len(dst) > 0 && 6*len(dst) > b.words {
+		panic("gpu: download overflows the buffer")
+	}
+	wait(streamCopy, streamCompute)
+	go func() {
+		defer close(p.done)
+		if len(dst) > 0 {
+			stageMu.Lock()
+			for i := range stageBuf {
+				if stageBuf[i] == nil {
+					must(C.kb_host_alloc(&stageBuf[i], stageChunk))
+				}
+			}
+			b.copyOut(unsafe.Slice((*uint32)(unsafe.Pointer(&dst[0])), 6*len(dst)))
+			stageMu.Unlock()
+		}
+		if then != nil {
+			then()
+		}
+	}()
+	return p
 }
 
 // Copy queues the copy of the first words words of src into dst.

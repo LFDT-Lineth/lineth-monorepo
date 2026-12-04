@@ -622,6 +622,11 @@ func assignShare(rt *wiop.Runtime) shareSink {
 // changes afterwards.
 var quotientAccel func(q *moduleQuotient, rt *wiop.Runtime, sink shareSink)
 
+// quotientAccelFlush, set with quotientAccel, completes the host copies of
+// the shares quotientAccel handed to its sink: they may be filled in the
+// background until it returns.
+var quotientAccelFlush func()
+
 // Run computes and assigns the quotient share columns of every module.
 func (a *QuotientProverAction) Run(rt *wiop.Runtime) {
 	cost := make([]int, len(a.modules))
@@ -638,6 +643,7 @@ func (a *QuotientProverAction) Run(rt *wiop.Runtime) {
 		for _, i := range order {
 			quotientAccel(a.modules[i], rt, assignShare(rt))
 		}
+		quotientAccelFlush()
 		return
 	}
 	parallel.ExecuteLargestFirst(cost, func(i, _ int) { a.modules[i].run(rt, assignShare(rt)) })

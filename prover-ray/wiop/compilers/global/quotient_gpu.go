@@ -34,6 +34,7 @@ var (
 func init() {
 	if os.Getenv("PROVER_ACCEL") == "gpu" {
 		quotientAccel = gpuQuotient
+		quotientAccelFlush = flushShares
 		evalAccel = gpuEval
 		gpuCheck = os.Getenv("PROVER_ACCEL_CHECK") != ""
 		gpuTiming = os.Getenv("PROVER_ACCEL_TIMING") != ""
@@ -124,6 +125,7 @@ func gpuQuotient(q *moduleQuotient, rt *wiop.Runtime, sink shareSink) {
 	} else {
 		got := map[*wiop.Column][]field.Ext{}
 		q.runGPU(rt, func(col *wiop.Column, share []field.Ext) { got[col] = share })
+		flushShares()
 		n := 0
 		q.run(rt, func(col *wiop.Column, share []field.Ext) {
 			if !slices.Equal(got[col], share) {
@@ -449,14 +451,27 @@ func shareCoefs(n, ratio int) []field.Element {
 	return coefs
 }
 
-// downloadShare copies a share's six planes of n values to the host, and
-// keeps the device copy for the commit of the shares (see [gpu.StashExt]).
+// downloadShare returns the host vector of a share's six planes of n values,
+// whose download runs in the background until [flushShares], and keeps the
+// device copy for the commit of the shares (see [gpu.StashExt]). Only the
+// device copy is read before the quotient action returns.
 func downloadShare(planes gpu.Buf, n int) []field.Ext {
 	aos := gpu.Alloc(6 * n)
 	gpu.PlanarToAoS(planes, n, aos, n)
 	out := make([]field.Ext, n)
 	hugepage.Advise(out)
-	aos.DownloadExts(out)
-	gpu.StashExt(out, aos)
+	pendingShares = append(pendingShares, aos.DownloadExtsAsync(out, func() { gpu.StashExt(out, aos) }))
 	return out
+}
+
+// pendingShares are the share downloads in flight; only the goroutine
+// running the quotient action touches the list.
+var pendingShares []*gpu.Pending
+
+// flushShares waits for every share download in flight.
+func flushShares() {
+	for _, p := range pendingShares {
+		p.Wait()
+	}
+	pendingShares = nil
 }
