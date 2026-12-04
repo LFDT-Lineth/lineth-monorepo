@@ -1,10 +1,17 @@
 package gnark
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"slices"
 
+	"github.com/consensys/gnark-crypto/ecc"
+	"github.com/consensys/gnark-crypto/ecc/bn254"
+	"github.com/consensys/gnark-crypto/ecc/bn254/fr"
+	"github.com/consensys/gnark-crypto/ecc/bn254/fr/fft"
 	"github.com/consensys/gnark-crypto/ecc/bn254/kzg"
+	"github.com/consensys/gnark-crypto/utils"
 	"github.com/consensys/gnark/backend/plonk"
 	"github.com/consensys/gnark/constraint"
 )
@@ -12,7 +19,8 @@ import (
 // LoadSRS reads the canonical and Lagrange KZG SRS for ccs from two files in
 // the gnark-crypto dump format ([kzg.SRS.WriteDump]). The canonical file may
 // hold more points than ccs needs; only those are read. The Lagrange file
-// must be of the exact size ccs needs. If lagrangePath is empty, the Lagrange
+// must be of the exact size ccs needs, and is checked to be the Lagrange form
+// of the canonical one (see [checkLagrange]). If lagrangePath is empty, the Lagrange
 // SRS is computed from the canonical one instead.
 //
 // Choosing the production SRS is out of scope: the caller supplies the files.
@@ -40,7 +48,42 @@ func LoadSRS(ccs constraint.ConstraintSystem, canonicalPath, lagrangePath string
 		return nil, nil, fmt.Errorf("gnark: Lagrange SRS %q has %d points, want %d",
 			lagrangePath, len(lagrange.Pk.G1), sizeLagrange)
 	}
+	if err := checkLagrange(canonical, lagrange); err != nil {
+		return nil, nil, fmt.Errorf("gnark: Lagrange SRS %q: %w", lagrangePath, err)
+	}
 	return canonical, lagrange, nil
+}
+
+// checkLagrange checks that lagrange is the Lagrange form of the first
+// len(lagrange) canonical points: it commits to a random polynomial both from
+// its values, with lagrange, and from its coefficients, with canonical, and
+// compares. Two SRS that differ anywhere fail it but with negligible
+// probability, at the cost of two MSMs instead of recomputing the Lagrange
+// form.
+func checkLagrange(canonical, lagrange *kzg.SRS) error {
+	n := len(lagrange.Pk.G1)
+	values := make([]fr.Element, n)
+	for i := range values {
+		if _, err := values[i].SetRandom(); err != nil {
+			return fmt.Errorf("sampling the check polynomial: %w", err)
+		}
+	}
+	// Lagrange point i is the basis polynomial at ω^i, in natural order.
+	coeffs := slices.Clone(values)
+	fft.NewDomain(uint64(n)).FFTInverse(coeffs, fft.DIF)
+	utils.BitReverse(coeffs)
+
+	var fromValues, fromCoeffs bn254.G1Affine
+	if _, err := fromValues.MultiExp(lagrange.Pk.G1, values, ecc.MultiExpConfig{}); err != nil {
+		return err
+	}
+	if _, err := fromCoeffs.MultiExp(canonical.Pk.G1[:n], coeffs, ecc.MultiExpConfig{}); err != nil {
+		return err
+	}
+	if !fromValues.Equal(&fromCoeffs) {
+		return errors.New("not the Lagrange form of the canonical SRS")
+	}
+	return nil
 }
 
 // toLagrange returns the Lagrange form of the first size points of the

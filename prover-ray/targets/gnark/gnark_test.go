@@ -4,6 +4,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/devmode"
@@ -156,6 +157,19 @@ func TestLoadSRS(t *testing.T) {
 		// The canonical SRS is larger than the Lagrange one ccs needs.
 		_, _, err := gnark.LoadSRS(ccs, canonicalPath, canonicalPath)
 		assert.ErrorContains(t, err, "Lagrange SRS", "a Lagrange SRS of the wrong size must be rejected")
+	})
+
+	t.Run("tampered-lagrange", func(t *testing.T) {
+		// Swap two points of a copy: unsafekzg caches and shares its SRS.
+		tampered := &kzg.SRS{Vk: srsLagrange.Vk}
+		tampered.Pk.G1 = slices.Clone(srsLagrange.Pk.G1)
+		tampered.Pk.G1[0], tampered.Pk.G1[1] = tampered.Pk.G1[1], tampered.Pk.G1[0]
+		tamperedPath := filepath.Join(dir, "tampered")
+		writeDump(t, tamperedPath, tampered)
+
+		_, _, err := gnark.LoadSRS(ccs, canonicalPath, tamperedPath)
+		assert.ErrorContains(t, err, "not the Lagrange form",
+			"a Lagrange SRS that does not match the canonical one must be rejected")
 	})
 
 	t.Run("missing-file", func(t *testing.T) {
