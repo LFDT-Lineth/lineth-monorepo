@@ -1,12 +1,13 @@
 package backend
 
 // The end-to-end cost of the field accelerator on real blocks: execute, fast
-// pass, shard tracing and proving, recursion and conglomeration, for the
-// pinned arithmetization with a guest that does not use the accelerator
-// against the arithmetization with the accelerator (arithmetization PR #4495)
-// and a guest that uses it. Modelled on TestDevPartial_Benchmark of
-// prover-ray/dev-partial-bench-2 (issue #4526), with the PCS on and the
-// recursion merger of the benchmark plan's Track A (bare programs).
+// pass, shard tracing and proving, recursion and conglomeration up to the root,
+// for the pinned arithmetization with a guest that does not use the
+// accelerator against the arithmetization with the accelerator
+// (arithmetization PR #4495) and a guest that uses it. Modelled on
+// TestDevPartial_Benchmark of prover-ray/dev-partial-bench-2 (issue #4526),
+// with the PCS on and the production node programs of the conglomeration tree
+// (recursionguests/node) verifying with the in-machine verifier (#4690).
 
 import (
 	"bytes"
@@ -18,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,14 +35,19 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/embedded"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/guests"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/conglomeration"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/fri"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/internal/fieldopair"
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursion"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursion/verifier"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursionguests/node"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/messagebus"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/risc5"
+	"github.com/LFDT-Lineth/zkc/pkg/util"
+	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sync/errgroup"
 )
@@ -52,14 +59,17 @@ const (
 	e2eBlocksEnv         = "FIELDOP_E2E_BLOCKS"           // comma list of block files (default [e2eDefaultBlocks])
 	e2eELFBaselineEnv    = "FIELDOP_E2E_ELF_BASELINE"     // guest built with CTT_FIELD_ACCEL=false
 	e2eELFFieldOpEnv     = "FIELDOP_E2E_ELF_FIELDOP"      // guest built with CTT_FIELD_ACCEL=true
-	e2eRecursionEnv      = "FIELDOP_E2E_RECURSION"        // bare (default) or mock
+	e2eRecursionEnv      = "FIELDOP_E2E_RECURSION"        // node (default) or mock
+	e2eRootEnv           = "FIELDOP_E2E_ROOT"             // the root's target verifier, [e2eRootTargets] (default zig)
 	e2ePCSEnv            = "FIELDOP_E2E_PCS"              // 0 checks the shards instead of proving them (then mock)
 	e2eShardSizeEnv      = "FIELDOP_E2E_SHARD_SIZE"       // instructions per shard (default 500000)
 	e2eWorkersEnv        = "FIELDOP_E2E_WORKERS"          // shards in progress at once (default 10)
 	e2eMergesInFlightEnv = "FIELDOP_E2E_MERGES_IN_FLIGHT" // concurrent merges (default 1, as in production)
-	e2eGoGenEnv          = "FIELDOP_E2E_GOGEN"            // 0 runs Execute on the interpreter (default gogen)
+	e2eGoGenEnv          = "FIELDOP_E2E_GOGEN"            // 0 runs execute and the fast pass on the interpreter (default gogen)
+	e2eSetupOnlyEnv      = "FIELDOP_E2E_SETUP_ONLY"       // 1 stops after the setup, on the first block: the programs' sizes, cheap
 	e2eFastPassOnlyEnv   = "FIELDOP_E2E_FASTPASS_ONLY"    // 1 stops after the fast pass: the shard counts, cheap
-	e2eDirEnv            = "FIELDOP_E2E_DIR"              // report folder (default a new folder in the home folder)
+	e2eTraceOnlyEnv      = "FIELDOP_E2E_TRACE_ONLY"       // 1 traces every shard, without proof: trace times and field ops
+	e2eDirEnv            = "FIELDOP_E2E_DIR"              // report folder (default prover-ray/fieldop-e2e/<time>)
 
 	// Set by the parent for each run process.
 	e2eRunEnv    = "FIELDOP_E2E_RUN"    // <mode>/<block>
@@ -95,9 +105,20 @@ var e2eDefaultBlocks = []string{
 
 // The recursion of a run.
 const (
-	e2eBare = "bare" // e2eBareMerger: the in-machine verifier, real recursion proofs
+	e2eNode = "node" // e2eNodeMerger: the node programs and the in-machine verifier, real recursion proofs
 	e2eMock = "mock" // conglomeration.MockMerger: no recursion
 )
+
+// e2eRootTargets are the compiler options of the root program, by the target
+// verifier of its proof (FIELDOP_E2E_ROOT), as in
+// recursionguests/node/root_options_test.go with the production number of
+// FRI queries: column elision and a Merkle cap for the Zig verifier (the
+// rollup guest verifying an l2-execution proof), the BNPacked Merkle hash for
+// a gnark BN254 verifier.
+var e2eRootTargets = map[string][]compilers.Option{
+	"zig":   {compilers.ConfigurePCS(pcs.WithColumnElision(), pcs.WithOptimalMerkleCap())},
+	"gnark": {compilers.ConfigurePCS(pcs.WithMerkleHash(fri.MerkleHashBNPacked))},
+}
 
 const e2ePass = "pass"
 
@@ -106,12 +127,15 @@ type e2eSettings struct {
 	modes          []string
 	blocks         []string
 	recursion      string
+	root           string
 	pcs            bool
 	shardSize      uint64
 	workers        int
 	mergesInFlight int
 	gogen          bool
+	setupOnly      bool
 	fastPassOnly   bool
+	traceOnly      bool
 }
 
 func e2eSettingsFromEnv(t *testing.T) e2eSettings {
@@ -119,13 +143,16 @@ func e2eSettingsFromEnv(t *testing.T) e2eSettings {
 	s := e2eSettings{
 		modes:          []string{"baseline", "field-op"},
 		blocks:         e2eDefaultBlocks,
-		recursion:      cmp.Or(os.Getenv(e2eRecursionEnv), e2eBare),
+		recursion:      cmp.Or(os.Getenv(e2eRecursionEnv), e2eNode),
+		root:           cmp.Or(os.Getenv(e2eRootEnv), "zig"),
 		pcs:            os.Getenv(e2ePCSEnv) != "0",
 		shardSize:      uint64(e2eIntEnv(t, e2eShardSizeEnv, 500_000)),
 		workers:        e2eIntEnv(t, e2eWorkersEnv, 10),
 		mergesInFlight: e2eIntEnv(t, e2eMergesInFlightEnv, conglomeration.DefaultMaxInFlightMerges),
 		gogen:          os.Getenv(e2eGoGenEnv) != "0",
+		setupOnly:      os.Getenv(e2eSetupOnlyEnv) == "1",
 		fastPassOnly:   os.Getenv(e2eFastPassOnlyEnv) == "1",
+		traceOnly:      os.Getenv(e2eTraceOnlyEnv) == "1",
 	}
 	if v := os.Getenv(e2eModesEnv); v != "" {
 		s.modes = strings.Split(v, ",")
@@ -133,13 +160,19 @@ func e2eSettingsFromEnv(t *testing.T) e2eSettings {
 	if v := os.Getenv(e2eBlocksEnv); v != "" {
 		s.blocks = strings.Split(v, ",")
 	}
+	if s.setupOnly {
+		// The setup does not depend on the block.
+		s.blocks = s.blocks[:1]
+	}
 	for _, m := range s.modes {
 		_, ok := e2eModes[m]
 		require.True(t, ok, "%s: unknown mode %q, want baseline, field-op or field-op-nofa", e2eModesEnv, m)
 	}
-	require.Contains(t, []string{e2eBare, e2eMock}, s.recursion, e2eRecursionEnv)
-	if !s.pcs || s.fastPassOnly {
-		// Checked shards have no proof to verify; the fast pass alone merges nothing.
+	require.Contains(t, []string{e2eNode, e2eMock}, s.recursion, e2eRecursionEnv)
+	require.Contains(t, slices.Sorted(maps.Keys(e2eRootTargets)), s.root, e2eRootEnv)
+	if !s.pcs || s.fastPassOnly || s.traceOnly {
+		// Checked shards have no proof to verify; the fast pass or the traces
+		// alone merge nothing.
 		s.recursion = e2eMock
 	}
 	return s
@@ -172,20 +205,23 @@ type e2eRecord struct {
 	MergesInFlight int    `json:"mergesInFlight"`
 	PCS            bool   `json:"pcs"`
 	Recursion      string `json:"recursion"`
+	Root           string `json:"root,omitempty"` // the root's target verifier, with the node recursion
 	GoGen          bool   `json:"gogen"`
 
 	// The shard system: committed columns and opened width W (felts per row:
 	// a base column is 1, an extension column 6). Zero without the PCS.
 	Columns int `json:"columns"`
 	Width   int `json:"width"`
-	// The chip with the most rows of the leaf program, against the 2^22 cap.
-	LeafLimiter string `json:"leafLimiter,omitempty"`
+	// Programs is the size of the recursion programs compiled: leaf,
+	// internal, root.
+	Programs []e2eProgram `json:"programs,omitempty"`
 
 	Result    string `json:"result"`
 	NumShards uint   `json:"numShards"`
 
 	// Setup is the one-off work, apart from the block: compiling the AIR, the
-	// shard system and the recursion programs.
+	// shard system and the recursion programs, and a first run of execute and
+	// the fast pass that builds their gogen binaries.
 	Setup []e2eStep `json:"setup"`
 	// Steps are the block's, one after the other: execute, fast pass, shards
 	// (with the merges that overlap them) and tail (the merges after the last
@@ -217,21 +253,77 @@ type e2eShard struct {
 	ProveSec float64 `json:"proveSec"`
 	Cells    uint64  `json:"cells"`
 	Largest  string  `json:"largest"`
+	// FieldOps counts the shard's field accelerator calls (see [e2eFieldOps]).
+	FieldOps e2eFieldOpCounts `json:"fieldOps"`
+}
+
+// e2eFields names the fields of the field accelerator, by id (a1 of
+// FIELD_OP_SYSCALL, the index into FIELD_MODULUS of lib/field/field.zkc); no
+// call can have id 0.
+var e2eFields = [...]string{
+	"", "secp256k1 Fp", "secp256k1 Fr", "secp256r1 Fp", "secp256r1 Fr",
+	"BN254 Fp", "BN254 Fr", "BLS12-381 Fr", "BLS12-381 Fp",
+}
+
+// e2eFieldOps are the operations of the field accelerator (a0 of
+// FIELD_OP_SYSCALL).
+var e2eFieldOpNames = [...]string{"MUL", "DIV", "SQRT"}
+
+// e2eFieldOpCounts counts field accelerator calls by field id ([e2eFields])
+// and operation ([e2eFieldOpNames]).
+type e2eFieldOpCounts [len(e2eFields)][len(e2eFieldOpNames)]uint64
+
+// add adds o to c.
+func (c *e2eFieldOpCounts) add(o e2eFieldOpCounts) {
+	for f := range c {
+		for op := range c[f] {
+			c[f][op] += o[f][op]
+		}
+	}
+}
+
+// byOp returns the calls by operation, over every field.
+func (c *e2eFieldOpCounts) byOp() (res [len(e2eFieldOpNames)]uint64) {
+	for f := range c {
+		for op := range c[f] {
+			res[op] += c[f][op]
+		}
+	}
+	return res
+}
+
+// e2eProgram is the size of a compiled recursion program.
+type e2eProgram struct {
+	Kind string `json:"kind"` // leaf, internal or root
+	// Columns and Width are its committed columns and opened width, as for
+	// the shard system.
+	Columns int `json:"columns"`
+	Width   int `json:"width"`
+	// Cells is the cells it commits per proof: the rows of each committed
+	// column but the precomputed ones, padded to a power of two, an extension
+	// column counting 6. It is the same for every proof.
+	Cells uint64 `json:"cells"`
+	// Chip is its chip with the most rows, ChipRows those rows before the
+	// padding: how close the program is to wiop.ColumnSizeMaxSupported.
+	Chip     string `json:"chip"`
+	ChipRows int    `json:"chipRows"`
+	// Chips is the rows of every chip before the padding, by name.
+	Chips map[string]int `json:"chips"`
 }
 
 // e2eMerge is one merge of the conglomeration tree, step by step.
 type e2eMerge struct {
 	Kind     string `json:"kind"` // leaf, internal or root
 	Children int    `json:"children"`
-	// StandIns is the internal proofs verified as a leaf proof (see
-	// [e2eBareMerger]).
-	StandIns  int     `json:"standIns"`
-	StartSec  float64 `json:"startSec"` // from the start of the block
-	InputsSec float64 `json:"inputsSec"`
-	ExecSec   float64 `json:"execSec"`
-	TraceSec  float64 `json:"traceSec"`
-	ProveSec  float64 `json:"proveSec"`
-	VerifySec float64 `json:"verifySec"`
+	// LeafChildren is the children of an internal or root merge that are
+	// leaf nodes; the others are internal nodes.
+	LeafChildren int     `json:"leafChildren"`
+	StartSec     float64 `json:"startSec"` // from the start of the block
+	InputsSec    float64 `json:"inputsSec"`
+	ExecSec      float64 `json:"execSec"`
+	TraceSec     float64 `json:"traceSec"`
+	ProveSec     float64 `json:"proveSec"`
+	VerifySec    float64 `json:"verifySec"`
 }
 
 func (m e2eMerge) totalSec() float64 {
@@ -259,29 +351,38 @@ func (m e2eMerge) totalSec() float64 {
 //	make -C riscv-guests/l2_execution compile CTT_FIELD_ACCEL=true
 //
 // A run is one mode on one block, in its own process, as [Core.Prove] would
-// do it: execute (gogen), the fast pass, then the shards, FIELDOP_E2E_WORKERS
-// at a time, each traced, proved and verified with the PCS and given to the
-// production [conglomeration.Reducer] (leaf arity 3, tree arity 6) as it is
-// done, which merges with the bare recursion merger (see [e2eBareMerger]),
-// FIELDOP_E2E_MERGES_IN_FLIGHT merges at a time; then the tail, the merges
-// left after the last shard and the root. The setup (compiling the AIR, the
-// shard system and the recursion programs) is timed apart: it is one-off.
+// do it: execute and the fast pass (both with gogen, as #4717 does), then the
+// shards, FIELDOP_E2E_WORKERS at a time, each traced, proved and verified with
+// the PCS and given to the production [conglomeration.Reducer] (leaf arity 3,
+// tree arity 6) as it is done, which merges with the production node programs
+// (see [e2eNodeMerger]), FIELDOP_E2E_MERGES_IN_FLIGHT merges at a time; then
+// the tail: the merges left after the last shard, and the root. The setup
+// (compiling the AIR, the shard system and the recursion programs, and a
+// first execute and fast pass that build the gogen binaries) is timed apart:
+// it is one-off.
 //
 // The shard system is compiled size-oblivious, as recursion needs, and drops
 // risc5.ProgramVKChecker, which the in-machine verifier does not support yet
 // (8 equality checks), in both modes and both recursions.
 // FIELDOP_E2E_RECURSION=mock uses the mock merger instead (no recursion),
 // FIELDOP_E2E_PCS=0 checks the shards instead of proving them, as dev-partial
-// does (a constraint check of the accelerator on real blocks), and
-// FIELDOP_E2E_FASTPASS_ONLY=1 stops after the fast pass (the shard counts, in
-// minutes).
+// does (a constraint check of the accelerator on real blocks),
+// FIELDOP_E2E_SETUP_ONLY=1 stops after the setup (whether the leaf program
+// fits, in minutes), FIELDOP_E2E_FASTPASS_ONLY=1 after the fast pass (the
+// shard counts, in minutes) and FIELDOP_E2E_TRACE_ONLY=1 after tracing every
+// shard (the trace times and the field ops, without proving).
 //
-// The report goes to FIELDOP_E2E_DIR: report.md, e2e.jsonl, and the record and
-// log of each run. Peak memory is read from /proc on Linux only (-1
+// The report goes to FIELDOP_E2E_DIR, by default a new folder in
+// prover-ray/fieldop-e2e (git-ignored): report.md, e2e.jsonl (a record per
+// run: every step, shard and merge, and the programs' sizes), and the record
+// and log of each run. Peak memory is read from /proc on Linux only (-1
 // elsewhere).
 //
-//	REAL_GUEST_TESTS=1 FIELDOP_E2E_ELF_BASELINE=$HOME/elf/v0-nofa FIELDOP_E2E_ELF_FIELDOP=$HOME/elf/v2-fa \
-//		go test ./backend -run '^TestFieldOp_EndToEnd$' -v -timeout 0
+// From prover-ray/backend, with Go on the PATH (gogen builds Go binaries):
+//
+//	DIR=../fieldop-e2e/aws-parallel; mkdir -p $DIR
+//	REAL_GUEST_TESTS=1 FIELDOP_E2E_DIR=$DIR FIELDOP_E2E_ELF_BASELINE=$HOME/elf/nofa FIELDOP_E2E_ELF_FIELDOP=$HOME/elf/fa \
+//		go test . -run '^TestFieldOp_EndToEnd$' -v -timeout 0 -count=1 2>&1 | tee $DIR/console.log
 func TestFieldOp_EndToEnd(t *testing.T) {
 	if os.Getenv("REAL_GUEST_TESTS") == "" {
 		t.Skip("set REAL_GUEST_TESTS=1 to run the real guest tests (heavy: proves real blocks)")
@@ -324,18 +425,34 @@ func TestFieldOp_EndToEnd(t *testing.T) {
 	}
 }
 
-// e2eDir returns the report folder: FIELDOP_E2E_DIR, or a new folder in the
-// home folder.
+// e2eDir returns the report folder, absolute: FIELDOP_E2E_DIR, or a new
+// folder in prover-ray/fieldop-e2e (git-ignored), next to the code.
 func e2eDir(t *testing.T) string {
 	t.Helper()
 	dir := os.Getenv(e2eDirEnv)
 	if dir == "" {
-		home, err := os.UserHomeDir()
-		require.NoError(t, err)
-		dir = filepath.Join(home, "fieldop-e2e-"+time.Now().Format("20060102-150405"))
+		// The test runs in prover-ray/backend.
+		dir = filepath.Join("..", "fieldop-e2e", time.Now().Format("20060102-150405"))
 	}
+	dir, err := filepath.Abs(dir)
+	require.NoError(t, err)
 	require.NoError(t, os.MkdirAll(dir, 0o750)) //nolint:gosec // G703: test-controlled path
 	return dir
+}
+
+// e2eConstantine returns the Constantine commit pinned by this checkout's
+// guest_crypto_ctt, which the ELFs are expected to be built with.
+func e2eConstantine() string {
+	data, err := os.ReadFile(filepath.Join("..", "..", "riscv-guests", "guest_crypto_ctt", "build.zig.zon"))
+	if err != nil {
+		return "unknown"
+	}
+	for line := range strings.Lines(string(data)) {
+		if _, url, ok := strings.Cut(line, "constantine#"); ok {
+			return strings.Trim(strings.TrimSpace(url), `",`)
+		}
+	}
+	return "unknown"
 }
 
 // e2eHeader describes the machine, the commit and the settings.
@@ -345,26 +462,35 @@ func e2eHeader(s e2eSettings) string {
 		commit = strings.TrimSpace(string(out))
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s. Commit %s, %s.\n\n", e2eMachine(), commit, runtime.Version())
+	fmt.Fprintf(&b, "%s. Commit %s, %s, GOMAXPROCS %d. Constantine pinned at %s.\n\n", e2eMachine(), commit,
+		runtime.Version(), runtime.GOMAXPROCS(0), e2eConstantine())
 	proof := "shards proved and verified with the size-oblivious PCS"
 	if !s.pcs {
 		proof = "shards checked against every constraint without the PCS, as dev-partial does"
 	}
-	fmt.Fprintf(&b, "Shard size %d, %d shards in progress at once, %d merges in flight; %s; recursion %s; "+
-		"execute with gogen %t.\n\n", s.shardSize, s.workers, s.mergesInFlight, proof, s.recursion, s.gogen)
-	if s.fastPassOnly {
+	recursion := "none (mock merger)"
+	if s.recursion == e2eNode {
+		recursion = fmt.Sprintf("the production node programs (leaf of %d shard proofs, internal of %d nodes, "+
+			"root for the %s verifier) with the in-machine wiop verifier, every merge proved and verified",
+			node.LeafArity, node.Arity, s.root)
+	}
+	fmt.Fprintf(&b, "Shard size %d, %d shards in progress at once, %d merges in flight; %s; recursion: %s; "+
+		"execute and fast pass with gogen %t.\n\n", s.shardSize, s.workers, s.mergesInFlight, proof, recursion, s.gogen)
+	switch {
+	case s.setupOnly:
+		b.WriteString("**Setup only**: each run stops after compiling the AIR, the shard system and the recursion " +
+			"programs, for their sizes.\n\n")
+	case s.fastPassOnly:
 		b.WriteString("**Fast pass only**: each run stops after the fast pass, for the shard counts.\n\n")
+	case s.traceOnly:
+		b.WriteString("**Trace only**: each run traces every shard and stops, without proof, check or merge, for the " +
+			"trace times and field ops.\n\n")
 	}
 	for _, m := range s.modes {
 		fmt.Fprintf(&b, "- **%s**: %s (`%s`).\n", m, e2eModes[m].what, os.Getenv(e2eModes[m].elfEnv))
 	}
-	b.WriteString("\nNot sound, for cost only: the shard system drops `risc5.ProgramVKChecker`")
-	if s.recursion == e2eBare {
-		b.WriteString("; the merges are bare recursion programs (the in-machine verifiers of their children, " +
-			"without the node logic); an internal proof is verified as a leaf proof, a cost-equivalent stand-in; " +
-			"the root is one more internal merge")
-	}
-	b.WriteString(".\n")
+	b.WriteString("\nNot sound, for cost only: the shard system drops `risc5.ProgramVKChecker`, which the in-machine " +
+		"verifier does not run yet, and has no shared randomness, as the full prover mode.\n")
 	return b.String()
 }
 
@@ -423,6 +549,9 @@ func e2eRunOne(t *testing.T, run string) {
 		ShardSize: s.shardSize, Workers: s.workers, MergesInFlight: s.mergesInFlight,
 		PCS: s.pcs, Recursion: s.recursion, GoGen: s.gogen, Result: "did not finish",
 	}
+	if s.recursion == e2eNode {
+		rec.Root = s.root
+	}
 	save := func() {
 		rec.TotalSec = 0
 		rec.PeakRSSGB = 0
@@ -458,8 +587,9 @@ func e2eRunBlock(t *testing.T, s e2eSettings, mode e2eMode, rec *e2eRecord, save
 	rec.InputBytes = len(extended)
 
 	// The setup, one-off.
+	setup := func(name string, step func() error) error { return e2eRun(&rec.Setup, name, step) }
 	var binf *embedded.BinaryFile
-	if err := e2eRun(&rec.Setup, "compile the AIR", func() error {
+	if err := setup("compile the AIR", func() error {
 		opts, err := fieldopair.CompileOptions(mode.air)
 		if err != nil {
 			return err
@@ -473,7 +603,7 @@ func e2eRunBlock(t *testing.T, s e2eSettings, mode e2eMode, rec *e2eRecord, save
 		sys    *wiop.System
 		driver *zkcdriver.ZkCDriver
 	)
-	if err := e2eRun(&rec.Setup, "compile the shard system", func() error {
+	if err := setup("compile the shard system", func() error {
 		var err error
 		sys, driver, err = e2eShardSystem(binf, s)
 		return err
@@ -481,52 +611,91 @@ func e2eRunBlock(t *testing.T, s e2eSettings, mode e2eMode, rec *e2eRecord, save
 		return err.Error()
 	}
 	if s.pcs {
-		rec.Columns, rec.Width = e2eShardWidth(sys)
+		rec.Columns, rec.Width, _ = e2eSystemSize(sys)
 	}
 	save()
 
 	var (
 		merger conglomeration.Merger
 		root   conglomeration.Finalizer
-		bare   *e2eBareMerger
+		nodes  *e2eNodeMerger
 	)
 	switch s.recursion {
-	case e2eBare:
-		bare, err = newE2EBareMerger(sys, func(name string, f func() error) error { return e2eRun(&rec.Setup, name, f) })
+	case e2eNode:
+		layout, err := node.LayoutOf(sys, e2eRoles)
+		if err != nil {
+			return err.Error()
+		}
+		nodes, err = newE2ENodeMerger(sys, layout, nil, e2eRootTargets[s.root], setup)
+		rec.Programs = nodes.programs()
 		save()
 		if err != nil {
 			return err.Error()
 		}
-		rec.LeafLimiter = bare.leafLimiter
-		merger, root = bare, bare
+		merger, root = nodes, nodes
 	default:
 		mock := conglomeration.NewMockMerger(sys)
 		merger, root = mock, mock
 	}
+	if s.setupOnly {
+		return e2ePass
+	}
+
 	proverMode := ProverModeFull
 	if !s.pcs {
 		proverMode = ProverModeDevPartial
+	}
+	// One gogen manager for the run, used by execute and the tracing fast
+	// pass, as [New] does.
+	var gogen *vm.GoGenManager
+	if s.gogen {
+		gogen = vm.NewGoGenManager()
+		driver.TracingConfig = driver.TracingConfig.WithGoGen(util.Some(gogen))
 	}
 	c := &Core{
 		cfg: Config{
 			Mode: proverMode, GuestsDir: guestsDir, ShardSize: s.shardSize, ShardWorkers: s.workers, GoGen: s.gogen,
 		},
 		mode: proverMode, sys: sys, driver: driver, guests: guests.Store{Dir: guestsDir},
-		merger: merger, root: root,
+		merger: merger, root: root, gogen: gogen,
 	}
+	defer func() {
+		if err := c.Close(); err != nil {
+			t.Logf("removing the gogen binaries: %v", err)
+		}
+	}()
 	g, err := c.loadGuest(id)
 	require.NoError(t, err)
 	inputs, err := c.encodeGuestInputs(Job{Payload: extended}, g)
 	require.NoError(t, err)
 
+	// gogen builds a binary at its first use, for execute and for the fast
+	// pass: a first run of both, in the setup, keeps the builds out of the
+	// block's steps.
+	if gogen != nil {
+		err := setup("gogen: build, execute and fast pass", func() error {
+			if _, _, err := executeGuestPublicInputs(c.driver.BinaryFile, inputs, ProofTypeL2Execution, gogen); err != nil {
+				return fmt.Errorf("execute: %w", err)
+			}
+			if _, err := c.driver.TryTraceZkcInputs(&zkcdriver.PreReadInputs{Inputs: inputs}); err != nil {
+				return fmt.Errorf("fast pass: %w", err)
+			}
+			return nil
+		})
+		save()
+		if err != nil {
+			return "gogen warm-up: " + err.Error()
+		}
+	}
+
 	// The block.
-	if bare != nil {
-		bare.start = time.Now()
+	if nodes != nil {
+		nodes.start = time.Now()
 	}
 	var out []byte
 	err = e2eRun(&rec.Steps, "execute", func() error {
 		var err error
-		out, _, err = executeGuestPublicInputs(c.driver.BinaryFile, inputs, ProofTypeL2Execution, s.gogen)
+		out, _, err = executeGuestPublicInputs(c.driver.BinaryFile, inputs, ProofTypeL2Execution, c.gogen)
 		return err
 	})
 	save()
@@ -552,15 +721,21 @@ func e2eRunBlock(t *testing.T, s e2eSettings, mode e2eMode, rec *e2eRecord, save
 		return e2ePass
 	}
 
-	reducer := conglomeration.NewReducer(c.merger, s.mergesInFlight)
+	var reducer *conglomeration.Reducer
+	if !s.traceOnly {
+		reducer = conglomeration.NewReducer(c.merger, s.mergesInFlight)
+	}
 	err = e2eRun(&rec.Steps, "shards", func() error { return e2eShards(t, c, lazyTrace, s.workers, reducer, rec) })
 	slices.SortFunc(rec.Shards, func(a, b e2eShard) int { return cmp.Compare(a.Index, b.Index) })
-	if bare != nil {
-		rec.Merges = bare.records()
+	if nodes != nil {
+		rec.Merges = nodes.records()
 	}
 	save()
 	if err != nil {
 		return err.Error()
+	}
+	if s.traceOnly {
+		return e2ePass
 	}
 
 	var rootNode conglomeration.Node
@@ -571,19 +746,17 @@ func e2eRunBlock(t *testing.T, s e2eSettings, mode e2eMode, rec *e2eRecord, save
 		})
 		return err
 	})
-	if bare != nil {
-		rec.Merges = bare.records()
+	if nodes != nil {
+		rec.Merges = nodes.records()
 	}
 	save()
 	if err != nil {
 		return "tail: " + err.Error()
 	}
-	// The bare programs publish no public inputs; the mock merger's root has
-	// the shards', which bind the guest output.
-	if bare == nil {
-		if _, err := c.devmodePublicInputs(rootNode.Pub, out[:guestOutputHashSize]); err != nil {
-			return "public inputs: " + err.Error()
-		}
+	// The root publishes the shard proofs' public inputs (then, for the node
+	// programs, the key box), which bind the guest output: the executed one.
+	if _, err := c.devmodePublicInputs(rootNode.Pub, out[:guestOutputHashSize]); err != nil {
+		return "public inputs: " + err.Error()
 	}
 	return e2ePass
 }
@@ -619,22 +792,39 @@ func e2eShardSystem(binf *embedded.BinaryFile, s e2eSettings) (*wiop.System, *zk
 	return sys, driver, nil
 }
 
-// e2eShardWidth returns the committed columns of sys and its opened width.
-func e2eShardWidth(sys *wiop.System) (columns, width int) {
+// e2eSystemSize returns the committed columns of sys, its opened width W
+// (felts per row: a base column is 1, an extension column 6, precomputed
+// columns included) and the cells it commits per proof (see
+// [e2eProgram.Cells]), zero if a committed module has a size per proof, as
+// the shard system's do.
+func e2eSystemSize(sys *wiop.System) (columns, width int, cells uint64) {
+	dynamic := false
 	for _, b := range pcs.CommittedBatches(sys) {
 		for _, col := range b.Round.Columns {
-			columns++
-			width++
+			felts := 1
 			if col.IsExtension {
-				width += 5
+				felts = 6
+			}
+			columns++
+			width += felts
+			switch {
+			case b.IsPrecomp:
+			case col.Module.IsDynamic():
+				dynamic = true
+			default:
+				cells += uint64(col.Module.Size()) * uint64(felts) //nolint:gosec // G115: a size is positive
 			}
 		}
 	}
-	return columns, width
+	if dynamic {
+		cells = 0
+	}
+	return columns, width, cells
 }
 
 // e2eShards traces and proves every shard, workers at a time, and gives each
-// to reducer when it is done, as [Core.proveShards] does.
+// to reducer when it is done, as [Core.proveShards] does. With a nil reducer
+// it only traces them.
 func e2eShards(
 	t *testing.T, c *Core, lazyTrace zkcdriver.LazyTrace, workers int, reducer *conglomeration.Reducer, rec *e2eRecord,
 ) error {
@@ -659,9 +849,16 @@ func e2eShards(
 				return fmt.Errorf("shard %d does not fit in a column: %w", i, err)
 			}
 			stats.Cells, stats.Largest = e2eShardSize(c, shard)
-			start = time.Now()
-			proof, pub, err := c.proveShard(shard)
-			stats.ProveSec = time.Since(start).Seconds()
+			stats.FieldOps = e2eFieldOps(shard)
+			var (
+				proof wiop.Proof
+				pub   wiop.PublicInput
+			)
+			if reducer != nil {
+				start = time.Now()
+				proof, pub, err = c.proveShard(shard)
+				stats.ProveSec = time.Since(start).Seconds()
+			}
 			mu.Lock()
 			rec.Shards = append(rec.Shards, stats)
 			done := len(rec.Shards)
@@ -669,8 +866,11 @@ func e2eShards(
 			if err != nil {
 				return fmt.Errorf("shard %d: %w", i, err)
 			}
-			t.Logf("shard %d: trace %.1f s, prove %.1f s, largest %s: %d of %d",
-				i, stats.TraceSec, stats.ProveSec, stats.Largest, done, rec.NumShards)
+			t.Logf("shard %d: trace %.1f s, prove %.1f s, largest %s, field ops (MUL, DIV, SQRT) %v: %d of %d",
+				i, stats.TraceSec, stats.ProveSec, stats.Largest, stats.FieldOps.byOp(), done, rec.NumShards)
+			if reducer == nil {
+				return nil
+			}
 			if err := reducer.Add(conglomeration.Node{Coverage: []uint{i}, Proof: proof, Pub: pub}); err != nil {
 				return fmt.Errorf("merging after shard %d: %w", i, err)
 			}
@@ -700,6 +900,43 @@ func e2eShardSize(c *Core, shard zkcdriver.Shard) (cells uint64, largest string)
 	return cells, largest
 }
 
+// e2eFieldOpsModule is the native module of the field accelerator's hint
+// (hint_field_op_384 of lib/field/field.zkc): a row per call, whose inputs
+// are the operation and the field.
+const e2eFieldOpsModule = "hint_field_op_384"
+
+// e2eFieldOps counts the shard's field accelerator calls by field and
+// operation, from the rows of the hint module (none with the baseline AIR). A
+// row of field 0, which no call can have (it fails), is padding.
+//
+// What each costs differs at trace time only: every call is one constrained
+// product, but the tracer computes the hint, a DIV by an exponentiation to
+// p − 2 and a SQRT to (p + 1)/4, hundreds of products where a MUL is one.
+func e2eFieldOps(shard zkcdriver.Shard) e2eFieldOpCounts {
+	var res e2eFieldOpCounts
+	k, ok := shard.HasModule(e2eFieldOpsModule)
+	if !ok {
+		return res
+	}
+	m := shard.Module(k)
+	if m.IsEmpty() {
+		return res
+	}
+	opCol, okOp := m.Descriptor().ColumnOf("op")
+	fieldCol, okField := m.Descriptor().ColumnOf("field")
+	if !okOp || !okField {
+		return res
+	}
+	ops, fields := m.Column(opCol), m.Column(fieldCol)
+	for i := range m.Height() {
+		f, op := fields.Get(i).ToUint32(), ops.Get(i).ToUint32()
+		if f != 0 && int(f) < len(res) && int(op) < len(res[f]) {
+			res[f][op]++
+		}
+	}
+	return res
+}
+
 // e2eRun runs one step, from a collected heap so that the peak memory is the
 // step's own, and appends its record to steps.
 func e2eRun(steps *[]e2eStep, name string, step func() error) error {
@@ -716,176 +953,112 @@ func e2eRun(steps *[]e2eStep, name string, step func() error) error {
 	return err
 }
 
-// e2eBareMerger is the [conglomeration.Merger] and [conglomeration.Finalizer]
-// of bare recursion programs, Track A of the benchmark plan: each is a
-// recursion.Machine holding the in-machine verifiers of its children
-// (recursion.NewVerifier, the real verifier), compiled size-oblivious as the
-// node programs are, without the node logic (public-input folding, key box,
-// root checks: a few hundred rows next to the verifiers' millions). The leaf
-// program verifies [conglomeration.RecursionLeafArity] shard proofs, the
-// internal program [conglomeration.RecursionTreeArity] proofs of the leaf
-// program. An unused slot verifies a copy of the first child, as in the node
-// programs. Every merge is a real recursion proof, verified natively.
+// e2eRoles is how a node combines each public input of a shard proof: the
+// roles of conglomeration.RecursionMerger.
+var e2eRoles = map[wiop.PublicInputTag]node.Op{
+	messagebus.PublicInputTag:            node.OpMul,
+	risc5.ProgramVKPI:                    node.OpEqual,
+	risc5.GuestPublicOutputsPI:           node.OpEqual,
+	risc5.SharedRandomnessPI:             node.OpSeed,
+	risc5.SharedRandomnessContributionPI: node.OpAdd,
+}
+
+// e2eNodeMerger is the [conglomeration.Merger] and [conglomeration.Finalizer]
+// of the production conglomeration tree: the leaf, internal and root node
+// programs of package recursionguests/node, verifying their children with the
+// in-machine wiop verifier (verifier.New), as conglomeration.RecursionMerger
+// builds them. The leaf program verifies [node.LeafArity] shard proofs, the
+// internal program [node.Arity] leaf or internal node proofs (the latter
+// under the key and heights of its key box), and the root program, compiled
+// for the root's target verifier, [node.Arity] node proofs, with the root
+// checks. An unused slot verifies a copy of the first child.
 //
-// It is NOT SOUND, for cost only, and stays in this test file:
-//   - the verifier takes its child's key and heights as constants (#4646, which
-//     makes them cells, did not land), so the internal program verifies proofs
-//     of the leaf program only. In a merge of merged nodes, each leaf proof is
-//     verified as is and each internal proof is replaced by the block's first
-//     leaf proof: a cost-equivalent stand-in, as a program costs the same
-//     whatever valid proof fills a slot (the leaf and internal programs have
-//     the same chips and columns, and the opening is size-oblivious);
-//   - the root is one more internal merge, compiled size-oblivious, not with a
-//     target verifier's options, and without the root checks;
-//   - the bare programs publish no public inputs, so nothing is folded.
-type e2eBareMerger struct {
-	leaf, internal *e2eBareProgram
-	leafLimiter    string
+// It proves a merge as RecursionMerger.Merge does (the child kinds, the
+// program, its key), but step by step, to time each, and without the host's
+// checks before proving (agreement, bus balance), whose violations the
+// programs reject anyway. Merge is safe for concurrent use: the programs are.
+type e2eNodeMerger struct {
+	leaf, internal, root *node.Program
 	// start is the start of the block, for the merge timeline.
 	start time.Time
 
-	mu sync.Mutex
-	// leafNode tells, by the first shard of its coverage (live nodes have
-	// disjoint coverages), whether a merged node is a proof of the leaf
-	// program.
-	leafNode map[uint]bool
-	standIn  *conglomeration.Node
-	merges   []e2eMerge
+	mu     sync.Mutex
+	merges []e2eMerge
 }
 
-// e2eBareProgram is a compiled bare recursion program: k verifiers of one
-// system.
-type e2eBareProgram struct {
-	prog *recursion.Program
-	vs   []*recursion.Verifier
+// newE2ENodeMerger compiles the leaf, internal and root programs over the
+// shard system, whose proofs have the public-input layout l, each as a setup
+// step: the leaf and internal programs with opts (on top of
+// size-obliviousness), the root with rootOpts. On an error, it returns the
+// programs compiled so far.
+func newE2ENodeMerger(
+	shardSys *wiop.System, l node.Layout, opts, rootOpts []compilers.Option, setup func(string, func() error) error,
+) (*e2eNodeMerger, error) {
+	m := &e2eNodeMerger{}
+	if err := setup("compile the leaf program", func() error {
+		var err error
+		m.leaf, err = node.NewLeaf(l, shardSys, verifier.New, opts...)
+		return err
+	}); err != nil {
+		return m, fmt.Errorf("leaf program: %w", err)
+	}
+	if err := setup("compile the internal program", func() error {
+		var err error
+		m.internal, err = node.NewInternal(l, m.leaf, verifier.New, opts...)
+		return err
+	}); err != nil {
+		return m, fmt.Errorf("internal program: %w", err)
+	}
+	if err := setup("compile the root program", func() error {
+		var err error
+		m.root, err = node.NewRoot(l, m.leaf, m.internal, verifier.New, rootOpts...)
+		return err
+	}); err != nil {
+		return m, fmt.Errorf("root program: %w", err)
+	}
+	return m, nil
 }
 
-// newE2EBareMerger builds the leaf program over the shard system and the
-// internal program over the leaf program, each as a setup step.
-func newE2EBareMerger(shardSys *wiop.System, step func(string, func() error) error) (*e2eBareMerger, error) {
-	m := &e2eBareMerger{leafNode: map[uint]bool{}}
-	err := step("compile the leaf program", func() error {
-		var (
-			err  error
-			rows map[string]int
-		)
-		m.leaf, rows, err = newE2EBareProgram(shardSys, conglomeration.RecursionLeafArity)
-		var top string
-		for name, r := range rows {
-			if r > rows[top] {
-				top = name
+// programs returns the size of the programs compiled.
+func (m *e2eNodeMerger) programs() []e2eProgram {
+	var res []e2eProgram
+	for _, p := range []struct {
+		kind string
+		p    *node.Program
+	}{{"leaf", m.leaf}, {"internal", m.internal}, {"root", m.root}} {
+		if p.p == nil {
+			continue
+		}
+		prog := e2eProgram{Kind: p.kind}
+		prog.Columns, prog.Width, prog.Cells = e2eSystemSize(p.p.Sys)
+		rows := p.p.ChipRows()
+		prog.Chips = rows
+		for _, name := range slices.Sorted(maps.Keys(rows)) {
+			if prog.Chip == "" || rows[name] > prog.ChipRows {
+				prog.Chip, prog.ChipRows = name, rows[name]
 			}
 		}
-		m.leafLimiter = fmt.Sprintf("%s %d of %d rows", top, rows[top], wiop.ColumnSizeMaxSupported)
-		return err
-	})
-	if err != nil {
-		return nil, err
+		res = append(res, prog)
 	}
-	err = step("compile the internal program", func() error {
-		var err error
-		m.internal, _, err = newE2EBareProgram(m.leaf.prog.Sys, conglomeration.RecursionTreeArity)
-		return err
-	})
-	return m, err
+	return res
 }
 
-// newE2EBareProgram compiles a program of k verifiers of child, and returns
-// the rows of its chips before padding.
-func newE2EBareProgram(child *wiop.System, k int) (*e2eBareProgram, map[string]int, error) {
-	m := &recursion.Machine{}
-	b := &e2eBareProgram{}
-	for range k {
-		v, err := recursion.NewVerifier(m, child)
-		if err != nil {
-			return nil, nil, err
-		}
-		b.vs = append(b.vs, v)
-	}
-	rows := m.ChipRows()
-	p, err := m.Compile(compilers.ConfigurePCS(pcs.WithSizeOblivious()))
-	if err != nil {
-		return nil, rows, err
-	}
-	b.prog = p
-	return b, rows, nil
-}
-
-// prove proves the program over children, one per slot, the first child in the
-// slots left, and verifies the proof. It returns the time of each step.
-func (b *e2eBareProgram) prove(children []conglomeration.Node) (wiop.Proof, wiop.PublicInput, e2eMerge, error) {
-	rec := e2eMerge{Children: len(children)}
-	if len(children) < 1 || len(children) > len(b.vs) {
-		return wiop.Proof{}, nil, rec, fmt.Errorf("%d children, want 1 to %d", len(children), len(b.vs))
-	}
-	lap := func(d *float64, start *time.Time) {
-		*d = time.Since(*start).Seconds()
-		*start = time.Now()
-	}
-	start := time.Now()
-	var in []recursion.Cell
-	for i, v := range b.vs {
-		child := children[0]
-		if i < len(children) {
-			child = children[i]
-		}
-		cells, err := v.Inputs(child.Proof, child.Pub)
-		if err != nil {
-			return wiop.Proof{}, nil, rec, fmt.Errorf("slot %d: %w", i, err)
-		}
-		in = append(in, cells...)
-	}
-	lap(&rec.InputsSec, &start)
-	run, err := b.prog.Exec(in)
-	lap(&rec.ExecSec, &start)
-	if err != nil {
-		return wiop.Proof{}, nil, rec, err
-	}
-	err = b.prog.Trace(run)
-	lap(&rec.TraceSec, &start)
-	if err != nil {
-		return wiop.Proof{}, nil, rec, err
-	}
-	proof, pub := b.prog.Prove(run)
-	lap(&rec.ProveSec, &start)
-	err = b.prog.Verify(proof, pub)
-	lap(&rec.VerifySec, &start)
-	if err != nil {
-		return wiop.Proof{}, nil, rec, fmt.Errorf("verifying the recursion proof: %w", err)
-	}
-	return proof, pub, rec, nil
-}
-
-// Merge implements [conglomeration.Merger].
-func (m *e2eBareMerger) Merge(children []conglomeration.Node) (conglomeration.Node, error) {
+// Merge implements [conglomeration.Merger]: the leaf program over shard
+// proofs, the internal program over merged nodes.
+func (m *e2eNodeMerger) Merge(children []conglomeration.Node) (conglomeration.Node, error) {
 	coverage, err := e2eCoverage(children)
 	if err != nil {
 		return conglomeration.Node{}, err
 	}
 	if children[0].Kind == conglomeration.Merged {
-		return m.mergeMerged("internal", children, coverage)
+		return m.prove("internal", m.internal, children, coverage)
 	}
-	begin := time.Since(m.start).Seconds()
-	proof, pub, rec, err := m.leaf.prove(children)
-	if err != nil {
-		return conglomeration.Node{}, fmt.Errorf("leaf merge of %v: %w", coverage, err)
-	}
-	rec.Kind, rec.StartSec = "leaf", begin
-	node := conglomeration.Node{Kind: conglomeration.Merged, Coverage: coverage, Proof: proof, Pub: pub}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.leafNode[coverage[0]] = true
-	if m.standIn == nil {
-		standIn := node
-		m.standIn = &standIn
-	}
-	m.merges = append(m.merges, rec)
-	return node, nil
+	return m.prove("leaf", m.leaf, children, coverage)
 }
 
-// Finalize implements [conglomeration.Finalizer]: one more internal merge,
-// over children that cover every shard.
-func (m *e2eBareMerger) Finalize(children []conglomeration.Node, numShards uint) (conglomeration.Node, error) {
+// Finalize implements [conglomeration.Finalizer]: the root program, over
+// merged nodes that cover every shard.
+func (m *e2eNodeMerger) Finalize(children []conglomeration.Node, numShards uint) (conglomeration.Node, error) {
 	coverage, err := e2eCoverage(children)
 	if err != nil {
 		return conglomeration.Node{}, err
@@ -896,43 +1069,68 @@ func (m *e2eBareMerger) Finalize(children []conglomeration.Node, numShards uint)
 	if uint(len(coverage)) != numShards || coverage[len(coverage)-1] != numShards-1 {
 		return conglomeration.Node{}, fmt.Errorf("the root covers %d of %d shards", len(coverage), numShards)
 	}
-	return m.mergeMerged("root", children, coverage)
+	return m.prove("root", m.root, children, coverage)
 }
 
-// mergeMerged proves the internal program over merged nodes, an internal
-// proof replaced by the stand-in.
-func (m *e2eBareMerger) mergeMerged(kind string, children []conglomeration.Node, coverage []uint) (conglomeration.Node, error) {
-	slots := make([]conglomeration.Node, len(children))
-	standIns := 0
-	m.mu.Lock()
-	for i, child := range children {
-		switch {
-		case m.leafNode[child.Coverage[0]]:
-			slots[i] = child
-		case m.standIn != nil:
-			slots[i] = *m.standIn
-			standIns++
-		default:
-			m.mu.Unlock()
-			return conglomeration.Node{}, fmt.Errorf("%s merge of %v: no leaf proof to stand in", kind, coverage)
-		}
-	}
-	m.mu.Unlock()
-	begin := time.Since(m.start).Seconds()
-	proof, pub, rec, err := m.internal.prove(slots)
-	if err != nil {
+// prove proves p over children, as node.Program.ProveChildren does under the
+// internal program's key, timing each step, and verifies the proof. A merged
+// child with an empty key box is a leaf node, any other an internal node.
+func (m *e2eNodeMerger) prove(
+	kind string, p *node.Program, children []conglomeration.Node, coverage []uint,
+) (conglomeration.Node, error) {
+	rec := e2eMerge{Kind: kind, Children: len(children), StartSec: time.Since(m.start).Seconds()}
+	fail := func(err error) (conglomeration.Node, error) {
 		return conglomeration.Node{}, fmt.Errorf("%s merge of %v: %w", kind, coverage, err)
 	}
-	rec.Kind, rec.StandIns, rec.StartSec = kind, standIns, begin
+	in := make([]node.Child, len(children))
+	for i, child := range children {
+		in[i] = node.Child{Proof: child.Proof, Pub: child.Pub}
+		if child.Kind != conglomeration.Merged {
+			continue
+		}
+		box, err := node.KeyBoxOf(child.Pub)
+		if err != nil {
+			return fail(err)
+		}
+		if in[i].Leaf = box == (field.Octuplet{}); in[i].Leaf {
+			rec.LeafChildren++
+		}
+	}
+	start := time.Now()
+	lap := func(d *float64) {
+		now := time.Now()
+		*d, start = now.Sub(start).Seconds(), now
+	}
+	cells, err := p.Inputs(m.internal.Key(), in...)
+	lap(&rec.InputsSec)
+	if err != nil {
+		return fail(err)
+	}
+	run, err := p.Exec(cells)
+	lap(&rec.ExecSec)
+	if err != nil {
+		return fail(err)
+	}
+	err = p.Trace(run)
+	lap(&rec.TraceSec)
+	if err != nil {
+		return fail(err)
+	}
+	proof, pub := p.Prove(run)
+	lap(&rec.ProveSec)
+	err = p.Verify(proof, pub)
+	lap(&rec.VerifySec)
+	if err != nil {
+		return fail(fmt.Errorf("verifying the node proof: %w", err))
+	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.leafNode[coverage[0]] = false
 	m.merges = append(m.merges, rec)
+	m.mu.Unlock()
 	return conglomeration.Node{Kind: conglomeration.Merged, Coverage: coverage, Proof: proof, Pub: pub}, nil
 }
 
 // records returns the merges so far, in start order.
-func (m *e2eBareMerger) records() []e2eMerge {
+func (m *e2eNodeMerger) records() []e2eMerge {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	res := slices.Clone(m.merges)
@@ -974,16 +1172,29 @@ func e2eAppendFile(t *testing.T, path string, data []byte) {
 
 // e2eSummary is the figures of a record the report compares.
 type e2eSummary struct {
-	shards, columns, width                       float64
-	execute, fastPass, shardsWall, tail, total   float64
-	traceMean, proveMean, shardWork              float64
-	leaves, internals, leafMean, internalMean    float64
-	mergeWork, work, peak, setup, firstShardDone float64
+	shards, columns, width                     float64
+	mul, div, sqrt                             float64 // field accelerator calls
+	fieldOps                                   e2eFieldOpCounts
+	execute, fastPass, shardsWall, tail, total float64
+	traceMean, proveMean, shardWork            float64
+	leaves, leafMean, leafProveMean            float64
+	internals, internalMean, root              float64
+	mergeWork, work, peak, setup               float64
+	// The recursion programs, by kind.
+	programs map[string]e2eProgram
 }
 
 func summarize(r e2eRecord) e2eSummary {
 	s := e2eSummary{shards: float64(r.NumShards), columns: float64(r.Columns), width: float64(r.Width),
-		total: r.TotalSec, peak: max(r.PeakRSSGB, r.ProcessPeakGB)}
+		total: r.TotalSec, peak: max(r.PeakRSSGB, r.ProcessPeakGB), programs: map[string]e2eProgram{}}
+	for _, p := range r.Programs {
+		s.programs[p.Kind] = p
+	}
+	for _, sh := range r.Shards {
+		s.fieldOps.add(sh.FieldOps)
+	}
+	ops := s.fieldOps.byOp()
+	s.mul, s.div, s.sqrt = float64(ops[0]), float64(ops[1]), float64(ops[2])
 	for _, st := range r.Steps {
 		switch st.Name {
 		case "execute":
@@ -1008,23 +1219,27 @@ func summarize(r e2eRecord) e2eSummary {
 		s.traceMean, s.proveMean = trace/n, prove/n
 	}
 	s.shardWork = trace + prove
-	var leaf, internal float64
+	var leaf, leafProve, internal float64
 	for _, m := range r.Merges {
-		if m.Kind == "leaf" {
+		switch m.Kind {
+		case "leaf":
 			s.leaves++
 			leaf += m.totalSec()
-		} else {
+			leafProve += m.ProveSec
+		case "internal":
 			s.internals++
 			internal += m.totalSec()
+		default:
+			s.root += m.totalSec()
 		}
 	}
 	if s.leaves > 0 {
-		s.leafMean = leaf / s.leaves
+		s.leafMean, s.leafProveMean = leaf/s.leaves, leafProve/s.leaves
 	}
 	if s.internals > 0 {
 		s.internalMean = internal / s.internals
 	}
-	s.mergeWork = leaf + internal
+	s.mergeWork = leaf + internal + s.root
 	s.work = s.execute + s.fastPass + s.shardWork + s.mergeWork
 	return s
 }
@@ -1038,7 +1253,10 @@ func renderE2EReport(header string, modes []string, recs []e2eRecord) string {
 	b.WriteString("Total is the block's wall time: execute, fast pass, shards (with the merges that overlap them) " +
 		"and tail (the merges after the last shard, and the root). Work is the same steps back to back: execute, " +
 		"fast pass, and every shard and merge, as if run one at a time (each still uses every core). " +
-		"The setup (compiling the AIR, the shard system and the recursion programs) is one-off and left out.\n\n")
+		"The setup (compiling the AIR, the shard system and the recursion programs, and building the gogen " +
+		"binaries) is one-off and left out. Field ops are the field accelerator's calls: each is one constrained " +
+		"product, but the tracer computes a DIV or SQRT hint by an exponentiation (hundreds of products), a MUL " +
+		"by one.\n\n")
 
 	var blocks []string
 	byBlock := map[string]map[string]e2eRecord{}
@@ -1051,7 +1269,7 @@ func renderE2EReport(header string, modes []string, recs []e2eRecord) string {
 	}
 
 	b.WriteString("## Summary\n\n")
-	b.WriteString("| Block | Mode | Result | Shards | Leaf + internal merges | Total | Work | Peak memory |\n")
+	b.WriteString("| Block | Mode | Result | Shards | Merges: leaf + internal + root | Total | Work | Peak memory |\n")
 	b.WriteString("|---|---|---|---|---|---|---|---|\n")
 	for _, block := range blocks {
 		var base *e2eSummary
@@ -1064,8 +1282,12 @@ func renderE2EReport(header string, modes []string, recs []e2eRecord) string {
 			if base == nil {
 				base = &s
 			}
-			fmt.Fprintf(&b, "| %s | %s | %s | %s | %.0f + %.0f | %s | %s | %s |\n",
-				block, mode, e2eCell(r.Result), e2eDelta(s.shards, base.shards, "%.0f"), s.leaves, s.internals,
+			roots := 0
+			if s.root > 0 {
+				roots = 1
+			}
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %.0f + %.0f + %d | %s | %s | %s |\n",
+				block, mode, e2eCell(r.Result), e2eDelta(s.shards, base.shards, "%.0f"), s.leaves, s.internals, roots,
 				e2eDelta(s.total, base.total, "%.1f s"), e2eDelta(s.work, base.work, "%.1f s"), e2ePeak(s.peak))
 		}
 	}
@@ -1078,6 +1300,9 @@ func renderE2EReport(header string, modes []string, recs []e2eRecord) string {
 		{"Shards", func(s e2eSummary) float64 { return s.shards }, "%.0f"},
 		{"Committed columns of the shard system", func(s e2eSummary) float64 { return s.columns }, "%.0f"},
 		{"Opened width W", func(s e2eSummary) float64 { return s.width }, "%.0f"},
+		{"Field ops: MUL", func(s e2eSummary) float64 { return s.mul }, "%.0f"},
+		{"Field ops: DIV", func(s e2eSummary) float64 { return s.div }, "%.0f"},
+		{"Field ops: SQRT", func(s e2eSummary) float64 { return s.sqrt }, "%.0f"},
 		{"Execute", func(s e2eSummary) float64 { return s.execute }, "%.1f s"},
 		{"Fast pass", func(s e2eSummary) float64 { return s.fastPass }, "%.1f s"},
 		{"Trace per shard (mean)", func(s e2eSummary) float64 { return s.traceMean }, "%.2f s"},
@@ -1085,8 +1310,10 @@ func renderE2EReport(header string, modes []string, recs []e2eRecord) string {
 		{"Shard work (Σ trace + prove)", func(s e2eSummary) float64 { return s.shardWork }, "%.1f s"},
 		{"Leaf merges", func(s e2eSummary) float64 { return s.leaves }, "%.0f"},
 		{"Leaf merge (mean)", func(s e2eSummary) float64 { return s.leafMean }, "%.2f s"},
-		{"Internal merges, root included", func(s e2eSummary) float64 { return s.internals }, "%.0f"},
+		{"Leaf merge: prove (mean)", func(s e2eSummary) float64 { return s.leafProveMean }, "%.2f s"},
+		{"Internal merges", func(s e2eSummary) float64 { return s.internals }, "%.0f"},
 		{"Internal merge (mean)", func(s e2eSummary) float64 { return s.internalMean }, "%.2f s"},
+		{"Root merge", func(s e2eSummary) float64 { return s.root }, "%.2f s"},
 		{"Merge work (Σ merges)", func(s e2eSummary) float64 { return s.mergeWork }, "%.1f s"},
 		{"Shards step (wall, merges overlapping)", func(s e2eSummary) float64 { return s.shardsWall }, "%.1f s"},
 		{"Tail (after the last shard)", func(s e2eSummary) float64 { return s.tail }, "%.1f s"},
@@ -1094,6 +1321,20 @@ func renderE2EReport(header string, modes []string, recs []e2eRecord) string {
 		{"**Work**", func(s e2eSummary) float64 { return s.work }, "%.1f s"},
 		{e2ePeakRow, func(s e2eSummary) float64 { return s.peak }, "%.1f"},
 		{"Setup, one-off", func(s e2eSummary) float64 { return s.setup }, "%.1f s"},
+	}
+	for _, kind := range []string{"leaf", "internal", "root"} {
+		rows = append(rows, []struct {
+			label  string
+			value  func(e2eSummary) float64
+			format string
+		}{
+			{kind + " program: committed cells per proof",
+				func(s e2eSummary) float64 { return float64(s.programs[kind].Cells) / 1e6 }, "%.1f M"},
+			{kind + " program: opened width W",
+				func(s e2eSummary) float64 { return float64(s.programs[kind].Width) }, "%.0f"},
+			{kind + " program: largest chip, rows before padding",
+				func(s e2eSummary) float64 { return float64(s.programs[kind].ChipRows) }, "%.0f"},
+		}...)
 	}
 	for _, block := range blocks {
 		var present []string
@@ -1122,12 +1363,25 @@ func renderE2EReport(header string, modes []string, recs []e2eRecord) string {
 			}
 			fmt.Fprintf(&b, "| %s | %s |\n", row.label, strings.Join(cells, " | "))
 		}
-		for _, mode := range present {
-			if l := byBlock[block][mode].LeafLimiter; l != "" {
-				fmt.Fprintf(&b, "\nLeaf program of %s: %s.", mode, l)
+		for i, mode := range present {
+			if progs := byBlock[block][mode].Programs; len(progs) > 0 {
+				chips := make([]string, len(progs))
+				for j, p := range progs {
+					chips[j] = fmt.Sprintf("%s %s %d", p.Kind, p.Chip, p.ChipRows)
+				}
+				fmt.Fprintf(&b, "\nLargest chip of each %s program, rows before padding (of %d): %s.\n", mode,
+					wiop.ColumnSizeMaxSupported, strings.Join(chips, "; "))
+			}
+			var fields []string
+			for f, ops := range sums[i].fieldOps {
+				if ops != [len(e2eFieldOpNames)]uint64{} {
+					fields = append(fields, fmt.Sprintf("%s %d / %d / %d", e2eFields[f], ops[0], ops[1], ops[2]))
+				}
+			}
+			if len(fields) > 0 {
+				fmt.Fprintf(&b, "\nField ops of %s by field (MUL / DIV / SQRT): %s.\n", mode, strings.Join(fields, "; "))
 			}
 		}
-		b.WriteString("\n")
 	}
 	return b.String()
 }
@@ -1169,8 +1423,12 @@ func logE2E(t *testing.T, r e2eRecord) {
 	for _, s := range slices.Concat(r.Setup, r.Steps) {
 		t.Logf("  %-28s %8.1f s %6.1f GiB %s", s.Name, s.Sec, s.PeakRSSGB, s.Err)
 	}
+	for _, p := range r.Programs {
+		t.Logf("  %-8s program: %d columns, W %d, %d cells per proof, largest chip %s %d of %d rows", p.Kind,
+			p.Columns, p.Width, p.Cells, p.Chip, p.ChipRows, wiop.ColumnSizeMaxSupported)
+	}
 	for _, m := range r.Merges {
-		t.Logf("  %-8s %d children (%d stand-ins) at %7.1f s: inputs %.2f, exec %.2f, trace %.2f, prove %.2f, verify %.2f",
-			m.Kind, m.Children, m.StandIns, m.StartSec, m.InputsSec, m.ExecSec, m.TraceSec, m.ProveSec, m.VerifySec)
+		t.Logf("  %-8s %d children (%d leaves) at %7.1f s: inputs %.2f, exec %.2f, trace %.2f, prove %.2f, verify %.2f",
+			m.Kind, m.Children, m.LeafChildren, m.StartSec, m.InputsSec, m.ExecSec, m.TraceSec, m.ProveSec, m.VerifySec)
 	}
 }

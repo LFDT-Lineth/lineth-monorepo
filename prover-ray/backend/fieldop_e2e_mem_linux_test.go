@@ -61,7 +61,14 @@ func e2eMachine() string {
 	if kb, ok := e2eProcKB("/proc/meminfo", "MemTotal:"); ok {
 		memGB = kb / (1 << 20)
 	}
-	return fmt.Sprintf("Machine: %d CPUs (%s), %.0f GiB memory", runtime.NumCPU(), cpu, memGB)
+	machine := "Machine"
+	// The instance type on EC2 (Nitro), e.g. c7a.48xlarge.
+	if data, err := os.ReadFile("/sys/devices/virtual/dmi/id/product_name"); err == nil {
+		if name := strings.TrimSpace(string(data)); name != "" {
+			machine += " " + name
+		}
+	}
+	return fmt.Sprintf("%s: %d CPUs (%s), %.0f GiB memory", machine, runtime.NumCPU(), cpu, memGB)
 }
 
 // e2eProcKB returns the value in kB of the line of the /proc file that starts
