@@ -53,7 +53,7 @@ WORKDIR /opt/lineth/prover-ray
 # on the host (1000:1000) before docker run.
 RUN addgroup -g 1000 prover-ray \
     && adduser -D -H -u 1000 -G prover-ray -h /opt/lineth/prover-ray prover-ray \
-    && chown -R prover-ray:prover-ray /opt/lineth/prover-ray
+    && chown prover-ray:prover-ray /opt/lineth/prover-ray
 
 # Numeric uid:gid — Kubernetes cannot verify runAsNonRoot against a named user.
 USER 1000:1000
