@@ -1264,8 +1264,9 @@ func (pcs *PCS) Open(state *ProverState, queryPositions []int) OpeningProof {
 	if err != nil {
 		panic(err)
 	}
+	// The queries open the restricted inputs: their rows follow its domain.
 	for i := range inputs {
-		inputs[i].prefetchRows(int(pcs.Params.LogCodewordSize), queryPositions)
+		inputs[i].prefetchRows(int(restricted.Params.LogCodewordSize), queryPositions)
 	}
 	return OpeningProof{
 		InputQueries: restricted.openInputQueries(inputs, queryPositions),
