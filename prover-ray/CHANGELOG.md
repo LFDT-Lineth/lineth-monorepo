@@ -9,6 +9,10 @@
 ### ⚡ Performance
 
 - *(prover-ray)* Execute the recursion program's independent instructions concurrently (#4674)
+
+### ⚙️ Miscellaneous Tasks
+
+- *(prover-ray)* Use alpine as the base of the image (#4719)
 ## [1.1.0] - 2026-12-03
 
 ### 🚀 Features
