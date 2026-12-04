@@ -90,6 +90,7 @@ Each guest verifies the proof type of the layer below: a devmode proof below `de
 - Same output, much faster: a 2M-gas block runs in about 1s instead of 78s.
 - The first run in a new container builds the code (a few seconds); later runs reuse the Go build cache in `/tmp/go-build`.
 - The prover image includes the Go toolchain. Outside the image, when `gogen` is on, the prover does not start if `go` is not on `PATH`. Set `gogen = false` to use the interpreter.
-- The tracing fast pass in `dev-partial` (the checkpoints for the shards) still uses the interpreter.
+- With `shard_size` set, the tracing fast pass in `dev-partial` (the checkpoints for the shards) also uses gogen. Tracing each shard still uses the interpreter.
+- A job builds each gogen binary once and removes it when it ends.
 
 Sample configs: `prover-ray/config/config-dev-mock.toml`, `config-dev-zkvm.toml`, `config-dev-partial.toml`.

@@ -3,6 +3,7 @@ package backend
 import (
 	"context"
 	"fmt"
+	"os/exec"
 	"slices"
 	"strings"
 	"sync"
@@ -170,6 +171,32 @@ func TestProveDevPartial_Sharded(t *testing.T) {
 	got := c.Prove(context.Background(), job)
 	require.Equal(t, ResultStatusOK, got.Status, "prove err: %v", got.Err)
 	assert.Equal(t, want, got, "sharding should not change the result")
+}
+
+// TestProveDevPartial_GoGen checks that a sharded dev-partial Core runs the
+// tracing fast pass with gogen when gogen is on, and returns what it returns
+// with the interpreter.
+func TestProveDevPartial_GoGen(t *testing.T) {
+	_, err := exec.LookPath("go")
+	require.NoError(t, err, "the Go toolchain should be on PATH to run gogen")
+	hash, framed := referenceFrame(t)
+	dir := t.TempDir()
+	id := writeGuest(t, dir, minimal_elf.OutputAndLogELF(hash, framed))
+	job := devPartialJob(id)
+	core := func(gogen bool) *Core {
+		c, err := New(Config{Mode: ProverModeDevPartial, GuestsDir: dir, ShardSize: devPartialShardSize, GoGen: gogen})
+		require.NoError(t, err)
+		t.Cleanup(func() { assert.NoError(t, c.Close()) })
+		return c
+	}
+	interpreter, generated := core(false), core(true)
+	require.True(t, generated.driver.TracingConfig.GoGen().HasValue(), "the tracing fast pass should run with gogen")
+
+	want := interpreter.Prove(context.Background(), job)
+	require.Equal(t, ResultStatusOK, want.Status, "interpreter err: %v", want.Err)
+	got := generated.Prove(context.Background(), job)
+	require.Equal(t, ResultStatusOK, got.Status, "gogen err: %v", got.Err)
+	assert.Equal(t, want, got, "gogen should not change the result")
 }
 
 // parallelShardSize splits the test guest into enough shards for several
