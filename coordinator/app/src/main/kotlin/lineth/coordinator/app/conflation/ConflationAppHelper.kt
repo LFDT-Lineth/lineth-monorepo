@@ -8,6 +8,7 @@ import linea.domain.toBlockParameter
 import linea.ethapi.EthApiClient
 import linea.kotlin.toInstantFromEpochSeconds
 import lineth.conflation.calculators.BlobTriggerCalculator
+import lineth.conflation.calculators.BlobTriggerCalculatorByHardForkTimestamp
 import lineth.conflation.calculators.BlobTriggerCalculatorByTargetBlockNumbers
 import lineth.conflation.calculators.RollupTriggerCalculator
 import lineth.conflation.calculators.RollupTriggerCalculatorByConflationCount
@@ -105,19 +106,33 @@ object ConflationAppHelper {
       }
   }
 
-  /** Blob cut-offs of the rollup stage, besides the blob deadline. */
-  fun rollupBlobTriggers(config: ConflationConfig.Rollup): List<BlobTriggerCalculator> =
+  /**
+   * Blob cut-offs of the rollup stage, besides the blob deadline. A blob is flushed before the first block of each hard
+   * fork, and a flushed blob ends the rollup, so a rollup never spans a fork: the rollup and rollup-aggregation guests
+   * require one dynamic chain configuration across the proofs they fold, which a fork can change.
+   */
+  fun rollupBlobTriggers(
+    config: ConflationConfig.Rollup,
+    timestampBasedHardForks: List<Instant>,
+  ): List<BlobTriggerCalculator> =
     buildList {
       if (config.blobTargetEndBlocks.isNotEmpty()) {
         add(
           BlobTriggerCalculatorByTargetBlockNumbers(config.blobTargetEndBlocks),
         )
       }
+      if (timestampBasedHardForks.isNotEmpty()) {
+        add(BlobTriggerCalculatorByHardForkTimestamp(timestampBasedHardForks))
+      }
     }
 
   /**
    * Rollup cut-offs of the rollup stage, besides the rollup deadline. Rollups end at the aggregation target end blocks,
-   * as batches do, so an aggregation can end there.
+   * as batches do, so an aggregation can end there. Hard forks end rollups through [rollupBlobTriggers].
+   *
+   * TODO: a coinbase change also changes the dynamic chain configuration, so it must end the rollup too. Batches are
+   *  cut there, but the batch rows don't record why, so rollups aren't. Until then, the operator adds the last block
+   *  before a coinbase change to `conflation.proof-aggregation.target-end-blocks`.
    */
   fun rollupTriggers(
     config: ConflationConfig.Rollup,
