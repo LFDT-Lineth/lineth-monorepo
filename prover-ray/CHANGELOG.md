@@ -2,6 +2,12 @@
 
 ### 🚀 Features
 
+- *(rollup-spec, coordinator, prover-ray)* Replace publicInputs with guestOutput in the l2-execution and rollup proof API (#4624)
+- *(prover-ray)* Use the gogen manager for execution and the tracing fast pass (#4717)
+## [1.1.0] - 2026-12-03
+
+### 🚀 Features
+
 - *(prover-ray)* Gnark wrapper for logderivsum and lookups (#4576)
 - *(prover-ray)* Run the rollup guest in dev-zkvm and dev-partial (#4612)
 - *(prover-ray)* Return and accept guestOutput next to publicInputs (#4613)

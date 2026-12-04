@@ -12,7 +12,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/elfmapping"
 	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/embedded"
 	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/predecoding"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/devmode"
@@ -24,6 +23,7 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/messagebus"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/risc5"
+	"github.com/LFDT-Lineth/zkc/pkg/util"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/bit"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm"
 	"github.com/sirupsen/logrus"
@@ -90,17 +90,21 @@ type Core struct {
 	// binaryFile is the compiled R5 arithmetization, used by dev-zkvm to run the
 	// guest under ZkC Execute (the no-trace path). nil outside dev-zkvm.
 	binaryFile *zkcdriver.BinaryFile
+
+	// gogen keeps the gogen binaries compiled for this Core until [Core.Close].
+	// nil when gogen is off.
+	gogen *vm.GoGenManager
 }
 
 // guestProgram is a guest ELF mapped and predecoded for ZkC.
 type guestProgram struct {
-	program elfmapping.Program
+	program predecoding.Program
 	decoded predecoding.DecodedProgram
 }
 
 // parseGuest maps and predecodes a guest ELF.
 func parseGuest(elf []byte) (guestProgram, error) {
-	program, err := elfmapping.Load(bytes.NewReader(elf))
+	program, err := predecoding.Load(bytes.NewReader(elf))
 	if err != nil {
 		return guestProgram{}, fmt.Errorf("extracting ELF blobs: %w", err)
 	}
@@ -181,13 +185,37 @@ func New(cfg Config) (*Core, error) {
 
 	risc5.CheckPublicInputs(sys)
 
+	gogen := newGoGenManager(cfg)
+	if gogen != nil {
+		driver.TracingConfig = driver.TracingConfig.WithGoGen(util.Some(gogen))
+	}
 	return &Core{
 		cfg:    cfg,
 		mode:   mode,
 		sys:    sys,
 		driver: driver,
 		guests: guests.Store{Dir: cfg.GuestsDir},
+		gogen:  gogen,
 	}, nil
+}
+
+// newGoGenManager returns the gogen manager of a Core, or nil when gogen is off.
+// zkc uses it for Execute and, with sharding, for the tracing fast pass that
+// records the shard checkpoints.
+func newGoGenManager(cfg Config) *vm.GoGenManager {
+	if !cfg.GoGen {
+		return nil
+	}
+	return vm.NewGoGenManager()
+}
+
+// Close removes the gogen binaries the Core compiled. It returns nil when
+// gogen is off.
+func (c *Core) Close() error {
+	if c.gogen == nil {
+		return nil
+	}
+	return c.gogen.Close()
 }
 
 // checkShardIndexes returns a sorted copy of the shard indexes, rejecting
@@ -220,6 +248,7 @@ func newDevZkVM(cfg Config, mode ProverMode) (*Core, error) {
 		mode:       mode,
 		guests:     guests.Store{Dir: cfg.GuestsDir},
 		binaryFile: binf,
+		gogen:      newGoGenManager(cfg),
 	}, nil
 }
 
@@ -256,6 +285,11 @@ func newDevPartial(cfg Config, mode ProverMode) (*Core, error) {
 	}
 	risc5.CheckPublicInputs(sys)
 
+	gogen := newGoGenManager(cfg)
+	if gogen != nil {
+		driver.TracingConfig = driver.TracingConfig.WithGoGen(util.Some(gogen))
+	}
+
 	// Without sharding the single shard checks its own message bus; with it,
 	// the mock merger checks the bus across the shards.
 	mock := conglomeration.NewMockMerger(sys)
@@ -267,6 +301,7 @@ func newDevPartial(cfg Config, mode ProverMode) (*Core, error) {
 		guests: guests.Store{Dir: cfg.GuestsDir},
 		merger: mock,
 		root:   mock,
+		gogen:  gogen,
 	}, nil
 }
 
@@ -322,7 +357,7 @@ func (c *Core) proveDevZkVM(job Job) Result {
 		return failResult(job.ID, fmt.Errorf("building inputs: %w", err))
 	}
 
-	out, pi, err := executeGuestPublicInputs(c.binaryFile, inputs, job.Type, c.cfg.GoGen)
+	out, pi, err := executeGuestPublicInputs(c.binaryFile, inputs, job.Type, c.gogen)
 	if err != nil {
 		return failResult(job.ID, err)
 	}
@@ -358,7 +393,7 @@ func (c *Core) proveDevPartial(ctx context.Context, job Job) Result {
 
 	// The lazy trace keeps no output, so Execute gives it. It also fails fast
 	// on a rejected block, before the trace.
-	out, pi, err := executeGuestPublicInputs(c.driver.BinaryFile, inputs, job.Type, c.cfg.GoGen)
+	out, pi, err := executeGuestPublicInputs(c.driver.BinaryFile, inputs, job.Type, c.gogen)
 	if err != nil {
 		return failResult(job.ID, err)
 	}
@@ -476,11 +511,16 @@ func (c *Core) programVK(pub wiop.PublicInput) [32]byte {
 }
 
 // executeGuest runs the guest under zkc Execute (the no-trace path), with gogen
-// or the interpreter, and returns its validated output, framed with schema.
+// when gogen is non-nil or the interpreter otherwise, and returns its validated
+// output, framed with schema.
 func executeGuest(
-	binf *zkcdriver.BinaryFile, inputs map[string]bit.Array, schema uint16, gogen bool,
+	binf *zkcdriver.BinaryFile, inputs map[string]bit.Array, schema uint16, gogen *vm.GoGenManager,
 ) (bit.Array, error) {
-	output, errs := binf.Execute(inputs, vm.DEFAULT_EXECUTION_CONFIG.WithGoGen(gogen))
+	cfg := vm.DEFAULT_EXECUTION_CONFIG
+	if gogen != nil {
+		cfg = cfg.WithGoGen(util.Some(gogen))
+	}
+	output, errs := binf.Execute(inputs, cfg)
 	return classifyGuestOutput(output, errs, schema)
 }
 
@@ -495,7 +535,7 @@ type guestPublicInputs struct {
 // executeGuestPublicInputs runs the guest under zkc Execute and returns its
 // output (hash || frame) and the public inputs of proof type t.
 func executeGuestPublicInputs(
-	binf *zkcdriver.BinaryFile, inputs map[string]bit.Array, t ProofType, gogen bool,
+	binf *zkcdriver.BinaryFile, inputs map[string]bit.Array, t ProofType, gogen *vm.GoGenManager,
 ) (out []byte, pi guestPublicInputs, err error) {
 	schema, err := outputSchemaID(t)
 	if err != nil {
@@ -652,15 +692,15 @@ func (c *Core) buildInputs(job Job, g guestProgram) (map[string]bit.Array, error
 // conflation disagreement surfaces as a native runner check failure, not
 // silent corruption.
 func (c *Core) encodeGuestInputs(job Job, g guestProgram) (map[string]bit.Array, error) {
-	dataBlobs, err := elfmapping.NewData(
-		elfmapping.DefaultInputOrigin,
+	dataBlobs, err := predecoding.NewData(
+		predecoding.DefaultInputOrigin,
 		decodePayload(job),
-		elfmapping.WithLengthPrefix(),
+		predecoding.WithLengthPrefix(),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("building data section: %w", err)
 	}
-	inputs, err := elfmapping.EncodeInputs(g.program, dataBlobs)
+	inputs, err := predecoding.EncodeInputs(g.program, dataBlobs)
 	if err != nil {
 		return nil, err
 	}

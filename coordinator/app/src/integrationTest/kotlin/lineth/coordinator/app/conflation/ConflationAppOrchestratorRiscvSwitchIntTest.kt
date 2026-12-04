@@ -30,7 +30,6 @@ import linea.ethapi.ForkConfig
 import linea.ethapi.SystemContracts
 import linea.persistence.db.DbHelper
 import linea.persistence.db.test.CleanDbTestSuiteParallel
-import lineth.coordination.riscv.da.FakeDaStream
 import lineth.coordinator.blockcreation.TargetCheckpointPauseController
 import lineth.coordinator.clients.prover.FakeL2ExecutionProofTransport
 import lineth.coordinator.clients.prover.L2ExecutionProverClient
@@ -139,7 +138,9 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
     forcedTransactionsDao = PostgresForcedTransactionsDao(connection = sqlClient, clock = clock)
     l2 = chain()
     l1 = FakeLinethRollupSmartContractClient().also { it.currentDataRollingHash = lastPreRiscvDataRollingHash }
-    rollupProver = FakeRollupProverClient().also { prover -> prover.responseProvider = { echoRollupProof(prover, it) } }
+    rollupProver = FakeRollupProverClient().also { prover ->
+      prover.responseProvider = { proofOnceRequested(prover, it) }
+    }
   }
 
   @AfterEach
@@ -442,30 +443,16 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
     )
   }
 
-  /**
-   * A rollup proof that echoes the DA outputs of its request, as a prover does: the end data rolling hash folds the
-   * request's chunk hashes onto its parent. Blobs are never shared in these tests, so the final tail is 0.
-   */
-  private fun echoRollupProof(
+  /** A rollup proof, ready only once it was requested, so the rollups the tests check go through the prover. */
+  private fun proofOnceRequested(
     prover: FakeRollupProverClient,
     proofIndex: BlockIntervalProofIndex,
-  ): RollupProofResponseV1? {
-    val request = prover.requests.lastOrNull {
-      it.startBlockNumber == proofIndex.startBlockNumber && it.endBlockNumber == proofIndex.endBlockNumber
-    } ?: return null
-    val endDataRollingHash = request.chunks.fold(request.parentDataRollingHash) { dataRollingHash, chunk ->
-      FakeDaStream.Keccak256DataRollingHashCalculator.fold(dataRollingHash, chunk.chunkHash)
+  ): RollupProofResponseV1? =
+    dummyRollupProofResponse(proofIndex).takeIf {
+      prover.requests.any {
+        it.startBlockNumber == proofIndex.startBlockNumber && it.endBlockNumber == proofIndex.endBlockNumber
+      }
     }
-    val proof = dummyRollupProofResponse(proofIndex)
-    return proof.copy(
-      publicInputs = proof.publicInputs.copy(
-        parentDataRollingHash = request.parentDataRollingHash,
-        endDataRollingHash = endDataRollingHash,
-        parentSharedBlobCarryOverTailBytes = request.parentSharedBlobCarryOverTailBytes.toInt(),
-        finalSharedBlobCarryOverTailBytes = 0,
-      ),
-    )
-  }
 
   private class TestProverClientFactory(private val rollupProver: FakeRollupProverClient) : ProverClientFactory {
     private val l2ExecutionProver = L2ExecutionProverClient(
