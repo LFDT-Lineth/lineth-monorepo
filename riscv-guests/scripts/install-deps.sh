@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Installs what the native guest build is missing: the Zig in .zigversion, Nim with nimble and
 # LLVM clang for the freestanding Constantine build, and Go. Zig and Nim go into ~/.local. Steps
-# whose tools are already there are skipped; name steps to run only those. Run it through
-# `make -C riscv-guests install-deps`, which puts ~/.local/bin on PATH.
+# whose tools are already there are skipped; name steps to run only those (CI installs Zig itself
+# and runs `install-deps.sh constantine`).
 #
-# Usage: scripts/install-deps.sh [zig] [constantine] [go]   (default: all three)
+# Usage: scripts/install-deps.sh [constantine] [zig] [go]   (default: all three)
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 INSTALL="$DIR/scripts/install-pinned-toolchain.sh"
+export PATH="$HOME/.local/bin:$PATH"
 
 # sha256 of zig-<host>-<.zigversion>.tar.xz (minisign-verified); update with .zigversion.
 ZIG_LINUX_X64_SHA256=3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
@@ -110,7 +111,8 @@ install_go() {
     brew install go
 }
 
-[ $# -gt 0 ] || set -- zig constantine go
+# constantine first: on Linux its apt install brings the curl and xz-utils the Zig install needs.
+[ $# -gt 0 ] || set -- constantine zig go
 for step in "$@"; do
     case "$step" in
         zig | constantine | go) "install_$step" ;;

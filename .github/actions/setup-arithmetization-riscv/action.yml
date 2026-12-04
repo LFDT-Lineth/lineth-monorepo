@@ -57,7 +57,7 @@ runs:
 
       - name: Install Constantine build deps
         shell: bash
-        run: make -C riscv-guests install-constantine-deps
+        run: riscv-guests/scripts/install-deps.sh constantine
 
       - name: Install riscv64-unknown-elf toolchain
         # Install the riscv64-unknown-elf toolchain

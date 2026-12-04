@@ -25,7 +25,7 @@ export PATH := $(HOME)/.local/bin:$(PATH)
 PACKAGES := $(patsubst %/build.zig,%,$(wildcard */build.zig))
 FMT_EXCLUDES := $(foreach p,$(PACKAGES),--exclude $(p)/zig-pkg --exclude $(p)/zig-out --exclude $(p)/.zig-cache)
 
-.PHONY: compile test fetch clean fmt fmt-check help install-constantine-deps install-deps release-check release-asset
+.PHONY: compile test fetch clean fmt fmt-check help install-deps release-check release-asset
 
 # Each common target fans out to every guest's own Makefile.
 compile test fetch clean:
@@ -49,11 +49,6 @@ release-asset:
 install-deps:
 	@$(CURDIR)/scripts/install-deps.sh
 
-# Toolchain for the freestanding Constantine build: Nim, nimble, and LLVM clang. CI and the
-# guest_crypto_ctt build name this target.
-install-constantine-deps:
-	@$(CURDIR)/scripts/install-deps.sh constantine
-
 # Formatting reads sources only: `zig fmt` covers every package (guests and the non-guest
 # build_common, lineth_zkvm_abi, lineth_accelerators, guest_crypto_ctt) without configuring any build. `fmt` rewrites
 # in place; `fmt-check` only verifies — the same gate CI runs.
@@ -72,6 +67,5 @@ help:
 	@echo "  make clean       # remove each guest's zig-out/ and .zig-cache/"
 	@echo "  make fmt         # format every package's Zig sources in place (zig fmt)"
 	@echo "  make fmt-check   # verify formatting without writing (the CI gate)"
-	@echo "  make install-constantine-deps    # install nim/nimble/clang for the guest_crypto_ctt build"
 	@echo "  make install-deps                # install whatever the native guest build is missing"
 	@echo ""

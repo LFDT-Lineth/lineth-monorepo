@@ -77,7 +77,7 @@ pnpm -F e2e run test:riscv:local
 ```
 
 The stack runs prover-ray in dev-zkvm: it builds the l2-execution and rollup guests from the checkout and executes them, and the coordinator uses the native DA codec.
-The guests are built natively, so this needs Zig, Nim, clang and Go (see `make -C riscv-guests install-constantine-deps`).
+The guests are built natively, so this needs Zig, Nim, clang and Go; the stack installs whatever is missing (`make -C riscv-guests install-deps`).
 Set `RISCV_PROVER_MODE=dev-mock` on both commands for placeholder proofs, with no guest build.
 
 To run released guests instead, download them and pass their folders:
