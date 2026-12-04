@@ -205,6 +205,7 @@ class ProofAggregationCoordinatorService(
           Aggregation(
             startBlockNumber = blobsToAggregate.startBlockNumber,
             endBlockNumber = blobsToAggregate.endBlockNumber,
+            startBlockTimestamp = aggregationStartBlockTimestamp,
             batchCount = batchCount.toULong(),
             aggregationProof = null,
           )
