@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -220,6 +221,36 @@ func testProveAggregation(t *testing.T, mode ProverMode) {
 	})
 }
 
+// TestCore_Close checks that Close removes the gogen binaries of a Core, and
+// that it is a no-op when gogen is off.
+func TestCore_Close(t *testing.T) {
+	tmp := t.TempDir()
+	hash, framed := referenceFrame(t)
+	dir := t.TempDir()
+	id := writeGuest(t, dir, minimal_elf.OutputAndLogELF(hash, framed))
+
+	t.Run("gogen on", func(t *testing.T) {
+		_, err := exec.LookPath("go")
+		require.NoError(t, err, "the Go toolchain should be on PATH to run gogen")
+		t.Setenv("TMPDIR", tmp)
+		c, err := New(Config{Mode: ProverModeDevZkVM, GuestsDir: dir, GoGen: true})
+		require.NoError(t, err)
+		result := c.Prove(context.Background(), Job{ID: "close", Type: ProofTypeL2Execution, GuestProgramID: id})
+		require.Equal(t, ResultStatusOK, result.Status, "err: %v", result.Err)
+
+		require.NoError(t, c.Close())
+		left, err := filepath.Glob(filepath.Join(tmp, "zkcgen*"))
+		require.NoError(t, err)
+		assert.Empty(t, left, "Close should remove the gogen binaries")
+	})
+
+	t.Run("gogen off", func(t *testing.T) {
+		c, err := New(Config{Mode: ProverModeDevZkVM, GuestsDir: dir})
+		require.NoError(t, err)
+		assert.NoError(t, c.Close())
+	})
+}
+
 // TestProveDevZkVM_GoGen checks that gogen gives the interpreter's output and needs the Go toolchain.
 func TestProveDevZkVM_GoGen(t *testing.T) {
 	hash, framed := referenceFrame(t)
@@ -247,7 +278,7 @@ func TestProveDevZkVM_GoGen(t *testing.T) {
 
 	t.Run("gogen needs the Go toolchain", func(t *testing.T) {
 		t.Setenv("PATH", t.TempDir())
-		result := prove(generated)
+		result := prove(core(true))
 		assert.Equal(t, ResultStatusFailed, result.Status)
 		require.Error(t, result.Err, "gogen should fail without the Go toolchain")
 		assert.Equal(t, ResultStatusOK, prove(interpreter).Status, "the interpreter needs no Go toolchain")
