@@ -21,6 +21,7 @@ import lineth.coordination.riscv.rollup.CutoverRollupResumePointProvider
 import lineth.coordination.riscv.rollup.RiscvFinalizedRollupResumePointProvider
 import lineth.coordinator.blockcreation.BatchesRepoBasedLastProvenBlockNumberProvider
 import lineth.coordinator.blockcreation.ConflationTargetCheckpointPauseController
+import lineth.coordinator.blockcreation.TargetCheckpointPauseController
 import lineth.coordinator.clients.ForcedTransactionsJsonRpcClient
 import lineth.coordinator.clients.prover.ProverClientFactoryBuilder
 import lineth.coordinator.config.toJsonRpcRetry
@@ -73,6 +74,13 @@ class ConflationAppOrchestrator(
    * leaves it null, which builds the real one.
    */
   private val conflationAppV1Factory: ConflationAppV1Factory? = null,
+  /**
+   * Wraps ConflationAppV2's target checkpoint pause controller. Only tests provide it, to observe the pause; production
+   * keeps the default, which uses the controller as is.
+   */
+  private val riscvTargetCheckpointPauseController: (
+    TargetCheckpointPauseController,
+  ) -> TargetCheckpointPauseController = { it },
 ) : LongRunningService {
 
   private val log = LogManager.getLogger(ConflationAppOrchestrator::class.java)
@@ -244,7 +252,11 @@ class ConflationAppOrchestrator(
         is RiscvCutoverStatus.LastPreRiscvBlockFinalized -> CutoverRollupResumePointProvider(
           rollupsDao = rollupsDao,
           cutover = status,
-          genesisDataRollingHashProvider = L1FinalizedGenesisDataRollingHashProvider(l1ContractClient, status),
+          genesisDataRollingHashProvider = L1FinalizedGenesisDataRollingHashProvider(
+            contractClient = l1ContractClient,
+            cutover = status,
+            l1QueryBlockTag = configs.l1FinalizationMonitor.l1QueryBlockTag,
+          ),
         )
 
         RiscvCutoverStatus.NotReached -> null
@@ -264,7 +276,11 @@ class ConflationAppOrchestrator(
             CutoverRollupResumePointProvider(
               rollupsDao = rollupsDao,
               cutover = cutover,
-              genesisDataRollingHashProvider = L1FinalizedGenesisDataRollingHashProvider(l1ContractClient, cutover),
+              genesisDataRollingHashProvider = L1FinalizedGenesisDataRollingHashProvider(
+                contractClient = l1ContractClient,
+                cutover = cutover,
+                l1QueryBlockTag = configs.l1FinalizationMonitor.l1QueryBlockTag,
+              ),
             ).getResumePoint()
           }
         }
@@ -317,7 +333,8 @@ class ConflationAppOrchestrator(
   // pause V1 before V1's conflation pipeline has had a chance to fire HARD_FORK and seal its
   // last pre-cutover batch.
   private val targetCheckpointPauseControllerV1 = newTargetCheckpointPauseController()
-  private val targetCheckpointPauseControllerV2 = newTargetCheckpointPauseController()
+  private val targetCheckpointPauseControllerV2: TargetCheckpointPauseController =
+    riscvTargetCheckpointPauseController(newTargetCheckpointPauseController())
 
   private val conflationAppV1: LongRunningService = if (riscvCutoverCrossed()) {
     DisabledService("conflation-app-v1")

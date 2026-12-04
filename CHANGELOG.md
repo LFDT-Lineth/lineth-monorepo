@@ -130,6 +130,7 @@
 - *(coordinator)* Resolve L1 gas fees asynchronously to avoid blocking the event loop (#4423) (#4432)
 - *(coordinator)* Submit each RISC-V blob once when adjacent rollups share a blob (#4605)
 - *(coordinator)* RISC-V switch test through the orchestrator, and read the V9 data rolling hash (#4693)
+- *(coordinator)* Read the RISC-V start data rolling hash at the finalization tag, and switch test follow-ups (#4700)
 
 ### 🚜 Refactor
 
