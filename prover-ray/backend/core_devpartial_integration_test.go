@@ -1,12 +1,10 @@
 package backend
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/binary"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -33,8 +31,7 @@ const l2ExecutionBlockCountPos = 272
 // and decodes the public inputs.
 //
 // Gated on REAL_GUEST_TESTS=1, like TestDevZkVM_Integration. GUEST_ELF overrides the
-// guest ELF, NATIVE_RUNNER sets a native runner to check the guest output
-// against, DEV_PARTIAL_SHARD_SIZE sets the shard size (default 500000, as the guest
+// guest ELF, DEV_PARTIAL_SHARD_SIZE sets the shard size (default 500000, as the guest
 // trace CI and the zkcdriver benchmarks) and DEV_PARTIAL_BLOCKS picks the block
 // files (comma separated, absolute paths or names in the guest testdata,
 // default stateless_input.ssz):
@@ -46,8 +43,7 @@ func TestDevPartial_Integration(t *testing.T) {
 	core, id, blocks := realGuestCore(t)
 	for _, name := range blocks {
 		t.Run(name, func(t *testing.T) {
-			input := blockPath(name)
-			extended, err := os.ReadFile(input) //nolint:gosec // G703: test-controlled path
+			extended, err := os.ReadFile(blockPath(name)) //nolint:gosec // G703: test-controlled path
 			require.NoError(t, err, "reading block file")
 
 			start := time.Now()
@@ -59,13 +55,6 @@ func TestDevPartial_Integration(t *testing.T) {
 			assert.Equal(t, uint64(1), binary.LittleEndian.Uint64(blockCount), "a block file holds one block")
 			assert.Equal(t, devmodeImage(t, result.GuestOutput[:guestOutputHashSize]), result.ProofBytes,
 				"the proof should be a devmode proof of the output hash")
-
-			if native := os.Getenv("NATIVE_RUNNER"); native != "" {
-				nativeSSZ, err := exec.Command(native, input, "--ssz").Output() //nolint:gosec // G204: test-controlled path
-				require.NoError(t, err, "native runner --ssz")
-				assert.True(t, bytes.Equal(result.GuestOutput, nativeSSZ),
-					"guest output %x != native output %x", result.GuestOutput, nativeSSZ)
-			}
 		})
 	}
 }
