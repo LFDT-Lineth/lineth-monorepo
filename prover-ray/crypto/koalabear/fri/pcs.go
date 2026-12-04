@@ -525,6 +525,28 @@ func denominatorInverses(domainPoints, claimPoints []field.Ext) ([]field.Ext, er
 	return field.BatchInvertExt(denominators), nil
 }
 
+// newLevelDenoms returns the denominators 1/(ω^e − ζ), e < n, of a level, to
+// be built on first use (see [Level.denomBaseInv]). ω generates the n-th
+// roots of unity, so a denominator is zero exactly when ζ is a base element
+// with ζ^n = 1: that soundness violation is reported here, as
+// [denomBaseInverses] reports it.
+func newLevelDenoms(generator field.Element, n int, zeta field.Ext) (*levelDenoms, error) {
+	if isBaseExt(zeta) {
+		var p field.Element
+		p.ExpInt64(zeta.B0.A0, int64(n))
+		if p.IsOne() {
+			if _, err := denomBaseInverses(generator, n, zeta); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return &levelDenoms{gen: generator, n: n, zeta: zeta}, nil
+}
+
+func isBaseExt(v field.Ext) bool {
+	return v.B0.A1.IsZero() && v.B1.A0.IsZero() && v.B1.A1.IsZero() && v.B2.A0.IsZero() && v.B2.A1.IsZero()
+}
+
 // denomBaseInverses returns the length-N vector 1/(ω^e − ζ) in natural order
 // (index e = exponent), where ω = generator is the codeword-domain generator.
 // This single vector backs every claim point of the level via the rotation
@@ -1140,7 +1162,7 @@ func (pcs *PCS) reconstructLevels() ([]Level, error) {
 			}
 		}
 
-		denomBaseInv, err := denomBaseInverses(domain.generator, size, pcs.zeta)
+		denoms, err := newLevelDenoms(domain.generator, size, pcs.zeta)
 		if err != nil {
 			return nil, err
 		}
@@ -1150,7 +1172,7 @@ func (pcs *PCS) reconstructLevels() ([]Level, error) {
 			Columns:      columns,
 			Powers:       powers,
 			RunningPower: runningPower,
-			DenomBaseInv: denomBaseInv,
+			denoms:       denoms,
 		})
 	}
 	return levels, nil

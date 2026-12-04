@@ -289,7 +289,15 @@ func deepBackend(in *fri.DeepInput) ([]field.Ext, bool) {
 		aos.UploadExts(v)
 		AoSToPlanar(aos, dst, n, n)
 	}
-	planar(dbi, in.DenomBaseInv)
+	if in.DenomLazy {
+		var one field.Element
+		one.SetOne()
+		var zeta C.KbE6
+		copy(unsafe.Slice((*uint32)(unsafe.Pointer(&zeta.w[0])), 6), unsafe.Slice((*uint32)(unsafe.Pointer(&in.DenomZeta)), 6))
+		must(C.kb_denom_inv(dbi.u32(), C.uint32_t(n), C.uint32_t(in.DenomGen[0]), C.uint32_t(one[0]), zeta, streamCompute))
+	} else {
+		planar(dbi, in.DenomBaseInv)
+	}
 	var runningPtr *C.uint32_t
 	if in.Running != nil {
 		if src, ok := layers.take(in.Running); ok {

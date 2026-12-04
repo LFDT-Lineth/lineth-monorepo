@@ -59,6 +59,17 @@ type Workspace struct {
 	sizes     []sizeLayout
 	nodesOff  int // word offset of the tree nodes in dev
 	numLeaves int
+
+	// stashed columns of the commit in progress, per size: copied into the
+	// plaintext on the device instead of being packed and uploaded
+	stashed [][]stashCopy
+}
+
+// stashCopy is a stashed column (see [StashExt]) to copy to word dst of the
+// workspace's device memory.
+type stashCopy struct {
+	dst, words int
+	src        Buf
 }
 
 // Free releases the workspace memory.
@@ -95,6 +106,18 @@ func (ws *Workspace) Commit(table fri.MultiSizeTable, opt Options) (root field.O
 		return root, t, err
 	}
 	start := time.Now()
+	ws.stashed = nil
+	// Every commit empties the stash, taken or not (see [StashExt]).
+	defer func() {
+		syncStream(streamCompute)
+		for _, copies := range ws.stashed {
+			for i := range copies {
+				copies[i].src.Free()
+			}
+		}
+		ws.stashed = nil
+		dropStash()
+	}()
 	bottom := len(table) - 1
 	grouped := false
 	for i := range table {
@@ -246,6 +269,12 @@ func (ws *Workspace) Commit(table fri.MultiSizeTable, opt Options) (root field.O
 			ws.upload(k, streamCopy)
 			wait(streamCompute, streamCopy)
 		}
+		if k < len(ws.stashed) {
+			// After the upload of the size, which leaves their slots stale.
+			for _, sc := range ws.stashed[k] {
+				must(C.kb_d2d(unsafe.Pointer(ws.dev.u32(sc.dst)), sc.src.ptr, C.size_t(4*sc.words), streamCompute))
+			}
+		}
 		tw := twiddlesFor(s.logn)
 		code := ws.dev.u32(s.codeOff)
 		sub := func(d *time.Duration, f func()) {
@@ -332,6 +361,7 @@ func (ws *Workspace) upload(k int, stream int) {
 // device staging layout, in parallel over columns.
 func (ws *Workspace) pack(table fri.MultiSizeTable) {
 	host := ws.pinned.words()
+	ws.stashed = make([][]stashCopy, len(ws.sizes))
 	type job struct {
 		dst []uint32
 		src unsafe.Pointer
@@ -345,7 +375,12 @@ func (ws *Workspace) pack(table fri.MultiSizeTable) {
 			off += s.n
 		}
 		for _, col := range table[s.i].Ext {
-			jobs = append(jobs, job{host[off : off+6*s.n], unsafe.Pointer(&col[0])})
+			src := unsafe.Pointer(&col[0])
+			if buf, ok := takeStash(src, 6*s.n); ok {
+				ws.stashed[k] = append(ws.stashed[k], stashCopy{dst: s.stageOff + off - s.hostStageWord, words: 6 * s.n, src: buf})
+			} else {
+				jobs = append(jobs, job{host[off : off+6*s.n], src})
+			}
 			off += 6 * s.n
 		}
 	}

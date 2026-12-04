@@ -68,11 +68,17 @@ type DeepGroup struct {
 //	G_g[pos]   = Σ_{c ∈ g} AlphaPow_c·column_c[pos]
 //
 // with Running nil standing for zero.
+//
+// When DenomLazy is set, DenomBaseInv is nil and stands for
+// 1/(DenomGen^e − DenomZeta), e < N, which the backend builds itself.
 type DeepInput struct {
 	N            int
 	AlphaTop     field.Ext
 	Running      []field.Ext
 	DenomBaseInv []field.Ext
+	DenomLazy    bool
+	DenomGen     field.Element
+	DenomZeta    field.Ext
 	Groups       []DeepGroup
 }
 

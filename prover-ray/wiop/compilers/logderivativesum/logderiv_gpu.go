@@ -11,6 +11,7 @@ import (
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/gpu"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils/hugepage"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/internal/vecprog"
@@ -78,7 +79,7 @@ func deviceZ(rt *wiop.Runtime, packed []wiop.Fraction, n int) (z []field.Ext, c,
 	defer leaves.Free()
 	rows := gpu.Alloc(6 * n)
 	defer rows.Free()
-	rows.Upload(make([]uint32, 6*n)) // AddTo adds into zero rows
+	rows.Zero() // AddTo adds into zero rows
 	prog := gpuprog.Encode(&ex, gpuprog.Resolver{
 		Leaf:   leaves.Leaf,
 		Cancel: func([]field.Element) gpu.Buf { panic("logderivativesum: unexpected cancellation") },
@@ -105,10 +106,12 @@ func deviceZ(rt *wiop.Runtime, packed []wiop.Fraction, n int) (z []field.Ext, c,
 	cBuf.UploadExts([]field.Ext{c})
 	gpu.SubRamp(rows, n, n, cBuf)
 	aos := gpu.Alloc(6 * n)
-	defer aos.Free()
 	gpu.PlanarToAoS(rows, n, aos, n)
 	z = make([]field.Ext, n)
+	hugepage.Advise(z)
 	aos.DownloadExts(z)
+	// The r3 commit takes Z from the device.
+	gpu.StashExt(z, aos)
 	return z, c, total, true
 }
 

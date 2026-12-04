@@ -10,9 +10,12 @@ package gpu
 import "C"
 
 import (
+	"math/bits"
+	"sync"
 	"unsafe"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils/parallel"
 )
 
 // This file is the general device API used outside this package (the global
@@ -26,22 +29,94 @@ type Buf struct {
 	owned bool
 }
 
+// Buffers are recycled by size class: a quotient or a Z column allocates and
+// frees gigabytes per module, and cudaMalloc and cudaFree cost milliseconds
+// each, cudaFree also synchronizing the device. A class rounds a size up by
+// at most 1/8. The pool keeps at most poolCap bytes; on an allocation failure
+// it is emptied and the allocation retried.
+const poolCap = 8 << 30
+
+var (
+	poolMu    sync.Mutex
+	poolFree  = map[int][]unsafe.Pointer{} // class bytes -> free buffers
+	poolBytes int
+)
+
+// sizeClass rounds bytes up to its class: 4 KiB, else a multiple of 1/8 of
+// the power of two at or above it.
+func sizeClass(bytes int) int {
+	if bytes <= 4096 {
+		return 4096
+	}
+	step := 1 << (bits.Len(uint(bytes-1)) - 3)
+	return (bytes + step - 1) / step * step
+}
+
+func poolGet(class int) unsafe.Pointer {
+	poolMu.Lock()
+	if free := poolFree[class]; len(free) > 0 {
+		p := free[len(free)-1]
+		poolFree[class] = free[:len(free)-1]
+		poolBytes -= class
+		poolMu.Unlock()
+		return p
+	}
+	poolMu.Unlock()
+	var p unsafe.Pointer
+	if call(C.kb_malloc(&p, C.size_t(class))) != nil {
+		poolDrain()
+		must(C.kb_malloc(&p, C.size_t(class)))
+	}
+	return p
+}
+
+func poolPut(p unsafe.Pointer, class int) {
+	poolMu.Lock()
+	if poolBytes+class <= poolCap {
+		poolFree[class] = append(poolFree[class], p)
+		poolBytes += class
+		poolMu.Unlock()
+		return
+	}
+	poolMu.Unlock()
+	must(C.kb_free(p))
+}
+
+// poolDrain frees every recycled buffer.
+func poolDrain() {
+	poolMu.Lock()
+	defer poolMu.Unlock()
+	for class, free := range poolFree {
+		for _, p := range free {
+			must(C.kb_free(p))
+		}
+		delete(poolFree, class)
+	}
+	poolBytes = 0
+}
+
 // Alloc returns an uninitialized buffer of words 32-bit words.
 func Alloc(words int) Buf {
 	if err := Init(); err != nil {
 		panic(err)
 	}
-	b := alloc(4 * max(words, 1))
-	return Buf{ptr: b.ptr, words: words, owned: true}
+	return Buf{ptr: poolGet(sizeClass(4 * max(words, 1))), words: words, owned: true}
 }
 
-// Free releases b, which must not be a view.
+// Free releases b, which must not be a view, once the queued work is done.
 func (b *Buf) Free() {
 	if b.owned && b.ptr != nil {
 		syncStream(streamCompute)
-		must(C.kb_free(b.ptr))
+		poolPut(b.ptr, sizeClass(4*max(b.words, 1)))
 	}
 	b.ptr = nil
+}
+
+// Zero queues the zeroing of b.
+func (b Buf) Zero() {
+	if b.words > 0 {
+		must(C.kb_memset(b.ptr, C.size_t(4*b.words), streamCompute))
+	}
 }
 
 // At is the view of b from word off on.
@@ -92,9 +167,62 @@ func (b Buf) Download(dst []uint32) {
 }
 
 // DownloadExts copies 6·len(dst) words of b, as gnark E6 values, into dst.
+// Large downloads go through pinned staging, see [Buf.downloadStaged].
 func (b Buf) DownloadExts(dst []field.Ext) {
-	if len(dst) > 0 {
-		b.Download(unsafe.Slice((*uint32)(unsafe.Pointer(&dst[0])), 6*len(dst)))
+	if len(dst) == 0 {
+		return
+	}
+	words := unsafe.Slice((*uint32)(unsafe.Pointer(&dst[0])), 6*len(dst))
+	if 4*len(words) < 2*stageChunk {
+		b.Download(words)
+		return
+	}
+	b.downloadStaged(words)
+}
+
+// A download from the device into pageable memory runs at a fraction of the
+// bus speed, the driver staging it through a small pinned buffer of its own.
+// downloadStaged does that staging itself, in chunks of stageChunk bytes
+// through two pinned buffers: the transfer of a chunk overlaps the copy of the
+// previous one out of its buffer, spread over the CPUs.
+const stageChunk = 16 << 20
+
+var (
+	stageMu  sync.Mutex
+	stageBuf [2]unsafe.Pointer
+)
+
+func (b Buf) downloadStaged(dst []uint32) {
+	if len(dst) > b.words {
+		panic("gpu: download overflows the buffer")
+	}
+	stageMu.Lock()
+	defer stageMu.Unlock()
+	for i := range stageBuf {
+		if stageBuf[i] == nil {
+			must(C.kb_host_alloc(&stageBuf[i], stageChunk))
+		}
+	}
+	const chunkWords = stageChunk / 4
+	nChunks := (len(dst) + chunkWords - 1) / chunkWords
+	issue := func(c int) {
+		lo, hi := c*chunkWords, min((c+1)*chunkWords, len(dst))
+		must(C.kb_d2h(stageBuf[c%2], unsafe.Add(b.ptr, 4*lo), C.size_t(4*(hi-lo)), streamCopy))
+	}
+	// The copy stream must see the buffer's queued producers.
+	syncStream(streamCompute)
+	issue(0)
+	for c := range nChunks {
+		syncStream(streamCopy) // chunk c is in its buffer
+		if c+1 < nChunks {
+			issue(c + 1) // into the other buffer, emptied at c-1
+		}
+		lo, hi := c*chunkWords, min((c+1)*chunkWords, len(dst))
+		src := unsafe.Slice((*uint32)(stageBuf[c%2]), hi-lo)
+		out := dst[lo:hi]
+		parallel.Execute(len(out), func(start, stop int) {
+			copy(out[start:stop], src[start:stop])
+		})
 	}
 }
 

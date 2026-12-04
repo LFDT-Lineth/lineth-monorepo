@@ -34,6 +34,12 @@ typedef struct {
     uint32_t pad;
 } KbEvalCol;
 
+// A gnark E6 passed by value.
+typedef struct {
+    uint32_t w[6];
+} KbE6;
+
+int kb_denom_inv(uint32_t* dbi, uint32_t n, uint32_t gen, uint32_t one, KbE6 zeta, int s);
 int kb_lagrange_weights(uint32_t* w, uint32_t n, uint32_t omega, uint32_t one, const uint32_t* z, int s);
 int kb_inner_products(const KbEvalCol* cols, int ncols, const uint32_t* w, uint32_t n, uint32_t* partials, int bpc,
                       int s);

@@ -33,6 +33,21 @@ __global__ void k_gather_rows(const uint32_t* code, uint64_t colStride, int ncol
     out[t] = code[c * colStride + rows[j]];
 }
 
+// dbi[e] = 1 / (gen^e - zeta), e < n, six planes n apart: the denominators of
+// a DEEP level (fri's Level.DenomBaseInv), each thread raising gen to its own
+// exponent. zeta never lands on the domain (checked on the host), so no
+// denominator is zero.
+__global__ void k_denom_inv(uint32_t* dbi, uint32_t n, uint32_t gen, uint32_t one, KbE6 zeta) {
+    uint32_t e = blockIdx.x * blockDim.x + threadIdx.x;
+    if (e >= n) return;
+    uint32_t x = one, b = gen;
+    for (uint32_t k = e; k; k >>= 1) {
+        if (k & 1) x = kb_mul(x, b);
+        b = kb_mul(b, b);
+    }
+    st6(dbi, n, e, e6_inv(e6_sub(e6_lift(x), ldw6(zeta.w))));
+}
+
 // g[pos] = sum_c alpha_c * col_c[pos], six planes n apart.
 __global__ void k_deep_combine(const KbDeepCol* cols, int ncols, uint32_t n, uint32_t* g) {
     uint32_t pos = blockIdx.x * blockDim.x + threadIdx.x;
@@ -192,6 +207,12 @@ int kb_gather_rows(const uint32_t* code, uint64_t colStride, int ncols, const ui
 int kb_deep_combine(const KbDeepCol* cols, int ncols, uint32_t n, uint32_t* g, int s) {
     k_deep_combine<<<blocks_for(n, 256), 256, 0, kb_stream(s)>>>(cols, ncols, n, g);
     CKL("k_deep_combine");
+    return 0;
+}
+
+int kb_denom_inv(uint32_t* dbi, uint32_t n, uint32_t gen, uint32_t one, KbE6 zeta, int s) {
+    k_denom_inv<<<blocks_for(n, 256), 256, 0, kb_stream(s)>>>(dbi, n, gen, one, zeta);
+    CKL("k_denom_inv");
     return 0;
 }
 

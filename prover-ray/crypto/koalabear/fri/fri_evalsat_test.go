@@ -23,8 +23,9 @@ func (l Level) evalsAtReference(alphaDeep field.Ext, running []field.Ext) []fiel
 	evals := make([]field.Ext, len(running))
 	copy(evals, running)
 
-	mask := len(l.DenomBaseInv) - 1
-	logSize := bits.TrailingZeros(uint(len(l.DenomBaseInv)))
+	denomBaseInv := l.denomBaseInv()
+	mask := len(denomBaseInv) - 1
+	logSize := bits.TrailingZeros(uint(len(denomBaseInv)))
 
 	parallel.Execute(len(evals), func(start, end int) {
 		for pos := start; pos < end; pos++ {
@@ -42,7 +43,7 @@ func (l Level) evalsAtReference(alphaDeep field.Ext, running []field.Ext) []fiel
 				var columnSum field.Ext
 				for k := range column.Claims {
 					rot := &column.Rotations[k]
-					inv := &l.DenomBaseInv[(e-rot.Rot)&mask]
+					inv := &denomBaseInv[(e-rot.Rot)&mask]
 
 					var numerator, term field.Ext
 					numerator.Sub(ev, &column.Claims[k].Value)
@@ -105,7 +106,7 @@ func TestEvalsAtMatchesReference(t *testing.T) {
 			levels, running := evalsAtTestLevels(t, cfg)
 			for _, alphaDeep := range alphas {
 				for li, level := range levels {
-					run := running[:len(level.DenomBaseInv)]
+					run := running[:len(level.denomBaseInv())]
 					want := level.evalsAtReference(alphaDeep, run)
 					got := level.EvalsAt(alphaDeep, run)
 					for i := range want {

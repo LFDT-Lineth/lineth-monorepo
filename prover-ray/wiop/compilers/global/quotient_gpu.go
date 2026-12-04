@@ -13,6 +13,7 @@ import (
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/gpu"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils/hugepage"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/internal/vecprog"
@@ -448,12 +449,14 @@ func shareCoefs(n, ratio int) []field.Element {
 	return coefs
 }
 
-// downloadShare copies a share's six planes of n values to the host.
+// downloadShare copies a share's six planes of n values to the host, and
+// keeps the device copy for the commit of the shares (see [gpu.StashExt]).
 func downloadShare(planes gpu.Buf, n int) []field.Ext {
 	aos := gpu.Alloc(6 * n)
-	defer aos.Free()
 	gpu.PlanarToAoS(planes, n, aos, n)
 	out := make([]field.Ext, n)
+	hugepage.Advise(out)
 	aos.DownloadExts(out)
+	gpu.StashExt(out, aos)
 	return out
 }

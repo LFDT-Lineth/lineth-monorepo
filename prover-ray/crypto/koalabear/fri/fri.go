@@ -7,6 +7,7 @@ import (
 	"math/big"
 	"math/bits"
 	"slices"
+	"sync"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils"
@@ -209,7 +210,35 @@ type Level struct {
 	// prover batch-inverts N values per level instead of N×P (P = distinct
 	// claim points). N is a power of two, so log2(N) is recovered from
 	// len(DenomBaseInv) where needed.
+	//
+	// The opening leaves it nil and sets denoms instead, which builds it on
+	// first use (see [Level.denomBaseInv]): a DEEP backend builds it on its
+	// own from the generator and ζ.
 	DenomBaseInv []field.Ext
+	denoms       *levelDenoms
+}
+
+// levelDenoms is a level's DenomBaseInv in waiting: 1/(gen^e − zeta), e < n.
+type levelDenoms struct {
+	gen  field.Element
+	n    int
+	zeta field.Ext
+	once sync.Once
+	inv  []field.Ext
+	err  error
+}
+
+// denomBaseInv returns the level's DenomBaseInv, building it on first use.
+func (l Level) denomBaseInv() []field.Ext {
+	if l.DenomBaseInv != nil || l.denoms == nil {
+		return l.DenomBaseInv
+	}
+	d := l.denoms
+	d.once.Do(func() { d.inv, d.err = denomBaseInverses(d.gen, d.n, d.zeta) })
+	if d.err != nil {
+		panic(d.err) // checked when the level was built, see newLevelDenoms
+	}
+	return d.inv
 }
 
 // quotientGroup is EvalsAt's internal grouped view of a level: the columns
@@ -329,9 +358,6 @@ func (l Level) evalsAt(alphaDeep field.Ext, running []field.Ext, accel bool) []f
 		panic(fmt.Sprintf("fri: Level.EvalsAt: running codeword has %d values, want %d", len(running), len(evals)))
 	}
 
-	mask := len(l.DenomBaseInv) - 1
-	logSize := bits.TrailingZeros(uint(len(l.DenomBaseInv)))
-
 	powers, runningPower := l.powers()
 	table := powerTable(alphaDeep, runningPower)
 	alphaPow := make([]field.Ext, len(l.Columns))
@@ -361,6 +387,9 @@ func (l Level) evalsAt(alphaDeep field.Ext, running []field.Ext, accel bool) []f
 	if !l.hostColumns() {
 		panic("fri: Level.EvalsAt: a column is only in device memory and no DEEP backend took the level")
 	}
+	denomBaseInv := l.denomBaseInv()
+	mask := len(denomBaseInv) - 1
+	logSize := bits.TrailingZeros(uint(len(denomBaseInv)))
 
 	// The outer loop over position chunks is embarrassingly parallel:
 	// read-only inputs, disjoint writes to evals[start:end]. gbuf is the
@@ -403,7 +432,7 @@ func (l Level) evalsAt(alphaDeep field.Ext, running []field.Ext, accel bool) []f
 				// mask is the correct mod-N index even when the difference is
 				// negative (two's-complement, N a power of 2).
 				for pos := start; pos < end; pos++ {
-					dbuf[pos-start] = l.DenomBaseInv[(bitReverseExponent(pos, logSize)-p.rot)&mask]
+					dbuf[pos-start] = denomBaseInv[(bitReverseExponent(pos, logSize)-p.rot)&mask]
 				}
 				// evals += (G_g - Y_{g,z}) · scale_z · dbuf, scaling before
 				// the fused multiply-accumulate saves a pass over evals.
@@ -826,6 +855,9 @@ type inputPair struct {
 // deepInput is the level's EvalsAt call as a [DeepInput].
 func (l Level) deepInput(groups []quotientGroup, alphaPow []field.Ext, alphaTop field.Ext, running []field.Ext, n int) *DeepInput {
 	in := &DeepInput{N: n, AlphaTop: alphaTop, Running: running, DenomBaseInv: l.DenomBaseInv}
+	if l.DenomBaseInv == nil && l.denoms != nil {
+		in.DenomGen, in.DenomZeta, in.DenomLazy = l.denoms.gen, l.denoms.zeta, true
+	}
 	in.Groups = make([]DeepGroup, len(groups))
 	for gi := range groups {
 		g := &groups[gi]
