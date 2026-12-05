@@ -72,7 +72,7 @@ fi
 echo "    ok: response written with proverVersion smoke-dev-mock"
 
 echo "==> guests folder: l2-execution ELF staged under its Program ID"
-if ! program_id="$(DOCKER="$DOCKER" "$SCRIPT_DIR/stage-guest.sh" "$WORK/guests" ${GUEST_SRC:+"$GUEST_SRC"})"; then
+if ! program_id="$("$SCRIPT_DIR/stage-guest.sh" "$WORK/guests" ${GUEST_SRC:+"$GUEST_SRC"})"; then
     echo "FAIL: could not stage the guest"
     exit 1
 fi

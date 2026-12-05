@@ -3,7 +3,6 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend"
@@ -11,21 +10,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-// runnerName is the file name of the stub native runner.
-const runnerName = "l2_execution_runner"
-
-// writeRunner writes a stub native runner with the given mode in a new folder
-// and returns its path.
-func writeRunner(t *testing.T, mode os.FileMode) string {
-	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("execute bits and shell stubs are POSIX-only")
-	}
-	path := filepath.Join(t.TempDir(), runnerName)
-	require.NoError(t, os.WriteFile(path, []byte("#!/bin/sh\n"), mode)) //nolint:gosec // G306: test stub
-	return path
-}
 
 // TestCheckPipeline_Rejects checks the configs that would fail every job.
 func TestCheckPipeline_Rejects(t *testing.T) {
@@ -36,26 +20,6 @@ func TestCheckPipeline_Rejects(t *testing.T) {
 	}{
 		"invalid mode": {
 			backend.ProofTypeL2Execution, pipeline{mode: "bogus"}, "invalid prover_mode \"bogus\"",
-		},
-		"missing native runner": {
-			backend.ProofTypeL2Execution,
-			pipeline{mode: backend.ProverModeDevPartial, nativeRunnerBin: filepath.Join(t.TempDir(), "missing")},
-			"no such file",
-		},
-		"native runner is a folder": {
-			backend.ProofTypeL2Execution,
-			pipeline{mode: backend.ProverModeDevZkVM, nativeRunnerBin: t.TempDir()},
-			"is a directory",
-		},
-		"native runner is not executable": {
-			backend.ProofTypeL2Execution,
-			pipeline{mode: backend.ProverModeDevZkVM, nativeRunnerBin: writeRunner(t, 0o600)},
-			"permission denied",
-		},
-		"native runner name is not on PATH": {
-			backend.ProofTypeL2Execution,
-			pipeline{mode: backend.ProverModeDevZkVM, nativeRunnerBin: "no-such-runner-on-path"},
-			"not found in $PATH",
 		},
 	}
 	for name, tc := range cases {
@@ -68,29 +32,20 @@ func TestCheckPipeline_Rejects(t *testing.T) {
 
 // TestCheckPipeline_Accepts checks the configs that work, with no warning.
 func TestCheckPipeline_Accepts(t *testing.T) {
-	runner := writeRunner(t, 0o700)
-	link := filepath.Join(t.TempDir(), "link")
-	require.NoError(t, os.Symlink(runner, link))
-	// The runner is also found by its bare name, as exec finds it.
-	t.Setenv("PATH", filepath.Dir(runner))
-
 	cases := map[string]struct {
 		typ backend.ProofType
 		p   pipeline
 	}{
-		"execution in dev-mock":            {backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevMock}},
-		"dev-zkvm without a runner":        {backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevZkVM}},
-		"dev-zkvm with a native runner":    {backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevZkVM, nativeRunnerBin: runner}},
-		"native runner is a symlink":       {backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevZkVM, nativeRunnerBin: link}},
-		"native runner is a name on PATH":  {backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevZkVM, nativeRunnerBin: runnerName}},
-		"dev-partial without a runner":     {backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevPartial}},
-		"dev-partial with runner, sharded": {backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevPartial, nativeRunnerBin: runner, shardSize: 500000}},
-		"full, sharded":                    {backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeFull, shardSize: 500000}},
-		"rollup in dev-mock":               {backend.ProofTypeRollup, pipeline{mode: backend.ProverModeDevMock}},
-		"rollup in dev-zkvm":               {backend.ProofTypeRollup, pipeline{mode: backend.ProverModeDevZkVM}},
-		"rollup in dev-partial, sharded":   {backend.ProofTypeRollup, pipeline{mode: backend.ProverModeDevPartial, shardSize: 500000}},
-		"aggregation in dev-mock":          {backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeDevMock}},
-		"aggregation in dev-zkvm":          {backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeDevZkVM}},
+		"execution in dev-mock":          {backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevMock}},
+		"execution in dev-zkvm":          {backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevZkVM}},
+		"execution in dev-partial":       {backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevPartial}},
+		"dev-partial, sharded":           {backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevPartial, shardSize: 500000}},
+		"full, sharded":                  {backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeFull, shardSize: 500000}},
+		"rollup in dev-mock":             {backend.ProofTypeRollup, pipeline{mode: backend.ProverModeDevMock}},
+		"rollup in dev-zkvm":             {backend.ProofTypeRollup, pipeline{mode: backend.ProverModeDevZkVM}},
+		"rollup in dev-partial, sharded": {backend.ProofTypeRollup, pipeline{mode: backend.ProverModeDevPartial, shardSize: 500000}},
+		"aggregation in dev-mock":        {backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeDevMock}},
+		"aggregation in dev-zkvm":        {backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeDevZkVM}},
 		"aggregation in dev-partial, sharded": {
 			backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeDevPartial, shardSize: 500000},
 		},
@@ -110,7 +65,7 @@ func TestCheckPipeline_Accepts(t *testing.T) {
 			backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevMock, shardWorkers: 1},
 		},
 		"one shard worker in dev-zkvm": {
-			backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevZkVM, shardWorkers: 1, nativeRunnerBin: runner},
+			backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevZkVM, shardWorkers: 1},
 		},
 	}
 	for name, tc := range cases {
@@ -122,11 +77,8 @@ func TestCheckPipeline_Accepts(t *testing.T) {
 	}
 }
 
-// TestCheckPipeline_Warns checks the settings a mode ignores. A mode that
-// ignores the native runner does not check its path either.
+// TestCheckPipeline_Warns checks the settings a mode ignores.
 func TestCheckPipeline_Warns(t *testing.T) {
-	runner := writeRunner(t, 0o700)
-	missing := filepath.Join(t.TempDir(), "missing")
 	cases := map[string]struct {
 		p    pipeline
 		want string
@@ -136,7 +88,7 @@ func TestCheckPipeline_Warns(t *testing.T) {
 			"shard_size is ignored in execution.prover_mode \"dev-mock\"",
 		},
 		"shard_size in dev-zkvm": {
-			pipeline{mode: backend.ProverModeDevZkVM, shardSize: 500000, nativeRunnerBin: runner},
+			pipeline{mode: backend.ProverModeDevZkVM, shardSize: 500000},
 			"shard_size is ignored in execution.prover_mode \"dev-zkvm\"",
 		},
 		"shard_workers in dev-mock": {
@@ -144,28 +96,12 @@ func TestCheckPipeline_Warns(t *testing.T) {
 			"shard_workers is ignored in execution.prover_mode \"dev-mock\"",
 		},
 		"shard_workers in dev-zkvm": {
-			pipeline{mode: backend.ProverModeDevZkVM, shardWorkers: 10, nativeRunnerBin: runner},
+			pipeline{mode: backend.ProverModeDevZkVM, shardWorkers: 10},
 			"shard_workers is ignored in execution.prover_mode \"dev-zkvm\"",
 		},
 		"shard_workers without shard_size": {
 			pipeline{mode: backend.ProverModeDevPartial, shardWorkers: 10},
 			"shard_workers is ignored without shard_size: there is one shard",
-		},
-		"native runner in dev-mock": {
-			pipeline{mode: backend.ProverModeDevMock, nativeRunnerBin: runner},
-			"execution.native_runner_bin is ignored in execution.prover_mode \"dev-mock\"",
-		},
-		"native runner in full": {
-			pipeline{mode: backend.ProverModeFull, nativeRunnerBin: runner},
-			"execution.native_runner_bin is ignored in execution.prover_mode \"full\"",
-		},
-		"missing native runner in dev-mock": {
-			pipeline{mode: backend.ProverModeDevMock, nativeRunnerBin: missing},
-			"execution.native_runner_bin is ignored in execution.prover_mode \"dev-mock\"",
-		},
-		"missing native runner in full": {
-			pipeline{mode: backend.ProverModeFull, nativeRunnerBin: missing},
-			"execution.native_runner_bin is ignored in execution.prover_mode \"full\"",
 		},
 	}
 	for name, tc := range cases {
@@ -248,15 +184,14 @@ func TestModeTables_CoverEveryMode(t *testing.T) {
 	}
 }
 
-// missingRunnerConfig writes a config whose execution pipeline names a native
-// runner that does not exist, so every execution job would fail.
-func missingRunnerConfig(t *testing.T) string {
+// invalidModeConfig writes a config whose execution pipeline has an unknown
+// prover mode, so every execution job would fail.
+func invalidModeConfig(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 	require.NoError(t, os.WriteFile(path, []byte("version = \"t\"\n"+
-		"[execution]\nprover_mode = \"dev-zkvm\"\nrequests_root_dir = \""+dir+"\"\n"+
-		"native_runner_bin = \""+filepath.Join(dir, "missing")+"\"\n"+
+		"[execution]\nprover_mode = \"bogus\"\nrequests_root_dir = \""+dir+"\"\n"+
 		"[aggregation]\nprover_mode = \"dev-mock\"\nrequests_root_dir = \""+dir+"\"\n"), 0o600))
 	return path
 }
@@ -265,14 +200,14 @@ func missingRunnerConfig(t *testing.T) string {
 // pipeline that would fail every job, and returns the queues of a config that
 // works.
 func TestPipelineQueues(t *testing.T) {
-	path := missingRunnerConfig(t)
+	path := invalidModeConfig(t)
 	cfg, err := config.NewConfigFromFile(path)
 	require.NoError(t, err)
 	_, err = pipelineQueues(cfg, path)
 	require.ErrorContains(t, err, "invalid config")
-	require.ErrorContains(t, err, "execution.native_runner_bin")
+	require.ErrorContains(t, err, "invalid prover_mode \"bogus\"")
 
-	cfg.Execution.NativeRunnerBin = ""
+	cfg.Execution.ProverMode = string(backend.ProverModeDevMock)
 	queues, err := pipelineQueues(cfg, path)
 	require.NoError(t, err)
 	assert.Len(t, queues, 2, "execution and aggregation are configured")
@@ -281,13 +216,13 @@ func TestPipelineQueues(t *testing.T) {
 // TestRunProve_RejectsInvalidConfig checks that a one-shot prove rejects the
 // same config before it runs the job.
 func TestRunProve_RejectsInvalidConfig(t *testing.T) {
-	path := missingRunnerConfig(t)
+	path := invalidModeConfig(t)
 	in := filepath.Join(t.TempDir(), "1-1-getZkL2ExecutionProofV1.json")
 	require.NoError(t, os.WriteFile(in, []byte("{}"), 0o600))
 
 	err := run([]string{cmdProve, flagConfig, path, flagIn, in, flagOut, filepath.Join(t.TempDir(), "out.json")})
 	require.ErrorContains(t, err, "invalid config")
-	require.ErrorContains(t, err, "execution.native_runner_bin")
+	require.ErrorContains(t, err, "invalid prover_mode \"bogus\"")
 }
 
 // TestLayers_Allows checks that a mode runs only on the layers its row allows.
