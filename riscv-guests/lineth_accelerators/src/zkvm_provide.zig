@@ -43,6 +43,9 @@ comptime {
         @export(&log, .{ .name = "zkvm_log" });
         @export(&abort, .{ .name = "zkvm_abort" });
         @export(&guest_allocator, .{ .name = "guest_allocator" });
+        // Referenced by a Constantine archive built with CTT_EXTERN_FIELD_ACCEL.
+        provide("lineth_zkvm_field_op_256", lineth_accel.lineth_zkvm_field_op_256);
+        provide("lineth_zkvm_field_op_384", lineth_accel.lineth_zkvm_field_op_384);
     } else {
         // The one KZG context of a host process, for the code that proves with it.
         provide("lineth_zkvm_kzg_context", kzg_context);
