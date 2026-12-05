@@ -1,0 +1,143 @@
+package fri
+
+// #4678 item 6: in BN-packed mode, Merkle paths
+// are folded on the packed encoding of each node (one native BN254 variable)
+// rather than on octuplets: no re-pack of the ancestor at every level, no
+// canonical check on siblings, native selects. The frontier node it lands on
+// is packed with the digest check, so equality of the packed values is
+// equality of the octuplets.
+
+import (
+	"math/big"
+
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/poseidon2"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/circuit"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/consensys/gnark/frontend"
+	"github.com/consensys/gnark/std/selector"
+)
+
+func bnLeafPacked(api *circuit.KoalaBearAPI, baseWidth, extWidth int, elems []circuit.Element) frontend.Variable {
+	h := poseidon2.NewBNPackedGnarkHasher(api.Frontend())
+	var tag field.Element
+	tag.SetUint64(LeafDomainTag)
+	h.Write(api.ConstBig(tag.BigInt(new(big.Int))), api.Const(int64(baseWidth)), api.Const(int64(extWidth)))
+	h.Write(elems...)
+	return h.SumPackedGnark()
+}
+
+func bnRowPacked(api *circuit.KoalaBearAPI, row GnarkRowOpening) frontend.Variable {
+	return bnLeafPacked(api, len(row.Base), len(row.Ext), rowOpeningElementsGnark(row))
+}
+
+// bnAuxPairGroupsPacked mirrors [hashAuxPairGroupsGnark].
+func bnAuxPairGroupsPacked(
+	api *circuit.KoalaBearAPI, pair GnarkRowPair, groups []GroupShape, isOdd frontend.Variable,
+) []frontend.Variable {
+	groups = sizeGroups(len(pair[0].Base), len(pair[0].Ext), groups)
+	self := splitRowOpeningGnark(pair[0], groups)
+	sibling := splitRowOpeningGnark(pair[1], groups)
+	res := make([]frontend.Variable, len(groups))
+	for i := range groups {
+		first := rowOpeningElementsGnark(self[i])
+		second := rowOpeningElementsGnark(sibling[i])
+		seq := make([]circuit.Element, 0, 2*len(first))
+		for k := range first {
+			seq = append(seq, api.Select(isOdd, second[k], first[k]))
+		}
+		for k := range second {
+			seq = append(seq, api.Select(isOdd, first[k], second[k]))
+		}
+		res[i] = bnLeafPacked(api, len(self[i].Base), len(self[i].Ext), seq)
+	}
+	return res
+}
+
+// bnFoldPacked mirrors [foldOneLevelGnark] for digest children.
+func bnFoldPacked(
+	api *circuit.KoalaBearAPI, ancestor, sibling frontend.Variable, aux *GnarkRowPair, groups []GroupShape,
+	isOdd frontend.Variable,
+) frontend.Variable {
+	f := api.Frontend()
+	left := f.Select(isOdd, sibling, ancestor)
+	right := f.Select(isOdd, ancestor, sibling)
+	res := poseidon2.BNCompressToPackedGnark(f, left, right)
+	if aux != nil {
+		for _, d := range bnAuxPairGroupsPacked(api, *aux, groups, isOdd) {
+			res = poseidon2.BNCompressToPackedGnark(f, res, d)
+		}
+	}
+	return res
+}
+
+// bnAssertFrontier constrains the packed ancestor to equal frontier[idx].
+func bnAssertFrontier(
+	api *circuit.KoalaBearAPI, ancestor frontend.Variable, frontier []circuit.Octuplet, selBits []frontend.Variable,
+) {
+	f := api.Frontend()
+	packed := make([]frontend.Variable, len(frontier))
+	for i := range frontier {
+		packed[i] = poseidon2.BNPackDigestGnark(f, frontier[i])
+	}
+	if len(packed) == 1 {
+		f.AssertIsEqual(ancestor, packed[0])
+		return
+	}
+	f.AssertIsEqual(ancestor, selector.Mux(f, f.FromBinary(selBits...), packed...))
+}
+
+// bnAuthenticateInputToCap mirrors [authenticateInputToCapGnark].
+func bnAuthenticateInputToCap(
+	api *circuit.KoalaBearAPI, branch GnarkInputTreeOpening, idxBits []frontend.Variable,
+	frontier []circuit.Octuplet, depth int, levelGroups [][]GroupShape,
+) {
+	f := api.Frontend()
+	numLevels := len(branch.Leaves)
+	bottom := branch.Leaves[numLevels-1]
+	var bottomGroups []GroupShape
+	if numLevels-1 < len(levelGroups) {
+		bottomGroups = levelGroups[numLevels-1]
+	}
+	var ancestor frontend.Variable
+	if bottomGroups != nil {
+		digests := bnAuxPairGroupsPacked(api, bottom, bottomGroups, idxBits[0])
+		ancestor = digests[0]
+		for _, d := range digests[1:] {
+			ancestor = poseidon2.BNCompressToPackedGnark(f, ancestor, d)
+		}
+	} else {
+		ancestor = bnRowPacked(api, bottom[0])
+		sibling := bnRowPacked(api, bottom[1])
+		ancestor = bnFoldPacked(api, ancestor, sibling, nil, nil, idxBits[0])
+	}
+	for level := numLevels - 2; level >= depth; level-- {
+		var aux *GnarkRowPair
+		if !branch.Leaves[level][0].isAbsent() {
+			aux = &branch.Leaves[level]
+		}
+		var groups []GroupShape
+		if level < len(levelGroups) {
+			groups = levelGroups[level]
+		}
+		sibling := poseidon2.BNPackSiblingGnark(f, branch.Siblings[level-depth])
+		ancestor = bnFoldPacked(api, ancestor, sibling, aux, groups, idxBits[numLevels-1-level])
+	}
+	bnAssertFrontier(api, ancestor, frontier, idxBits[numLevels-depth:numLevels])
+}
+
+// bnAuthenticateToCap mirrors [authenticateToCapGnark] for a FRI layer tree:
+// its leaf and bottom sibling are raw extension values. The leaf is packed with
+// the canonical check (its value is used by FRI); the sibling is free.
+func bnAuthenticateToCap(
+	api *circuit.KoalaBearAPI, branch GnarkBranch, idxBits []frontend.Variable, frontier []circuit.Octuplet,
+) {
+	f := api.Frontend()
+	n := len(branch.Siblings)
+	depth := frontierDepth(len(frontier))
+	ancestor := poseidon2.BNPackOctupletGnark(f, branch.Leaf)
+	for i := n - 1; i >= 0; i-- {
+		sibling := poseidon2.BNPackSiblingGnark(f, branch.Siblings[i])
+		ancestor = bnFoldPacked(api, ancestor, sibling, nil, nil, idxBits[n-1-i])
+	}
+	bnAssertFrontier(api, ancestor, frontier, idxBits[n:n+depth])
+}

@@ -1010,6 +1010,10 @@ func authenticateInputToCapGnark(
 	api *circuit.KoalaBearAPI, hash MerkleHash, branch GnarkInputTreeOpening, idxBits []frontend.Variable,
 	frontier []circuit.Octuplet, depth int, levelGroups [][]GroupShape,
 ) {
+	if hash == MerkleHashBNPacked { // EXPERIMENT #4678 item 6
+		bnAuthenticateInputToCap(api, branch, idxBits, frontier, depth, levelGroups)
+		return
+	}
 	numLevels := len(branch.Leaves)
 	bottom := branch.Leaves[numLevels-1]
 	var bottomGroups []GroupShape

@@ -120,6 +120,10 @@ func authenticateToCapGnark(
 		panic(fmt.Sprintf("fri: authenticateToCapGnark: got %d index bits, need %d", len(idxBits), n+depth))
 	}
 
+	if hash == MerkleHashBNPacked { // EXPERIMENT #4678 item 6
+		bnAuthenticateToCap(api, branch, idxBits, frontier)
+		return
+	}
 	ancestor := branch.Leaf
 	for i := n - 1; i >= 0; i-- {
 		ancestor = foldOneLevelGnark(api, hash, ancestor, branch.Siblings[i], nil, nil, idxBits[n-1-i], i == n-1)
