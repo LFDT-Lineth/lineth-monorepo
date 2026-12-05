@@ -286,6 +286,7 @@ func (plan VerifierPlan) VerifyGnark(api frontend.API, in GnarkVerifyInputs, pro
 		)
 	}
 
+	levelPowers := pcs.levelPowersGnark(kapi, layout, in.FoldAlphas)
 	vq := gnarkVerifyQueryCtx{
 		api:               kapi,
 		pcs:               pcs,
@@ -294,13 +295,13 @@ func (plan VerifierPlan) VerifyGnark(api frontend.API, in GnarkVerifyInputs, pro
 		inputFrontiers:    inputFrontiers,
 		inputCapInfos:     plan.capInfos,
 		runningFrontiers:  runningFrontiers,
-		layoutClaims:      pcs.layoutClaimsGnark(kapi, layout, in.ClaimedValues, in.Zeta),
 		inputIndexByBatch: plan.inputIndexByBatch,
 		orders:            plan.orders,
 		shapes:            plan.shapes,
 		foldAlphas:        in.FoldAlphas,
 		finalPoly:         proof.FRIProof.FinalPoly,
-		levelPowers:       pcs.levelPowersGnark(kapi, layout, in.FoldAlphas),
+		levelPowers:       levelPowers,
+		deepGroups:        pcs.deepGroupsGnark(kapi, layout, in.ClaimedValues, in.Zeta, levelPowers),
 	}
 
 	resolved := make([]gnarkResolvedQuery, pcs.Params.NumQueries)
@@ -386,34 +387,86 @@ func (pcs *PCS) assertClaimPointsOutOfDomainGnark(api *circuit.KoalaBearAPI, lay
 	}
 }
 
-// gnarkQuotientClaim mirrors [quotientClaim].
-type gnarkQuotientClaim struct {
-	Point circuit.Ext
-	Value circuit.Ext
+// gnarkDeepTerm is one column of a [gnarkDeepGroup]: its entry in the level's
+// bundle and its alpha_DEEP weight, reduced once per proof so that the
+// per-query Eval does not reduce it again.
+type gnarkDeepTerm struct {
+	Entry  int
+	Weight circuit.Ext
 }
 
-// layoutClaimsGnark precomputes every entry's claim points and values, as the
-// native Verify does before the query loop. Claim points are zeta scaled by a
-// constant root of unity.
-func (pcs *PCS) layoutClaimsGnark(
+// gnarkDeepGroup gathers the columns of a level that are claimed at the same
+// point z = zeta·ω^shift. Their DEEP quotients share the denominator x − z,
+// so they are summed before a single division:
+//
+//	( Σ_i a^{p_i}·f_i(x) − CombinedClaim ) / (x − z),   CombinedClaim = Σ_i a^{p_i}·v_{i,z}.
+//
+// Point, CombinedClaim and the weights do not depend on the query.
+type gnarkDeepGroup struct {
+	Point         circuit.Ext
+	CombinedClaim circuit.Ext
+	Base          []gnarkDeepTerm
+	Ext           []gnarkDeepTerm
+}
+
+// deepGroupsGnark groups, for every level, its (entry, claim) pairs by claim
+// point, keyed by (SizeLog2, shift), and computes each group's point,
+// CombinedClaim and reduced weights once for all queries. Claim points are
+// zeta scaled by a constant root of unity. Groups are ordered by first
+// appearance, which keeps the circuit deterministic.
+func (pcs *PCS) deepGroupsGnark(
 	api *circuit.KoalaBearAPI, layout layout, claimed []GnarkBatchClaimedValues, zeta circuit.Ext,
-) [][][]gnarkQuotientClaim {
-	res := make([][][]gnarkQuotientClaim, len(layout))
+	levelPowers [][]circuit.Ext,
+) [][]gnarkDeepGroup {
+	type groupKey struct {
+		sizeLog2 uint8
+		shift    int
+	}
+	res := make([][]gnarkDeepGroup, len(layout))
 	for levelIdx, bundle := range layout {
-		res[levelIdx] = make([][]gnarkQuotientClaim, len(bundle.Entries))
+		alphaPow := levelPowers[levelIdx]
+		weights := make(map[int]circuit.Ext)
+		weightOf := func(power int) circuit.Ext {
+			w, ok := weights[power]
+			if !ok {
+				w = api.ModReduceExt(alphaPow[power])
+				weights[power] = w
+			}
+			return w
+		}
+
+		var groups []gnarkDeepGroup
+		var vTerms [][]circuit.Ext
+		index := make(map[groupKey]int)
 		for i, entry := range bundle.Entries {
 			values := claimedRowGnark(claimed, entry)
-			claims := make([]gnarkQuotientClaim, len(entry.Shifts))
+			w := weightOf(entry.AlphaPower)
 			for s, shift := range entry.Shifts {
-				var rotation field.Element
-				rotation.Exp(pcs.Encoders[entry.SizeLog2].smallDomain.Generator, big.NewInt(int64(shift)))
-				claims[s] = gnarkQuotientClaim{
-					Point: api.MulByFpExt(zeta, api.ConstBig(rotation.BigInt(new(big.Int)))),
-					Value: values[s],
+				key := groupKey{entry.SizeLog2, shift}
+				g, ok := index[key]
+				if !ok {
+					var rotation field.Element
+					rotation.Exp(pcs.Encoders[entry.SizeLog2].smallDomain.Generator, big.NewInt(int64(shift)))
+					g = len(groups)
+					index[key] = g
+					groups = append(groups, gnarkDeepGroup{
+						Point: api.MulByFpExt(zeta, api.ConstBig(rotation.BigInt(new(big.Int)))),
+					})
+					vTerms = append(vTerms, nil)
 				}
+				term := gnarkDeepTerm{Entry: i, Weight: w}
+				if entry.IsExt {
+					groups[g].Ext = append(groups[g].Ext, term)
+				} else {
+					groups[g].Base = append(groups[g].Base, term)
+				}
+				vTerms[g] = append(vTerms[g], api.MulExt(w, values[s]))
 			}
-			res[levelIdx][i] = claims
 		}
+		for g := range groups {
+			groups[g].CombinedClaim = api.ModReduceExt(api.SumExt(vTerms[g]...))
+		}
+		res[levelIdx] = groups
 	}
 	return res
 }
@@ -450,7 +503,6 @@ type gnarkVerifyQueryCtx struct {
 	inputFrontiers    [][]circuit.Octuplet
 	inputCapInfos     []inputCapInfo
 	runningFrontiers  [][]circuit.Octuplet
-	layoutClaims      [][][]gnarkQuotientClaim
 	inputIndexByBatch []int
 	orders            [][]int
 	shapes            []Shape
@@ -459,6 +511,9 @@ type gnarkVerifyQueryCtx struct {
 	// levelPowers[l] holds alphaDeep^0 … alphaDeep^RunningPower for level l
 	// (see verifyQueryCtx.levelPowers).
 	levelPowers [][]circuit.Ext
+	// deepGroups[l] holds level l's claims grouped by claim point (see
+	// deepGroupsGnark).
+	deepGroups [][]gnarkDeepGroup
 }
 
 // resolve mirrors [verifyQueryCtx.resolve] for one query whose position is
@@ -529,12 +584,14 @@ func (vq gnarkVerifyQueryCtx) resolve(queryIdx int, posBits []frontend.Variable)
 		alphaPow := vq.levelPowers[levelIdx]
 		xSelf := domainPointGnark(api, domain, posBits[round:])
 		xSib := api.NegExt(xSelf)
-		entryClaims := vq.layoutClaims[levelIdx]
+		pairs := levelPairsGnark(inputSource, bundle, levelSize)
+		groups := vq.deepGroups[levelIdx]
+		running := alphaPow[bundle.RunningPower]
 		rq.Aux[round] = gnarkInputPair{
-			Self: reconstructQueryValueAtGnark(api, bundle, entryClaims, inputSource,
-				levelSize, alphaPow, xSelf, false, rq.Rounds[round].Self),
-			Sibling: reconstructQueryValueAtGnark(api, bundle, entryClaims, inputSource,
-				levelSize, alphaPow, xSib, true, rq.Rounds[round].Sibling),
+			Self: reconstructQueryValueAtGnark(api, bundle, groups, pairs, running, xSelf, false,
+				rq.Rounds[round].Self),
+			Sibling: reconstructQueryValueAtGnark(api, bundle, groups, pairs, running, xSib, true,
+				rq.Rounds[round].Sibling),
 		}
 	}
 
@@ -613,50 +670,72 @@ func (pcs *PCS) levelPowersGnark(api *circuit.KoalaBearAPI, l layout, foldAlphas
 	return res
 }
 
-// reconstructQueryValueAtGnark mirrors [reconstructQueryValueAt].
+// levelPairsGnark returns, for every batch with an entry in bundle, its row
+// pair at levelSize. Each pair is looked up once per level and shared by the
+// self and sibling reconstructions, rather than once per entry and side: for
+// a revealed table the lookup is a multiplexer over all its rows.
+func levelPairsGnark(source gnarkInputQuerySource, bundle sizeBundle, levelSize int) map[int]GnarkRowPair {
+	pairs := make(map[int]GnarkRowPair)
+	for _, entry := range bundle.Entries {
+		if _, ok := pairs[entry.BatchIdx]; !ok {
+			pairs[entry.BatchIdx] = source.pairAtLevel(entry.BatchIdx, levelSize)
+		}
+	}
+	return pairs
+}
+
+// reconstructQueryValueAtGnark computes the same value as
+// [reconstructQueryValueAt],
+//
+//	a^R·running + Σ_i a^{p_i} Σ_{z ∈ claims(i)} (f_i(x) − v_{i,z}) / (x − z),
+//
+// regrouped by claim point (see [gnarkDeepGroup]):
+//
+//	a^R·running + Σ_z ( Σ_{i ∋ z} a^{p_i}·f_i(x) − CombinedClaim_z ) / (x − z).
+//
+// Each group costs one inner product over its base columns (one Eval per
+// coordinate, [circuit.KoalaBearAPI.InnerProductBaseExt]), one MulExt per
+// extension column and one division. A claim point equal to the query point
+// makes the division unsatisfiable, matching the native rejection.
 func reconstructQueryValueAtGnark(
 	api *circuit.KoalaBearAPI,
 	bundle sizeBundle,
-	entryClaims [][]gnarkQuotientClaim,
-	source gnarkInputQuerySource,
-	levelSize int,
-	alphaPow []circuit.Ext,
+	groups []gnarkDeepGroup,
+	pairs map[int]GnarkRowPair,
+	runningWeight circuit.Ext,
 	x circuit.Ext,
 	sibling bool,
 	running circuit.Ext,
 ) circuit.Ext {
-	value := api.MulExt(running, alphaPow[bundle.RunningPower])
-	for i := range bundle.Entries {
-		entry := bundle.Entries[i]
-		pair := source.pairAtLevel(entry.BatchIdx, levelSize)
-		row := pair[0]
-		if sibling {
-			row = pair[1]
+	side := 0
+	if sibling {
+		side = 1
+	}
+	row := func(entry deepEntry) GnarkRowOpening { return pairs[entry.BatchIdx][side] }
+
+	terms := make([]circuit.Ext, 0, len(groups)+1)
+	terms = append(terms, api.MulExt(running, runningWeight))
+	for _, g := range groups {
+		numTerms := make([]circuit.Ext, 0, len(g.Ext)+1)
+		if len(g.Base) > 0 {
+			coefs := make([]circuit.Ext, len(g.Base))
+			xs := make([]circuit.Element, len(g.Base))
+			for k, t := range g.Base {
+				entry := bundle.Entries[t.Entry]
+				coefs[k] = t.Weight
+				xs[k] = row(entry).Base[entry.RowIdx]
+			}
+			numTerms = append(numTerms, api.InnerProductBaseExt(coefs, xs))
 		}
-		entryValue := rowValueGnark(api, row, entry)
-		term := quotientAtValueGnark(api, entryValue, x, entryClaims[i])
-		value = api.AddExt(value, api.MulExt(term, alphaPow[entry.AlphaPower]))
+		for _, t := range g.Ext {
+			entry := bundle.Entries[t.Entry]
+			numTerms = append(numTerms, api.MulExt(t.Weight, row(entry).Ext[entry.RowIdx]))
+		}
+		numerator := api.SubExt(api.SumExt(numTerms...), g.CombinedClaim)
+		denominator := api.SubExt(x, g.Point)
+		terms = append(terms, api.DivExt(numerator, denominator))
 	}
-	return value
-}
-
-func rowValueGnark(api *circuit.KoalaBearAPI, row GnarkRowOpening, entry deepEntry) circuit.Ext {
-	if entry.IsExt {
-		return row.Ext[entry.RowIdx]
-	}
-	return api.FromBaseExt(row.Base[entry.RowIdx])
-}
-
-// quotientAtValueGnark mirrors [quotientAtValue]. A claim point equal to the
-// query point makes the division unsatisfiable, matching the native rejection.
-func quotientAtValueGnark(api *circuit.KoalaBearAPI, value, x circuit.Ext, claims []gnarkQuotientClaim) circuit.Ext {
-	res := api.ZeroExt()
-	for _, claim := range claims {
-		numerator := api.SubExt(value, claim.Value)
-		denominator := api.SubExt(x, claim.Point)
-		res = api.AddExt(res, api.DivExt(numerator, denominator))
-	}
-	return res
+	return api.SumExt(terms...)
 }
 
 // bindInputTreeOpeningsGnark mirrors [bindInputTreeOpenings]; it is purely

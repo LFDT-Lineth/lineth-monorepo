@@ -107,6 +107,14 @@ func (a *KoalaBearAPI) Mul(x, y Element) Element {
 	return Element{EV: *a.emulatedAPI.Mul(x.Emulated(), y.Emulated())}
 }
 
+// Cube returns x^3 with a single modular reduction (emulated Eval over the
+// one-term polynomial x·x·x), where two Mul calls would reduce twice. Eval
+// reduces x first if it is lazily reduced.
+func (a *KoalaBearAPI) Cube(x Element) Element {
+	e := x.Emulated()
+	return Element{EV: *a.emulatedAPI.Eval([][]*emulated.Element[emulated.KoalaBear]{{e, e, e}}, []int{1})}
+}
+
 // ModReduce reduces x modulo the KoalaBear field modulus.
 func (a *KoalaBearAPI) ModReduce(x Element) Element {
 	reduced := a.emulatedAPI.Reduce(x.Emulated())
