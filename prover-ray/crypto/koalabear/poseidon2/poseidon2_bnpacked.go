@@ -11,7 +11,7 @@ import (
 	"github.com/consensys/gnark/constraint/solver"
 	"github.com/consensys/gnark/frontend"
 	gnarkhash "github.com/consensys/gnark/std/hash"
-	stdperm "github.com/consensys/gnark/std/permutation/poseidon2"
+	gkrposeidon2 "github.com/consensys/gnark/std/permutation/poseidon2/gkr-poseidon2"
 	"github.com/consensys/gnark/std/rangecheck"
 )
 
@@ -177,11 +177,7 @@ func (h *BNPackedGnarkHasher) WriteOctuplet(data ...circuit.Octuplet) {
 // the buffer.
 func (h *BNPackedGnarkHasher) Sum() frontend.Variable {
 	n := len(h.buffer)
-	perm, err := stdperm.NewPoseidon2(h.api)
-	if err != nil {
-		panic(err)
-	}
-	md := gnarkhash.NewMerkleDamgardHasher(h.api, perm, 0)
+	md := gnarkhash.NewMerkleDamgardHasher(h.api, bnCompressorGnark(h.api), 0)
 	md.Write(h.pack()...)
 	// n is absorbed as a final block, which costs one extra permutation
 	md.Write(n)
@@ -193,13 +189,28 @@ func (h *BNPackedGnarkHasher) pack() []frontend.Variable {
 }
 
 // BNNodeCompressGnark is the in-circuit Merkle node hash for BN-packed trees,
-// matching [BNNodeCompress]: gnark std's width-2 Poseidon2 compression.
+// matching [BNNodeCompress]: the width-2 BN254 Poseidon2 compression (see
+// [bnCompressorGnark]).
 func BNNodeCompressGnark(api frontend.API, left, right frontend.Variable) frontend.Variable {
-	perm, err := stdperm.NewPoseidon2(api)
+	return bnCompressorGnark(api).Compress(left, right)
+}
+
+// bnCompressorGnark returns the in-circuit BN254 Poseidon2 compression used by
+// every BN-packed hash: P(a, b)[1] + b, the function of gnark std's
+// poseidon2.Permutation.Compress and of [bnPackedCompress] natively.
+//
+// It is gnark's GKR compressor: all the compressions of a circuit are proven
+// together by one GKR sub-protocol instead of ~300 PLONK constraints each.
+// That has a large fixed cost and a small per-instance cost, so it pays off
+// with many instances, as in the wrapper, where the Merkle authentication of
+// every query runs here. The compressor is created once per circuit and cached
+// by gnark, so every call site shares the same GKR instance.
+func bnCompressorGnark(api frontend.API) gnarkhash.Compressor {
+	c, err := gkrposeidon2.NewCompressor(api)
 	if err != nil {
 		panic(err)
 	}
-	return perm.Compress(left, right)
+	return c
 }
 
 // packKoalaCanonical packs KoalaBear elements into native BN254 variables, 8
