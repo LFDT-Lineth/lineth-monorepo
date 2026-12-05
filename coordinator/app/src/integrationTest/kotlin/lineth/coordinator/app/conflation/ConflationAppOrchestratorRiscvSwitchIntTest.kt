@@ -129,7 +129,7 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
         clock = clock,
       ),
     )
-    aggregationsRepository = AggregationsRepositoryImpl(PostgresAggregationsDao(connection = sqlClient, clock = clock))
+    aggregationsRepository = AggregationsRepositoryImpl(PostgresAggregationsDao(connection = sqlClient))
     rollupsDao = RiscvRollupsPostgresDao(
       config = RiscvRollupsPostgresDao.Config(maxRollupProofsToReturn = 100u),
       connection = sqlClient,
