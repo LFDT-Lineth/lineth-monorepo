@@ -1,6 +1,7 @@
 // Package node builds, on the recursion machine, a node of the conglomeration
 // tree: a program that verifies the proofs of up to [Arity] children
-// ([LeafArity] shard proofs for a leaf program) and combines their public
+// ([LeafArity] shard proofs for a leaf program, [RootArity] nodes for the
+// root program) and combines their public
 // inputs. It checks that the children agree on the
 // values every shard shares (the program VK, the guest output, the shared
 // randomness seed), multiplies their message-bus products, adds their shared
@@ -52,7 +53,8 @@
 // height used anywhere in the tree would be in the box the root sees. A leaf
 // node's box is empty: a leaf has no node child.
 //
-// A program has [Arity] slots ([LeafArity] for a leaf program), each with an
+// A program has [Arity] slots ([LeafArity] for a leaf program, [RootArity]
+// for the root program), each with an
 // active flag, one verifier and the cells of one child's proof, so that one
 // program serves every merge of 1 to that many children. An inactive slot
 // holds a copy of the first child, whose
@@ -109,10 +111,21 @@ const Arity = 6
 // #4405).
 const LeafArity = 3
 
+// RootArity is the number of children of the root program: the conglomeration
+// tree is reduced to a single node before the root, which verifies only that
+// node. A root with one slot is a short program, so its proof can be committed
+// at a high Reed-Solomon blowup, or at a low one with a fast proof, either way
+// within the KoalaBear codeword limit; its proof is the one the external
+// target verifier, such as the BN254 wrapper, checks (#4678).
+const RootArity = 1
+
 // numSlots returns the number of children of a program of a kind.
 func numSlots(kind Kind) int {
-	if kind == Leaf {
+	switch kind {
+	case Leaf:
 		return LeafArity
+	case Root:
+		return RootArity
 	}
 	return Arity
 }
@@ -595,7 +608,8 @@ func (p *Program) checkLayout() error {
 	return nil
 }
 
-// Inputs lays key and 1 to [Arity] children ([LeafArity] for a leaf program)
+// Inputs lays key and 1 to [Arity] children ([LeafArity] for a leaf program,
+// [RootArity] for the root program)
 // out as the program's input cells:
 //
 //   - key, the internal program's key, which node children are verified

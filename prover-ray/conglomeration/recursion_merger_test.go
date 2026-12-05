@@ -1,6 +1,7 @@
 package conglomeration
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/fri"
@@ -140,13 +141,13 @@ func TestRecursionMerger_Finalize(t *testing.T) {
 	require.NoError(t, err)
 	unbalanced, err := merger.Merge([]Node{shardNode(sys, 0, elem(7)), shardNode(sys, 1, elem(7))})
 	require.NoError(t, err)
-	lifted, err := merger.Merge([]Node{shardNode(sys, 0, elem(1))})
-	require.NoError(t, err)
 	third, err := merger.Merge([]Node{shardNode(sys, 2, elem(1))})
 	require.NoError(t, err)
 	internal, err := merger.Merge([]Node{balanced, third})
 	require.NoError(t, err)
 	fourth, err := merger.Merge([]Node{shardNode(sys, 3, elem(1))})
+	require.NoError(t, err)
+	mixed, err := merger.Merge([]Node{internal, fourth})
 	require.NoError(t, err)
 
 	cases := []struct {
@@ -157,11 +158,10 @@ func TestRecursionMerger_Finalize(t *testing.T) {
 	}{
 		{name: "balanced node", children: []Node{balanced}, numShards: 2},
 		{name: "internal node", children: []Node{internal}, numShards: 3},
-		{name: "two leaf nodes", children: []Node{balanced, third}, numShards: 3},
-		{name: "internal and leaf nodes", children: []Node{internal, fourth}, numShards: 4},
+		{name: "internal node over internal and leaf nodes", children: []Node{mixed}, numShards: 4},
+		{name: "too many nodes", children: []Node{balanced, third}, numShards: 3, wantErr: fmt.Sprintf("want 1 to %d", RecursionRootArity)},
 		{name: "unbalanced bus", children: []Node{unbalanced}, numShards: 2, wantErr: "does not balance across the shards"},
 		{name: "missing shard", children: []Node{balanced}, numShards: 3, wantErr: "missing shard 2"},
-		{name: "overlapping children", children: []Node{balanced, lifted}, numShards: 2, wantErr: "covered twice"},
 		{name: "shard proof", children: []Node{shardNode(sys, 0, elem(1))}, numShards: 1, wantErr: "want a merged node"},
 	}
 	for _, tc := range cases {
@@ -203,8 +203,10 @@ func TestRecursionMerger_SharedRandomness(t *testing.T) {
 	require.NoError(t, err)
 	lb, err := merger.Merge([]Node{seededShardNode(sys, 1, gamma, b)})
 	require.NoError(t, err)
-	_, err = finalizer.Finalize([]Node{la, lb}, 2)
-	require.NoError(t, err, "the root merge should add the children's contributions before deriving the seed")
+	both, err := merger.Merge([]Node{la, lb})
+	require.NoError(t, err)
+	_, err = finalizer.Finalize([]Node{both}, 2)
+	require.NoError(t, err, "an internal merge should add the children's contributions before the root derives the seed")
 
 	_, err = merger.Merge([]Node{seededShardNode(sys, 0, gamma, a), seededShardNode(sys, 1, field.Octuplet{}, b)})
 	require.ErrorContains(t, err, "have different SharedRandomnessSeed_0")
@@ -286,6 +288,7 @@ func TestRecursionMerger_RootOptions(t *testing.T) {
 		{name: "gnark", opts: []compilers.Option{compilers.ConfigurePCS(
 			pcs.WithMerkleHash(fri.MerkleHashBNPacked), pcs.WithFRINumQueries(2),
 		)}},
+		{name: "gnark default", opts: GnarkRootOptions(DefaultGnarkRootRSBlowup, DefaultGnarkRootFRINumQueries)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
