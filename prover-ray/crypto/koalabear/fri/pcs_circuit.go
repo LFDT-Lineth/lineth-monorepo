@@ -399,21 +399,21 @@ type gnarkDeepTerm struct {
 // point z = zeta·ω^shift. Their DEEP quotients share the denominator x − z,
 // so they are summed before a single division:
 //
-//	( Σ_i a^{p_i}·f_i(x) − V ) / (x − z),   V = Σ_i a^{p_i}·v_{i,z}.
+//	( Σ_i a^{p_i}·f_i(x) − CombinedClaim ) / (x − z),   CombinedClaim = Σ_i a^{p_i}·v_{i,z}.
 //
-// Point, V and the weights do not depend on the query.
+// Point, CombinedClaim and the weights do not depend on the query.
 type gnarkDeepGroup struct {
-	Point circuit.Ext
-	V     circuit.Ext
-	Base  []gnarkDeepTerm
-	Ext   []gnarkDeepTerm
+	Point         circuit.Ext
+	CombinedClaim circuit.Ext
+	Base          []gnarkDeepTerm
+	Ext           []gnarkDeepTerm
 }
 
 // deepGroupsGnark groups, for every level, its (entry, claim) pairs by claim
-// point, keyed by (SizeLog2, shift), and computes each group's point, V and
-// reduced weights once for all queries. Claim points are zeta scaled by a
-// constant root of unity. Groups are ordered by first appearance, which keeps
-// the circuit deterministic.
+// point, keyed by (SizeLog2, shift), and computes each group's point,
+// CombinedClaim and reduced weights once for all queries. Claim points are
+// zeta scaled by a constant root of unity. Groups are ordered by first
+// appearance, which keeps the circuit deterministic.
 func (pcs *PCS) deepGroupsGnark(
 	api *circuit.KoalaBearAPI, layout layout, claimed []GnarkBatchClaimedValues, zeta circuit.Ext,
 	levelPowers [][]circuit.Ext,
@@ -464,7 +464,7 @@ func (pcs *PCS) deepGroupsGnark(
 			}
 		}
 		for g := range groups {
-			groups[g].V = api.ModReduceExt(api.SumExt(vTerms[g]...))
+			groups[g].CombinedClaim = api.ModReduceExt(api.SumExt(vTerms[g]...))
 		}
 		res[levelIdx] = groups
 	}
@@ -691,7 +691,7 @@ func levelPairsGnark(source gnarkInputQuerySource, bundle sizeBundle, levelSize 
 //
 // regrouped by claim point (see [gnarkDeepGroup]):
 //
-//	a^R·running + Σ_z ( Σ_{i ∋ z} a^{p_i}·f_i(x) − V_z ) / (x − z).
+//	a^R·running + Σ_z ( Σ_{i ∋ z} a^{p_i}·f_i(x) − CombinedClaim_z ) / (x − z).
 //
 // Each group costs one inner product over its base columns (one Eval per
 // coordinate, [circuit.KoalaBearAPI.InnerProductBaseExt]), one MulExt per
@@ -731,7 +731,7 @@ func reconstructQueryValueAtGnark(
 			entry := bundle.Entries[t.Entry]
 			numTerms = append(numTerms, api.MulExt(t.Weight, row(entry).Ext[entry.RowIdx]))
 		}
-		numerator := api.SubExt(api.SumExt(numTerms...), g.V)
+		numerator := api.SubExt(api.SumExt(numTerms...), g.CombinedClaim)
 		denominator := api.SubExt(x, g.Point)
 		terms = append(terms, api.DivExt(numerator, denominator))
 	}
