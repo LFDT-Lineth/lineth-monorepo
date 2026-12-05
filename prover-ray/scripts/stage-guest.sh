@@ -4,7 +4,7 @@
 # given. PROGRAM_ID picks one when the source has several.
 #
 # Usage: scripts/stage-guest.sh <guests dir> [source dir]
-# Env:   GUEST (default l2-execution), PROGRAM_ID, DOCKER
+# Env:   GUEST (default l2-execution), PROGRAM_ID
 set -euo pipefail
 
 OUT="${1:?usage: stage-guest.sh <guests dir> [source dir]}"
@@ -20,14 +20,8 @@ fail() {
 if [ -z "$SRC" ]; then
     SRC="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/stage-guest.XXXXXX")"
     trap 'rm -rf "$SRC"' EXIT
-    if [ "$GUEST" = rollup ]; then
-        # Built natively: the Docker guest build cannot build the rollup guest (it depends on verifier-ray).
-        make -C "$SCRIPT_DIR/../../riscv-guests" release-asset GUEST="$GUEST" RELEASE_VERSION=0.0.0-dev \
-            RELEASE_DIR="$SRC" >&2
-    else
-        make -C "$SCRIPT_DIR/../../riscv-guests" docker-artifacts GUEST="$GUEST" OUT="$SRC" \
-            DOCKER="${DOCKER:-docker}" >&2
-    fi
+    make -C "$SCRIPT_DIR/../../riscv-guests" release-asset GUEST="$GUEST" RELEASE_VERSION=0.0.0-dev \
+        RELEASE_DIR="$SRC" >&2
 fi
 
 shopt -s nullglob

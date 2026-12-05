@@ -1,18 +1,21 @@
 // Package conglomeration reduces the shard proofs of a sharded execution to a
 // single root proof through a tree of merges of up to [RecursionLeafArity]
-// shard proofs or [RecursionTreeArity] merged nodes each, performed by a
+// shard proofs or [RecursionTreeArity] merged nodes each
+// ([RecursionRootArity] for the root merge), performed by a
 // [Merger]: [RecursionMerger] proves the merges
 // with the recursion machine's node programs (package recursionguests/node),
 // [MockMerger] produces no proof, for dev and test.
 //
-// Every node of the tree exposes the public-input layout of a shard proof
+// Every node under the root exposes the public-input layout of a shard proof
 // (see zkcdriver/risc5), which a merged node extends with the node programs'
 // key box. Across shards, the message-bus products multiply and the shared
 // randomness contributions add; the program VK, the guest output and the
 // shared randomness seed γ are the same on every shard. At the root, every
 // message-bus handle balances and γ is the seed the contributions add up to:
 // that is the external check of γ the message-bus compiler leaves to the
-// conglomeration (see the soundness precondition in package messagebus).
+// conglomeration (see the soundness precondition in package messagebus). The
+// root proof of a [RecursionRoot] exposes the guest output and the program VK
+// only; the mock's root keeps the shard layout.
 //
 // A merge takes children of one [Kind] only: shard proofs are verified by the
 // leaf program and merged nodes by the internal program, which serves every
@@ -50,7 +53,7 @@ const (
 )
 
 // Node is a proof in the conglomeration tree: a shard proof or a merged node,
-// told apart by Kind. Every merged node exposes the same public-input layout,
+// told apart by Kind. Every merged node under the root exposes the same layout,
 // so merged nodes can be the children of another node at any depth.
 type Node struct {
 	Kind     Kind
@@ -62,10 +65,14 @@ type Node struct {
 // RecursionTreeArity is the maximum number of merged nodes under a node of
 // the conglomeration tree, and RecursionLeafArity the maximum number of shard
 // proofs: the most proofs one recursion step verifies, fewer for shard proofs,
-// which cost more to verify (see node.LeafArity).
+// which cost more to verify (see node.LeafArity). RecursionRootArity is the
+// maximum number of merged nodes under the root (see node.RootArity), at most
+// RecursionTreeArity: a [Reducer] merges RecursionTreeArity ready nodes before
+// it knows of the root merge.
 const (
 	RecursionTreeArity = node.Arity
 	RecursionLeafArity = node.LeafArity
+	RecursionRootArity = node.RootArity
 )
 
 // Merger performs the merge steps of the conglomeration tree. A [Reducer]
@@ -88,7 +95,7 @@ type Merger interface {
 // verifier of the root proof: one Merger can have several Finalizers.
 type Finalizer interface {
 	// Finalize is the root merge, the last merge of the tree: it verifies 1
-	// to [RecursionTreeArity] [Merged] nodes as Merge does and runs the root
+	// to [RecursionRootArity] [Merged] nodes as Merge does and runs the root
 	// checks on their parent, which covers all numShards shards: its coverage
 	// is exactly {0..numShards-1}, every message-bus handle balances and,
 	// when the system has one, γ is the seed the shards' contributions add up
@@ -122,8 +129,8 @@ func checkChildren(children []Node) error {
 
 // checkRoot checks the child count and kinds of [Finalizer.Finalize].
 func checkRoot(children []Node) error {
-	if len(children) < 1 || len(children) > RecursionTreeArity {
-		return fmt.Errorf("finalizing %d nodes, want 1 to %d", len(children), RecursionTreeArity)
+	if len(children) < 1 || len(children) > RecursionRootArity {
+		return fmt.Errorf("finalizing %d nodes, want 1 to %d", len(children), RecursionRootArity)
 	}
 	for _, child := range children {
 		if child.Kind != Merged {
@@ -233,8 +240,9 @@ func (r *Reducer) Add(node Node) error {
 // Close waits for the running merges, performs the last merges of the tree
 // and returns the resulting merged node, or the error of the first failed
 // merge. last, if given, is the last merge, called once with the 1 to
-// [RecursionTreeArity] merged nodes left, nothing else running: the root
-// merge of a reducer over every shard. Otherwise the nodes left are merged
+// [RecursionRootArity] merged nodes left, nothing else running: the root
+// merge of a reducer over every shard. More nodes than that are merged
+// first. Without last, the nodes left are merged
 // by the merger, and a single one is returned as is.
 func (r *Reducer) Close(last func(children []Node) (Node, error)) (Node, error) {
 	r.mu.Lock()
@@ -256,7 +264,7 @@ func (r *Reducer) Close(last func(children []Node) (Node, error)) (Node, error) 
 			r.start(&r.shards, len(r.shards))
 		case len(r.merged) == 0:
 			return Node{}, errors.New("no node was added")
-		case r.last != nil:
+		case r.last != nil && len(r.merged) <= RecursionRootArity:
 			children := r.merged
 			r.merged = nil
 			return r.last(children)
@@ -271,15 +279,17 @@ func (r *Reducer) Close(last func(children []Node) (Node, error)) (Node, error) 
 // startFullMerges starts merges of RecursionLeafArity ready shard proofs and
 // of RecursionTreeArity ready merged nodes as long as there are enough and
 // the in-flight bound allows, the shard proofs first to free the larger
-// proofs sooner. Once Close has a last merge,
-// RecursionTreeArity merged nodes are left to it. Called with mu held.
+// proofs sooner. Once Close has a last merge, up to
+// max(RecursionTreeArity-1, RecursionRootArity) merged nodes are left to
+// Close, which merges them into one node if they are more than
+// RecursionRootArity. Called with mu held.
 func (r *Reducer) startFullMerges() {
 	for r.inFlight < r.maxInFlight && len(r.shards) >= RecursionLeafArity {
 		r.start(&r.shards, RecursionLeafArity)
 	}
 	full := RecursionTreeArity
 	if r.last != nil {
-		full++
+		full = max(full, RecursionRootArity+1)
 	}
 	for r.inFlight < r.maxInFlight && len(r.merged) >= full {
 		r.start(&r.merged, RecursionTreeArity)
