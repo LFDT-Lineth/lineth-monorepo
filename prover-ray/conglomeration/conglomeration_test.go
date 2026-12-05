@@ -165,9 +165,8 @@ func TestReducer(t *testing.T) {
 
 // TestReducer_Last checks the merge schedule of a Reducer closed with a last
 // merge, the mock's root merge here: the leaf merges are full but the last,
-// merged nodes are merged before the root only when more than
-// [RecursionTreeArity] are left, and the last merge is called once with the
-// rest. No shard count is a multiple of the leaf arity, so the last leaf node
+// merged nodes are merged before the root until at most [RecursionRootArity]
+// are left, and the last merge is called once with the rest. No shard count is a multiple of the leaf arity, so the last leaf node
 // is always made at Close and the schedule is deterministic.
 func TestReducer_Last(t *testing.T) {
 	sys := testSystem(false)
@@ -178,10 +177,10 @@ func TestReducer_Last(t *testing.T) {
 	}{
 		{shards: 1, wantLast: 1},
 		{shards: RecursionLeafArity - 1, wantLast: 1},
-		{shards: RecursionLeafArity + 1, wantLast: 2},
-		{shards: 2*RecursionLeafArity + 1, wantLast: 3},
-		{shards: (RecursionTreeArity-1)*RecursionLeafArity + 1, wantLast: RecursionTreeArity},
-		{shards: RecursionTreeArity*RecursionLeafArity + 1, wantInternal: []int{RecursionTreeArity}, wantLast: 2},
+		{shards: RecursionLeafArity + 1, wantInternal: []int{2}, wantLast: 1},
+		{shards: 2*RecursionLeafArity + 1, wantInternal: []int{3}, wantLast: 1},
+		{shards: (RecursionTreeArity-1)*RecursionLeafArity + 1, wantInternal: []int{RecursionTreeArity}, wantLast: 1},
+		{shards: RecursionTreeArity*RecursionLeafArity + 1, wantInternal: []int{RecursionTreeArity, 2}, wantLast: 1},
 	}
 	for _, tc := range cases {
 		t.Run(fmt.Sprintf("%d shards", tc.shards), func(t *testing.T) {
@@ -202,7 +201,7 @@ func TestReducer_Last(t *testing.T) {
 			for _, arity := range leaves[:len(leaves)-1] {
 				require.Equal(t, RecursionLeafArity, arity, "only the last leaf merge may have fewer children")
 			}
-			require.Equal(t, tc.wantInternal, merger.arities[Merged], "merged nodes should be merged before the root only when more than %d are left", RecursionTreeArity)
+			require.Equal(t, tc.wantInternal, merger.arities[Merged], "merged nodes should be merged before the root until at most %d are left", RecursionRootArity)
 			require.Equal(t, []int{tc.wantLast}, lastArities, "the last merge should run once, with the merged nodes left")
 		})
 	}
@@ -359,13 +358,12 @@ func TestMockMerger_Finalize(t *testing.T) {
 		wantErr   string
 	}{
 		{name: "complete and balanced", children: []Node{merged(elem(1), 0, 1, 2)}, numShards: 3},
-		{name: "merges the children", children: []Node{merged(elem(1), 1), merged(elem(1), 0, 2)}, numShards: 3},
-		{name: "no child", children: nil, numShards: 1, wantErr: "finalizing 0 nodes, want 1 to 6"},
+		{name: "no child", children: nil, numShards: 1, wantErr: fmt.Sprintf("finalizing 0 nodes, want 1 to %d", RecursionRootArity)},
+		{name: "too many children", children: []Node{merged(elem(1), 1), merged(elem(1), 0, 2)}, numShards: 3, wantErr: fmt.Sprintf("finalizing 2 nodes, want 1 to %d", RecursionRootArity)},
 		{name: "missing shard", children: []Node{merged(elem(1), 0, 2)}, numShards: 3, wantErr: "missing shard 1"},
 		{name: "extra shard", children: []Node{merged(elem(1), 0, 1, 2, 3)}, numShards: 3, wantErr: "unexpected shard 3"},
-		{name: "unbalanced bus", children: []Node{merged(elem(2), 0, 1), merged(elem(1), 2)}, numShards: 3, wantErr: "does not balance across the shards"},
-		{name: "overlapping children", children: []Node{merged(elem(1), 0, 1), merged(elem(1), 1, 2)}, numShards: 3, wantErr: "shard 1 is covered twice"},
-		{name: "shard proof", children: []Node{merged(elem(1), 1, 2), shardNode(sys, 0, elem(1))}, numShards: 3, wantErr: "finalizing the shard proof [0], want a merged node"},
+		{name: "unbalanced bus", children: []Node{merged(elem(2), 0, 1, 2)}, numShards: 3, wantErr: "does not balance across the shards"},
+		{name: "shard proof", children: []Node{shardNode(sys, 0, elem(1))}, numShards: 1, wantErr: "finalizing the shard proof [0], want a merged node"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
