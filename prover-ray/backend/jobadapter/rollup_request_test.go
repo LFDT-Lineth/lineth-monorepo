@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -69,22 +68,6 @@ func TestDecodeRollupRequest_Golden(t *testing.T) {
 	outputs := embeddedGuestOutputs(t, unmarshalObject(t, readSpecFixture(t, referenceRollupRequest)), l2ExecutionProofsKey)
 	for i, p := range req.L2ExecutionProofs {
 		assert.Equal(t, mustHex(t, outputs[i]), p.GuestOutput, "proof %d", i)
-		assert.Zero(t, p.PublicInputs, "proof %d", i)
-	}
-}
-
-// TestDecodeRollupRequest_PublicInputs checks that the embedded proofs of a
-// request in the publicInputs format decode to their public inputs.
-func TestDecodeRollupRequest_PublicInputs(t *testing.T) {
-	obj := unmarshalObject(t, readSpecFixture(t, referenceRollupRequest))
-	withPublicInputs(t, obj, l2ExecutionProofsKey, publicInputs(testPublicInputs))
-
-	req, err := DecodeRollupRequest(marshal(t, obj))
-	require.NoError(t, err)
-	require.Len(t, req.L2ExecutionProofs, 2)
-	for i, p := range req.L2ExecutionProofs {
-		assert.Equal(t, testPublicInputs, p.PublicInputs, "proof %d", i)
-		assert.Nil(t, p.GuestOutput, "proof %d", i)
 	}
 }
 
@@ -123,11 +106,12 @@ func TestDecodeRollupRequest_CalldataChunk(t *testing.T) {
 }
 
 // TestDecodeRollupRequest_GuestOutputOverPublicInputs checks that an embedded
-// proof carrying both guestOutput and publicInputs is read from guestOutput.
+// proof carrying both guestOutput and publicInputs is read from guestOutput,
+// and its publicInputs are ignored.
 func TestDecodeRollupRequest_GuestOutputOverPublicInputs(t *testing.T) {
 	obj := unmarshalObject(t, readSpecFixture(t, referenceRollupRequest))
 	outputs := embeddedGuestOutputs(t, obj, l2ExecutionProofsKey)
-	withPublicInputs(t, obj, l2ExecutionProofsKey, publicInputs(testPublicInputs))
+	withPublicInputs(t, obj, l2ExecutionProofsKey, map[string]any{})
 	for i, p := range obj[proofRequestKey].(map[string]any)[l2ExecutionProofsKey].([]any) {
 		p.(map[string]any)[guestOutputKey] = outputs[i]
 	}
@@ -136,7 +120,6 @@ func TestDecodeRollupRequest_GuestOutputOverPublicInputs(t *testing.T) {
 	require.NoError(t, err)
 	for i, p := range req.L2ExecutionProofs {
 		assert.Equal(t, mustHex(t, outputs[i]), p.GuestOutput, "proof %d", i)
-		assert.Zero(t, p.PublicInputs, "proof %d", i)
 	}
 }
 
@@ -155,7 +138,6 @@ func TestDecodeRollupRequest_InvalidShape(t *testing.T) {
 	proof0 := func(o map[string]any) map[string]any {
 		return pr(o)[l2ExecutionProofsKey].([]any)[0].(map[string]any)
 	}
-	pi0 := func(o map[string]any) map[string]any { return proof0(o)[publicInputsKey].(map[string]any) }
 
 	//nolint:goconst
 	cases := []struct {
@@ -232,27 +214,13 @@ func TestDecodeRollupRequest_InvalidShape(t *testing.T) {
 			kzgProofKey},
 		{"ProofMissingProgramVk", func(o map[string]any) { delete(proof0(o), programVkKey) }, programVkKey},
 		{"ProofMissingProof", func(o map[string]any) { delete(proof0(o), proofKey) }, proofKey},
-		{"ProofPublicInputsMissingField", func(o map[string]any) { delete(pi0(o), "endBlockHash") }, "endBlockHash"},
-		{"ProofPublicInputsMissingL2L1Messages",
-			func(o map[string]any) { delete(pi0(o), l2L1MessagesKey) }, l2L1MessagesKey},
-		{"ProofPublicInputsMissingBlockCount",
-			func(o map[string]any) { delete(pi0(o), blockCountKey) }, blockCountKey},
-		{"ProofPublicInputsMissingOffsets",
-			func(o map[string]any) { delete(pi0(o), l2MessagingBlocksOffsetsKey) }, l2MessagingBlocksOffsetsKey},
-		{"ProofWithoutPublicInputsOrGuestOutput",
-			func(o map[string]any) { delete(proof0(o), publicInputsKey) }, guestOutputKey},
-		{"ProofGuestOutputNotHex",
-			func(o map[string]any) {
-				delete(proof0(o), publicInputsKey)
-				proof0(o)[guestOutputKey] = "0xzz"
-			},
-			guestOutputKey},
+		{"ProofMissingGuestOutput", func(o map[string]any) { delete(proof0(o), guestOutputKey) }, guestOutputKey},
+		{"ProofGuestOutputNotHex", func(o map[string]any) { proof0(o)[guestOutputKey] = "0xzz" }, guestOutputKey},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			obj := unmarshalObject(t, readSpecFixture(t, referenceRollupRequest))
-			withPublicInputs(t, obj, l2ExecutionProofsKey, publicInputs(testPublicInputs))
 			tc.mutate(obj)
 			_, err := DecodeRollupRequest(marshal(t, obj))
 			require.Error(t, err)
@@ -261,30 +229,8 @@ func TestDecodeRollupRequest_InvalidShape(t *testing.T) {
 	}
 }
 
-// testPublicInputs are the public inputs that the publicInputs-format tests put
-// in each embedded l2-execution proof.
-var testPublicInputs = backend.PublicInputs{
-	ParentBlockHash:                       filledHash(0x0a),
-	EndBlockHash:                          filledHash(0x0b),
-	EndBlockNumber:                        14,
-	EndBlockTimestamp:                     1763000210,
-	EndL1L2BridgeRollingHash:              filledHash(0x03),
-	EndL1L2BridgeRollingHashMessageNumber: 5,
-	DynamicChainConfigHash:                filledHash(0xc0),
-	ParentFtxRollingHash:                  filledHash(0x04),
-	ParentFtxNumber:                       15,
-	EndFtxRollingHash:                     filledHash(0x05),
-	EndProcessedFtxNumber:                 18,
-	FilteredAddresses:                     [][20]byte{{0x09}},
-	TxFromsHash:                           filledHash(0x07),
-	BlockCount:                            2,
-	L2MessagingBlocksOffsets:              []uint16{1},
-	L2L1Messages:                          [][32]byte{filledHash(0x08)},
-}
-
 // withPublicInputs replaces the guestOutput of each proof in the proofsKey list
-// of the request obj with the publicInputs object pi, as the prover's response
-// writer makes it.
+// of the request obj with the publicInputs object pi.
 func withPublicInputs(t *testing.T, obj map[string]any, proofsKey string, pi any) {
 	t.Helper()
 	for _, p := range obj[proofRequestKey].(map[string]any)[proofsKey].([]any) {
@@ -322,4 +268,14 @@ func marshal(t *testing.T, v any) []byte {
 	data, err := json.Marshal(v)
 	require.NoError(t, err)
 	return data
+}
+
+// TestDecodeRollupRequest_RequiresGuestOutput checks that an embedded proof
+// without guestOutput is rejected, also when it carries publicInputs.
+func TestDecodeRollupRequest_RequiresGuestOutput(t *testing.T) {
+	obj := unmarshalObject(t, readSpecFixture(t, referenceRollupRequest))
+	withPublicInputs(t, obj, l2ExecutionProofsKey, map[string]any{})
+
+	_, err := DecodeRollupRequest(marshal(t, obj))
+	assert.ErrorContains(t, err, "proofRequest.l2ExecutionProofs[0].guestOutput")
 }

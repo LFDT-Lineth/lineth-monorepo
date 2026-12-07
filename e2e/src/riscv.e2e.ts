@@ -2,7 +2,7 @@ import { describe, expect, it } from "@jest/globals";
 import { execFile } from "node:child_process";
 import { posix } from "node:path";
 import { promisify } from "node:util";
-import { encodeFunctionData, keccak256, stringToHex, zeroHash } from "viem";
+import { bytesToHex, encodeFunctionData, hexToBytes, keccak256, stringToHex, zeroHash } from "viem";
 
 import { awaitUntil, estimateLineaGas, sendTransactionWithRetry } from "./common/utils";
 import { L2RpcEndpoint } from "./config/clients/l2-client";
@@ -23,7 +23,7 @@ type Pipeline = keyof typeof PIPELINE_DIRS;
 const execFileAsync = promisify(execFile);
 
 // Must match the prover-ray config mounted by `make start-env-with-riscv`.
-const proverMode = process.env.RISCV_PROVER_MODE ?? "dev-mock";
+const proverMode = process.env.RISCV_PROVER_MODE ?? "dev-zkvm";
 const proofTimeoutMs = proverMode === "dev-zkvm" ? 20 * 60_000 : 2 * 60_000;
 // conflation.rollup.deadline in coordinator-config-riscv.toml, plus proving.
 const rollupTimeoutMs = proofTimeoutMs + 5 * 60_000;
@@ -57,14 +57,47 @@ type ProofResponse = {
   startBlockNumber: number;
   proof: Hex;
   programVk: Hex;
-  publicInputs: {
-    parentBlockHash: Hex;
-    endBlockHash: Hex;
-    endBlockNumber: number;
-    endBlockTimestamp: number;
-    blockCount: number;
-  };
+  guestOutput: Hex;
 };
+
+// A guest output is keccak256(frame) || frame, with frame = schema id (2 bytes, big-endian) || SSZ(public inputs).
+const L2_EXECUTION_OUTPUT_SCHEMA_ID = 0x0003;
+const ROLLUP_OUTPUT_SCHEMA_ID = 0x0005;
+
+// Byte positions of the block fields in the SSZ public inputs of each guest output.
+const L2_EXECUTION_FIELDS = {
+  parentBlockHash: 0,
+  endBlockHash: 32,
+  endBlockNumber: 64,
+  endBlockTimestamp: 72,
+  blockCount: 272,
+};
+const ROLLUP_FIELDS = {
+  parentBlockHash: 232,
+  endBlockHash: 264,
+  endBlockNumber: 0,
+  endBlockTimestamp: 8,
+  blockCount: 324,
+};
+
+// guestOutputFields checks the hash and the schema id of a guest output and returns its block fields.
+function guestOutputFields(guestOutput: Hex, schemaId: number, at: typeof L2_EXECUTION_FIELDS) {
+  const bytes = hexToBytes(guestOutput);
+  const frame = bytes.subarray(32);
+  expect(bytesToHex(bytes.subarray(0, 32))).toBe(keccak256(frame));
+  expect((frame[0] << 8) | frame[1]).toBe(schemaId);
+  const publicInputs = frame.subarray(2);
+  const u64 = (pos: number) =>
+    Number(new DataView(publicInputs.buffer, publicInputs.byteOffset + pos, 8).getBigUint64(0, true));
+  const hash32 = (pos: number) => bytesToHex(publicInputs.subarray(pos, pos + 32));
+  return {
+    parentBlockHash: hash32(at.parentBlockHash),
+    endBlockHash: hash32(at.endBlockHash),
+    endBlockNumber: u64(at.endBlockNumber),
+    endBlockTimestamp: u64(at.endBlockTimestamp),
+    blockCount: u64(at.blockCount),
+  };
+}
 
 type Batch = { startBlockNumber: number; endBlockNumber: number; status: number };
 type Rollup = { startBlockNumber: number; endBlockNumber: number };
@@ -174,15 +207,16 @@ async function expectProvenRollup(rollup: Rollup) {
     startBlockNumber: rollup.startBlockNumber,
     programVk: zeroHash,
     proof: proverMode === "dev-mock" ? stringToHex("dev-proof:dev-mock") : expect.stringMatching(/^0x[0-9a-f]+$/),
+    // dev-mock runs no guest, so its guest output is empty.
+    guestOutput: proverMode === "dev-mock" ? "0x" : expect.stringMatching(/^0x[0-9a-f]+$/),
   });
 
-  // Only the guest computes the rollup public inputs: the embedded proofs carry no end block for dev-mock to copy.
   if (proverMode === "dev-zkvm") {
     const [parentBlock, endBlock] = await Promise.all([
       client.getBlock({ blockNumber: BigInt(rollup.startBlockNumber - 1) }),
       client.getBlock({ blockNumber: BigInt(rollup.endBlockNumber) }),
     ]);
-    expect(response.publicInputs).toMatchObject({
+    expect(guestOutputFields(response.guestOutput, ROLLUP_OUTPUT_SCHEMA_ID, ROLLUP_FIELDS)).toEqual({
       endBlockNumber: rollup.endBlockNumber,
       parentBlockHash: parentBlock.hash,
       endBlockHash: endBlock.hash,
@@ -216,19 +250,21 @@ async function expectProvenBatch(receipt: TransactionReceipt) {
   expect(response).toMatchObject({
     proverVersion: `riscv-local-${proverMode}`,
     startBlockNumber,
-    publicInputs: { endBlockNumber },
     programVk: zeroHash,
     // dev-mock sends a marker, dev-zkvm a devmode proof of the guest output hash.
     proof: proverMode === "dev-mock" ? stringToHex("dev-proof:dev-mock") : expect.stringMatching(/^0x[0-9a-f]+$/),
+    // dev-mock runs no guest, so its guest output is empty.
+    guestOutput: proverMode === "dev-mock" ? "0x" : expect.stringMatching(/^0x[0-9a-f]+$/),
   });
 
   if (proverMode === "dev-zkvm") {
-    // dev-zkvm derives the public inputs by executing the guest.
+    // dev-zkvm executes the guest, whose output holds the block fields.
     const [parentBlock, endBlock] = await Promise.all([
       client.getBlock({ blockNumber: BigInt(startBlockNumber - 1) }),
       client.getBlock({ blockNumber: BigInt(endBlockNumber) }),
     ]);
-    expect(response.publicInputs).toMatchObject({
+    expect(guestOutputFields(response.guestOutput, L2_EXECUTION_OUTPUT_SCHEMA_ID, L2_EXECUTION_FIELDS)).toEqual({
+      endBlockNumber,
       parentBlockHash: parentBlock.hash,
       endBlockHash: endBlock.hash,
       endBlockTimestamp: Number(endBlock.timestamp),

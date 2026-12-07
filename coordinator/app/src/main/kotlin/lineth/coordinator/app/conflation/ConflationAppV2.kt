@@ -196,7 +196,10 @@ class ConflationAppV2(
         DaCodecVersion.FAKE -> FakeDaStreamFactory()
         DaCodecVersion.V1 -> ZigDaFactory.bundled
       },
-      blobTriggers = ConflationAppHelper.rollupBlobTriggers(rollupConfig),
+      blobTriggers = ConflationAppHelper.rollupBlobTriggers(
+        config = rollupConfig,
+        timestampBasedHardForks = configs.conflation.proofAggregation.timestampBasedHardForks,
+      ),
       rollupTriggers = ConflationAppHelper.rollupTriggers(rollupConfig, aggregationTargetEndBlockNumbers),
       blockEncoder = BlockRLPEncoder::encode,
       config = RollupProofGeneratingCoordinator.Config(
