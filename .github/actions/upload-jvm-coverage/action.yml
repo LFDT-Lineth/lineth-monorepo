@@ -1,0 +1,44 @@
+name: 'Upload JVM test coverage'
+description: >
+  Run after the tests of a JVM test job. Builds the job's JaCoCo XML report with jacocoBuiltClassesReport
+  (the execution data of the tests that ran, mapped onto the classes the job built) and uploads it to
+  Codecov under the job's flag. The report is also uploaded as the workflow artifact `jacoco-report-<flag>`:
+  pull requests from forks run without the Codecov token, and codecov-external-pr.yml uploads that
+  artifact for them.
+inputs:
+  flag:
+    description: 'Codecov flag of the test job, defined with its paths in codecov.yml (e.g. coordinator)'
+    required: true
+  token:
+    description: 'Codecov token (the CODECOV_TOKEN secret); an empty value skips the Codecov upload'
+    required: false
+    default: ''
+runs:
+  using: 'composite'
+  steps:
+    - name: Generate Jacoco coverage report
+      id: report
+      shell: bash
+      run: |
+        set -euo pipefail
+        ./gradlew jacocoBuiltClassesReport
+        report="${GITHUB_WORKSPACE}/build/reports/jacoco/jacocoBuiltClassesReport/jacocoBuiltClassesReport.xml"
+        # JacocoReport skips itself when no execution data exists.
+        if [ ! -f "${report}" ]; then
+          echo "::error::upload-jvm-coverage: no Jacoco report was generated; the tests left no build/jacoco/*.exec files"
+          exit 1
+        fi
+        echo "path=${report}" >> "$GITHUB_OUTPUT"
+    - name: Upload Jacoco coverage report
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: jacoco-report-${{ inputs.flag }}
+        path: ${{ steps.report.outputs.path }}
+        if-no-files-found: error
+    - name: Upload coverage to Codecov
+      uses: ./.github/actions/upload-coverage
+      with:
+        files: ${{ steps.report.outputs.path }}
+        flags: ${{ inputs.flag }}
+        name: codecov-${{ inputs.flag }}
+        token: ${{ inputs.token }}

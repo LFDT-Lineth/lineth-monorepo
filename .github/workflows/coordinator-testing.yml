@@ -66,8 +66,8 @@ jobs:
         timeout-minutes: 15
         run: |
           ./gradlew coordinator:app:integrationTestAllNeeded
-      - name: Upload Jacoco execution data
-        if: always()
-        uses: ./.github/actions/upload-jacoco-exec
+      - name: Upload coverage
+        uses: ./.github/actions/upload-jvm-coverage
         with:
-          name: jacoco-coordinator-exec
+          flag: coordinator
+          token: ${{ secrets.CODECOV_TOKEN }}

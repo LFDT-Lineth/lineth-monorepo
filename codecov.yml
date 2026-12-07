@@ -29,9 +29,34 @@ flags:
     paths:
       - contracts/
     carryforward: true
-  kotlin:
+  # JVM test jobs, one flag each (.github/actions/upload-jvm-coverage). Codecov drops the part of an
+  # upload outside its flag's paths, so a job's report counts only for its own component and for
+  # jvm-libs/, which every job builds and tests. Code of another component that a job builds, such as
+  # the coordinator modules the state recovery tests use, counts under that component's flag only.
+  coordinator:
     paths:
       - coordinator/
+      - jvm-libs/
+    carryforward: true
+  linea-sequencer:
+    paths:
+      - linea-besu/plugins/linea-sequencer/
+      - linea-besu/plugins/sequencer-interfaces/
+      - jvm-libs/
+    carryforward: true
+  maru:
+    paths:
+      - maru/
+      - jvm-libs/
+    carryforward: true
+  staterecovery:
+    paths:
+      - linea-besu/plugins/state-recovery/
+      - jvm-libs/
+    carryforward: true
+  transaction-exclusion-api:
+    paths:
+      - transaction-exclusion-api/
       - jvm-libs/
     carryforward: true
   postman:

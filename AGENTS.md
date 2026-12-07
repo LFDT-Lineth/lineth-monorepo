@@ -229,7 +229,7 @@ After writing or editing code, check LSP diagnostics and fix any type errors or 
 | Prover | Go test | `go test ./... -tags nocorset,fuzzlight` |
 | E2E (protocol) | Jest | `pnpm -F e2e run test:local` |
 
-- Coverage: Codecov with flags for `hardhat`, `kotlin`, `postman`, `sdk-viem`, `sdk-core`, `sdk-ethers`, `linea-shared-utils`, `linea-native-libs`, `native-yield-automation-service`, `lido-governance-monitor`, and `tracer`
+- Coverage: Codecov with flags for `hardhat`, `coordinator`, `linea-sequencer`, `maru`, `staterecovery`, `transaction-exclusion-api`, `postman`, `sdk-viem`, `sdk-core`, `sdk-ethers`, `linea-shared-utils`, `linea-native-libs`, `native-yield-automation-service`, `lido-governance-monitor`, and `tracer`
 - `linea-shared-utils` enforces strict coverage thresholds (branches: 85.71%, functions: 100%, lines: 95.23%)
 - Protocol E2E tests require a running local stack (`make start-env`)
 

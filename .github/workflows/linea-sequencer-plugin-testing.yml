@@ -52,8 +52,8 @@ jobs:
           name: acceptance-test-report
           path: linea-besu/plugins/linea-sequencer/acceptance-tests/build/reports/tests/
 
-      - name: Upload Jacoco execution data
-        if: always()
-        uses: ./.github/actions/upload-jacoco-exec
+      - name: Upload coverage
+        uses: ./.github/actions/upload-jvm-coverage
         with:
-          name: jacoco-linea-sequencer-exec
+          flag: linea-sequencer
+          token: ${{ secrets.CODECOV_TOKEN }}

@@ -103,13 +103,14 @@ Fans out to a set of per-component test workflows in parallel. Each receives a b
 | tracer-constraints | `tracer-constraints-check-compilation.yml` |
 | native-yield-automation-service | `native-yield-automation-service-testing.yml` |
 | lido-governance-monitor | `lido-governance-monitor-testing.yml` |
+| maru | `maru-testing.yml` |
 | staterecovery | disabled (pending fixes) |
 
-After all component jobs finish, a `jacoco-report` job aggregates JVM coverage data (`coordinator` + `linea-sequencer` + `staterecovery` + `transaction-exclusion-api`) and uploads to Codecov under the `kotlin` flag.
+Each JVM test job (`coordinator`, `linea-sequencer`, `maru`, `staterecovery`, `transaction-exclusion-api`) ends with [`upload-jvm-coverage`](../.github/actions/upload-jvm-coverage/action.yml). It builds the job's Jacoco XML report with `./gradlew jacocoBuiltClassesReport`, which maps the job's execution data onto the classes the job built and compiles nothing, then uploads it to Codecov under the job's flag, and as the artifact `jacoco-report-<flag>` for fork PRs. In `codecov.yml` each of these flags covers the component's directory and `jvm-libs/`.
 
 When the postman job runs, `postman-testing.yml` uploads Jest LCOV for `ts-libs/linea-native-libs/` and `postman/` (artifact `ts-coverage-*` for forks). It also runs and uploads sdk-viem coverage unless standalone `sdk-testing` is covering the same change; direct Postman release calls retain the sdk-viem test gate. Staging uses a non-hidden `ci-ts-coverage/` directory because `upload-artifact@v4` excludes hidden paths by default.
 
-The native-yield job uploads LCOV for `ts-libs/linea-shared-utils/` and `native-yield-automation-service`. The Lido job uploads its own LCOV and runs/uploads shared-utils coverage only when native-yield is not already doing so; Lido still builds shared-utils locally as a compile dependency. The standalone `sdk-testing` workflow uploads `sdk-core`, `sdk-viem`, and `sdk-ethers` LCOV and an `sdk-ts-coverage-*` artifact. Tracer unit tests (`reusable-tracer-unit-tests.yml`, via `tracer-gradle-tests.yml` / release workflow) upload Jacoco XML under the `tracer` flag (separate from merged JVM `kotlin`). [`.github/workflows/codecov-external-pr.yml`](../.github/workflows/codecov-external-pr.yml) listens for `main` and `sdk-testing` completion to re-upload fork PR coverage, skipping conditionally absent duplicate reports.
+The native-yield job uploads LCOV for `ts-libs/linea-shared-utils/` and `native-yield-automation-service`. The Lido job uploads its own LCOV and runs/uploads shared-utils coverage only when native-yield is not already doing so; Lido still builds shared-utils locally as a compile dependency. The standalone `sdk-testing` workflow uploads `sdk-core`, `sdk-viem`, and `sdk-ethers` LCOV and an `sdk-ts-coverage-*` artifact. Tracer unit tests (`reusable-tracer-unit-tests.yml`, via `tracer-gradle-tests.yml` / release workflow) upload Jacoco XML under the `tracer` flag (separate from the JVM test job flags). [`.github/workflows/codecov-external-pr.yml`](../.github/workflows/codecov-external-pr.yml) listens for `main` and `sdk-testing` completion to re-upload fork PR coverage, skipping conditionally absent duplicate reports.
 
 ---
 
