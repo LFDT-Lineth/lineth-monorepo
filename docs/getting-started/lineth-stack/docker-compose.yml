@@ -41,6 +41,9 @@ networks:
 volumes:
   lineth-local-dev:
     name: "lineth-stack-local-dev"
+    # l2-node-besu is expected to mount this volume first: its image supplies
+    # /data owned by UID 1000, which fresh volumes inherit. If startup ordering
+    # changes, chown /data before coordinator or prover writes to it.
   lineth-stack-local-l1-data:
     name: "lineth-stack-local-l1-data"
   lineth-logs:
@@ -77,7 +80,7 @@ services:
   # ============================================================================
 
   l1-node-genesis-generator:
-    image: ethpandaops/ethereum-genesis-generator:${ETH_GENESIS_GENERATOR_TAG:-5.1.0}
+    image: ethpandaops/ethereum-genesis-generator:${ETH_GENESIS_GENERATOR_TAG}
     container_name: l1-node-genesis-generator
     profiles: ["local-l1"]
     entrypoint: ["bash", "/scripts/services/generate-local-l1-genesis.sh"]
@@ -128,7 +131,7 @@ services:
   l1-cl-node:
     container_name: l1-cl-node
     hostname: l1-cl-node
-    image: consensys/teku:${TEKU_TAG:-25.11.0-jdk24}
+    image: consensys/teku:${TEKU_TAG}
     profiles: ["local-l1"]
     depends_on:
       l1-el-node:
@@ -369,16 +372,17 @@ services:
         condition: service_completed_successfully
     command:
       - java
-      - -Dlog4j2.configurationFile=/opt/consensys/maru/configs/log4j.xml
+      - -Xmx384m
+      - -Dlog4j2.configurationFile=/opt/lineth/maru/configs/log4j.xml
       - -jar
-      - /opt/consensys/maru/maru.jar
+      - /opt/lineth/maru/maru.jar
       - --genesis-file=/initialization/genesis-maru.json
       - --config=/rendered/config.toml
     volumes:
       # Rendered TOML from config-render: ${L1_RPC_URL} substituted at boot
       # (Phase 2 will add ${LINETH_ROLLUP_ADDRESS}).
       - ./artifacts/config/maru:/rendered:ro
-      - ./config/services/maru/log4j.xml:/opt/consensys/maru/configs/log4j.xml:ro
+      - ./config/services/maru/log4j.xml:/opt/lineth/maru/configs/log4j.xml:ro
       - ./config/services/maru/private-key:/tmp/maru-db/private-key:ro
       - ./artifacts/genesis:/initialization:ro
     ports:
@@ -510,15 +514,17 @@ services:
 
   coordinator-pg:
     image: postgres:${POSTGRES_TAG}
+    # Reap orphaned healthcheck processes so they cannot restart the database.
+    init: true
     container_name: coordinator-pg
     profiles: *default-profiles
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-      # Database name matches the coordinator config's [database].schema field
-      # (the coordinator app uses that field as the JDBC database name, not the
-      # PG schema). Internal stack relies on PG's default DB == username; we
-      # name it explicitly so the isolated PG instance still satisfies the app.
+      # Database name matches the coordinator config's [database].database-name
+      # field (the coordinator app uses that field as the JDBC database name,
+      # not the PG schema). The reference stack relies on PG's default DB ==
+      # username; we name it explicitly so the isolated PG instance satisfies the app.
       POSTGRES_DB: linea_coordinator
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
@@ -527,13 +533,15 @@ services:
       retries: 60
     restart: unless-stopped
     volumes:
-      - coordinator-pg-data:/var/lib/postgresql/data
+      - coordinator-pg-data:/var/lib/postgresql
     ports:
       - "${HOST_PORT_COORDINATOR_PG:-5432}:5432"
     networks: [lineth]
 
   postman-pg:
     image: postgres:${POSTGRES_TAG}
+    # Reap orphaned healthcheck processes so they cannot restart the database.
+    init: true
     container_name: postman-pg
     profiles: *default-profiles
     environment:
@@ -547,13 +555,15 @@ services:
       retries: 60
     restart: unless-stopped
     volumes:
-      - postman-pg-data:/var/lib/postgresql/data
+      - postman-pg-data:/var/lib/postgresql
     ports:
       - "${HOST_PORT_POSTMAN_PG:-5433}:5432"
     networks: [lineth]
 
   blockscout-l2-pg:
     image: postgres:${POSTGRES_TAG}
+    # Reap orphaned healthcheck processes so they cannot restart the database.
+    init: true
     container_name: blockscout-l2-pg
     profiles: *default-profiles
     environment:
@@ -567,7 +577,7 @@ services:
       retries: 60
     restart: unless-stopped
     volumes:
-      - blockscout-l2-pg-data:/var/lib/postgresql/data
+      - blockscout-l2-pg-data:/var/lib/postgresql
     ports:
       - "${HOST_PORT_BLOCKSCOUT_L2_PG:-5435}:5432"
     networks: [lineth]
@@ -720,6 +730,17 @@ services:
         condition: service_started
       config-render:
         condition: service_completed_successfully
+    # The coordinator image has no curl; probe with bash /dev/tcp.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          bash -ec 'exec 3<>/dev/tcp/127.0.0.1/9545;
+          printf "GET /health HTTP/1.0\r\n\r\n" >&3;
+          grep -q "200 OK" <&3'
+      interval: 1s
+      timeout: 1s
+      retries: 120
     restart: on-failure
     environment:
       config__override__type2_state_proof_provider__disabled: "true"
@@ -732,8 +753,8 @@ services:
       - ./scripts/init:/scripts/init:ro
       # Final TOML from runtime-config-finalize.
       - ./artifacts/config/coordinator:/rendered:ro
-      - ./config/services/coordinator/traces-limits-v5.toml:/opt/consensys/linea/coordinator/config/traces-limits-v5.toml:ro
-      - ./config/services/coordinator/gas-price-cap-time-of-day-multipliers.toml:/opt/consensys/linea/coordinator/config/gas-price-cap-time-of-day-multipliers.toml:ro
+      - ./config/services/coordinator/traces-limits-v5.toml:/opt/lineth/coordinator/config/traces-limits-v5.toml:ro
+      - ./config/services/coordinator/gas-price-cap-time-of-day-multipliers.toml:/opt/lineth/coordinator/config/gas-price-cap-time-of-day-multipliers.toml:ro
       - ./config/services/coordinator/vertx-options.json:/var/lib/coordinator/vertx-options.json:ro
       - ./config/services/coordinator/log4j2-dev.xml:/var/lib/coordinator/log4j2-dev.xml:ro
       - ./config/services/coordinator/tls-files/:/tls-files/:ro
