@@ -366,6 +366,20 @@ func NTT(b Buf, stride, ncols, logn int) {
 	must(C.kb_ntt(b.u32(), C.uint64_t(stride), C.int(ncols), C.int(logn), 0, tw.fwd.u32(0), nil, streamCompute))
 }
 
+// NTTScaled is [MulTable] of src by table into dst, then [NTT] of dst, in
+// one memory pass fewer: the NTT's first pass reads src and scales.
+func NTTScaled(dst, src Buf, stride, ncols, logn int, table Buf) {
+	if ncols == 0 {
+		return
+	}
+	if logn == 0 {
+		MulTable(dst, src, stride, ncols, 1, table)
+		return
+	}
+	tw := twiddlesFor(logn)
+	must(C.kb_ntt_from(dst.u32(), src.u32(), table.u32(), C.uint64_t(stride), C.int(ncols), C.int(logn), 0, tw.fwd.u32(0), nil, streamCompute))
+}
+
 // MulTable sets dst[c·stride + i] = src[c·stride + i]·table[i], i < n, c < ncols.
 func MulTable(dst, src Buf, stride, ncols, n int, table Buf) {
 	must(C.kb_mul_table(dst.u32(), src.u32(), C.uint64_t(stride), C.int(ncols), C.uint32_t(n), table.u32(), streamCompute))

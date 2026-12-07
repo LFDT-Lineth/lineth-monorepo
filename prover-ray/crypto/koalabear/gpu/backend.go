@@ -29,6 +29,8 @@ func init() {
 	if os.Getenv("PROVER_ACCEL") == "gpu" {
 		backendCheck = os.Getenv("PROVER_ACCEL_CHECK") != ""
 		backendTiming = os.Getenv("PROVER_ACCEL_TIMING") != ""
+		// Phase timings sync the device between phases: profiling only.
+		backendPhases = os.Getenv("PROVER_ACCEL_PHASES") != ""
 		backendResident = os.Getenv("PROVER_ACCEL_RESIDENT") != "0"
 		fri.SetCommitBackend(commitBackend)
 		fri.SetDeepBackend(timedDeepBackend, backendCheck)
@@ -42,6 +44,7 @@ var (
 	backendWS     Workspace
 	backendCheck  bool
 	backendTiming bool
+	backendPhases bool
 	// backendResident keeps the codewords on the device (PROVER_ACCEL_RESIDENT
 	// unset or not 0); otherwise they are copied back to the host.
 	backendResident bool
@@ -54,7 +57,10 @@ func commitBackend(witness fri.MultiSizeTable) (fri.CommitterState, bool) {
 	if backendCheck {
 		fillStashed() // the CPU commit reads every host column
 	}
-	_, tm, err := backendWS.Commit(witness, Options{Pinned: true})
+	_, tm, err := backendWS.Commit(witness, Options{Pinned: true, Phased: backendPhases})
+	if backendPhases && err == nil {
+		logrus.Infof("[gpu commit phases] %v (spread %v, intt %v, ntt %v)", tm, tm.Spread, tm.INTT, tm.NTT)
+	}
 	if err != nil {
 		fillStashed()
 		logrus.Warnf("[gpu commit] falling back to the CPU: %v", err)

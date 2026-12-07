@@ -8,12 +8,15 @@ import (
 	"os"
 	"runtime"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 	"unsafe"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/gpu"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils/parallel"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/internal/vecprog"
@@ -27,8 +30,13 @@ import (
 // PROVER_ACCEL_CHECK=1 also runs the CPU code on every module and panics on
 // a difference; PROVER_ACCEL_TIMING=1 logs the time of every module.
 var (
-	gpuCheck  bool
-	gpuTiming bool
+	gpuCheck     bool
+	gpuTiming    bool
+	gpuPhases    bool // PROVER_ACCEL_PHASES=1: also time the phases of the larger modules
+	gpuPhasesMin = 1 << 16
+	// cpuQuotientMax is the largest n·R of the modules whose quotient runs on
+	// the CPU (PROVER_ACCEL_CPU_QUOTIENT).
+	cpuQuotientMax = 1 << 12
 )
 
 func init() {
@@ -37,6 +45,16 @@ func init() {
 		evalAccel = gpuEval
 		gpuCheck = os.Getenv("PROVER_ACCEL_CHECK") != ""
 		gpuTiming = os.Getenv("PROVER_ACCEL_TIMING") != ""
+		gpuPhases = os.Getenv("PROVER_ACCEL_PHASES") != ""
+		if gpuCheck {
+			cpuQuotientMax = 0 // check the device on every module, small ones included
+		}
+		if v, err := strconv.Atoi(os.Getenv("PROVER_ACCEL_CPU_QUOTIENT")); err == nil {
+			cpuQuotientMax = v
+		}
+		if os.Getenv("PROVER_ACCEL_PHASES") == "all" {
+			gpuPhasesMin = 0
+		}
 	}
 }
 
@@ -118,7 +136,30 @@ func uploadSmall(v []field.Element) gpu.Buf {
 
 // gpuQuotients runs the modules qs on the device in turn, their programs
 // prepared on the CPU cores ahead of it (see [quotientPrep]).
-func gpuQuotients(qs []*moduleQuotient, rt *wiop.Runtime, sink shareSink) {
+func gpuQuotients(all []*moduleQuotient, rt *wiop.Runtime, sink shareSink) {
+	// Small modules run on the CPU cores, alongside the device: on the
+	// device, their launches and transfers would cost more than their work.
+	var qs, small []*moduleQuotient
+	var smallCost []int
+	for _, q := range all {
+		if nR := q.m.RuntimeSize(rt) * q.maxRatio; nR <= cpuQuotientMax {
+			small = append(small, q)
+			smallCost = append(smallCost, nR*len(q.rootCols))
+		} else {
+			qs = append(qs, q)
+		}
+	}
+	cpuDone := make(chan any, 1)
+	go func() {
+		defer func() { cpuDone <- recover() }()
+		parallel.ExecuteLargestFirst(smallCost, func(i, _ int) { small[i].run(rt, sink) })
+	}()
+	defer func() {
+		if v := <-cpuDone; v != nil {
+			panic(v)
+		}
+	}()
+
 	type prepared struct {
 		p      *quotientPrep
 		panicV any
@@ -286,6 +327,20 @@ func (q *moduleQuotient) runPrepared(rt *wiop.Runtime, sink shareSink, prep *quo
 	logn := bits.Len(uint(n)) - 1
 	R := q.maxRatio
 	nR := n * R
+	var ph []string
+	phStart := time.Now()
+	phase := func(name string) {
+		if gpuPhases && n >= gpuPhasesMin {
+			gpu.Sync()
+			ph = append(ph, fmt.Sprintf("%s %.2f", name, float64(time.Since(phStart).Microseconds())/1000))
+			phStart = time.Now()
+		}
+	}
+	defer func() {
+		if len(ph) > 0 {
+			logrus.Infof("[gpu quotient phases] %s n %d: %s ms", q.m.Context.Path(), n, strings.Join(ph, ", "))
+		}
+	}()
 
 	// --- Columns on the R cosets: one plane per base column, six per
 	// extension column, each holding the R cosets of n values. The planes are
@@ -342,7 +397,9 @@ func (q *moduleQuotient) runPrepared(rt *wiop.Runtime, sink shareSink, prep *quo
 		writeColumnBase(cv, q.m.Padding, hostBase)
 		dst.UploadElements(hostBase)
 	}
+	phase("load")
 	gpu.INTT(T, nR, planes, logn)
+	phase("intt")
 	for k := R - 1; k >= 0; k-- {
 		// planes whose coset step divides k: a prefix
 		P := 0
@@ -358,9 +415,9 @@ func (q *moduleQuotient) runPrepared(rt *wiop.Runtime, sink shareSink, prep *quo
 		if P == 0 {
 			continue
 		}
-		gpu.MulTable(T.At(k*n), T, nR, P, n, cosetEvalTable(n, R, k))
-		gpu.NTT(T.At(k*n), nR, P, logn)
+		gpu.NTTScaled(T.At(k*n), T, nR, P, logn, cosetEvalTable(n, R, k))
 	}
+	phase(fmt.Sprintf("cosets(%d planes)", planes))
 
 	// Leaves: the placeholder host tables of prep, each standing for a
 	// device table.
@@ -417,6 +474,7 @@ func (q *moduleQuotient) runPrepared(rt *wiop.Runtime, sink shareSink, prep *quo
 		owned = append(owned, rootsBuf, out)
 		cancelBuf[&prep.cancelTk[i][0]] = out
 	}
+	phase("selectors")
 
 	// --- Buckets ---
 	type deviceShares struct {
@@ -460,6 +518,7 @@ func (q *moduleQuotient) runPrepared(rt *wiop.Runtime, sink shareSink, prep *quo
 		agg := gpu.Alloc(6 * N)
 		prog.AnnInv, prog.Agg, prog.AggPlane = annBuf, agg, N
 		prog.Run()
+		phase(fmt.Sprintf("program(r%d)", ratio))
 
 		// --- Interpolate the quotient into its shares (see cosetsToShares) ---
 		for k := range ratio {
@@ -474,6 +533,7 @@ func (q *moduleQuotient) runPrepared(rt *wiop.Runtime, sink shareSink, prep *quo
 		annBuf.Free()
 		agg.Free()
 		coefBuf.Free()
+		phase("shares")
 
 		if q.merged != nil {
 			mergedShares = append(mergedShares, deviceShares{shares, ratio})

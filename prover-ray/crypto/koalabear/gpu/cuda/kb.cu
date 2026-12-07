@@ -11,6 +11,7 @@
 #include <cuda_runtime.h>
 
 #include "kb_field.cuh"
+#include "kb.h"
 
 // ------------------------------------------------------------ poseidon2 ---
 
@@ -136,18 +137,14 @@ __global__ void k_compress(const uint32_t* left, const uint32_t* right, uint32_t
 
 // ----------------------------------------------------------------- leaves ---
 
-// k_hash_leaves digests leaf j of a group, as fri's hashSizedLeaves does: the
+// leaf_digest digests leaf j of a group into st, as fri's hashSizedLeaves does: the
 // Merkle-Damgard chain, from a zero state, over the element stream
 // header(3) || row r0 || [row r1], blocked by 8 with the last partial block
 // left-padded with zeros. A row is the group's W stream columns in order
 // (base columns, then the 6 limbs of each extension column). Paired leaves
-// digest rows 2j and 2j+1, unpaired ones row j. With chain set, the digest is
-// chained into out: out[j] = Compress(out[j], digest) (fri's compressInto).
-__global__ void k_hash_leaves(const uint32_t* const* cols, int W, int paired,
-                              uint32_t h0, uint32_t h1, uint32_t h2,
-                              uint32_t* out, int chain, uint32_t nLeaves) {
-    uint32_t j = blockIdx.x * blockDim.x + threadIdx.x;
-    if (j >= nLeaves) return;
+// digest rows 2j and 2j+1, unpaired ones row j.
+__device__ void leaf_digest(const uint32_t* const* cols, int W, int paired,
+                            uint32_t h0, uint32_t h1, uint32_t h2, uint32_t j, uint32_t* st) {
     const int S = 3 + (paired ? 2 : 1) * W;
     const int rem = S & 7;
     const int pad = (8 - rem) & 7;
@@ -155,7 +152,8 @@ __global__ void k_hash_leaves(const uint32_t* const* cols, int W, int paired,
     const int padded = S + pad;
     const uint32_t r0 = paired ? 2 * j : j;
 
-    uint32_t st[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+#pragma unroll
+    for (int k = 0; k < 8; k++) st[k] = 0;
     for (int b = 0; b < padded; b += 8) {
         uint32_t blk[8];
 #pragma unroll
@@ -178,18 +176,40 @@ __global__ void k_hash_leaves(const uint32_t* const* cols, int W, int paired,
         }
         compress(st, blk);
     }
-    uint32_t* o = out + (uint64_t)j * 8;
-    if (chain) {
-        uint32_t prev[8];
-#pragma unroll
-        for (int k = 0; k < 8; k++) prev[k] = o[k];
-        compress(prev, st);
-#pragma unroll
-        for (int k = 0; k < 8; k++) o[k] = prev[k];
-    } else {
-#pragma unroll
-        for (int k = 0; k < 8; k++) o[k] = st[k];
+}
+
+// k_hash_leaf_jobs runs every leaf-hashing job of a commit in one launch, so
+// that the long serial chains of narrow, wide-leaved groups overlap the
+// others. Job jb owns blocks [blockStart, next job's blockStart); its leaf j
+// digests groups g0..g0+ng-1 (leaf_digest) and chains them in order, as
+// fri's compressInto:
+// out[j] = digest(g0), then out[j] = Compress(out[j], digest(g)).
+__global__ void k_hash_leaf_jobs(const KbLeafJob* __restrict__ jobs, int njobs,
+                                 const KbLeafGroup* __restrict__ groups) {
+    int lo = 0, hi = njobs - 1;
+    while (lo < hi) {  // last job with blockStart <= blockIdx.x
+        int mid = (lo + hi + 1) >> 1;
+        if (jobs[mid].blockStart <= blockIdx.x) lo = mid;
+        else hi = mid - 1;
     }
+    const KbLeafJob jb = jobs[lo];
+    uint32_t j = (blockIdx.x - jb.blockStart) * blockDim.x + threadIdx.x;
+    if (j >= jb.nLeaves) return;
+    uint32_t acc[8];
+    for (uint32_t g = 0; g < jb.ng; g++) {
+        const KbLeafGroup gr = groups[jb.g0 + g];
+        uint32_t st[8];
+        leaf_digest(gr.cols, (int)gr.W, (int)jb.paired, gr.h0, gr.h1, gr.h2, j, st);
+        if (g == 0) {
+#pragma unroll
+            for (int k = 0; k < 8; k++) acc[k] = st[k];
+        } else {
+            compress(acc, st);
+        }
+    }
+    uint32_t* o = jb.out + (uint64_t)j * 8;
+#pragma unroll
+    for (int k = 0; k < 8; k++) o[k] = acc[k];
 }
 
 // k_tree_level computes the L nodes of one level at heap positions
@@ -287,7 +307,9 @@ __global__ void k_spread_tiled(const uint32_t* in, uint32_t* out, int logn, int 
     }
 }
 
+#ifndef NTT_SMEM_LOG
 #define NTT_SMEM_LOG 12
+#endif
 #ifndef NTT_THREADS
 #define NTT_THREADS 512
 #endif
@@ -299,9 +321,12 @@ __global__ void k_spread_tiled(const uint32_t* in, uint32_t* out, int logn, int 
 // bit-reversed out); else Cooley-Tukey, bits from low to high (bit-reversed
 // in, natural out). The butterfly on bit p at index i (bit p clear) uses
 // tw[(i mod 2^p) << (logn-1-p)], tw holding the n/2 first powers of the root.
-// post, if set, multiplies every output value by post[index] on store.
+// post, if set, multiplies every output value by post[index] on store; src,
+// if set, is read in place of data (same column stride), and pre, if set,
+// multiplies every input value by pre[index] on load.
 __global__ void k_ntt_pass(uint32_t* data, uint64_t colStride, int logn, int lo, int L, int c,
-                           int dif, const uint32_t* __restrict__ tw, const uint32_t* __restrict__ post) {
+                           int dif, const uint32_t* __restrict__ tw, const uint32_t* __restrict__ post,
+                           const uint32_t* src, const uint32_t* __restrict__ pre) {
     __shared__ uint32_t s[1 << NTT_SMEM_LOG];
     const uint32_t E = 1u << (L + c);
     const int lgBits = lo - c;
@@ -312,8 +337,16 @@ __global__ void k_ntt_pass(uint32_t* data, uint64_t colStride, int logn, int lo,
     const uint32_t cmask = (1u << c) - 1;
     const uint32_t base = (hi << (lo + L)) | (lowgrp << c);
 
-    for (uint32_t e = threadIdx.x; e < E; e += blockDim.x)
-        s[e] = x[base | ((e >> c) << lo) | (e & cmask)];
+    const uint32_t* xs = src ? src + (uint64_t)blockIdx.y * colStride : x;
+    if (pre) {
+        for (uint32_t e = threadIdx.x; e < E; e += blockDim.x) {
+            uint32_t i = base | ((e >> c) << lo) | (e & cmask);
+            s[e] = kb_mul(xs[i], pre[i]);
+        }
+    } else {
+        for (uint32_t e = threadIdx.x; e < E; e += blockDim.x)
+            s[e] = xs[base | ((e >> c) << lo) | (e & cmask)];
+    }
     __syncthreads();
 
     const uint32_t nb = E >> 1;
@@ -475,6 +508,13 @@ int kb_spread(const uint32_t* in, uint32_t* out, int logn, int nBase, int nExt, 
 // output by post[i]; only valid with dif == 0.
 int kb_ntt(uint32_t* data, uint64_t colStride, int ncols, int logn, int dif,
            const uint32_t* tw, const uint32_t* post, int s) {
+    return kb_ntt_from(data, nullptr, nullptr, colStride, ncols, logn, dif, tw, post, s);
+}
+
+// kb_ntt_from is kb_ntt of the columns of src (same stride) scaled by pre
+// (both may be null), written to data: the first pass reads src and scales.
+int kb_ntt_from(uint32_t* data, const uint32_t* src, const uint32_t* pre, uint64_t colStride, int ncols, int logn,
+                int dif, const uint32_t* tw, const uint32_t* post, int s) {
     if (logn == 0 || ncols == 0) {
         if (post && ncols) {
             // size 1: the transform is the identity, only the scale applies.
@@ -506,16 +546,17 @@ int kb_ntt(uint32_t* data, uint64_t colStride, int ncols, int logn, int dif,
         unsigned blocks = 1u << (logn - L - c);
         const uint32_t* pp = (!dif && k == nw - 1) ? post : nullptr;
         dim3 grid(blocks, ncols);
-        k_ntt_pass<<<grid, NTT_THREADS, 0, g_streams[s]>>>(data, colStride, logn, wl, L, c, dif, tw, pp);
+        k_ntt_pass<<<grid, NTT_THREADS, 0, g_streams[s]>>>(data, colStride, logn, wl, L, c, dif, tw, pp,
+                                                            k == 0 ? src : nullptr, k == 0 ? pre : nullptr);
         CKL("k_ntt_pass");
     }
     return 0;
 }
 
-int kb_hash_leaves(const uint32_t* const* cols, int W, int paired, uint32_t h0, uint32_t h1, uint32_t h2,
-                   uint32_t* out, int chain, uint32_t nLeaves, int s) {
-    k_hash_leaves<<<(nLeaves + 127) / 128, 128, 0, g_streams[s]>>>(cols, W, paired, h0, h1, h2, out, chain, nLeaves);
-    CKL("k_hash_leaves");
+int kb_hash_leaf_jobs(const KbLeafJob* jobs, int njobs, const KbLeafGroup* groups, uint32_t nblocks, int s) {
+    if (njobs == 0) return 0;
+    k_hash_leaf_jobs<<<nblocks, KB_LEAF_THREADS, 0, g_streams[s]>>>(jobs, njobs, groups);
+    CKL("k_hash_leaf_jobs");
     return 0;
 }
 

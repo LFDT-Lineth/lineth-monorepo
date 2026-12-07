@@ -35,8 +35,22 @@ int kb_compress(const uint32_t* l, const uint32_t* r, uint32_t* out, uint64_t co
 int kb_spread(const uint32_t* in, uint32_t* out, int logn, int nBase, int nExt, int s);
 int kb_ntt(uint32_t* data, uint64_t colStride, int ncols, int logn, int dif,
            const uint32_t* tw, const uint32_t* post, int s);
-int kb_hash_leaves(const uint32_t* const* cols, int W, int paired, uint32_t h0, uint32_t h1, uint32_t h2,
-                   uint32_t* out, int chain, uint32_t nLeaves, int s);
+int kb_ntt_from(uint32_t* data, const uint32_t* src, const uint32_t* pre, uint64_t colStride, int ncols, int logn,
+                int dif, const uint32_t* tw, const uint32_t* post, int s);
+// A leaf-hashing job (see k_hash_leaf_jobs), and one of its groups. Layouts
+// shared with commit.go.
+#define KB_LEAF_THREADS 128
+typedef struct {
+    const uint32_t* const* cols;  // the group's W stream columns
+    uint32_t W, h0, h1, h2;       // width and header
+} KbLeafGroup;
+typedef struct {
+    uint32_t* out;                     // nLeaves digests of 8 words
+    uint32_t g0, ng;                   // groups, chained in order
+    uint32_t paired, nLeaves;
+    uint32_t blockStart, pad;
+} KbLeafJob;
+int kb_hash_leaf_jobs(const KbLeafJob* jobs, int njobs, const KbLeafGroup* groups, uint32_t nblocks, int s);
 int kb_tree_level(uint32_t* nodes, uint32_t L, const uint32_t* const* inj, int nInj, int s);
 
 #ifdef __cplusplus

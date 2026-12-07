@@ -10,6 +10,7 @@ import "C"
 import (
 	"fmt"
 	"math/bits"
+	"slices"
 	"sync"
 	"time"
 	"unsafe"
@@ -39,12 +40,14 @@ type Timings struct {
 	// Encode split into the bit-reversed copy, the inverse and the forward
 	// NTT (phased only).
 	Spread, INTT, NTT time.Duration
+	// Compressions is the number of Poseidon2 compressions of the leaves.
+	Compressions int
 }
 
 func (t Timings) String() string {
 	ms := func(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
-	return fmt.Sprintf("pack %.1f upload %.1f encode %.1f leaves %.1f tree %.1f copyback %.1f total %.1f ms",
-		ms(t.Pack), ms(t.Upload), ms(t.Encode), ms(t.Leaves), ms(t.Tree), ms(t.CopyBack), ms(t.Total))
+	return fmt.Sprintf("pack %.1f upload %.1f encode %.1f leaves %.1f (%dM compressions) tree %.1f copyback %.1f total %.1f ms",
+		ms(t.Pack), ms(t.Upload), ms(t.Encode), ms(t.Leaves), t.Compressions>>20, ms(t.Tree), ms(t.CopyBack), ms(t.Total))
 }
 
 // Workspace owns the device and pinned memory of commits, grown on demand
@@ -206,6 +209,51 @@ func (ws *Workspace) Commit(table fri.MultiSizeTable, opt Options) (root field.O
 			}
 		}
 	}
+	// Leaf-hashing jobs: one per group of the upper sizes, and one for the
+	// bottom size, whose groups chain into the tree leaves. Longest chains
+	// first, so that they start first.
+	var jobs []leafJob
+	var groups []leafGroup
+	var jobSize []int // size index of each group
+	for k := range ws.sizes {
+		s := &ws.sizes[k]
+		for g := range s.groups {
+			gl := &s.groups[g]
+			var h [3]field.Element
+			h[0].SetUint64(fri.LeafDomainTag)
+			h[1].SetUint64(uint64(gl.baseWidth))
+			h[2].SetUint64(uint64(gl.extWidth))
+			if s.i != bottom || g == 0 {
+				jb := leafJob{g0: uint32(len(groups)), paired: 1, nLeaves: uint32(s.n)}
+				if s.i == bottom && !grouped {
+					jb.paired, jb.nLeaves = 0, uint32(2*s.n)
+				}
+				jobs = append(jobs, jb)
+			}
+			jobs[len(jobs)-1].ng++
+			groups = append(groups, leafGroup{W: uint32(len(gl.cols)), h0: h[0][0], h1: h[1][0], h2: h[2][0]})
+			jobSize = append(jobSize, k)
+		}
+	}
+	chainLen := func(jb *leafJob) int {
+		n := int(jb.ng) - 1
+		for g := jb.g0; g < jb.g0+jb.ng; g++ {
+			n += (3 + int(1+jb.paired)*int(groups[g].W) + 7) / 8
+		}
+		return n
+	}
+	slices.SortStableFunc(jobs, func(a, b leafJob) int { return chainLen(&b) - chainLen(&a) })
+	leafBlocks := 0
+	for i := range jobs {
+		jobs[i].blockStart = uint32(leafBlocks)
+		leafBlocks += (int(jobs[i].nLeaves) + C.KB_LEAF_THREADS - 1) / C.KB_LEAF_THREADS
+		t.Compressions += int(jobs[i].nLeaves) * chainLen(&jobs[i])
+	}
+	groupsAt := len(ptrs)
+	ptrs = append(ptrs, make([]uint64, len(groups)*int(unsafe.Sizeof(leafGroup{}))/8)...)
+	jobsAt := len(ptrs)
+	ptrs = append(ptrs, make([]uint64, len(jobs)*int(unsafe.Sizeof(leafJob{}))/8)...)
+
 	ptrOff := take(2*len(ptrs) + 2)
 	ptrOff += ptrOff & 1 // 8-byte alignment
 	ws.ensure(4 * words)
@@ -223,6 +271,27 @@ func (ws *Workspace) Commit(table fri.MultiSizeTable, opt Options) (root field.O
 		for c := range injCount[lvl] {
 			ptrs[injOff[lvl]+c] = ws.dev.addr(int(ptrs[injOff[lvl]+c]))
 		}
+	}
+	gi := 0
+	for k := range ws.sizes {
+		for g := range ws.sizes[k].groups {
+			groups[gi].cols = ws.dev.addr(ptrOff + 2*ws.sizes[k].groups[g].ptrOff)
+			gi++
+		}
+	}
+	for i := range jobs {
+		jb := &jobs[i]
+		if s := &ws.sizes[jobSize[jb.g0]]; s.i == bottom {
+			jb.out = ws.dev.addr(ws.nodesOff + 8*(ws.numLeaves-1))
+		} else {
+			jb.out = ws.dev.addr(s.groups[int(jb.g0)-firstGroup(ws.sizes, jobSize[jb.g0])].digestOff)
+		}
+	}
+	if len(groups) > 0 {
+		copy(ptrs[groupsAt:jobsAt], unsafe.Slice((*uint64)(unsafe.Pointer(&groups[0])), jobsAt-groupsAt))
+	}
+	if len(jobs) > 0 {
+		copy(ptrs[jobsAt:], unsafe.Slice((*uint64)(unsafe.Pointer(&jobs[0])), len(ptrs)-jobsAt))
 	}
 	if len(ptrs) > 0 {
 		h2dSync(ws.dev, 4*ptrOff, unsafe.Pointer(&ptrs[0]), 8*len(ptrs))
@@ -307,32 +376,8 @@ func (ws *Workspace) Commit(table fri.MultiSizeTable, opt Options) (root field.O
 	mark = phase(&t.Encode, mark)
 
 	// Leaves.
-	for k := range ws.sizes {
-		s := &ws.sizes[k]
-		for g, gl := range s.groups {
-			var out *C.uint32_t
-			chain, paired := 0, 1
-			nLeaves := s.n // paired leaves of a codeword of 2n
-			if s.i == bottom {
-				out = ws.dev.u32(ws.nodesOff + 8*(ws.numLeaves-1))
-				if !grouped {
-					paired, nLeaves = 0, 2*s.n
-				}
-				if g > 0 {
-					chain = 1
-				}
-			} else {
-				out = ws.dev.u32(gl.digestOff)
-			}
-			cols := (**C.uint32_t)(unsafe.Pointer(ws.dev.u32(ptrOff + 2*gl.ptrOff)))
-			var h [3]field.Element
-			h[0].SetUint64(fri.LeafDomainTag)
-			h[1].SetUint64(uint64(gl.baseWidth))
-			h[2].SetUint64(uint64(gl.extWidth))
-			must(C.kb_hash_leaves(cols, C.int(len(gl.cols)), C.int(paired), C.uint32_t(h[0][0]), C.uint32_t(h[1][0]), C.uint32_t(h[2][0]),
-				out, C.int(chain), C.uint32_t(nLeaves), streamCompute))
-		}
-	}
+	must(C.kb_hash_leaf_jobs((*C.KbLeafJob)(unsafe.Pointer(ws.dev.u32(ptrOff+2*jobsAt))), C.int(len(jobs)),
+		(*C.KbLeafGroup)(unsafe.Pointer(ws.dev.u32(ptrOff+2*groupsAt))), C.uint32_t(leafBlocks), streamCompute))
 	mark = phase(&t.Leaves, mark)
 
 	// Internal levels.
@@ -356,11 +401,53 @@ func (ws *Workspace) Commit(table fri.MultiSizeTable, opt Options) (root field.O
 	return root, t, nil
 }
 
-// upload queues the pinned plaintext of size k on stream.
+// leafGroup and leafJob are KbLeafGroup and KbLeafJob (see kb.h).
+type leafGroup struct {
+	cols          uint64
+	W, h0, h1, h2 uint32
+}
+
+type leafJob struct {
+	out                                    uint64
+	g0, ng, paired, nLeaves, blockStart, _ uint32
+}
+
+func init() {
+	if unsafe.Sizeof(leafGroup{}) != C.sizeof_KbLeafGroup || unsafe.Sizeof(leafJob{}) != C.sizeof_KbLeafJob {
+		panic("gpu: leaf job layouts differ from kb.h")
+	}
+}
+
+// firstGroup is the index, among all groups of sizes in order, of the first
+// group of size k.
+func firstGroup(sizes []sizeLayout, k int) int {
+	n := 0
+	for i := range k {
+		n += len(sizes[i].groups)
+	}
+	return n
+}
+
+// upload queues the pinned plaintext of size k on stream, but for its
+// stashed columns.
 func (ws *Workspace) upload(k int, stream int) {
 	s := &ws.sizes[k]
 	host := ws.pinned.words()
-	h2d(ws.dev, 4*s.stageOff, unsafe.Pointer(&host[s.hostStageWord]), 4*s.stageWords(), stream)
+	put := func(from, to int) { // device words [from, to) of the size's plaintext
+		if to > from {
+			h2d(ws.dev, 4*from, unsafe.Pointer(&host[s.hostStageWord+from-s.stageOff]), 4*(to-from), stream)
+		}
+	}
+	// Skip the stashed columns, which the device copies over (their slots in
+	// the pinned buffer are stale): they are in column order.
+	at := s.stageOff
+	if k < len(ws.stashed) {
+		for _, sc := range ws.stashed[k] {
+			put(at, sc.dst)
+			at = sc.dst + sc.words
+		}
+	}
+	put(at, s.stageOff+s.stageWords())
 }
 
 // pack copies the plaintext of every size into the pinned buffer, in the
