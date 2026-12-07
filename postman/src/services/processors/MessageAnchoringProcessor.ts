@@ -18,12 +18,14 @@ export class MessageAnchoringProcessor implements IMessageAnchoringProcessor {
    * @param {IMessageRepository} messageRepository - An instance of a class implementing the `IMessageRepository` interface, used for storing and retrieving message data.
    * @param {MessageAnchoringProcessorConfig} config - Configuration settings for the processor, including the maximum number of messages to fetch from the database for processing.
    * @param {ILogger} logger - An instance of a class implementing the `ILogger` interface, used for logging messages.
+   * @param {() => Promise<bigint>} [getLastClaimableBlockNumber] - Optional. Messages sent above this block are skipped without an RPC lookup (L2→L1: the last L2 block finalized on L1).
    */
   constructor(
     private readonly contractClient: IMessageStatusReader,
     private readonly messageRepository: IMessageRepository,
     private readonly config: MessageAnchoringProcessorConfig,
     private readonly logger: ILogger,
+    private readonly getLastClaimableBlockNumber?: () => Promise<bigint>,
   ) {
     this.maxFetchMessagesFromDb = Math.max(config.maxFetchMessagesFromDb, 0);
   }
@@ -53,7 +55,18 @@ export class MessageAnchoringProcessor implements IMessageAnchoringProcessor {
 
       this.logger.debug("Fetched messages for anchoring.", { count: messages.length });
 
+      const lastClaimableBlockNumber = await this.getLastClaimableBlockNumber?.();
+
       for (const message of messages) {
+        // Messages are sorted by sentBlockNumber, so every later one is above the limit too.
+        if (lastClaimableBlockNumber !== undefined && BigInt(message.sentBlockNumber) > lastClaimableBlockNumber) {
+          this.logger.debug("Remaining messages are not finalized yet.", {
+            fromBlockNumber: message.sentBlockNumber,
+            lastClaimableBlockNumber: lastClaimableBlockNumber.toString(),
+          });
+          break;
+        }
+
         this.logger.debug("Checking on-chain status.", { messageHash: message.messageHash });
 
         const messageStatus = await this.contractClient.getMessageStatus({

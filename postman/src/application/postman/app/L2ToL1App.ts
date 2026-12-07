@@ -16,7 +16,7 @@ import { IReceiptPoller } from "../../../core/services/IReceiptPoller";
 import { ITransactionRetrier } from "../../../core/services/ITransactionRetrier";
 import { ITransactionValidationService } from "../../../core/services/ITransactionValidationService";
 import { IPoller } from "../../../core/services/pollers/IPoller";
-import { IntervalPoller, MessageSentEventPoller } from "../../../services/pollers";
+import { IntervalPoller } from "../../../services/pollers";
 import {
   MessageAnchoringProcessor,
   MessageClaimingPersister,
@@ -79,6 +79,8 @@ export class L2ToL1App {
       calldataDecoder,
       {
         direction: Direction.L2_TO_L1,
+        initialFromBlock: l2Config.listener.initialFromBlock,
+        originContractAddress: l2Config.messageServiceContractAddress,
         maxBlocksToFetchLogs: l2Config.listener.maxBlocksToFetchLogs,
         blockConfirmation: l2Config.listener.blockConfirmation,
         isEOAEnabled: l2Config.isEOAEnabled,
@@ -88,17 +90,10 @@ export class L2ToL1App {
       log(`L2${MessageSentEventProcessor.name}`),
     );
 
-    const sentEventPoller = new MessageSentEventPoller(
+    const sentEventPoller = new IntervalPoller(
       sentEventProcessor,
-      l2Provider,
-      messageRepository,
-      {
-        direction: Direction.L2_TO_L1,
-        pollingInterval: l2Config.listener.pollingInterval,
-        initialFromBlock: l2Config.listener.initialFromBlock,
-        originContractAddress: l2Config.messageServiceContractAddress,
-      },
-      log(`L2${MessageSentEventPoller.name}`),
+      { pollingInterval: l2Config.listener.pollingInterval },
+      log("L2MessageSentEventPoller"),
     );
 
     const anchoringProcessor = new MessageAnchoringProcessor(
@@ -110,6 +105,7 @@ export class L2ToL1App {
         originContractAddress: l2Config.messageServiceContractAddress,
       },
       log(`L1${MessageAnchoringProcessor.name}`),
+      () => linethRollupClient.getCurrentL2BlockNumber(),
     );
 
     const anchoringPoller = new IntervalPoller(
@@ -206,7 +202,7 @@ export class L2ToL1App {
     this.pollers.forEach((p) => p.start());
   }
 
-  public stop(): void {
-    this.pollers.forEach((p) => p.stop());
+  public async stop(): Promise<void> {
+    await Promise.all(this.pollers.map((p) => p.stop()));
   }
 }

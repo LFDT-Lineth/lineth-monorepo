@@ -7,7 +7,7 @@ import { IMessageRepository } from "../../../core/persistence/IMessageRepository
 import { ITransactionSigner } from "../../../core/services/ITransactionSigner";
 import { L2ClaimTransactionSizeCalculator } from "../../../infrastructure/blockchain/L2ClaimTransactionSizeCalculator";
 import { testL1NetworkConfig, testMessage, DEFAULT_MAX_FEE_PER_GAS } from "../../../utils/testing/constants";
-import { TestLogger } from "../../../utils/testing/helpers";
+import { generateMessage, TestLogger } from "../../../utils/testing/helpers";
 import { L2ClaimMessageTransactionSizeProcessor } from "../L2ClaimMessageTransactionSizeProcessor";
 
 describe("L2ClaimMessageTransactionSizeProcessor", () => {
@@ -31,6 +31,7 @@ describe("L2ClaimMessageTransactionSizeProcessor", () => {
       {
         direction: Direction.L1_TO_L2,
         originContractAddress: testL1NetworkConfig.messageServiceContractAddress,
+        maxFetchMessagesFromDb: 10,
       },
       logger,
       errorParser,
@@ -102,9 +103,36 @@ describe("L2ClaimMessageTransactionSizeProcessor", () => {
 
       expect(loggerErrorSpy).toHaveBeenCalledTimes(1);
       expect(loggerErrorSpy).toHaveBeenCalledWith("Error computing transaction size.", {
+        messageHash: testMessage.messageHash,
         error,
         retryable: true,
       });
+    });
+
+    it("Should compute the rest of the batch when one message fails", async () => {
+      errorParser.parse.mockReturnValue({ retryable: true, message: "rpc down" });
+      const messages = [1, 2, 3].map((id) => generateMessage({ id, status: MessageStatus.ANCHORED }));
+      jest.spyOn(databaseService, "getNFirstMessagesByStatus").mockResolvedValue(messages);
+      const fees = {
+        gasLimit: 50_000n,
+        maxPriorityFeePerGas: DEFAULT_MAX_FEE_PER_GAS,
+        maxFeePerGas: DEFAULT_MAX_FEE_PER_GAS,
+      };
+      jest
+        .spyOn(l2ContractClientMock, "estimateClaimGasFees")
+        .mockResolvedValueOnce(fees)
+        .mockRejectedValueOnce(new Error("rpc down"))
+        .mockResolvedValueOnce(fees);
+      jest.spyOn(transactionSizeCalculator, "calculateTransactionSize").mockResolvedValue(100);
+
+      await transactionSizeProcessor.process();
+
+      expect(databaseService.updateMessage).toHaveBeenCalledTimes(2);
+      expect(messages.map((m) => m.status)).toEqual([
+        MessageStatus.TRANSACTION_SIZE_COMPUTED,
+        MessageStatus.ANCHORED,
+        MessageStatus.TRANSACTION_SIZE_COMPUTED,
+      ]);
     });
 
     it("Should log generic error when message is null (error before message assignment)", async () => {

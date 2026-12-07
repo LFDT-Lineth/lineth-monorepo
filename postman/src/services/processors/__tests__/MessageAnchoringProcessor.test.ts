@@ -6,7 +6,7 @@ import { IMessageRepository } from "../../../core/persistence/IMessageRepository
 import { IMessageStatusReader } from "../../../core/services/contracts/IMessageServiceContract";
 import { IMessageAnchoringProcessor } from "../../../core/services/processors/IMessageAnchoringProcessor";
 import { testL1NetworkConfig, testL2NetworkConfig, testMessage } from "../../../utils/testing/constants";
-import { TestLogger } from "../../../utils/testing/helpers";
+import { generateMessage, TestLogger } from "../../../utils/testing/helpers";
 import { MessageAnchoringProcessor } from "../MessageAnchoringProcessor";
 
 describe("TestMessageAnchoringProcessor", () => {
@@ -92,6 +92,35 @@ describe("TestMessageAnchoringProcessor", () => {
       expect(testMessageEditSpy).toHaveBeenCalledWith({ status: MessageStatus.CLAIMED_SUCCESS });
       expect(messageRepositoryMockSaveSpy).toHaveBeenCalledTimes(1);
       expect(messageRepositoryMockSaveSpy).toHaveBeenCalledWith([testMessage]);
+    });
+
+    it("Should only look up messages at or below the last claimable block", async () => {
+      const processor = new MessageAnchoringProcessor(
+        l2ContractClientMock,
+        messageRepository,
+        {
+          direction: Direction.L2_TO_L1,
+          maxFetchMessagesFromDb: 10,
+          originContractAddress: testL2NetworkConfig.messageServiceContractAddress,
+        },
+        logger,
+        async () => 20n,
+      );
+      const messages = [10, 20, 21, 30].map((sentBlockNumber, i) =>
+        generateMessage({ id: i + 1, sentBlockNumber, status: MessageStatus.SENT }),
+      );
+      jest.spyOn(messageRepository, "getNFirstMessagesByStatus").mockResolvedValue(messages);
+      jest.spyOn(l2ContractClientMock, "getMessageStatus").mockResolvedValue(OnChainMessageStatus.CLAIMABLE);
+
+      await processor.process();
+
+      expect(l2ContractClientMock.getMessageStatus).toHaveBeenCalledTimes(2);
+      expect(messages.map((m) => m.status)).toEqual([
+        MessageStatus.ANCHORED,
+        MessageStatus.ANCHORED,
+        MessageStatus.SENT,
+        MessageStatus.SENT,
+      ]);
     });
   });
 });

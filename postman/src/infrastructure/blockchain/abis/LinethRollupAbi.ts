@@ -54,6 +54,13 @@ export const LinethRollupAbi = [
   },
   {
     inputs: [],
+    name: "currentL2BlockNumber",
+    outputs: [{ name: "", type: "uint256" }],
+    stateMutability: "view",
+    type: "function",
+  },
+  {
+    inputs: [],
     name: "currentPeriodAmountInWei",
     outputs: [{ name: "", type: "uint256" }],
     stateMutability: "view",

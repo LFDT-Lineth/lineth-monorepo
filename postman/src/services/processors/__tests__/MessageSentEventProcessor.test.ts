@@ -4,8 +4,10 @@ import { mock } from "jest-mock-extended";
 
 import { IMessageSentEventLogClient } from "../../../core/clients/blockchain/ILogClient";
 import { IBlockProvider } from "../../../core/clients/blockchain/IProvider";
+import { DEFAULT_INITIAL_FROM_BLOCK } from "../../../core/constants";
 import { Message } from "../../../core/entities/Message";
-import { Direction, MessageStatus } from "../../../core/enums";
+import { DatabaseErrorType, DatabaseRepoName, Direction, MessageStatus } from "../../../core/enums";
+import { DatabaseAccessError } from "../../../core/errors/DatabaseErrors";
 import { IMessageRepository } from "../../../core/persistence/IMessageRepository";
 import { ICalldataDecoder } from "../../../core/services/ICalldataDecoder";
 import { MessageSentEventProcessorConfig } from "../../../core/services/processors/IMessageSentEventProcessor";
@@ -14,6 +16,7 @@ import {
   TEST_ADDRESS_1,
   TEST_ADDRESS_2,
   testL1NetworkConfig,
+  testMessage,
   testMessageSentEvent,
   testMessageSentEventWithCallData,
 } from "../../../utils/testing/constants";
@@ -63,6 +66,8 @@ describe("TestMessageSentEventProcessor", () => {
       calldataDecoder,
       {
         direction: Direction.L1_TO_L2,
+        initialFromBlock: 200,
+        originContractAddress: testL1NetworkConfig.messageServiceContractAddress,
         maxBlocksToFetchLogs: testL1NetworkConfig.listener.maxBlocksToFetchLogs,
         blockConfirmation: testL1NetworkConfig.listener.blockConfirmation,
         isEOAEnabled: testL1NetworkConfig.isEOAEnabled,
@@ -91,7 +96,7 @@ describe("TestMessageSentEventProcessor", () => {
         claimCycleCount: 0,
       });
 
-      await messageSentEventProcessor.process(200, 0);
+      await messageSentEventProcessor.process();
 
       expect(loggerInfoSpy).toHaveBeenCalledTimes(3);
       expect(loggerInfoSpy).toHaveBeenCalledWith("MessageSent event stored.", {
@@ -116,6 +121,8 @@ describe("TestMessageSentEventProcessor", () => {
         calldataDecoder,
         {
           direction: Direction.L1_TO_L2,
+          initialFromBlock: 0,
+          originContractAddress: testL1NetworkConfig.messageServiceContractAddress,
           maxBlocksToFetchLogs: testL1NetworkConfig.listener.maxBlocksToFetchLogs,
           blockConfirmation: testL1NetworkConfig.listener.blockConfirmation,
           isEOAEnabled: !testL1NetworkConfig.isEOAEnabled,
@@ -136,7 +143,7 @@ describe("TestMessageSentEventProcessor", () => {
         claimCycleCount: 0,
       });
 
-      await messageSentEventProcessor.process(0, 0);
+      await messageSentEventProcessor.process();
 
       expect(loggerInfoSpy).toHaveBeenCalledTimes(2);
       expect(loggerInfoSpy).not.toHaveBeenCalledWith("MessageSent event stored.", expect.anything());
@@ -157,6 +164,8 @@ describe("TestMessageSentEventProcessor", () => {
         calldataDecoder,
         {
           direction: Direction.L1_TO_L2,
+          initialFromBlock: 0,
+          originContractAddress: testL1NetworkConfig.messageServiceContractAddress,
           maxBlocksToFetchLogs: testL1NetworkConfig.listener.maxBlocksToFetchLogs,
           blockConfirmation: testL1NetworkConfig.listener.blockConfirmation,
           isEOAEnabled: testL1NetworkConfig.isEOAEnabled,
@@ -209,7 +218,7 @@ describe("TestMessageSentEventProcessor", () => {
         claimCycleCount: 0,
       });
 
-      await messageSentEventProcessor.process(0, 0);
+      await messageSentEventProcessor.process();
 
       // 1 "Fetching events." + 1 per-event log (only the sent one) + 1 summary
       expect(loggerInfoSpy).toHaveBeenCalledTimes(3);
@@ -236,6 +245,8 @@ describe("TestMessageSentEventProcessor", () => {
         calldataDecoder,
         {
           direction: Direction.L1_TO_L2,
+          initialFromBlock: 0,
+          originContractAddress: testL1NetworkConfig.messageServiceContractAddress,
           maxBlocksToFetchLogs: testL1NetworkConfig.listener.maxBlocksToFetchLogs,
           blockConfirmation: testL1NetworkConfig.listener.blockConfirmation,
           isEOAEnabled: testL1NetworkConfig.isEOAEnabled,
@@ -256,7 +267,7 @@ describe("TestMessageSentEventProcessor", () => {
         claimCycleCount: 0,
       });
 
-      await messageSentEventProcessor.process(0, 0);
+      await messageSentEventProcessor.process();
 
       expect(loggerInfoSpy).toHaveBeenCalledTimes(3);
       expect(loggerInfoSpy).toHaveBeenCalledWith("MessageSent event stored.", {
@@ -266,6 +277,88 @@ describe("TestMessageSentEventProcessor", () => {
       });
       expect(messageRepositoryInsertSpy).toHaveBeenCalledTimes(1);
       expect(messageRepositoryInsertSpy).toHaveBeenCalledWith(expectedMessageToInsert);
+    });
+  });
+
+  describe("cursor", () => {
+    const fromBlockOf = (call: number) => Number(l1LogClientMock.getMessageSentEvents.mock.calls[call][0].fromBlock);
+
+    const newProcessor = (initialFromBlock: number) =>
+      new TestMessageSentEventProcessor(
+        databaseService,
+        l1LogClientMock,
+        provider,
+        calldataDecoder,
+        {
+          direction: Direction.L1_TO_L2,
+          initialFromBlock,
+          originContractAddress: testL1NetworkConfig.messageServiceContractAddress,
+          maxBlocksToFetchLogs: 10,
+          blockConfirmation: 0,
+          isEOAEnabled: true,
+          isCalldataEnabled: false,
+        },
+        logger,
+      );
+
+    it("Should start from the latest stored message, then continue after the last fetched block", async () => {
+      const processor = newProcessor(DEFAULT_INITIAL_FROM_BLOCK);
+      databaseService.getLatestMessageSent.mockResolvedValue(new Message({ ...testMessage, sentBlockNumber: 50 }));
+      provider.getBlockNumber.mockResolvedValue(1000);
+      l1LogClientMock.getMessageSentEvents.mockResolvedValue([]);
+
+      await processor.process();
+      await processor.process();
+
+      expect(fromBlockOf(0)).toBe(50);
+      expect(fromBlockOf(1)).toBe(61); // 50 + maxBlocksToFetchLogs + 1
+    });
+
+    it("Should start from the current block when no message is stored", async () => {
+      const processor = newProcessor(DEFAULT_INITIAL_FROM_BLOCK);
+      databaseService.getLatestMessageSent.mockResolvedValue(null);
+      provider.getBlockNumber.mockResolvedValue(1000);
+      l1LogClientMock.getMessageSentEvents.mockResolvedValue([]);
+
+      await processor.process();
+
+      expect(fromBlockOf(0)).toBe(1000);
+    });
+
+    it("Should restart from the rejected message block after a database error", async () => {
+      const processor = newProcessor(100);
+      provider.getBlockNumber.mockResolvedValue(1000);
+      l1LogClientMock.getMessageSentEvents.mockResolvedValue([testMessageSentEvent]);
+      const rejected = new Message({ ...testMessage, sentBlockNumber: 105 });
+      databaseService.insertMessage.mockRejectedValueOnce(
+        new DatabaseAccessError(
+          DatabaseRepoName.MessageRepository,
+          DatabaseErrorType.Insert,
+          new Error("db"),
+          rejected,
+        ),
+      );
+
+      await processor.process();
+      await processor.process();
+
+      expect(fromBlockOf(0)).toBe(100);
+      expect(fromBlockOf(1)).toBe(105);
+    });
+
+    it("Should retry the initial block lookup on the next call when it fails", async () => {
+      const processor = newProcessor(DEFAULT_INITIAL_FROM_BLOCK);
+      const loggerErrorSpy = jest.spyOn(logger, "error");
+      databaseService.getLatestMessageSent.mockRejectedValueOnce(new Error("db down")).mockResolvedValue(null);
+      provider.getBlockNumber.mockResolvedValue(1000);
+      l1LogClientMock.getMessageSentEvents.mockResolvedValue([]);
+
+      await processor.process();
+      await processor.process();
+
+      expect(loggerErrorSpy).toHaveBeenCalledWith("Failed to get initial block number.", expect.anything());
+      expect(l1LogClientMock.getMessageSentEvents).toHaveBeenCalledTimes(1);
+      expect(fromBlockOf(0)).toBe(1000);
     });
   });
 

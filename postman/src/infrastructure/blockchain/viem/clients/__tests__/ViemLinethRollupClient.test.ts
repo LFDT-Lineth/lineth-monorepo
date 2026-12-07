@@ -277,6 +277,18 @@ describe("ViemLinethRollupClient", () => {
     });
   });
 
+  describe("getCurrentL2BlockNumber", () => {
+    it("reads currentL2BlockNumber from the rollup contract", async () => {
+      (readContract as jest.Mock).mockResolvedValue(123n);
+
+      expect(await client.getCurrentL2BlockNumber()).toBe(123n);
+      expect(readContract).toHaveBeenCalledWith(
+        publicClient,
+        expect.objectContaining({ address: TEST_CONTRACT_ADDRESS_1, functionName: "currentL2BlockNumber" }),
+      );
+    });
+  });
+
   describe("estimateClaimGas", () => {
     it("calls getMessageProof, gasProvider, walletClient.getAddresses, and estimateContractGas", async () => {
       const mockProof = {

@@ -3,8 +3,10 @@ import { compileExpression, useDotAccessOperator } from "filtrex";
 
 import { IMessageSentEventLogClient } from "../../core/clients/blockchain/ILogClient";
 import { IBlockProvider } from "../../core/clients/blockchain/IProvider";
+import { DEFAULT_INITIAL_FROM_BLOCK } from "../../core/constants";
 import { Message } from "../../core/entities/Message";
 import { MessageStatus } from "../../core/enums";
+import { DatabaseAccessError } from "../../core/errors/DatabaseErrors";
 import { IMessageRepository } from "../../core/persistence/IMessageRepository";
 import { ICalldataDecoder } from "../../core/services/ICalldataDecoder";
 import {
@@ -14,8 +16,11 @@ import {
 import { MessageSent } from "../../core/types";
 import { isEmptyBytes } from "../../core/utils/shared";
 
+type Cursor = { fromBlock: number; fromBlockLogIndex: number };
+
 export class MessageSentEventProcessor implements IMessageSentEventProcessor {
   private readonly maxBlocksToFetchLogs: number;
+  private cursor: Cursor | null = null;
 
   /**
    * Initializes a new instance of the `MessageSentEventProcessor`.
@@ -49,12 +54,49 @@ export class MessageSentEventProcessor implements IMessageSentEventProcessor {
   }
 
   /**
-   * Fetches `MessageSent` events from the blockchain within a specified block range and stores them in the database.
+   * Fetches the next range of `MessageSent` events and stores them, advancing the in-memory cursor.
+   * The cursor starts from the latest stored message (or `initialFromBlock`) on the first call.
    */
-  public async process(
-    fromBlock: number,
-    fromBlockLogIndex: number,
-  ): Promise<{ nextFromBlock: number; nextFromBlockLogIndex: number }> {
+  public async process(): Promise<void> {
+    if (!this.cursor) {
+      try {
+        this.cursor = await this.getInitialCursor();
+      } catch (e) {
+        this.logger.error("Failed to get initial block number.", { error: e });
+        return;
+      }
+    }
+
+    try {
+      this.cursor = await this.fetchAndStoreEvents(this.cursor.fromBlock, this.cursor.fromBlockLogIndex);
+    } catch (e) {
+      if (e instanceof DatabaseAccessError) {
+        const rejected = e.rejectedEntity as Message & { logIndex: number };
+        this.cursor = { fromBlock: rejected.sentBlockNumber, fromBlockLogIndex: rejected.logIndex };
+        this.logger.warn("Something went wrong with database access. Restarting.", {
+          fromBlockNum: this.cursor.fromBlock,
+          fromLogIndex: this.cursor.fromBlockLogIndex,
+          errorMessage: e.message,
+        });
+      } else {
+        this.logger.error("Unexpected error processing events.", { error: e });
+      }
+    }
+  }
+
+  private async getInitialCursor(): Promise<Cursor> {
+    if (this.config.initialFromBlock > DEFAULT_INITIAL_FROM_BLOCK) {
+      return { fromBlock: this.config.initialFromBlock, fromBlockLogIndex: 0 };
+    }
+    const lastMessageSent = await this.messageRepository.getLatestMessageSent(
+      this.config.direction,
+      this.config.originContractAddress,
+    );
+    const fromBlock = lastMessageSent?.sentBlockNumber || (await this.provider.getBlockNumber());
+    return { fromBlock, fromBlockLogIndex: 0 };
+  }
+
+  private async fetchAndStoreEvents(fromBlock: number, fromBlockLogIndex: number): Promise<Cursor> {
     const latestBlockNumber = Math.max((await this.provider.getBlockNumber()) - this.config.blockConfirmation, 0);
     const toBlock = Math.min(latestBlockNumber, fromBlock + this.maxBlocksToFetchLogs);
 
@@ -114,7 +156,7 @@ export class MessageSentEventProcessor implements IMessageSentEventProcessor {
       excludedCount,
     });
 
-    return { nextFromBlock: toBlock + 1, nextFromBlockLogIndex: 0 };
+    return { fromBlock: toBlock + 1, fromBlockLogIndex: 0 };
   }
 
   /**
