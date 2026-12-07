@@ -54,6 +54,5 @@ jobs:
     with:
       title: "Weekly Tracer Tests workflow Failed"
       run_id: ${{ github.run_id }}
-      channel: arithmetization
     secrets: inherit
 
