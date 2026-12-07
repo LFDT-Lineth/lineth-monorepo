@@ -106,7 +106,7 @@ checks modeled separately in `l1_rollup.py`:
 against L1 storage. It is intentionally not one of the RISC-V guest programs.
 
 **Guest output vs prover output.** Each guest emits its public inputs. The zkVM/prover layer attaches
-`proof` and verifies the guest output commitment `keccak256(schemaId ‖ canonical SSZ(PI))` before consuming the public inputs. A prover response retains the guest output
+`proof` and verifies the guest output commitment before consuming the public inputs: `keccak256(schemaId ‖ canonical SSZ(PI))` for l2-execution and rollup, the public-input hash of §5.3 for rollup-aggregation. A prover response retains the guest output
 for the next proving step or for the Coordinator to submit to L1. L1 hashes
 submitted lists in `_computePublicInput` (§5). The reference leaves `proof` as
 a placeholder (`b""`); see §2.4 and §3.3.
@@ -359,7 +359,7 @@ The rollup-aggregation proof's root exposes the following values to the L1 contr
 | 19 | `programIds` |
 | 20 | `l2MessagingBlocksOffsets` |
 
-Note: The variable-length public-input lists include `l2L1Roots`, `filteredAddresses`, `programIds`, and `l2MessagingBlocksOffsets`. `filteredAddresses` and `programIds` are encoded canonically as distinct, sorted-ascending arrays (§6.5, §2.6); the other lists preserve their order. The prover hashes **each list field internally** when constructing its recursive and on-chain public-input commitment. The Coordinator receives and supplies the lists as contract-facing data; L1's `_computePublicInput` independently hashes the submitted root, filtered-address, and Program ID lists (§5, §5.3). The guest outputs lists, not those hashes.
+Note: The variable-length public-input lists include `l2L1Roots`, `filteredAddresses`, `programIds`, and `l2MessagingBlocksOffsets`. `filteredAddresses` and `programIds` are encoded canonically as distinct, sorted-ascending arrays (§6.5, §2.6); the other lists preserve their order. The prover hashes **each list field internally** when constructing its recursive and on-chain public-input commitment. The Coordinator receives and supplies the lists as contract-facing data; L1's `_computePublicInput` independently hashes the submitted root, filtered-address, and Program ID lists (§5, §5.3). The frame of the guest output carries the lists; the commitment of the aggregation output is the public-input hash of §5.3.
 
 Note: `parentBlockHash` and `endBlockHash` carry execution continuity explicitly. This is a deliberate change from the earlier 3-input shnarf formula, which folded the last block hash into the DA accumulator itself: under shared chunks (§3.1), "the last block completing in a given chunk" can depend on two adjacent proofs' witnesses, so a single proof can no longer always compute that value alone. The Data Rolling Hash (`parentDataRollingHash`/`endDataRollingHash`) is therefore a pure DA accumulator — `Hash(prevDataRollingHash, chunkHash)` — and execution continuity travels as its own pair of fields, checked independently by the L1 contract (§5).
 
@@ -473,7 +473,7 @@ The DA payload must contain the exact inputs required to re-execute the L2 block
 
 The fixtures under `prover_io/testdata/` document the request/response JSON the coordinator exchanges with the prover; they validate against the JSON Schemas under `prover_io/schemas/` (the versioned contract), and `proof_io_v1.py` is the codec that converts schema-valid JSON to/from the guest dataclasses. The bytes carried into the zkVM guest are binary, not this JSON.
 
-**Guest output on the wire.** The l2-execution and rollup responses carry the guest output as the guest wrote it, `guestOutput` (`keccak256(frame) ‖ frame`, with `frame = schemaId ‖ SSZ(PI)`), and the proofs embedded in the rollup and aggregation requests carry it unchanged. The aggregation response carries its public inputs as JSON (`publicInputs`), which the Coordinator submits to L1.
+**Guest output on the wire.** The l2-execution and rollup responses carry the guest output as the guest wrote it, `guestOutput` (`keccak256(frame) ‖ frame`, with `frame = schemaId ‖ SSZ(PI)`), and the proofs embedded in the rollup and aggregation requests carry it unchanged. The rollup-aggregation guest output is `publicInput ‖ frame`, with `publicInput` the hash of §5.3 (`_computePublicInput` before its reduction modulo the field). The aggregation response carries its public inputs as JSON (`publicInputs`), which the Coordinator submits to L1.
 
 **Transport.** The guest reads input bytes via the zkVM's read-input primitive (`ziskos::read_input()` on Zisk). The Lineth l2-execution envelope length-delimits a vanilla SSZ `StatelessInput` byte slice per payload, then carries Lineth rollup-extension fields beside that slice. The Python reference models this boundary in `stateless_input.py::decode_stateless_input_ssz`, using the `remerkleable` decoder for the same raw/Ere-prefixed stateless-input container shape while keeping Lineth extension parsing outside the stateless-input slice. Do not append Lineth bytes to that slice itself: the SSZ decoder treats the final field as consuming the remainder of the slice, so trailing Lineth data would be interpreted as stateless input rather than ignored.
 
@@ -644,19 +644,30 @@ The contract maintains an on-chain allowlist of guest Program IDs (`bytes32`), d
 seeded at initialization and updated as guest programs change (§2.6). The exact contract
 method, role, and initialization field names remain to be specified.
 
-**Inclusion in the public input hash.** The guest emits root, filtered-address, and Program ID lists; the prover hashes each list for its commitment, and the Coordinator passes the lists as calldata. The finalization call's `programIds` array is hashed along with the roots and filtered addresses in `_computePublicInput`:
+**Inclusion in the public input hash.** The guest emits root, filtered-address, and Program ID lists; its output commits to them through the hash below, and the Coordinator passes the lists as calldata. The finalization call's `programIds` array is hashed along with the roots and filtered addresses in `_computePublicInput`, where each `uint` is a 32-byte big-endian word, each address is left-padded to a 32-byte word and each offset is 2 bytes big-endian:
 
 ```
 publicInput = keccak256(
-  lastFinalizedDataRollingHash,
-  finalDataRollingHash,
-  finalTimestamp,
+  parentBlockHash,
+  endBlockHash,
+  endBlockTimestamp,
   endBlockNumber,
-  ...                            // L1/L2 rolling hash fields, FTX fields, Merkle depth
-  keccak256(l2MerkleRoots),
-  verifierChainConfiguration,
+  endL1L2BridgeRollingHash,
+  endL1L2BridgeRollingHashMessageNumber,
+  parentFtxRollingHash,
+  endFtxRollingHash,
+  parentFtxNumber,
+  endProcessedFtxNumber,
+  l2L1TreeDepth,
+  parentDataRollingHash,
+  endDataRollingHash,
+  parentSharedBlobCarryOverTailBytes,
+  finalSharedBlobCarryOverTailBytes,
+  keccak256(l2L1Roots),
+  dynamicChainConfigHash,
   keccak256(filteredAddresses),
-  keccak256(programIds)         // binds the approved guest program identities
+  keccak256(programIds),         // binds the approved guest program identities
+  keccak256(l2MessagingBlocksOffsets)
 )
 ```
 

@@ -595,19 +595,30 @@ func guestError(err error) error {
 	return fmt.Errorf("guest VM execution failed: %w", err)
 }
 
-// checkGuestOutputFrame checks the spec frame of the guest output: hash is
-// keccak256(schema || public inputs) and framed is schema || public inputs. The
-// public inputs are bound by the hash, which dev-partial checks against the
-// trace.
+// checkGuestOutputFrame checks the spec frame of the guest output: framed is
+// schema || public inputs and hash commits to it. The commitment is
+// keccak256(framed), except for the aggregation schema, where it is the L1
+// public-input hash of the decoded public inputs. The public inputs are bound
+// by the hash, which dev-partial checks against the trace.
 func checkGuestOutputFrame(hash, framed []byte, schema uint16) error {
 	if len(framed) < guestOutputSchemaIDSize {
 		return fmt.Errorf("%d bytes after the hash, shorter than the schema id", len(framed))
 	}
-	if !bytes.Equal(hash, keccak256(framed)) {
-		return errors.New("hash does not match keccak256(schema id || public inputs)")
-	}
 	if got := binary.BigEndian.Uint16(framed); got != schema {
 		return fmt.Errorf("schema id is 0x%04x, want 0x%04x", got, schema)
+	}
+	if schema == aggregationOutputSchemaID {
+		pi, err := decodeAggregationPublicInputs(framed)
+		if err != nil {
+			return fmt.Errorf("decoding the public inputs: %w", err)
+		}
+		if !bytes.Equal(hash, aggregationPublicInputHash(pi)) {
+			return errors.New("hash does not match the L1 public-input hash of the public inputs")
+		}
+		return nil
+	}
+	if !bytes.Equal(hash, keccak256(framed)) {
+		return errors.New("hash does not match keccak256(schema id || public inputs)")
 	}
 	return nil
 }
