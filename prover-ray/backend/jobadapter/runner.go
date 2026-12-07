@@ -6,7 +6,6 @@
 package jobadapter
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,7 +14,6 @@ import (
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/guests"
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/nativerunner"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils/ssz"
 )
 
@@ -42,10 +40,9 @@ type Prover interface {
 // Runner owns the request-to-proof flow: decode the coordinator request body,
 // build a backend.Job, call the prover, and format the response.
 type Runner struct {
-	prover          Prover
-	proverVersion   string
-	mode            backend.ProverMode
-	nativeRunnerBin string
+	prover        Prover
+	proverVersion string
+	mode          backend.ProverMode
 }
 
 // RunnerOption configures a Runner.
@@ -54,12 +51,6 @@ type RunnerOption func(*Runner)
 // WithMode sets the prover mode; the default is backend.ProverModeFull.
 func WithMode(m backend.ProverMode) RunnerOption {
 	return func(r *Runner) { r.mode = m }
-}
-
-// WithNativeRunnerBin sets the path to the native l2_execution_runner binary,
-// optional in dev-zkvm and dev-partial.
-func WithNativeRunnerBin(path string) RunnerOption {
-	return func(r *Runner) { r.nativeRunnerBin = path }
 }
 
 // RunRequest is one raw coordinator request plus the proof type selected by
@@ -282,23 +273,11 @@ func (r *Runner) runAggregation(ctx context.Context, runReq RunRequest) RunResul
 
 // runL2ExecutionExtended runs the guest on the extended input (dev-zkvm and
 // dev-partial) and shapes the response from the result: the guest output and
-// the mode's proof. With a native runner set, the guest output must equal the
-// native runner's --ssz output byte for byte.
+// the mode's proof.
 func (r *Runner) runL2ExecutionExtended(ctx context.Context, runReq RunRequest, req *L2ExecutionRequest) RunResult {
 	extended := ssz.EncodeExtendedInput(buildExtendedInput(req))
 	startBlock := req.Payloads[0].BlockNumber
 	endBlock := req.Payloads[len(req.Payloads)-1].BlockNumber
-
-	// Temporary: drop the native runner check once the VM passes the RISC-V
-	// compliance tests, or before a second guest version goes live. It runs
-	// first, as it is fast and the guest is not.
-	var native []byte
-	if r.nativeRunnerBin != "" {
-		var err error
-		if native, err = nativerunner.RunSSZ(ctx, r.nativeRunnerBin, extended); err != nil {
-			return failedRunResult(runReq.ID, FailureCodeInternalError, err)
-		}
-	}
 
 	result := r.prover.Prove(ctx, backend.Job{
 		ID:             runReq.ID,
@@ -310,10 +289,6 @@ func (r *Runner) runL2ExecutionExtended(ctx context.Context, runReq RunRequest, 
 	})
 	if result.Status != backend.ResultStatusOK {
 		return proverFailure(runReq.ID, result)
-	}
-	if r.nativeRunnerBin != "" && !bytes.Equal(result.GuestOutput, native) {
-		return failedRunResult(runReq.ID, FailureCodeInternalError, fmt.Errorf(
-			"native runner check failed: guest output %x != native output %x", result.GuestOutput, native))
 	}
 
 	return RunResult{

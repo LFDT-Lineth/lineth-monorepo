@@ -10,7 +10,7 @@ const (
 	ProverModeDevMock ProverMode = "dev-mock"
 	// ProverModeDevZkVM runs the guest under ZkC Execute, without a trace, and
 	// returns the guest output, with a devmode proof of the output hash in
-	// place of a real one. The guest output must equal the native runner's.
+	// place of a real one.
 	ProverModeDevZkVM ProverMode = "dev-zkvm"
 	// ProverModeDevPartial runs the guest, checks its trace against every
 	// constraint and returns the guest output, with a devmode proof in place of

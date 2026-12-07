@@ -346,9 +346,8 @@ func (c *Core) proveDevMock(job Job) Result {
 // proveDevZkVM runs the guest under ZkC Execute and returns its output, the
 // public inputs decoded from it for an aggregation job, and a devmode proof of
 // the output hash, the same proof format as dev-partial but with no trace
-// check. Payload is the guest input: the extended (0x0002) input, the same
-// bytes the native runner consumes, or the rollup (0x0004) or aggregation
-// (0x0006) input.
+// check. Payload is the guest input: the extended (0x0002) input, or the
+// rollup (0x0004) or aggregation (0x0006) input.
 func (c *Core) proveDevZkVM(job Job) Result {
 	g, err := c.loadGuest(job.GuestProgramID)
 	if err != nil {
@@ -587,7 +586,7 @@ func guestError(err error) error {
 // checkGuestOutputFrame checks the spec frame of the guest output: hash is
 // keccak256(schema || public inputs) and framed is schema || public inputs. The
 // public inputs are bound by the hash, which dev-partial checks against the
-// trace; the native runner check, when set, compares the whole output.
+// trace.
 func checkGuestOutputFrame(hash, framed []byte, schema uint16) error {
 	if len(framed) < guestOutputSchemaIDSize {
 		return fmt.Errorf("%d bytes after the hash, shorter than the schema id", len(framed))
@@ -671,9 +670,7 @@ func (c *Core) buildInputs(job Job, g guestProgram) (map[string]bit.Array, error
 
 // encodeGuestInputs converts a Job's Payload into the guest and memory inputs
 // ZkC expects, without the proving-path single-block check. dev-zkvm passes the
-// whole extended (0x0002) input and lets the guest conflate the range; a
-// conflation disagreement surfaces as a native runner check failure, not
-// silent corruption.
+// whole extended (0x0002) input and lets the guest conflate the range.
 func (c *Core) encodeGuestInputs(job Job, g guestProgram) (map[string]bit.Array, error) {
 	dataBlobs, err := predecoding.NewData(
 		predecoding.DefaultInputOrigin,
