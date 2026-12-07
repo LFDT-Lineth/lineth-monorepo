@@ -30,6 +30,7 @@ import linea.ethapi.ForkConfig
 import linea.ethapi.SystemContracts
 import linea.persistence.db.DbHelper
 import linea.persistence.db.test.CleanDbTestSuiteParallel
+import lineth.coordinator.blockcreation.TargetCheckpointPauseController
 import lineth.coordinator.clients.prover.FakeL2ExecutionProofTransport
 import lineth.coordinator.clients.prover.L2ExecutionProverClient
 import lineth.coordinator.clients.prover.ProverClientFactory
@@ -88,6 +89,12 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
   private val cutoverBlock = 20UL
   private val cutoverTimestamp = timestampOf(cutoverBlock)
   private val lastChainBlock = 60UL
+
+  // RISC-V conflation cuts a batch every riscvBlocksPerBatch blocks and a rollup every riscvBatchesPerRollup batches;
+  // seeded RISC-V rows use the same sizes.
+  private val riscvBlocksPerBatch = 2UL
+  private val riscvBatchesPerRollup = 2UL
+  private val riscvBlocksPerRollup = riscvBlocksPerBatch * riscvBatchesPerRollup
   private val lastPreRiscvDataRollingHash = Random.nextBytes(32)
 
   private lateinit var vertx: Vertx
@@ -100,12 +107,13 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
   private lateinit var l1: FakeLinethRollupSmartContractClient
   private lateinit var rollupProver: FakeRollupProverClient
 
-  // Counted by the fake pre-RISC-V conflation app factory. Builds is how many times the orchestrator asked for the
-  // pre-RISC-V app (once before the cutover is finalized on L1, never after); starts is how many times that app was
-  // started, which happens asynchronously after the build.
+  // How many times the orchestrator started the fake pre-RISC-V app: once while L1 has not finalized the last
+  // pre-RISC-V block, never after. The orchestrator's start() completes after starting it.
   private val conflationAppV1Starts = AtomicInteger(0)
-  private val conflationAppV1Builds = AtomicInteger(0)
   private var orchestrator: ConflationAppOrchestrator? = null
+
+  // ConflationAppV2's real pause controller, recording whether its last tick was paused.
+  private lateinit var riscvPause: RecordingPauseController
 
   @BeforeEach
   fun beforeEach(vertx: Vertx) {
@@ -121,7 +129,7 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
         clock = clock,
       ),
     )
-    aggregationsRepository = AggregationsRepositoryImpl(PostgresAggregationsDao(connection = sqlClient, clock = clock))
+    aggregationsRepository = AggregationsRepositoryImpl(PostgresAggregationsDao(connection = sqlClient))
     rollupsDao = RiscvRollupsPostgresDao(
       config = RiscvRollupsPostgresDao.Config(maxRollupProofsToReturn = 100u),
       connection = sqlClient,
@@ -145,14 +153,14 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
     l2.setLatestBlockTag(cutoverBlock - 5UL)
     startOrchestrator(lastFinalizedBlock = 10UL)
 
-    assertThat(conflationAppV1Builds.get()).isEqualTo(1)
-    await().atMost(timeout).until { conflationAppV1Starts.get() == 1 }
+    assertThat(conflationAppV1Starts.get()).isEqualTo(1)
 
-    // L2 passes the cutover, but ConflationAppV2 waits until L1 finalizes every pre-RISC-V block.
+    // L2 passes the cutover: ConflationAppV2 finds the cutover block and starts paused, importing no block until L1
+    // finalizes every pre-RISC-V block.
     l2.setLatestBlockTag(lastChainBlock)
-    await().during(2.seconds.toJavaDuration()).atMost(timeout).until {
-      lastConsecutiveBatchEnd(cutoverBlock) == null && rollupProver.requests.isEmpty()
-    }
+    await().atMost(timeout).until { riscvPause.paused }
+    assertThat(lastConsecutiveBatchEnd(cutoverBlock)).isNull()
+    assertThat(rollupProver.requests).isEmpty()
 
     finalizeOnL1(cutoverBlock - 1UL)
 
@@ -169,19 +177,22 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
     val lastFinalized = 10UL
     val firstUnfinalized = lastFinalized + 1UL
     val lastPreRiscvBlock = cutoverBlock - 1UL
-    savePreRiscvBlocksAggregated(firstUnfinalized, lastPreRiscvBlock)
+    savePreRiscvBlocksAggregated(
+      startBlockNumber = firstUnfinalized,
+      endBlockNumber = lastPreRiscvBlock,
+      blocksPerBatch = 3UL,
+    )
     l2.setLatestBlockTag(lastChainBlock)
     finalizeOnL1(lastFinalized)
 
     startOrchestrator(lastFinalizedBlock = lastFinalized)
 
     // Before L1 finalizes the last pre-RISC-V block, the pre-RISC-V app still runs and resumes after its rows, which
-    // startup cleanup keeps; ConflationAppV2 waits.
-    assertThat(conflationAppV1Builds.get()).isEqualTo(1)
-    await().atMost(timeout).until { conflationAppV1Starts.get() == 1 }
-    await().during(2.seconds.toJavaDuration()).atMost(timeout).until {
-      lastConsecutiveBatchEnd(cutoverBlock) == null && rollupProver.requests.isEmpty()
-    }
+    // startup cleanup keeps; ConflationAppV2 pauses at the cutover block, before any RISC-V batch or rollup.
+    assertThat(conflationAppV1Starts.get()).isEqualTo(1)
+    await().atMost(timeout).until { riscvPause.paused }
+    assertThat(lastConsecutiveBatchEnd(cutoverBlock)).isNull()
+    assertThat(rollupProver.requests).isEmpty()
     assertThat(lastConsecutiveBatchEnd(firstUnfinalized)).isEqualTo(lastPreRiscvBlock)
     assertThat(aggregationsRepository.findHighestConsecutiveEndBlockNumber(firstUnfinalized.toLong()).get())
       .isEqualTo(lastPreRiscvBlock.toLong())
@@ -194,18 +205,21 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
     val firstRollupRequest = rollupProver.requests.first()
     assertThat(firstRollupRequest.startBlockNumber).isEqualTo(cutoverBlock)
     assertThat(firstRollupRequest.parentDataRollingHash).isEqualTo(lastPreRiscvDataRollingHash)
-    assertThat(conflationAppV1Builds.get()).isEqualTo(1)
   }
 
   @Test
   fun `a restart after L1 finalized the last pre-RISC-V block resumes batches and starts rollups from it`() {
     l2.setLatestBlockTag(lastChainBlock)
-    saveBatches(cutoverBlock, cutoverBlock + 3UL)
+    saveBatches(
+      startBlockNumber = cutoverBlock,
+      endBlockNumber = cutoverBlock + 3UL,
+      blocksPerBatch = riscvBlocksPerBatch,
+    )
     finalizeOnL1(cutoverBlock - 1UL)
 
     startOrchestrator(lastFinalizedBlock = cutoverBlock - 1UL)
 
-    assertThat(conflationAppV1Builds.get()).isZero()
+    assertThat(conflationAppV1Starts.get()).isZero()
     await().atMost(timeout).until { (lastConsecutiveBatchEnd(cutoverBlock) ?: 0UL) >= cutoverBlock + 15UL }
     await().atMost(timeout).until { (lastConsecutiveRollupEnd(cutoverBlock) ?: 0UL) >= cutoverBlock + 7UL }
     val firstRollupRequest = rollupProver.requests.first()
@@ -217,16 +231,32 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
   fun `a restart after L1 finalized a RISC-V block continues from the consecutive rollups`() {
     l2.setLatestBlockTag(lastChainBlock)
     val lastFinalized = cutoverBlock + 3UL
-    saveBatches(cutoverBlock, cutoverBlock + 11UL)
-    val finalizedRollup = saveRollup(cutoverBlock, lastFinalized, parentDataRollingHash = lastPreRiscvDataRollingHash)
-    val lastRollup = saveRollup(lastFinalized + 1UL, cutoverBlock + 7UL, finalizedRollup.dataRollingHash)
+    saveBatches(
+      startBlockNumber = cutoverBlock,
+      endBlockNumber = cutoverBlock + 11UL,
+      blocksPerBatch = riscvBlocksPerBatch,
+    )
+    val finalizedRollup = saveRollup(
+      startBlockNumber = cutoverBlock,
+      endBlockNumber = lastFinalized,
+      parentDataRollingHash = lastPreRiscvDataRollingHash,
+    )
+    val lastRollup = saveRollup(
+      startBlockNumber = lastFinalized + 1UL,
+      endBlockNumber = cutoverBlock + 7UL,
+      parentDataRollingHash = finalizedRollup.dataRollingHash,
+    )
     // After a gap: deleted at startup and rebuilt.
-    saveRollup(cutoverBlock + 12UL, cutoverBlock + 15UL, Random.nextBytes(32))
+    saveRollup(
+      startBlockNumber = cutoverBlock + 12UL,
+      endBlockNumber = cutoverBlock + 15UL,
+      parentDataRollingHash = Random.nextBytes(32),
+    )
     finalizeOnL1(lastFinalized)
 
     startOrchestrator(lastFinalizedBlock = lastFinalized)
 
-    assertThat(conflationAppV1Builds.get()).isZero()
+    assertThat(conflationAppV1Starts.get()).isZero()
     await().atMost(timeout).until { rollupProver.requests.isNotEmpty() }
     val firstRollupRequest = rollupProver.requests.first()
     assertThat(firstRollupRequest.startBlockNumber).isEqualTo(lastRollup.endBlockNumber + 1UL)
@@ -241,7 +271,11 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
   fun `a finalized RISC-V block without a rollup row ending at it sends no rollup requests while batches continue`() {
     l2.setLatestBlockTag(lastChainBlock)
     val lastFinalized = cutoverBlock + 3UL
-    saveBatches(cutoverBlock, cutoverBlock + 11UL)
+    saveBatches(
+      startBlockNumber = cutoverBlock,
+      endBlockNumber = cutoverBlock + 11UL,
+      blocksPerBatch = riscvBlocksPerBatch,
+    )
     finalizeOnL1(lastFinalized)
 
     startOrchestrator(lastFinalizedBlock = lastFinalized)
@@ -267,19 +301,25 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
     orchestrator?.updateLatestL1FinalizedBlock(blockNumber.toLong())?.get()
   }
 
-  private fun saveBatches(startBlockNumber: ULong, endBlockNumber: ULong) {
-    (startBlockNumber..endBlockNumber step 2).forEach { start ->
-      batchesRepository.saveNewBatch(Batch(start, start + 1UL, proofIndexHash = Random.nextBytes(32))).get()
+  /** Proven batches of [blocksPerBatch] blocks each, covering exactly [startBlockNumber]..[endBlockNumber]. */
+  private fun saveBatches(startBlockNumber: ULong, endBlockNumber: ULong, blocksPerBatch: ULong): ULong {
+    val blocksCount = endBlockNumber - startBlockNumber + 1UL
+    require(blocksCount % blocksPerBatch == 0UL) { "range must split into $blocksPerBatch-block batches" }
+    (startBlockNumber..endBlockNumber step blocksPerBatch.toLong()).forEach { start ->
+      batchesRepository.saveNewBatch(
+        Batch(start, start + blocksPerBatch - 1UL, proofIndexHash = Random.nextBytes(32)),
+      ).get()
     }
+    return blocksCount / blocksPerBatch
   }
 
-  /** Proven pre-RISC-V batches of three blocks, one proven blob and one aggregation over the whole range. */
-  private fun savePreRiscvBlocksAggregated(startBlockNumber: ULong, endBlockNumber: ULong) {
-    val batchesCount = ((endBlockNumber - startBlockNumber + 1UL) / 3UL)
-    require(startBlockNumber + batchesCount * 3UL - 1UL == endBlockNumber) { "range must split into 3-block batches" }
-    (startBlockNumber..endBlockNumber step 3).forEach { start ->
-      batchesRepository.saveNewBatch(Batch(start, start + 2UL, proofIndexHash = Random.nextBytes(32))).get()
-    }
+  /** Proven pre-RISC-V batches of [blocksPerBatch] blocks, one proven blob and one aggregation over the whole range. */
+  private fun savePreRiscvBlocksAggregated(startBlockNumber: ULong, endBlockNumber: ULong, blocksPerBatch: ULong) {
+    val batchesCount = saveBatches(
+      startBlockNumber = startBlockNumber,
+      endBlockNumber = endBlockNumber,
+      blocksPerBatch = blocksPerBatch,
+    )
     blobsRepository.saveNewBlob(
       createBlobRecord(
         startBlockNumber = startBlockNumber,
@@ -307,7 +347,7 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
     startBlockTimestamp = timestampOf(startBlockNumber),
     endBlockTimestamp = timestampOf(endBlockNumber),
     parentDataRollingHash = parentDataRollingHash,
-    totalBatchesCount = ((endBlockNumber - startBlockNumber + 1UL) / 2UL).toUInt(),
+    totalBatchesCount = ((endBlockNumber - startBlockNumber + 1UL) / riscvBlocksPerBatch).toUInt(),
   ).also { rollupsDao.saveRollupWithBlobs(it).get() }
 
   private fun lastConsecutiveBatchEnd(fromBlockNumber: ULong): ULong? =
@@ -344,7 +384,6 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
         )
       },
       conflationAppV1Factory = {
-        conflationAppV1Builds.incrementAndGet()
         object : LongRunningService {
           override fun start(): SafeFuture<Unit> =
             SafeFuture.completedFuture(Unit).also { conflationAppV1Starts.incrementAndGet() }
@@ -352,6 +391,7 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
           override fun stop(): SafeFuture<Unit> = SafeFuture.completedFuture(Unit)
         }
       },
+      riscvTargetCheckpointPauseController = { RecordingPauseController(it).also { riscvPause = it } },
     ).also { it.start().get() }
   }
 
@@ -375,11 +415,13 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
         rollup = riscv.rollup.copy(pollingInterval = pollingInterval),
       )
     }
-    val rollupEnds = (cutoverBlock + 3UL..lastChainBlock step 4).toSet()
+    // Every rollup end closes its blob, so blobs are never shared.
+    val firstRollupEnd = cutoverBlock + riscvBlocksPerRollup - 1UL
+    val rollupEnds = (firstRollupEnd..lastChainBlock step riscvBlocksPerRollup.toLong()).toSet()
     return base.copy(
       conflation = base.conflation.copy(
         riscvStartingBlockTimestampInclusive = cutoverTimestamp,
-        blocksLimit = 2u,
+        blocksLimit = riscvBlocksPerBatch.toUInt(),
         blocksPollingInterval = pollingInterval,
         proofAggregation = base.conflation.proofAggregation.copy(
           targetEndBlocks = emptyList(),
@@ -389,7 +431,7 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
         rollup = base.conflation.rollup!!.copy(
           daCodec = "fake-v1",
           pollingInterval = pollingInterval,
-          conflationsLimit = 2u,
+          conflationsLimit = riscvBatchesPerRollup.toUInt(),
           blobTargetEndBlocks = rollupEnds,
           blobDeadline = null,
           deadline = null,
@@ -437,6 +479,17 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
     override fun rollupProverClient() = rollupProver
 
     override fun rollupAggregationProverClient() = rollupAggregationProver
+  }
+
+  /** Delegates to the real pause controller and records whether the last tick was paused. */
+  private class RecordingPauseController(
+    private val delegate: TargetCheckpointPauseController,
+  ) : TargetCheckpointPauseController by delegate {
+    @Volatile
+    var paused: Boolean = false
+      private set
+
+    override fun shouldPauseConflation(): Boolean = delegate.shouldPauseConflation().also { paused = it }
   }
 
   private object EmptyExecutionWitnessClient : ExecutionWitnessClient {
