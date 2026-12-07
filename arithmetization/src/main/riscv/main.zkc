@@ -61,9 +61,9 @@ fn main<registers, ram>() {
         var blob_offset:Address
         var blob_size:Length
         blob_offset, blob_size = blobs_offset_and_size[i]
-        printf "blobs_offset_and_size[%d] == %x :: %x\n", i, blob_offset, blob_size
-        printf "blobs_offset mod 4 = %x\n", blob_offset % 4
-        printf "blob_size mod 4 = %x\n", blob_size % 4
+        // printf "blobs_offset_and_size[%d] == %x :: %x\n", i, blob_offset, blob_size
+        // printf "blobs_offset mod 4 = %x\n", blob_offset % 4
+        // printf "blob_size mod 4 = %x\n", blob_size % 4
         // Here we expect the blob size to be a multiple of 4
         // That means we read and write chunks of 4 bytes for blob_size/4 times
         for j:Length = 0; j<(blob_size / 4); j = j + 1 {
