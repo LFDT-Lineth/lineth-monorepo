@@ -20,12 +20,10 @@ func TestRunner_RunRollup(t *testing.T) {
 	runner, err := NewRunner(mock, testProverVersion)
 	require.NoError(t, err)
 
-	obj := unmarshalObject(t, readSpecFixture(t, referenceRollupRequest))
-	withPublicInputs(t, obj, l2ExecutionProofsKey, publicInputs(testPublicInputs))
 	result := runner.Run(context.Background(), RunRequest{
 		ID:   "rollup-1",
 		Type: backend.ProofTypeRollup,
-		Body: marshal(t, obj),
+		Body: readSpecFixture(t, referenceRollupRequest),
 	})
 
 	require.Equal(t, RunStatusSuccess, result.Status)
@@ -34,7 +32,7 @@ func TestRunner_RunRollup(t *testing.T) {
 	job := mock.jobs[0]
 	assert.Equal(t, backend.ProofTypeRollup, job.Type)
 	assert.Equal(t, uint64(10), job.StartBlock)
-	assert.Equal(t, testPublicInputs.EndBlockNumber, job.EndBlock, "the end block of the last embedded proof")
+	assert.Zero(t, job.EndBlock, "the guest computes the end block")
 
 	resp, ok := result.ResponseBody.(rollupResponse)
 	require.True(t, ok)
@@ -118,12 +116,10 @@ func TestRunner_RunAggregation(t *testing.T) {
 	runner, err := NewRunner(mock, testProverVersion)
 	require.NoError(t, err)
 
-	obj := unmarshalObject(t, readSpecFixture(t, referenceAggregationRequest))
-	withPublicInputs(t, obj, rollupProofsKey, rollupPublicInputs(testRollupPublicInputs))
 	result := runner.Run(context.Background(), RunRequest{
 		ID:   "agg-1",
 		Type: backend.ProofTypeRollupAggregation,
-		Body: marshal(t, obj),
+		Body: readSpecFixture(t, referenceAggregationRequest),
 	})
 
 	require.Equal(t, RunStatusSuccess, result.Status)
@@ -132,7 +128,7 @@ func TestRunner_RunAggregation(t *testing.T) {
 	job := mock.jobs[0]
 	assert.Equal(t, backend.ProofTypeRollupAggregation, job.Type)
 	assert.Equal(t, uint64(10), job.StartBlock)
-	assert.Equal(t, testRollupPublicInputs.EndBlockNumber, job.EndBlock, "the end block of the last embedded proof")
+	assert.Zero(t, job.EndBlock, "the guest computes the end block")
 
 	resp, ok := result.ResponseBody.(aggregationResponse)
 	require.True(t, ok)

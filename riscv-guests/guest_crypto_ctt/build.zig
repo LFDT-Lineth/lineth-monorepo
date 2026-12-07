@@ -40,7 +40,7 @@ fn findTool(b: *std.Build, names: []const []const u8, fallback_dirs: []const []c
         }
     }
     std.debug.print(
-        "error: required tool '{s}' not found; install it with: make -C riscv-guests install-constantine-deps\n",
+        "error: required tool '{s}' not found; install it with: make -C riscv-guests install-deps\n",
         .{names[0]},
     );
     std.process.exit(1);
