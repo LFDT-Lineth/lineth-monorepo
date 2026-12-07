@@ -2,8 +2,11 @@ package recursion
 
 import (
 	"fmt"
+	"sort"
+	"strconv"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils/parallel"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 )
 
@@ -11,13 +14,17 @@ import (
 // the program) or its witness columns (from an execution). names lists the
 // columns in declaration order, so that the setup columns are created in a
 // deterministic order.
+//
+// workers is the number of goroutines a trace may split its rows over: the
+// chip's share of the CPUs (see [Program.trace]).
 type cols struct {
-	n     int
-	vals  map[string][]field.Element
-	names []string
+	n       int
+	vals    map[string][]field.Element
+	names   []string
+	workers int
 }
 
-func newCols(n int) *cols { return &cols{n: n, vals: map[string][]field.Element{}} }
+func newCols(n int) *cols { return &cols{n: n, vals: map[string][]field.Element{}, workers: 1} }
 
 func (c *cols) declare(names ...string) {
 	for _, n := range names {
@@ -54,7 +61,92 @@ func (c *cols) setCell(prefix string, row int, v Cell) {
 }
 
 // laneName returns the name of lane i of the columns prefix: prefix<i>.
-func laneName(prefix string, i int) string { return fmt.Sprintf("%s%d", prefix, i) }
+func laneName(prefix string, i int) string { return prefix + strconv.Itoa(i) }
+
+// laneCols are the columns of consecutive lanes, resolved once so that a
+// trace writes its rows by index rather than by name. Like cols.get, lanes
+// declares the columns: a chip resolves its columns before it fills rows,
+// possibly from several goroutines (the writes of different rows do not
+// race, the declarations would).
+type laneCols [][]field.Element
+
+// lanes returns the columns prefix0..n−1.
+func (c *cols) lanes(prefix string, n int) laneCols {
+	res := make(laneCols, n)
+	for i := range res {
+		res[i] = c.get(laneName(prefix, i))
+	}
+	return res
+}
+
+// setCell writes the first len(l) lanes of v at row.
+func (l laneCols) setCell(row int, v Cell) {
+	for i, col := range l {
+		col[row] = v[i]
+	}
+}
+
+// setE6 writes x at row (l has KindE6 lanes).
+func (l laneCols) setE6(row int, x field.Ext) { l.setCell(row, E6Cell(x)) }
+
+// minParallelRows is the height under which a chip traces its rows in the
+// calling goroutine: below it, the workers cost more than the rows.
+const minParallelRows = 1 << 10
+
+// forceTraceTasks, when positive, is the number of ranges every trace splits
+// its rows into, whatever their number and the chip's workers: for the tests
+// to force the sequential (1) or the parallel path.
+var forceTraceTasks = 0
+
+// tasks returns the number of ranges to split a trace of the given rows into.
+func (c *cols) tasks(rows int) int {
+	if forceTraceTasks > 0 {
+		return forceTraceTasks
+	}
+	if rows < minParallelRows {
+		return 1
+	}
+	return c.workers
+}
+
+// forEach runs fill over the items [0, n), split into contiguous ranges on the
+// chip's workers when the rows they fill (rows, the same for every item) are
+// worth it.
+func (c *cols) forEach(n, rows int, fill func(start, stop int)) {
+	parallel.ExecuteWithNbTasks(n, c.tasks(rows), fill)
+}
+
+// forEachStarts runs fill over the instances [0, n) whose first rows are
+// starts (n+1 entries, from [rowStarts]), split into contiguous ranges of
+// about as many rows each: a range takes the instances that start in its
+// rows, found by binary search.
+func (c *cols) forEachStarts(starts []int, fill func(start, stop int)) {
+	n, rows := len(starts)-1, starts[len(starts)-1]
+	tasks := c.tasks(rows)
+	if tasks <= 1 || rows == 0 {
+		fill(0, n)
+		return
+	}
+	parallel.ExecuteWithNbTasks(rows, tasks, func(lo, hi int) {
+		a, b := sort.SearchInts(starts[:n], lo), n
+		if hi < rows {
+			b = sort.SearchInts(starts[:n], hi)
+		}
+		if a < b {
+			fill(a, b)
+		}
+	})
+}
+
+// rowStarts returns the first row of each of n instances whose row counts
+// are size(i), followed by the total.
+func rowStarts(n int, size func(i int) int) []int {
+	starts := make([]int, n+1)
+	for i := range n {
+		starts[i+1] = starts[i] + size(i)
+	}
+	return starts
+}
 
 // module is a chip's wiop module while the chip defines its constraints: its
 // setup columns (precomputed, from the program's setup values) and its
@@ -183,11 +275,4 @@ func prod(exprs ...wiop.Expression) wiop.Expression {
 		res = wiop.Mul(res, e)
 	}
 	return res
-}
-
-func (c *cols) setE6(prefix string, row int, x field.Ext) {
-	cell := E6Cell(x)
-	for i := range KindE6 {
-		c.setElem(laneName(prefix, i), row, cell[i])
-	}
 }

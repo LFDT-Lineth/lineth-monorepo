@@ -64,7 +64,6 @@ class RecordsCleanupFinalizationHandlerTest : CleanDbTestSuiteParallel() {
     aggregationsRepository = AggregationsRepositoryImpl(
       PostgresAggregationsDao(
         connection = sqlClient,
-        clock = fakeClock,
       ),
     )
 

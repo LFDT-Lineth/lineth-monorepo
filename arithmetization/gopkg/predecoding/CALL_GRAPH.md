@@ -13,7 +13,7 @@ options, `bitWriter` and `BitArrayFromBytes`):
 
 | File                | Step                                                         |
 | ------------------- | ------------------------------------------------------------ |
-| `prepare_inputs.go` | Runs the whole pipeline in one call                          |
+| `prepare_inputs.go` | Runs the whole pipeline in one call, and traces interpreter inputs |
 | `blobs.go`          | Turns the ELF and the guest input data into memory blobs     |
 | `predecode.go`      | Turns the executable blobs into the decoded instruction rows |
 | `encode_inputs.go`  | Turns the blobs and the rows into the interpreter inputs     |
@@ -57,6 +57,32 @@ flowchart TD
 
   class PrepareInputs,prepareInputs done
   class applyOptions,Load,NewData,predecode,encodeInputs,DPEncode done
+```
+
+`TraceVerificationKey` is the KoalaBear, `vm.Uint32` wrapper.
+`TraceVerificationKeyFor` loads the ELF, predecodes it, and traces only the
+`decoded` input. `TraceR5InterpreterInputs` traces whichever input memories
+the caller put in the map. Calls into `embedded` and `zkc` are not drawn.
+
+```mermaid
+flowchart TD
+  classDef done fill:#c8f7c5,stroke:#2e7d32,color:#000
+
+  subgraph blobs.go
+    Load
+  end
+
+  subgraph predecode.go
+    Predecode
+  end
+
+  TraceVerificationKey --> TraceVerificationKeyFor
+  TraceVerificationKeyFor --> Load
+  TraceVerificationKeyFor --> Predecode
+  TraceVerificationKeyFor --> TraceR5InterpreterInputs
+
+  class TraceVerificationKey,TraceVerificationKeyFor,TraceR5InterpreterInputs done
+  class Load,Predecode done
 ```
 
 ## blobs.go

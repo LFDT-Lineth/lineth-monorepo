@@ -36,7 +36,6 @@ runs:
       - name: Install Zig
         uses: ./.github/actions/setup-zig
         with:
-          version: '0.16.0'
           dependency-hash-paths: arithmetization/src/test/zig/build.zig.zon
           cache-save: ${{ inputs.cache-save }}
 
@@ -57,7 +56,7 @@ runs:
 
       - name: Install Constantine build deps
         shell: bash
-        run: make -C riscv-guests install-constantine-deps
+        run: riscv-guests/scripts/install-deps.sh constantine
 
       - name: Install riscv64-unknown-elf toolchain
         # Install the riscv64-unknown-elf toolchain

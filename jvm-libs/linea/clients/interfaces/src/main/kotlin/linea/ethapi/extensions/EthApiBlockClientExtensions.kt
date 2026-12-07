@@ -1,6 +1,8 @@
 package linea.ethapi.extensions
 
+import linea.domain.Block
 import linea.domain.BlockParameter
+import linea.domain.toBlockParameter
 import linea.ethapi.EthApiBlockClient
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 
@@ -28,4 +30,15 @@ fun EthApiBlockClient.getAbsoluteBlockNumbers(
   ).thenApply { (start, end) ->
     start to end
   }
+}
+
+/** Blocks `startBlockNumber..endBlockNumber` with full transactions, in order. */
+fun EthApiBlockClient.ethGetBlocksByNumberRangeFullTxs(
+  startBlockNumber: ULong,
+  endBlockNumber: ULong,
+): SafeFuture<List<Block>> {
+  require(startBlockNumber <= endBlockNumber) { "invalid block range $startBlockNumber..$endBlockNumber" }
+  return SafeFuture.collectAll(
+    (startBlockNumber..endBlockNumber).map { ethGetBlockByNumberFullTxs(it.toBlockParameter()) }.stream(),
+  )
 }

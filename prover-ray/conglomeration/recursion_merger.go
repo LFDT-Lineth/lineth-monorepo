@@ -22,26 +22,34 @@ var roles = map[wiop.PublicInputTag]node.Op{
 }
 
 // RecursionMerger is the [Merger] proving the merges with the recursion
-// machine's node programs (package recursionguests/node, which describes the
-// programs and the key box). It is the host side of a merge: it picks the
-// program by the children's kind, checks their coverage, shape and agreement,
-// and proves with the program, whose checks a violation fails at
-// verification. The programs verify the children with the in-machine
-// verifier the caller chooses: verifier.New in production, which fails until
-// the wiop verifier is written in the machine's instructions, and
-// verifiertest.NewMock in dev and test, under which the merger is not sound.
+// machine's leaf and internal node programs (package recursionguests/node,
+// which describes the programs and the key box), and the root programs over
+// them, one [RecursionRoot] per target verifier. It is the host side of a
+// merge: it picks the program by the children's kind, checks their coverage,
+// shape and agreement, and proves with the program, whose checks a violation
+// fails at verification. The programs verify the children with the in-machine
+// verifier the caller chooses: verifier.New in production, the wiop verifier
+// in the machine's instructions, or verifiertest.NewMock in dev and test,
+// under which the merger is not sound.
 //
 // Merge is safe for concurrent use, as [Reducer] requires.
 type RecursionMerger struct {
-	sys                  *wiop.System // the shard system, for its public-input layout
-	shard                node.Layout  // the layout of a shard proof
-	leaf, internal, root *node.Program
+	sys            *wiop.System // the shard system, for its public-input layout
+	shard          node.Layout  // the layout of a shard proof
+	newVerifier    verifier.Constructor
+	leaf, internal *node.Program
 }
 
-// NewRecursionMerger compiles the leaf, internal and root programs for the
+// NewRecursionMerger compiles the leaf and internal programs for the
 // public-input layout of sys, a compiled RISCV-ZKC system (see
 // risc5.CheckPublicInputs), verifying their children with the verifiers
-// newVerifier returns.
+// newVerifier returns. With verifier.New, sys must be compiled with a
+// size-oblivious PCS (pcs.WithSizeOblivious), as the full mode of package
+// backend compiles it: the leaf program then has the internal one's chips.
+// Both programs are compiled with opts, on top of the size-obliviousness the
+// in-machine verifier of their proofs needs, so that they share their PCS
+// parameters. The root programs are compiled apart, by
+// [RecursionMerger.NewRoot].
 func NewRecursionMerger(
 	sys *wiop.System, newVerifier verifier.Constructor, opts ...compilers.Option,
 ) (*RecursionMerger, error) {
@@ -49,18 +57,43 @@ func NewRecursionMerger(
 	if err != nil {
 		return nil, err
 	}
-	m := &RecursionMerger{sys: sys, shard: shard}
+	m := &RecursionMerger{sys: sys, shard: shard, newVerifier: newVerifier}
 	if m.leaf, err = node.NewLeaf(shard, sys, newVerifier, opts...); err != nil {
 		return nil, fmt.Errorf("leaf program: %w", err)
 	}
 	if m.internal, err = node.NewInternal(shard, m.leaf, newVerifier, opts...); err != nil {
 		return nil, fmt.Errorf("internal program: %w", err)
 	}
-	if m.root, err = node.NewRoot(shard, m.leaf, m.internal, newVerifier, opts...); err != nil {
-		return nil, fmt.Errorf("root program: %w", err)
-	}
 	return m, nil
 }
+
+// RecursionRoot is the [Finalizer] of a [RecursionMerger]'s tree, proving the
+// root merge with a root program over the merger's leaf and internal
+// programs. Its proof is verified by an external target verifier, the Zig or
+// gnark verifier of [RecursionRoot.System], whose PCS configuration the root
+// is compiled with.
+type RecursionRoot struct {
+	merger *RecursionMerger
+	root   *node.Program
+}
+
+// NewRoot compiles a root program over m's leaf and internal programs with
+// opts alone, not size-oblivious, as the options of the target verifier of
+// its proofs: e.g. column elision and a Merkle cap for the Zig verifier, or
+// the BNPacked Merkle hash for a gnark BN254 verifier (see package
+// recursionguests/node). The roots of several targets share m's programs.
+func (m *RecursionMerger) NewRoot(opts ...compilers.Option) (*RecursionRoot, error) {
+	root, err := node.NewRoot(m.shard, m.leaf, m.internal, m.newVerifier, opts...)
+	if err != nil {
+		return nil, fmt.Errorf("root program: %w", err)
+	}
+	return &RecursionRoot{merger: m, root: root}, nil
+}
+
+// System returns the compiled system of the root program: the system a root
+// proof from [RecursionRoot.Finalize] is verified against, by
+// [RecursionRoot.Verify] or by the target verifier.
+func (r *RecursionRoot) System() *wiop.System { return r.root.Sys }
 
 // Merge implements [Merger].
 func (m *RecursionMerger) Merge(children []Node) (Node, error) {
@@ -148,11 +181,12 @@ func (m *RecursionMerger) checkAgree(a, b Node) error {
 	return nil
 }
 
-// Finalize implements [Merger].
-func (m *RecursionMerger) Finalize(children []Node, numShards uint) (Node, error) {
+// Finalize implements [Finalizer].
+func (r *RecursionRoot) Finalize(children []Node, numShards uint) (Node, error) {
 	if err := checkRoot(children); err != nil {
 		return Node{}, err
 	}
+	m := r.merger
 	inputs, coverage, err := m.children(children)
 	if err != nil {
 		return Node{}, err
@@ -172,14 +206,14 @@ func (m *RecursionMerger) Finalize(children []Node, numShards uint) (Node, error
 	if err := checkSeedDerived(m.sys, pubs...); err != nil {
 		return Node{}, err
 	}
-	proof, pub, err := m.root.ProveChildren(m.internal.Key(), inputs...)
+	proof, pub, err := r.root.ProveChildren(m.internal.Key(), inputs...)
 	if err != nil {
 		return Node{}, fmt.Errorf("finalizing the root: %w", err)
 	}
 	return Node{Kind: Merged, Coverage: coverage, Proof: proof, Pub: pub}, nil
 }
 
-// VerifyRoot verifies the proof of a root returned by [RecursionMerger.Finalize].
-func (m *RecursionMerger) VerifyRoot(root Node) error {
-	return m.root.Verify(root.Proof, root.Pub)
+// Verify verifies the proof of a root returned by [RecursionRoot.Finalize].
+func (r *RecursionRoot) Verify(root Node) error {
+	return r.root.Verify(root.Proof, root.Pub)
 }

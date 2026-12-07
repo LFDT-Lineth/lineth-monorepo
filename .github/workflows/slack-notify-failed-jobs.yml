@@ -93,7 +93,7 @@ jobs:
 
       - name: Run Claude AI analysis
         id: claude
-        uses: anthropics/claude-code-base-action@1ba86a1578bc4350db6af753284bc09734ca18bf # main@2026-04-28 (sync from claude-code-action base-action@11a9dad)
+        uses: anthropics/claude-code-base-action@eb46baa7165a843aa3eb40530663aedd331228c7 # main@2026-04-28 (sync from claude-code-action base-action@11a9dad)
         env:
           ANTHROPIC_BASE_URL: ${{ vars.LITELLM_BASE_URL }}
         with:
@@ -471,7 +471,7 @@ jobs:
 
       - name: Send Slack Notification
         if: ${{ steps.extract_jobs.outputs.has_results == 'true' }}
-        uses: slackapi/slack-github-action@dcb1066f776dd043e64d0e8ba94ca15cc7e1875d # v4.0.0
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
           method: chat.postMessage
           token: ${{ secrets.slack_bot_token }}

@@ -16,7 +16,7 @@ comptime {
     if (@bitSizeOf(usize) != 64) @compileError("image_relocation assumes a 64-bit usize");
     // The image is little-endian and `validateElements` reads its limbs as
     // native words.
-    if (builtin.cpu.arch.endian() != .little) @compileError("image_relocation assumes a little-endian target");
+    if (builtin.target.cpu.arch.endian() != .little) @compileError("image_relocation assumes a little-endian target");
 }
 
 pub const Error = error{

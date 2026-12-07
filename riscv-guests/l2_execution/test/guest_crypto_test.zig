@@ -102,17 +102,17 @@ test "g1 add: known vector" {
 }
 
 test "g1 add: identity handling (all-zero point)" {
-    const zero: [96]u8 = .{0} ** 96;
+    const zero: [96]u8 = @splat(0);
     var out: [96]u8 = undefined;
     try std.testing.expect(gc.g1Add(&g1_add_a, &zero, &out));
     try std.testing.expectEqualSlices(u8, &g1_add_a, &out);
 }
 
 test "g1 add: rejects non-canonical Fp (>= p) and off-curve points" {
-    var bad: [96]u8 = .{0xFF} ** 96;
+    var bad: [96]u8 = @splat(0xFF);
     var out: [96]u8 = undefined;
     try std.testing.expect(!gc.g1Add(&bad, &bad, &out));
-    bad = .{0} ** 96;
+    bad = @splat(0);
     bad[47] = 1; // x = 1, y = 0 — off-curve
     try std.testing.expect(!gc.g1Add(&bad, &bad, &out));
 }
@@ -234,7 +234,7 @@ test "map fp2 to g2: official vector" {
 }
 
 test "map rejects non-canonical field element" {
-    const fe: [48]u8 = .{0xFF} ** 48;
+    const fe: [48]u8 = @splat(0xFF);
     var out: [96]u8 = undefined;
     try std.testing.expect(!gc.mapFpToG1(&fe, &out));
 }
@@ -259,7 +259,7 @@ const Secp256k1 = std.crypto.ecc.Secp256k1;
 const Scalar = Secp256k1.scalar.Scalar;
 
 fn scalarFromU64(v: u64) Scalar {
-    var b = [_]u8{0} ** 32;
+    var b: [32]u8 = @splat(0);
     std.mem.writeInt(u64, b[24..32], v, .big);
     return Scalar.fromBytes(b, .big) catch unreachable;
 }
@@ -336,11 +336,11 @@ test "ecrecover rejects malformed signatures" {
         var out: [64]u8 = undefined;
 
         // r = 0 and s = 0 are invalid.
-        try std.testing.expect(!backend.ecrecover(&z, &([_]u8{0} ** 64), 0, &out));
+        try std.testing.expect(!backend.ecrecover(&z, &@as([64]u8, @splat(0)), 0, &out));
 
         // r ≥ n (all 0xFF) is non-canonical.
         var sig_bad_r: [64]u8 = undefined;
-        sig_bad_r[0..32].* = [_]u8{0xFF} ** 32;
+        sig_bad_r[0..32].* = @splat(0xFF);
         sig_bad_r[32..].* = scalarFromU64(9).toBytes(.big);
         try std.testing.expect(!backend.ecrecover(&z, &sig_bad_r, 0, &out));
 
@@ -453,7 +453,7 @@ test "bn254 g1 add: known vector" {
 test "bn254 g1 add: rejects off-curve point" {
     // (1,1) is in range but off curve. All-zero encodes the point at infinity.
     const bad = hexArr(64, "00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000001");
-    const zero: [64]u8 = .{0} ** 64;
+    const zero: [64]u8 = @splat(0);
     var out: [64]u8 = undefined;
     try std.testing.expect(!gc.bn254G1Add(&bad, &zero, &out));
     try std.testing.expect(gc.bn254G1Add(&zero, &zero, &out));

@@ -25,7 +25,7 @@ Within a guest, `src/` holds **only the production code that ships in the rv64im
 
 ## Required Toolchain
 
-- Zig `0.16.0`. Recorded in `.zigversion` and enforced by `build_common` (`requireZigVersion`).
+- Zig `0.17.1`. Recorded in `.zigversion` and enforced by `build_common` (`requireZigVersion`).
 - Go, for converting compiled ELFs into the JSON input consumed by the ZKC interpreter.
 - `zkc` on `PATH`, for a guest's `exec` / `debug` / fixture targets.
 - `curl`, `tar`, `mktemp` and `sha256sum` (or `shasum`), for fetching the EF zkevm fixtures.
@@ -108,9 +108,9 @@ guest build defaults to accelerated Keccak; ordinary builds can opt out with `KE
 `-Dkeccak-accel=false`. Release staging uses the Zig build default.
 
 Guest ELFs are not bundled in the prover-ray image: put the released `.elf` in prover-ray's guests
-folder. The folder can hold several guests, e.g. both sides of a fork. prover-ray CI and the local
-e2e stack build the ELF from the same commit with `make docker-artifacts GUEST=<guest>` (Docker,
-linux/amd64, pinned Zig), at version `0.0.0-dev`.
+folder. The folder can hold several guests, e.g. both sides of a fork. The e2e stack, locally and in
+CI, and the prover-ray release gate build the ELFs from the same commit with `make release-asset`
+(`make install-deps` installs the toolchain), at version `0.0.0-dev`.
 
 ## Continuous Integration
 

@@ -190,6 +190,22 @@ open class Web3JLinethRollupSmartContractClientReadOnly(
       .toSafeFuture()
   }
 
+  override fun currentDataRollingHash(blockParameter: BlockParameter): SafeFuture<ByteArray> {
+    // The version at the read block: around the V9 upgrade, LATEST can be V9 while an older block still runs V8.
+    return getVersion(blockParameter)
+      .thenCompose { version ->
+        when (version) {
+          LinethRollupContractVersion.V6,
+          LinethRollupContractVersion.V7,
+          LinethRollupContractVersion.V8,
+          -> contractClientV8AtBlock(blockParameter).currentFinalizedShnarf()
+          LinethRollupContractVersion.V9 -> contractClientV9AtBlock(blockParameter).currentDataRollingHash()
+        }
+          .sendAsync()
+          .toSafeFuture()
+      }
+  }
+
   override fun getLatestFinalizedState(blockParameter: BlockParameter): SafeFuture<LinethRollupFinalizedState> {
     return getVersion()
       .thenApply { contractVersion ->

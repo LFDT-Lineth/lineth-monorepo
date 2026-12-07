@@ -51,9 +51,23 @@ data class SystemContracts(
       "BUILDER_EXIT_CONTRACT_ADDRESS",
     )
 
-    /** Returns null when [systemContracts] does not define every key in [ETH_CONFIG_KEYS] (e.g. a pre-Amsterdam fork). */
+    /** The [ETH_CONFIG_KEYS] that Amsterdam introduces; a fork before it has the zero address for them. */
+    private val AMSTERDAM_ETH_CONFIG_KEYS: Set<String> = setOf(
+      "BUILDER_DEPOSIT_CONTRACT_ADDRESS",
+      "BUILDER_EXIT_CONTRACT_ADDRESS",
+    )
+    private const val ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"
+
+    /**
+     * Returns null when [systemContracts] defines only some of [AMSTERDAM_ETH_CONFIG_KEYS], or lacks any other
+     * key in [ETH_CONFIG_KEYS].
+     */
     fun fromEthConfig(systemContracts: Map<String, String>): SystemContracts? {
-      val addresses = ETH_CONFIG_KEYS.map { key -> systemContracts[key]?.lowercase() ?: return null }
+      val preAmsterdam = AMSTERDAM_ETH_CONFIG_KEYS.none(systemContracts::containsKey)
+      val addresses = ETH_CONFIG_KEYS.map { key ->
+        systemContracts[key]?.lowercase()
+          ?: if (preAmsterdam && key in AMSTERDAM_ETH_CONFIG_KEYS) ZERO_ADDRESS else return null
+      }
       return SystemContracts(
         beaconRoots = addresses[0],
         historyStorage = addresses[1],
@@ -69,7 +83,7 @@ data class SystemContracts(
 
 /**
  * The system contracts of the fork currently in effect, for proving [expectedChainId].
- * Fails when the current fork does not define all of them (e.g. a pre-Amsterdam fork).
+ * Fails when the current fork lacks one of them that it should define.
  */
 fun EthConfig.systemContracts(expectedChainId: ULong): SystemContracts {
   require(current.chainId == expectedChainId) {

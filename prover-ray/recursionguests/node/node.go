@@ -1,7 +1,7 @@
 // Package node builds, on the recursion machine, a node of the conglomeration
 // tree: a program that verifies the proofs of up to [Arity] children
-// ([LeafArity] shard proofs for a leaf program) and combines their public
-// inputs. It checks that the children agree on the
+// ([LeafArity] shard proofs for a leaf program, [RootArity] nodes for a root
+// program) and combines their public inputs. It checks that the children agree on the
 // values every shard shares (the program VK, the guest output, the shared
 // randomness seed), multiplies their message-bus products, adds their shared
 // randomness contributions, and exposes the result as its own public inputs
@@ -52,7 +52,7 @@
 // height used anywhere in the tree would be in the box the root sees. A leaf
 // node's box is empty: a leaf has no node child.
 //
-// A program has [Arity] slots ([LeafArity] for a leaf program), each with an
+// A program has one slot per child it can take, each with an
 // active flag, one verifier and the cells of one child's proof, so that one
 // program serves every merge of 1 to that many children. An inactive slot
 // holds a copy of the first child, whose
@@ -65,12 +65,25 @@
 // recursion/verifier, and issue #4405 for a leaf program much larger than the
 // internal one).
 //
+// The root program is not verified by the in-machine verifier but by an
+// external target verifier, so it is not compiled size-oblivious: it takes
+// only the caller's compiler options, which pick its target, e.g. column
+// elision and a Merkle cap for the Zig verifier, or the BNPacked Merkle hash
+// for a gnark BN254 verifier. The options size-obliviousness excludes, see
+// pcs.WithSizeOblivious, are then allowed at the root only. Several roots, one
+// per target, can be built over the same leaf and internal programs.
+//
+// A root proof is no child of a node, so the root exposes the statement only
+// ([Layout.Statement]): the values every shard agrees on, the guest output
+// and the program VK. The bus products, the seed and the key box are checked
+// by the root program and are not public.
+//
 // A program verifies each child's proof with the in-machine verifier (package
 // recursion/verifier) under the child key and folds the public inputs
 // the verifier yields, so a child's values enter the node only through its
 // verified proof. The caller chooses the verifier with a verifier.Constructor:
-// verifier.New in production, which fails until the wiop verifier is written
-// in the machine's instructions, and verifiertest.NewMock in tests.
+// verifier.New in production, the wiop verifier in the machine's
+// instructions, or verifiertest.NewMock in tests, which is not sound.
 //
 // No program bounds how many times a child appears under a node, nor the
 // depth of the tree: see issue #4491.
@@ -90,9 +103,15 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
 )
 
-// Arity is the number of children of an internal or root program: the most
-// node proofs one node of the conglomeration tree merges.
+// Arity is the number of children of an internal program: the most node
+// proofs one node of the conglomeration tree merges.
 const Arity = 6
+
+// RootArity is the number of children of a root program: the most node
+// proofs the root merge takes. It is set apart from [Arity]: the root's size
+// is bounded by its target verifier, not by the tree. One child makes the
+// smallest root: the root checks over a single node proof.
+const RootArity = 1
 
 // LeafArity is the number of children of a leaf program: the most shard
 // proofs one leaf node merges. It is smaller than [Arity]: verifying a shard
@@ -103,8 +122,11 @@ const LeafArity = 3
 
 // numSlots returns the number of children of a program of a kind.
 func numSlots(kind Kind) int {
-	if kind == Leaf {
+	switch kind {
+	case Leaf:
 		return LeafArity
+	case Root:
+		return RootArity
 	}
 	return Arity
 }
@@ -139,7 +161,8 @@ type Role struct {
 }
 
 // Layout is the public-input layout of a proof, one role per position: of a
-// shard proof (see [LayoutOf]), or of a node proof (see [Layout.WithKey]).
+// shard proof (see [LayoutOf]), of a node proof (see [Layout.WithKey]), or of
+// a root proof (see [Layout.Statement]).
 type Layout []Role
 
 // LayoutOf returns the layout of the proofs of sys, giving the public inputs
@@ -177,6 +200,18 @@ func (l Layout) WithKey() Layout {
 	n = append(n, l...)
 	for i := range NumKey {
 		n = append(n, Role{Tag: KeyPI, Index: i, Op: OpKey})
+	}
+	return n
+}
+
+// Statement returns the layout of a root proof over the shard layout l: its
+// [OpEqual] roles, in l's order.
+func (l Layout) Statement() Layout {
+	var n Layout
+	for _, role := range l {
+		if role.Op == OpEqual {
+			n = append(n, role)
+		}
 	}
 	return n
 }
@@ -250,7 +285,8 @@ const (
 type Program struct {
 	*recursion.Program
 	Kind Kind
-	// Layout is the layout of the program's public inputs: the node layout.
+	// Layout is the layout of the program's public inputs: the node layout,
+	// or the statement for a root.
 	Layout Layout
 
 	verifier verifier.Verifier
@@ -282,7 +318,8 @@ func (p *Program) Key() field.Octuplet { return p.Sys.PrecomputedCommitment }
 // children are verified under the internal program's key and heights: empty
 // for a leaf program, otherwise the digest of that key's limbs followed by
 // those log heights, as the internal program computes it from its inputs. A
-// digest keeps the box at [NumKey] limbs whatever the number of chips.
+// digest keeps the box at [NumKey] limbs whatever the number of chips. A root
+// checks the box and does not publish it.
 func (p *Program) KeyBox() field.Octuplet {
 	if p.Kind == Leaf {
 		return field.Octuplet{}
@@ -353,6 +390,11 @@ func NewInternal(
 // program's key and heights as constants, and checking every bus product is
 // one and, when l has a seed, that it is the digest of the contributions. It
 // verifies its children with the verifier newVerifier returns.
+//
+// Unlike the leaf and internal programs, the root is compiled with opts
+// alone, not size-oblivious: its proof is verified by an external target
+// verifier, never by the in-machine one, so opts may select that target's
+// PCS configuration (see the package doc).
 func NewRoot(
 	l Layout, leaf, internal *Program, newVerifier verifier.Constructor, opts ...compilers.Option,
 ) (*Program, error) {
@@ -375,7 +417,8 @@ func NewRoot(
 // key, childSys's; internal is the internal program, for the root. Its
 // inputs are laid out as [Program.Inputs] describes; the first child is
 // always active, and an inactive child contributes the neutral value of every
-// role.
+// role. The leaf and internal programs are compiled size-oblivious followed by
+// opts, the root with opts alone (see the package doc).
 func build(
 	l Layout, kind Kind, newVerifier verifier.Constructor,
 	childSys *wiop.System, internal *Program, opts ...compilers.Option,
@@ -410,7 +453,7 @@ func build(
 	// The key box (see the package doc). A node child is verified under a
 	// key, vk, and the heights of its program's chips, nodeH: inputs of the
 	// internal program, which publishes their digest as its box; constants
-	// of the root, the internal program's, whose box it publishes. The root
+	// of the root, the internal program's, whose box it only checks. The root
 	// keeps vk as an input, pinned to the constant. A leaf's box is empty.
 	box, vk := zero, zero
 	var leafH, nodeH []int
@@ -539,7 +582,13 @@ func build(
 	}
 
 	layout := l.WithKey()
+	if kind == Root {
+		layout = l.Statement()
+	}
 	for pos, role := range l {
+		if !slices.Contains(layout, role) {
+			continue
+		}
 		kind := recursion.KindScalar
 		if role.Ext {
 			kind = recursion.KindE6
@@ -547,11 +596,17 @@ func build(
 		m.Public(results[pos], kind, role.Tag, role.Index)
 	}
 	// The box as one digest cell gives KeyPI_0 … KeyPI_7, one per lane.
-	m.Public(box, recursion.KindDigest, KeyPI, 0)
+	if kind != Root {
+		m.Public(box, recursion.KindDigest, KeyPI, 0)
+	}
 
-	// Size-oblivious, as the verifier of the node proofs is (see the package
-	// doc).
-	rp, err := m.Compile(append([]compilers.Option{compilers.ConfigurePCS(pcs.WithSizeOblivious())}, opts...)...)
+	// Size-oblivious, as the in-machine verifier of the leaf and internal
+	// proofs is; the root's proof goes to an external verifier, whose
+	// configuration is the caller's opts (see the package doc).
+	if kind != Root {
+		opts = append([]compilers.Option{compilers.ConfigurePCS(pcs.WithSizeOblivious())}, opts...)
+	}
+	rp, err := m.Compile(opts...)
 	if err != nil {
 		return nil, fmt.Errorf("node: %w", err)
 	}
@@ -577,7 +632,7 @@ func (p *Program) checkLayout() error {
 	return nil
 }
 
-// Inputs lays key and 1 to [Arity] children ([LeafArity] for a leaf program)
+// Inputs lays key and the children, 1 to the program's number of slots,
 // out as the program's input cells:
 //
 //   - key, the internal program's key, which node children are verified
