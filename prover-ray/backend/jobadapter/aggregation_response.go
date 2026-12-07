@@ -2,11 +2,14 @@ package jobadapter
 
 import "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend"
 
-// aggregationResponse is the getZkRollupAggregationProofV1 success body. Unlike
-// the rollup response it has no top-level programVk (the combined programIds set
-// lives in publicInputs).
+// aggregationResponse is the getZkRollupAggregationProofV1 success body.
+// programVk is the VK of the aggregation guest, from the result: the L1
+// verifier takes it as its second public input, after the public-input hash.
+// It is not one of publicInputs.programVks, the VKs of the proofs verified
+// beneath this one.
 type aggregationResponse struct {
 	ProverVersion    string                          `json:"proverVersion"`
+	ProgramVk        string                          `json:"programVk"`
 	ProofHex         string                          `json:"proof"`
 	StartBlockNumber uint64                          `json:"startBlockNumber"`
 	PublicInputs     aggregationResponsePublicInputs `json:"publicInputs"`
@@ -32,7 +35,7 @@ type aggregationResponsePublicInputs struct {
 	L2L1TreeDepth                         uint64   `json:"l2L1TreeDepth"`
 	L2L1Roots                             []string `json:"l2L1Roots"`
 	FilteredAddresses                     []string `json:"filteredAddresses"`
-	ProgramIDs                            []string `json:"programIds"`
+	ProgramVKs                            []string `json:"programVks"`
 	L2MessagingBlocksOffsets              []uint16 `json:"l2MessagingBlocksOffsets"`
 }
 
@@ -41,6 +44,7 @@ func newAggregationResponse(
 ) aggregationResponse {
 	return aggregationResponse{
 		ProverVersion:    proverVersion,
+		ProgramVk:        hexHash(result.ProgramVK),
 		ProofHex:         hexBytes(result.ProofBytes),
 		StartBlockNumber: startBlockNumber,
 		PublicInputs:     aggregationPublicInputs(result.AggregationPublicInputs),
@@ -67,7 +71,7 @@ func aggregationPublicInputs(pi backend.AggregationPublicInputs) aggregationResp
 		L2L1TreeDepth:                         pi.L2L1TreeDepth,
 		L2L1Roots:                             hexHashList(pi.L2L1Roots),
 		FilteredAddresses:                     hexAddressList(pi.FilteredAddresses),
-		ProgramIDs:                            hexHashList(pi.ProgramIDs),
+		ProgramVKs:                            hexHashList(pi.ProgramVKs),
 		// non-nil so an empty list marshals to [] not null.
 		L2MessagingBlocksOffsets: append([]uint16{}, pi.L2MessagingBlocksOffsets...),
 	}

@@ -34,8 +34,8 @@ func TestDecodeRollupRequest_Golden(t *testing.T) {
 	req, err := DecodeRollupRequest(readSpecFixture(t, referenceRollupRequest))
 	require.NoError(t, err)
 
-	vk := filledHash(0x22)
-	assert.Equal(t, vk[:], req.ProgramVk)
+	id := filledHash(0x22)
+	assert.Equal(t, id[:], req.GuestProgramID)
 	assert.Equal(t, uint64(59144), req.ChainID)
 	assert.Equal(t, filledHash(0x47), req.ParentDataRollingHash)
 	assert.Equal(t, uint64(68), req.ParentSharedBlobCarryOverTailBytes)
