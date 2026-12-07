@@ -71,8 +71,8 @@ class RollupAggregationProofGeneratingCoordinatorTest {
 
   private fun timestampOf(blockNumber: ULong): Instant = baseTime + (blockNumber.toLong() * 2).seconds
 
-  /** Persists a rollup of [start]..[end] covering 2 batches and one blob of [blobBytes] bytes. */
-  private fun persistRollup(start: ULong, end: ULong, blobBytes: Int = 1_000): RiscvRollupRecord {
+  /** Persists a rollup of [start]..[end] covering 2 batches and one blob. */
+  private fun persistRollup(start: ULong, end: ULong): RiscvRollupRecord {
     val parentDataRollingHash = Random.nextBytes(32)
     val dataRollingHash = Random.nextBytes(32)
     return createRiscvRollupRecord(
@@ -83,20 +83,19 @@ class RollupAggregationProofGeneratingCoordinatorTest {
       parentDataRollingHash = parentDataRollingHash,
       dataRollingHash = dataRollingHash,
       totalBatchesCount = 2u,
-      blobsData = listOf(createBlobData(parentDataRollingHash, dataRollingHash, Random.nextBytes(blobBytes))),
+      blobsData = listOf(createBlobData(parentDataRollingHash, dataRollingHash)),
     ).also { rollupsDao.saveRollupWithBlobs(it).get() }
   }
 
   /** Persists rollups of 10 blocks each, from block 1. */
-  private fun persistRollups(count: Int, blobBytes: Int = 1_000): List<RiscvRollupRecord> =
-    (0UL until count.toULong()).map { persistRollup(it * 10UL + 1UL, it * 10UL + 10UL, blobBytes) }
+  private fun persistRollups(count: Int): List<RiscvRollupRecord> =
+    (0UL until count.toULong()).map { persistRollup(it * 10UL + 1UL, it * 10UL + 10UL) }
 
   private fun createCoordinator(
     resumePoint: RollupAggregationResumePoint = RollupAggregationResumePoint(0UL, timestampOf(0UL)),
     resumePointSupplier: () -> SafeFuture<RollupAggregationResumePoint> = { SafeFuture.completedFuture(resumePoint) },
     proofsLimit: UInt = 1024u,
     blocksLimit: UInt = 65_535u,
-    dataLimit: ULong? = null,
     targetEndBlocks: Set<ULong> = emptySet(),
     hardForks: List<Instant> = emptyList(),
     deadline: Duration? = null,
@@ -112,7 +111,6 @@ class RollupAggregationProofGeneratingCoordinatorTest {
           lastAggregatedTimestamp = known.lastAggregatedBlockTimestamp,
           proofsLimit = proofsLimit,
           blocksLimit = blocksLimit,
-          dataLimit = dataLimit,
           aggregationTargetEndBlockNumbers = targetEndBlocks,
           timestampBasedHardForks = hardForks,
           deadline = deadline,
@@ -211,15 +209,6 @@ class RollupAggregationProofGeneratingCoordinatorTest {
     persistRollups(5)
 
     createCoordinator(blocksLimit = 25u).action().get()
-
-    assertThat(requestedRanges).containsExactly(1UL..20UL, 21UL..40UL)
-  }
-
-  @Test
-  fun `aggregations are cut by the data limit`() {
-    persistRollups(5, blobBytes = 1_000)
-
-    createCoordinator(dataLimit = 2_500UL).action().get()
 
     assertThat(requestedRanges).containsExactly(1UL..20UL, 21UL..40UL)
   }

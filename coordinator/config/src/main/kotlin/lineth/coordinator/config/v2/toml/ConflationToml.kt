@@ -311,12 +311,6 @@ data class ConflationToml(
     )
     val blocksLimit: UInt = ConflationConfig.RollupAggregation.MAX_BLOCKS_LIMIT,
     @param:ConfigDoc(
-      description = "Maximum bytes of the blobs the rollups of an aggregation cover; a blob shared by adjacent " +
-        "rollups counts towards both. Omit for no limit.",
-      example = "6291456",
-    )
-    val dataLimit: ULong? = null,
-    @param:ConfigDoc(
       description = "Maximum time, from the first block's timestamp, an aggregation stays open before it is " +
         "ended. Rollups reach the aggregation stage only once their proof is persisted, so set it well above the " +
         "rollup proving time, or every aggregation holds a single rollup. Omit to disable.",
@@ -336,7 +330,6 @@ data class ConflationToml(
         maxRollupsToFeedPerTick = maxRollupsToFeedPerTick,
         proofsLimit = proofsLimit,
         blocksLimit = blocksLimit,
-        dataLimit = dataLimit,
         deadline = deadline,
         waitForNoL2ActivityToTriggerAggregation = waitForNoL2ActivityToTriggerAggregation,
       )

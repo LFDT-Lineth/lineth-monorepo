@@ -146,7 +146,7 @@ class RollupAggregationProofGeneratingCoordinator(
           "rollup=${rollup.intervalString()} does not follow lastFedBlockNumber=$lastFedBlockNumber"
         }
         unaggregatedRollups.addLast(rollup)
-        calculators.aggregationCalculator.newBlob(rollup)
+        calculators.aggregationCalculator.newUnit(rollup)
         lastFedBlockNumber = rollup.endBlockNumber
       }
     }

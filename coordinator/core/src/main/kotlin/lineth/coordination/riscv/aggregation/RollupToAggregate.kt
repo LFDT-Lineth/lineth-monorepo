@@ -10,8 +10,6 @@ import kotlin.time.Instant
  * rollup, so [proofsCount] is 1.
  *
  * @property proofHash the rollup proof's index hash, which names its response file
- * @property dataSizeBytes the bytes of the blobs the rollup covers. Adjacent rollups may share a blob, whose bytes then
- *   count towards both.
  */
 data class RollupToAggregate(
   override val startBlockNumber: ULong,
@@ -20,7 +18,6 @@ data class RollupToAggregate(
   override val endBlockTimestamp: Instant,
   override val batchesCount: UInt,
   val proofHash: ByteArray,
-  val dataSizeBytes: ULong,
 ) : AggregationUnit {
   override val proofsCount: UInt
     get() = 1u
@@ -46,7 +43,6 @@ data class RollupToAggregate(
     if (endBlockTimestamp != other.endBlockTimestamp) return false
     if (batchesCount != other.batchesCount) return false
     if (!proofHash.contentEquals(other.proofHash)) return false
-    if (dataSizeBytes != other.dataSizeBytes) return false
 
     return true
   }
@@ -58,7 +54,6 @@ data class RollupToAggregate(
     result = 31 * result + endBlockTimestamp.hashCode()
     result = 31 * result + batchesCount.hashCode()
     result = 31 * result + proofHash.contentHashCode()
-    result = 31 * result + dataSizeBytes.hashCode()
     return result
   }
 }
@@ -72,5 +67,4 @@ fun RiscvRollupRecord.toRollupToAggregate(): RollupToAggregate =
     endBlockTimestamp = endBlockTimestamp,
     batchesCount = totalBatchesCount,
     proofHash = proofHash,
-    dataSizeBytes = blobsData.sumOf { it.blobBytes.size.toULong() },
   )

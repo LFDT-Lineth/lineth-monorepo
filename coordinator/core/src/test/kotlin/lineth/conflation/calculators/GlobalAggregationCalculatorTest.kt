@@ -112,7 +112,7 @@ class GlobalAggregationCalculatorTest {
     val expectedErrorMessage = "Blobs to aggregate must be sequential: lastBlockNumber=0, startBlockNumber=2 for " +
       "new blob"
     Assertions.assertThatThrownBy {
-      globalAggregationCalculator.newBlob(
+      globalAggregationCalculator.newUnit(
         blobCounters(
           numberOfBatches = 5u,
           startBlockNumber = 2u,
@@ -130,7 +130,7 @@ class GlobalAggregationCalculatorTest {
     val globalAggregationCalculator = aggregationCalculator(proofLimit = maxProofsPerAggregation)
     val expectedErrorMessage = "Number of proofs in one blob exceed the aggregation proof limit"
     val exception = assertThrows<IllegalArgumentException> {
-      globalAggregationCalculator.newBlob(
+      globalAggregationCalculator.newUnit(
         blobCounters(
           numberOfBatches = maxProofsPerAggregation,
           startBlockNumber = 1u,
@@ -154,7 +154,7 @@ class GlobalAggregationCalculatorTest {
     }
 
     // This blob with #proofs = 6 does not trigger aggregation. ProofCount after adding this blob is 6
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 5u,
         startBlockNumber = 1u,
@@ -164,7 +164,7 @@ class GlobalAggregationCalculatorTest {
 
     // This blob with #proofs = proofLimit (15) will trigger aggregation 2 times, first for the previous blob and
     // second for itself. Proof count after adding this blob is 0
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = proofLimit - 1u,
         startBlockNumber = 11u,
@@ -175,7 +175,7 @@ class GlobalAggregationCalculatorTest {
     expectedAggregations.add(AggregationInterval(11u, 30u))
 
     // This blob with #proofs = proofLimit will trigger aggregation. ProofCount after adding this blob is 0
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = proofLimit - 1u,
         startBlockNumber = 31u,
@@ -185,7 +185,7 @@ class GlobalAggregationCalculatorTest {
     expectedAggregations.add(AggregationInterval(31u, 45u))
 
     // This blob with #proofs = 5 will not trigger aggregation. ProofCount after adding this blob is equal to 5
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 4u,
         startBlockNumber = 46u,
@@ -195,7 +195,7 @@ class GlobalAggregationCalculatorTest {
 
     // This blob with #proofs = 10 will trigger aggregation and will be included in aggregation along with previous
     // blob. ProofCount is zero after this blob
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 9u,
         startBlockNumber = 62u,
@@ -205,7 +205,7 @@ class GlobalAggregationCalculatorTest {
     expectedAggregations.add(AggregationInterval(46u, 70u))
 
     // This blob with #proofs = proofLimit will trigger aggregation and will be included in aggregation
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = proofLimit - 1u,
         startBlockNumber = 71u,
@@ -227,7 +227,7 @@ class GlobalAggregationCalculatorTest {
     }
 
     // This blob with 6 proofs does not trigger aggregation. Proof count after adding this blob is 6
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 5u,
         startBlockNumber = 1u,
@@ -237,7 +237,7 @@ class GlobalAggregationCalculatorTest {
 
     // This blob with proof count 13 will trigger aggregation, but will not be included in any aggregation.
     // Proof count after adding this will be 13
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 12u,
         startBlockNumber = 11u,
@@ -248,7 +248,7 @@ class GlobalAggregationCalculatorTest {
 
     // This new blob with 10 proofs will trigger aggregation but not included in it.
     // Proof count after adding this blob is 10
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 9u,
         startBlockNumber = 31u,
@@ -259,7 +259,7 @@ class GlobalAggregationCalculatorTest {
     expectedAggregations.add(AggregationInterval(11u, 30u))
 
     // This blob with 5 proofs will trigger aggregation including the previous blob and this one.
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 4u,
         startBlockNumber = 46u,
@@ -280,7 +280,7 @@ class GlobalAggregationCalculatorTest {
     }
 
     // Add first blob - should not trigger aggregation
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 2u,
         startBlockNumber = 1u,
@@ -290,7 +290,7 @@ class GlobalAggregationCalculatorTest {
     assertThat(actualAggregations).isEmpty()
 
     // Add second blob - should not trigger aggregation
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 3u,
         startBlockNumber = 6u,
@@ -300,7 +300,7 @@ class GlobalAggregationCalculatorTest {
     assertThat(actualAggregations).isEmpty()
 
     // Add third blob - should trigger aggregation of all 3 blobs
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 1u,
         startBlockNumber = 11u,
@@ -322,7 +322,7 @@ class GlobalAggregationCalculatorTest {
     }
 
     // Add first blob
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 1u,
         startBlockNumber = 1u,
@@ -331,7 +331,7 @@ class GlobalAggregationCalculatorTest {
     )
 
     // Add second blob - should trigger aggregation of first 2 blobs
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 2u,
         startBlockNumber = 6u,
@@ -343,7 +343,7 @@ class GlobalAggregationCalculatorTest {
     assertThat(actualAggregations[0]).isEqualTo(AggregationInterval(1u, 10u))
 
     // Add third blob
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 1u,
         startBlockNumber = 11u,
@@ -352,7 +352,7 @@ class GlobalAggregationCalculatorTest {
     )
 
     // Add fourth blob - should trigger aggregation of blobs 3 and 4
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 2u,
         startBlockNumber = 16u,
@@ -374,7 +374,7 @@ class GlobalAggregationCalculatorTest {
     }
 
     // Each blob should trigger immediate aggregation
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 2u,
         startBlockNumber = 1u,
@@ -382,7 +382,7 @@ class GlobalAggregationCalculatorTest {
       ),
     )
 
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 3u,
         startBlockNumber = 6u,
@@ -390,7 +390,7 @@ class GlobalAggregationCalculatorTest {
       ),
     )
 
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 1u,
         startBlockNumber = 11u,
@@ -418,7 +418,7 @@ class GlobalAggregationCalculatorTest {
     }
 
     // Add first blob with 41 proofs - should not trigger aggregation
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 40u,
         startBlockNumber = 1u,
@@ -428,7 +428,7 @@ class GlobalAggregationCalculatorTest {
     assertThat(actualAggregations).isEmpty()
 
     // Add second blob with 30 proofs (total 72) - should trigger aggregation by proof limit
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 30u,
         startBlockNumber = 6u,
@@ -440,7 +440,7 @@ class GlobalAggregationCalculatorTest {
     assertThat(actualAggregations[0]).isEqualTo(AggregationInterval(1u, 5u)) // Only first blob aggregated
 
     // Continue with third blob - should not trigger aggregation yet
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 1u,
         startBlockNumber = 11u,
@@ -449,7 +449,7 @@ class GlobalAggregationCalculatorTest {
     )
 
     // Fourth blob should trigger aggregation by blob limit (3 blobs accumulated)
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 1u,
         startBlockNumber = 16u,
@@ -475,7 +475,7 @@ class GlobalAggregationCalculatorTest {
       SafeFuture.completedFuture(Unit)
     }
 
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 3u,
         startBlockNumber = 1u,
@@ -485,7 +485,7 @@ class GlobalAggregationCalculatorTest {
     assertThat(pendingProofsGauge.value()).isEqualTo(4.0)
 
     // This blob should cause aggregation by blob limit
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 2u,
         startBlockNumber = 11u,
@@ -541,14 +541,14 @@ class GlobalAggregationCalculatorTest {
     val time1 = blob1.startBlockTimestamp.plus(aggregationDeadline).minus(1.milliseconds)
     // Deadline not exceeded
     fixedClock.setTimeTo(time1)
-    globalAggregationCalculator.newBlob(blob1)
+    globalAggregationCalculator.newUnit(blob1)
     aggregationTriggerCalculatorByDeadline.checkAggregation().get()
     assertThat(aggregation).isNull()
 
     val time2 = blob2.endBlockTimestamp.plus(aggregationDeadline).plus(aggregationDeadlineDelay).plus(1.milliseconds)
     // Deadline exceeded
     fixedClock.setTimeTo(time2)
-    globalAggregationCalculator.newBlob(blob2)
+    globalAggregationCalculator.newUnit(blob2)
     aggregationTriggerCalculatorByDeadline.checkAggregation().get()
 
     assertThat(aggregation).isEqualTo(AggregationInterval(blob1.startBlockNumber, blob2.endBlockNumber))
@@ -568,7 +568,7 @@ class GlobalAggregationCalculatorTest {
       SafeFuture.completedFuture(Unit)
     }
 
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 5u,
         startBlockNumber = 1u,
@@ -577,7 +577,7 @@ class GlobalAggregationCalculatorTest {
     )
     assertThat(pendingProofsGauge.value()).isEqualTo(6.0)
 
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 7u,
         startBlockNumber = 11u,
@@ -587,7 +587,7 @@ class GlobalAggregationCalculatorTest {
     assertThat(pendingProofsGauge.value()).isEqualTo(14.0)
 
     // Next blob should cause aggregation
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 9u,
         startBlockNumber = 31u,
@@ -596,7 +596,7 @@ class GlobalAggregationCalculatorTest {
     )
     assertThat(pendingProofsGauge.value()).isEqualTo(10.0)
 
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 4u,
         startBlockNumber = 46u,
@@ -618,7 +618,7 @@ class GlobalAggregationCalculatorTest {
     val pendingProofsGauge = testMeterRegistry.get("test.aggregation.proofs.ready").gauge()
     assertThat(pendingProofsGauge.value()).isEqualTo(0.0)
 
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 5u,
         startBlockNumber = 1u,
@@ -627,7 +627,7 @@ class GlobalAggregationCalculatorTest {
         endBlockTimestamp = Instant.fromEpochMilliseconds(130),
       ),
     )
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 12u,
         startBlockNumber = 11u,
@@ -718,7 +718,7 @@ class GlobalAggregationCalculatorTest {
 
     val time1 = firstBlobEndBlockTimeStamp.plus(aggregationDeadline).plus(aggregationDeadlineDelay).plus(2.milliseconds)
     fixedClock.setTimeTo(time1)
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 3u,
         startBlockNumber = firstBlobStartBlockNumber,
@@ -743,7 +743,7 @@ class GlobalAggregationCalculatorTest {
     val time2 = secondBlobEndTimestamp.plus(aggregationDeadline).plus(aggregationDeadlineDelay).plus(2.milliseconds)
     fixedClock.setTimeTo(time2)
 
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 10u,
         startBlockNumber = secondBlobStartBlockNumber,
@@ -784,7 +784,7 @@ class GlobalAggregationCalculatorTest {
       actualAggregations.add(blobsToAggregate)
       SafeFuture.completedFuture(Unit)
     }
-    blobs.forEach { globalAggregationCalculator.newBlob(it) }
+    blobs.forEach { globalAggregationCalculator.newUnit(it) }
     assertThat(actualAggregations).containsExactlyElementsOf(expectedAggregations)
   }
 
@@ -805,7 +805,7 @@ class GlobalAggregationCalculatorTest {
         }
       }
 
-      override fun newBlob(unit: BlobCounters) {
+      override fun newUnit(unit: BlobCounters) {
         inFlightAggregation = AggregationInterval(
           inFlightAggregation?.startBlockNumber ?: unit.startBlockNumber,
           unit.endBlockNumber,
@@ -840,7 +840,7 @@ class GlobalAggregationCalculatorTest {
       SafeFuture.completedFuture(Unit)
     }
     globalAggregationCalculator.onAggregation(aggregationHandler)
-    blobs.forEach { globalAggregationCalculator.newBlob(it) }
+    blobs.forEach { globalAggregationCalculator.newUnit(it) }
     assertThat(actualAggregations).containsExactlyElementsOf(expectedAggregations)
   }
 
@@ -873,7 +873,7 @@ class GlobalAggregationCalculatorTest {
         this.aggregationTriggerHandler = aggregationTriggerHandler
       }
 
-      override fun newBlob(unit: BlobCounters) {}
+      override fun newUnit(unit: BlobCounters) {}
       override fun reset() {}
       fun triggerAggregation() {
         aggregationTriggerHandler.onAggregationTrigger(deferredAggregationTrigger)
@@ -890,7 +890,7 @@ class GlobalAggregationCalculatorTest {
     val enableDeferredTrigger = AtomicBoolean(false)
     val executorService = Executors.newFixedThreadPool(2)
     val proofAggregationCoordinatorService = Runnable {
-      blobs.forEach { globalAggregationCalculator.newBlob(it) }
+      blobs.forEach { globalAggregationCalculator.newUnit(it) }
     }
 
     val deferredRunner = Runnable {
@@ -956,7 +956,7 @@ class GlobalAggregationCalculatorTest {
     }
 
     // First blob before hard fork - should not trigger aggregation
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 5u,
         startBlockNumber = 1u,
@@ -968,7 +968,7 @@ class GlobalAggregationCalculatorTest {
     assertThat(actualAggregations).isEmpty()
 
     // Second blob that starts after hard fork - should trigger aggregation of previous blob
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 3u,
         startBlockNumber = 11u,
@@ -1000,7 +1000,7 @@ class GlobalAggregationCalculatorTest {
     }
 
     // First blob before hard fork - ends before hard fork
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 5u,
         startBlockNumber = 1u,
@@ -1011,7 +1011,7 @@ class GlobalAggregationCalculatorTest {
     )
 
     // Second blob that starts exactly at hard fork timestamp - this is valid
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 3u,
         startBlockNumber = 11u,
@@ -1043,7 +1043,7 @@ class GlobalAggregationCalculatorTest {
     }
 
     // First blob before first hard fork
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 5u,
         startBlockNumber = 1u,
@@ -1054,7 +1054,7 @@ class GlobalAggregationCalculatorTest {
     )
 
     // Second blob after first hard fork - should trigger aggregation of first blob
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 3u,
         startBlockNumber = 11u,
@@ -1069,7 +1069,7 @@ class GlobalAggregationCalculatorTest {
     assertThat(actualAggregations[0]).isEqualTo(AggregationInterval(1u, 10u))
 
     // Third blob between hard forks
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 4u,
         startBlockNumber = 21u,
@@ -1082,7 +1082,7 @@ class GlobalAggregationCalculatorTest {
     assertThat(actualAggregations).hasSize(1)
 
     // Fourth blob after second hard fork - should trigger aggregation
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 2u,
         startBlockNumber = 31u,
@@ -1115,7 +1115,7 @@ class GlobalAggregationCalculatorTest {
     }
 
     // First blob with high proof count - should trigger proof limit aggregation
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 9u, // 10 proofs total
         startBlockNumber = 1u,
@@ -1130,7 +1130,7 @@ class GlobalAggregationCalculatorTest {
     assertThat(actualAggregations[0]).isEqualTo(AggregationInterval(1u, 10u))
 
     // Second blob before hard fork
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 3u,
         startBlockNumber = 11u,
@@ -1141,7 +1141,7 @@ class GlobalAggregationCalculatorTest {
     )
 
     // Third blob that starts after hard fork - should trigger aggregation due to hard fork
-    globalAggregationCalculator.newBlob(
+    globalAggregationCalculator.newUnit(
       blobCounters(
         numberOfBatches = 2u,
         startBlockNumber = 21u,
@@ -1320,7 +1320,7 @@ class GlobalAggregationCalculatorTest {
     val calculator = rollupsCalculator(listOf(AggregationTriggerCalculatorByProofLimit(maxProofsPerAggregation = 3u)))
     calculator.onAggregation { aggregations.add(it) }
 
-    (0UL until 7UL).forEach { calculator.newBlob(rollup(it * 10UL + 1UL, it * 10UL + 10UL)) }
+    (0UL until 7UL).forEach { calculator.newUnit(rollup(it * 10UL + 1UL, it * 10UL + 10UL)) }
 
     assertThat(aggregations).containsExactly(AggregationInterval(1UL, 30UL), AggregationInterval(31UL, 60UL))
   }
@@ -1336,28 +1336,8 @@ class GlobalAggregationCalculatorTest {
     )
     calculator.onAggregation { aggregations.add(it) }
 
-    (0UL until 5UL).forEach { calculator.newBlob(rollup(it * 10UL + 1UL, it * 10UL + 10UL)) }
+    (0UL until 5UL).forEach { calculator.newUnit(rollup(it * 10UL + 1UL, it * 10UL + 10UL)) }
 
-    assertThat(aggregations).containsExactly(AggregationInterval(1UL, 20UL), AggregationInterval(21UL, 40UL))
-  }
-
-  @Test
-  fun `units are cut by the data limit along with the other triggers`() {
-    val aggregations = mutableListOf<AggregationInterval>()
-    val calculator = rollupsCalculator(
-      listOf(
-        AggregationTriggerCalculatorByProofLimit(maxProofsPerAggregation = 100u),
-        AggregationTriggerCalculatorByDataLimit(maxDataBytesPerAggregation = 1_000UL) { it.dataSizeBytes },
-      ),
-    )
-    calculator.onAggregation { aggregations.add(it) }
-
-    listOf(400UL, 400UL, 400UL, 600UL, 100UL).forEachIndexed { i, dataSizeBytes ->
-      val start = i.toULong() * 10UL + 1UL
-      calculator.newBlob(rollup(start, start + 9UL, dataSizeBytes = dataSizeBytes))
-    }
-
-    // 400 + 400 + 400 overflows: cut before the third; 400 + 600 reaches the limit: cut with the fourth.
     assertThat(aggregations).containsExactly(AggregationInterval(1UL, 20UL), AggregationInterval(21UL, 40UL))
   }
 
@@ -1369,8 +1349,8 @@ class GlobalAggregationCalculatorTest {
       MicrometerMetricsFacade(meterRegistry, "test"),
     )
 
-    calculator.newBlob(rollup(1UL, 10UL, batchesCount = 2u))
-    calculator.newBlob(rollup(11UL, 20UL, batchesCount = 5u))
+    calculator.newUnit(rollup(1UL, 10UL, batchesCount = 2u))
+    calculator.newUnit(rollup(11UL, 20UL, batchesCount = 5u))
 
     assertThat(meterRegistry.get("test.aggregation.riscv.proofs.ready").gauge().value()).isEqualTo(2.0)
     assertThat(meterRegistry.get("test.aggregation.riscv.batches.ready").gauge().value()).isEqualTo(7.0)
@@ -1389,9 +1369,9 @@ class GlobalAggregationCalculatorTest {
       metricsFacade,
     )
 
-    blobsCalculator.newBlob(blobCounters(startBlockNumber = 1UL, endBlockNumber = 10UL, numberOfBatches = 3u))
-    rollupsCalculator.newBlob(rollup(1UL, 10UL, batchesCount = 2u))
-    rollupsCalculator.newBlob(rollup(11UL, 20UL, batchesCount = 2u))
+    blobsCalculator.newUnit(blobCounters(startBlockNumber = 1UL, endBlockNumber = 10UL, numberOfBatches = 3u))
+    rollupsCalculator.newUnit(rollup(1UL, 10UL, batchesCount = 2u))
+    rollupsCalculator.newUnit(rollup(11UL, 20UL, batchesCount = 2u))
 
     assertThat(meterRegistry.get("test.aggregation.proofs.ready").gauge().value()).isEqualTo(4.0)
     assertThat(meterRegistry.get("test.aggregation.blobs.ready").gauge().value()).isEqualTo(1.0)

@@ -76,7 +76,7 @@ class AggregationTriggerCalculatorByTargetBlockNumbers(
     checkAggregationTrigger(blob = unit)
 
   @Synchronized
-  override fun newBlob(unit: AggregationUnit) {
+  override fun newUnit(unit: AggregationUnit) {
     inFlightAggregation =
       if (inFlightAggregation == null) {
         AggregationInterval(unit.startBlockNumber, unit.endBlockNumber)

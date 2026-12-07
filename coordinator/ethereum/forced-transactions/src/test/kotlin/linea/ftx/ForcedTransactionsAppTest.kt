@@ -880,7 +880,7 @@ class ForcedTransactionsAppTest {
       SafeFuture.completedFuture(Unit)
     }
     calculators.blockConflationCalculator.onBlobCreation { blob ->
-      calculators.aggregationCalculator.newBlob(
+      calculators.aggregationCalculator.newUnit(
         BlobCounters(
           numberOfBatches = 1u,
           startBlockNumber = blob.startBlockNumber,

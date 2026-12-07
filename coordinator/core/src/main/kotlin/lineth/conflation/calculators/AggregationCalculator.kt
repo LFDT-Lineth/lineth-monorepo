@@ -19,9 +19,6 @@ enum class AggregationTriggerType {
   /** The aggregation's block span reached the configured limit. */
   BLOCKS_LIMIT,
 
-  /** The aggregation's units' data reached the configured limit. */
-  DATA_LIMIT,
-
   /**
    * Aggregation trigger by target block numbers specified in the configuration.
    * This is meant for either Development,  Testing or Match specific blobs sent to L1.
@@ -64,20 +61,19 @@ fun interface AggregationTriggerHandler {
  *  - proof limit: when the units' proofs reach a certain limit configured;
  *  - blob limit: when (blobs) reach a certain limit configured;
  *  - blocks limit: when the aggregation's block span reaches a certain limit configured;
- *  - data limit: when the units' data (e.g. a rollup's blob bytes) reaches a certain limit configured;
  *  - forced transaction was rejected: when an invalid (BadNonce) forced transaction is detected at block B, we need to
  *      make aggregation boundary at B-1, to include invalidity proof a beginning of next aggregation;
  *  - Finalization deadline: the time elapsed between first block’s timestamp in the first submitted blob and
  *     current time is greater than a finalization deadline configured.
  */
 interface AggregationCalculator<in T : AggregationUnit> {
-  fun newBlob(unit: T)
+  fun newUnit(unit: T)
 
   fun onAggregation(aggregationHandler: AggregationHandler)
 }
 
 interface AggregationTriggerCalculator<in T : AggregationUnit> {
-  fun newBlob(unit: T)
+  fun newUnit(unit: T)
 
   fun reset()
 }

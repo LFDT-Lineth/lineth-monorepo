@@ -88,7 +88,7 @@ class GlobalAggregationCalculator<T : AggregationUnit>(
   }
 
   private fun processUnit(unit: T) {
-    log.trace("Processing blob={}", unit.intervalString())
+    log.trace("Processing unit={}", unit.intervalString())
 
     pendingUnits.add(unit)
     val aggregationTriggers =
@@ -100,14 +100,14 @@ class GlobalAggregationCalculator<T : AggregationUnit>(
     } else {
       // Only add the new unit to the trigger calculators if there was no aggregation trigger.
       // If there was an aggregation trigger this unit will be reprocessed after handling the aggregation trigger.
-      syncAggregationTrigger.forEach { it.newBlob(unit) }
-      deferredAggregationTrigger.forEach { it.newBlob(unit) }
+      syncAggregationTrigger.forEach { it.newUnit(unit) }
+      deferredAggregationTrigger.forEach { it.newUnit(unit) }
     }
   }
 
   @Synchronized
-  override fun newBlob(unit: T) {
-    log.trace("New blob={}", unit.intervalString())
+  override fun newUnit(unit: T) {
+    log.trace("New unit={}", unit.intervalString())
 
     ensureUnitIsInOrder(unit.startBlockNumber)
     lastBlockNumber = unit.endBlockNumber
@@ -190,7 +190,7 @@ class GlobalAggregationCalculator<T : AggregationUnit>(
     val unitsToReprocess = (unitsNotInUpdatedAggregation + unitsNotInAggregation).sortedBy { it.startBlockNumber }
 
     unitsToReprocess.forEach {
-      log.trace("Reprocessing blob={}", it.intervalString())
+      log.trace("Reprocessing unit={}", it.intervalString())
       processUnit(it)
     }
   }
