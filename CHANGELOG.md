@@ -63,6 +63,7 @@
 - *(deps)* Upgrade teku lib version to 26.11.1 (#4649)
 - *(coordinator)* Wire the RISC-V rollup stage into ConflationAppV2 (#4530)
 - *(rollup-spec, coordinator, prover-ray)* Replace publicInputs with guestOutput in the l2-execution and rollup proof API (#4624)
+- *(coordinator)* Add the RISC-V rollup aggregation config (#4727)
 
 ### 🐛 Bug Fixes
 
