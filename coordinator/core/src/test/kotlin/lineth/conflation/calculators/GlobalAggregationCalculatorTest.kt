@@ -1342,26 +1342,6 @@ class GlobalAggregationCalculatorTest {
   }
 
   @Test
-  fun `units are cut by the data limit along with the other triggers`() {
-    val aggregations = mutableListOf<AggregationInterval>()
-    val calculator = rollupsCalculator(
-      listOf(
-        AggregationTriggerCalculatorByProofLimit(maxProofsPerAggregation = 100u),
-        AggregationTriggerCalculatorByDataLimit(maxDataBytesPerAggregation = 1_000UL) { it.dataSizeBytes },
-      ),
-    )
-    calculator.onAggregation { aggregations.add(it) }
-
-    listOf(400UL, 400UL, 400UL, 600UL, 100UL).forEachIndexed { i, dataSizeBytes ->
-      val start = i.toULong() * 10UL + 1UL
-      calculator.newBlob(rollup(start, start + 9UL, dataSizeBytes = dataSizeBytes))
-    }
-
-    // 400 + 400 + 400 overflows: cut before the third; 400 + 600 reaches the limit: cut with the fourth.
-    assertThat(aggregations).containsExactly(AggregationInterval(1UL, 20UL), AggregationInterval(21UL, 40UL))
-  }
-
-  @Test
   fun `the pending metrics count the units' proofs and batches under the configured names`() {
     val meterRegistry = SimpleMeterRegistry()
     val calculator = rollupsCalculator(

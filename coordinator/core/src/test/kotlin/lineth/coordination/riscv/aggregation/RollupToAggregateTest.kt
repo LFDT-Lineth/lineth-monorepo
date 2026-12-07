@@ -18,13 +18,13 @@ class RollupToAggregateTest {
     parentDataRollingHash = parentDataRollingHash,
     dataRollingHash = dataRollingHash,
     blobsData = listOf(
-      createBlobData(parentDataRollingHash, middleDataRollingHash, blobBytes = Random.nextBytes(1_000)),
-      createBlobData(middleDataRollingHash, dataRollingHash, blobBytes = Random.nextBytes(2_500)),
+      createBlobData(parentDataRollingHash, middleDataRollingHash),
+      createBlobData(middleDataRollingHash, dataRollingHash),
     ),
   )
 
   @Test
-  fun `a rollup record becomes a unit of one proof whose data is its blobs' bytes`() {
+  fun `a rollup record becomes a unit of one proof`() {
     val rollup = record.toRollupToAggregate()
 
     assertThat(rollup).isEqualTo(
@@ -35,7 +35,6 @@ class RollupToAggregateTest {
         endBlockTimestamp = record.endBlockTimestamp,
         batchesCount = 4u,
         proofHash = record.proofHash,
-        dataSizeBytes = 3_500UL,
       ),
     )
     assertThat(rollup.proofsCount).isEqualTo(1u)

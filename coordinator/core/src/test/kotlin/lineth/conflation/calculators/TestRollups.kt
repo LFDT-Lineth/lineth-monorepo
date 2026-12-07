@@ -9,7 +9,6 @@ internal fun rollup(
   start: ULong,
   end: ULong,
   batchesCount: UInt = 2u,
-  dataSizeBytes: ULong = 0UL,
 ): RollupToAggregate =
   RollupToAggregate(
     startBlockNumber = start,
@@ -18,5 +17,4 @@ internal fun rollup(
     endBlockTimestamp = Instant.fromEpochSeconds(end.toLong()),
     batchesCount = batchesCount,
     proofHash = Random.nextBytes(32),
-    dataSizeBytes = dataSizeBytes,
   )

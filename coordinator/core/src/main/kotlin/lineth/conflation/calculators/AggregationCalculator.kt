@@ -19,9 +19,6 @@ enum class AggregationTriggerType {
   /** The aggregation's block span reached the configured limit. */
   BLOCKS_LIMIT,
 
-  /** The aggregation's units' data reached the configured limit. */
-  DATA_LIMIT,
-
   /**
    * Aggregation trigger by target block numbers specified in the configuration.
    * This is meant for either Development,  Testing or Match specific blobs sent to L1.
