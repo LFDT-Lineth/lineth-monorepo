@@ -52,11 +52,11 @@ data class SystemContracts(
     )
 
     /** The [ETH_CONFIG_KEYS] that Amsterdam introduces; a fork before it has the zero address for them. */
-    val AMSTERDAM_ETH_CONFIG_KEYS: Set<String> = setOf(
+    private val AMSTERDAM_ETH_CONFIG_KEYS: Set<String> = setOf(
       "BUILDER_DEPOSIT_CONTRACT_ADDRESS",
       "BUILDER_EXIT_CONTRACT_ADDRESS",
     )
-    const val ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"
+    private const val ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"
 
     /**
      * Returns null when [systemContracts] defines only some of [AMSTERDAM_ETH_CONFIG_KEYS], or lacks any other
@@ -90,7 +90,6 @@ fun EthConfig.systemContracts(expectedChainId: ULong): SystemContracts {
     "eth_config chainId=${current.chainId} does not match expected chainId=$expectedChainId"
   }
   return requireNotNull(SystemContracts.fromEthConfig(current.systemContracts)) {
-    "eth_config current fork does not define all of its system contracts among " +
-      "${SystemContracts.ETH_CONFIG_KEYS}: ${current.systemContracts}"
+    "eth_config current fork does not define all of ${SystemContracts.ETH_CONFIG_KEYS}: ${current.systemContracts}"
   }
 }
