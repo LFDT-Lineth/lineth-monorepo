@@ -12,7 +12,7 @@ pub fn build(b: *std.Build) void {
     addGuestProgram(b, options);
     if (!options.host_tools) return;
 
-    const unit = Host.init(b, options.host_target, .Debug, null, .public);
+    const unit = Host.init(b, options.host_target, .debug, null, .public);
     const crypto = common.HostCrypto.forTarget(b, options.host_target, options.crypto) orelse return;
     const tools = addHostTools(b, unit, crypto);
     addHostTests(b, options, unit, crypto);
@@ -24,7 +24,7 @@ pub fn build(b: *std.Build) void {
 /// Every `-D` option of this package, read once.
 const Options = struct {
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     crypto: common.CryptoOptions,
     host_tools: bool,
     /// Directory holding the EF zkevm fixtures; its `blockchain_tests/` is the corpus.
@@ -34,8 +34,7 @@ const Options = struct {
     fn parse(b: *std.Build) Options {
         // All guests target the same freestanding rv64im profile.
         const target = common.standardGuestTarget(b);
-        // Keep `-Doptimize` exposed to dependency consumers and default to ReleaseSmall.
-        const optimize = b.option(std.builtin.OptimizeMode, "optimize", "Optimization mode (default: ReleaseSmall)") orelse .ReleaseSmall;
+        const optimize = common.standardGuestOptimize(b);
         const host_tools = b.option(bool, "host-tools", "Build native test and helper targets") orelse false;
         const zkevm_fixtures = b.option(std.Build.LazyPath, "zkevm-fixtures", "Directory holding the EF zkevm fixtures; enables the test/reference suites");
         return .{
@@ -53,30 +52,30 @@ const Options = struct {
 const Deps = struct {
     guest_common: *std.Build.Module,
     core_serde: *std.Build.Module,
-    zkvm_accelerators: *std.Build.Module,
+    zkvm_calls: *std.Build.Module,
     lineth_da: *std.Build.Dependency,
     lineth_recursion: *std.Build.Dependency,
     /// Imports of the package module (`src/root.zig`).
     package: []const Import,
 
     /// `host_tools` also builds the test-side modules `lineth_da` exposes to its consumers.
-    fn init(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_tools: bool) Deps {
+    fn init(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, host_tools: bool) Deps {
         const guest_common = b.dependency("guest_common", .{ .target = target, .optimize = optimize });
         const lineth_da = b.dependency("lineth_da", .{ .target = target, .optimize = optimize, .@"host-tools" = host_tools });
         const lineth_recursion = b.dependency("lineth_recursion", .{ .target = target, .optimize = optimize, .@"host-tools" = host_tools });
         // The same instance `lineth_da` and `guest_common` import, so one compilation holds the module once.
-        const zkvm_accelerators = b.dependency("lineth_accelerators", .{ .target = target, .optimize = optimize }).module("zkvm_accelerators");
+        const zkvm_calls = common.zkvmAbi(b, target).module("zkvm_calls");
         return .{
             .guest_common = guest_common.module("guest_common"),
             .core_serde = guest_common.module("core_serde"),
-            .zkvm_accelerators = zkvm_accelerators,
+            .zkvm_calls = zkvm_calls,
             .lineth_da = lineth_da,
             .lineth_recursion = lineth_recursion,
             .package = b.allocator.dupe(Import, &.{
                 .{ .name = "guest_common", .module = guest_common.module("guest_common") },
                 .{ .name = "core_serde", .module = guest_common.module("core_serde") },
                 .{ .name = "lineth_da", .module = lineth_da.module("lineth_da") },
-                .{ .name = "zkvm_accelerators", .module = zkvm_accelerators },
+                .{ .name = "zkvm_calls", .module = zkvm_calls },
                 .{ .name = "lineth_recursion", .module = lineth_recursion.module("lineth_recursion") },
             }) catch @panic("OOM"),
         };
@@ -114,7 +113,7 @@ const Host = struct {
     fn init(
         b: *std.Build,
         target: std.Build.ResolvedTarget,
-        optimize: std.builtin.OptimizeMode,
+        optimize: std.lang.Optimize,
         fixtures: ?std.Build.LazyPath,
         visibility: Visibility,
     ) Host {
@@ -125,7 +124,7 @@ const Host = struct {
         const ef_blocks = deps.lineth_da.module("ef_blocks");
         const paths = b.addOptions();
         if (fixtures) |dir| {
-            paths.addOptionPath("amsterdam_blocks", dir.path(b, "blockchain_tests/for_amsterdam"));
+            paths.addOptionPathDirectory("amsterdam_blocks", dir.path(b, "blockchain_tests/for_amsterdam"));
         } else {
             paths.addOption([]const u8, "amsterdam_blocks", "");
         }
@@ -186,7 +185,7 @@ const Host = struct {
                     .{ .name = "devmode_prover", .module = devmode_prover },
                     .{ .name = "ef_blocks", .module = ef_blocks },
                     .{ .name = "ef_fixtures", .module = ef_fixtures },
-                    .{ .name = "zkvm_accelerators", .module = deps.zkvm_accelerators },
+                    .{ .name = "zkvm_calls", .module = deps.zkvm_calls },
                 }) catch @panic("OOM"),
             },
         };
@@ -220,20 +219,20 @@ fn addHostTests(b: *std.Build, options: Options, unit: Host, crypto: common.Host
         if (b.pkg_hash.len == 0) std.log.warn("test/reference skipped: pass -Dzkevm-fixtures=<dir> (`make test` does)", .{});
         return;
     };
-    const reference = Host.init(b, options.host_target, .ReleaseSafe, fixtures, .private);
+    const reference = Host.init(b, options.host_target, .safe, fixtures, .private);
     crypto.linkAll(common.addTests(b, test_step, reference.native, .{ .dir = "test/reference" }));
 }
 
 /// Runs `gen_fixture` with the arguments after `--`.
 fn addFixtureStep(b: *std.Build, tools: Tools) void {
     const gen_fixture = b.addRunArtifact(tools.get("gen_fixture").?);
-    if (b.args) |args| gen_fixture.addArgs(args);
+    gen_fixture.addPassthruArgs();
     b.step("gen-fixture", "Write a sample RollupProofPrivateInput and its expected output to the paths after `--`").dependOn(&gen_fixture.step);
 }
 
 /// Runs `fetch_blocks` with the arguments after `--`.
 fn addFetchBlocksStep(b: *std.Build, tools: Tools) void {
     const fetch_blocks = b.addRunArtifact(tools.get("fetch_blocks").?);
-    if (b.args) |args| fetch_blocks.addArgs(args);
+    fetch_blocks.addPassthruArgs();
     b.step("fetch-blocks", "Fetch a block window from a JSON-RPC endpoint into the dataset file given by the arguments after `--`").dependOn(&fetch_blocks.step);
 }

@@ -9,7 +9,6 @@ import linea.error.DuplicatedRecordException
 import linea.persistence.db.DbHelper
 import linea.persistence.db.test.CleanDbTestSuiteParallel
 import lineth.persistence.test.DbQueries
-import net.consensys.FakeFixedClock
 import net.consensys.linea.async.get
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
@@ -28,19 +27,19 @@ class AggregationsPostgresDaoV2Test : CleanDbTestSuiteParallel() {
 
   override val databaseName = DbHelper.generateUniqueDbName("coordinator-tests-aggregations-dao-v2")
 
-  private val fakeClock = FakeFixedClock(Instant.parse("2026-10-21T00:00:00.000Z"))
   private val blockTime = Instant.parse("2026-10-20T12:00:00Z")
   private lateinit var dao: PostgresAggregationsDaoV2
 
   @BeforeEach
   fun beforeEach() {
-    dao = PostgresAggregationsDaoV2(sqlClient, fakeClock)
+    dao = PostgresAggregationsDaoV2(sqlClient)
   }
 
   private fun aggregationV2(startBlockNumber: ULong, endBlockNumber: ULong, endBlockTimestamp: Instant = blockTime) =
     AggregationV2(
       startBlockNumber = startBlockNumber,
       endBlockNumber = endBlockNumber,
+      startBlockTimestamp = blockTime - 30.seconds,
       batchCount = 3UL,
       aggregationProof = createRollupAggregationProofResponseV1(
         startBlockNumber = startBlockNumber,
@@ -62,6 +61,7 @@ class AggregationsPostgresDaoV2Test : CleanDbTestSuiteParallel() {
     assertThat(row.getLong("start_block_number")).isEqualTo(1L)
     assertThat(row.getLong("end_block_number")).isEqualTo(10L)
     assertThat(row.getLong("batch_count")).isEqualTo(3L)
+    assertThat(row.getLong("start_block_timestamp")).isEqualTo(aggregation.startBlockTimestamp.toEpochMilliseconds())
     assertThat(row.getInteger("status"))
       .isEqualTo(PostgresAggregationsDaoG.aggregationStatusToDbValue(Aggregation.Status.Proven))
   }

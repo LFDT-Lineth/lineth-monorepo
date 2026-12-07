@@ -1,0 +1,61 @@
+package zig
+
+import (
+	"fmt"
+	"io"
+	"strings"
+)
+
+// PublicInputOptions configures generated protocol.public_input.Spec data.
+type PublicInputOptions struct {
+	ProtocolImport string
+	ConstName      string
+	EmitHeader     bool
+}
+
+// WritePublicInputSystem writes generated Zig source containing
+// the protocol.public_input.Spec value for the supplied public-input layout.
+func WritePublicInputSystem(w io.Writer, system PublicInputSystem, opts PublicInputOptions) error {
+	return executeZigTemplate(w, "public_input", publicInputZigData{Options: opts, System: system})
+}
+
+type publicInputZigData struct {
+	Options PublicInputOptions
+	System  PublicInputSystem
+}
+
+func publicInputRefs(refs []PublicInputRef) string {
+	if len(refs) == 0 {
+		return "{}"
+	}
+
+	var out strings.Builder
+	out.WriteString("{ ")
+	for i, ref := range refs {
+		if i > 0 {
+			out.WriteString(", ")
+		}
+		fmt.Fprintf(
+			&out,
+			".{ .statement_index = %d, .round = %d, .index = %d }",
+			ref.StatementIndex,
+			ref.Round,
+			ref.Index,
+		)
+	}
+	out.WriteString(" }")
+	return out.String()
+}
+
+// bitWords renders bit-set words as a Zig array literal body, in hex so the
+// set bits stay readable.
+func bitWords(words []uint64) string {
+	if len(words) == 0 {
+		return "{}"
+	}
+	parts := make([]string, len(words))
+	for i, w := range words {
+		parts[i] = fmt.Sprintf("0x%x", w)
+	}
+	return "{ " + strings.Join(parts, ", ") + " }"
+}

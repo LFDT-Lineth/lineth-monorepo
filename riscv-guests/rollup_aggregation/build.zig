@@ -21,7 +21,7 @@ pub fn build(b: *std.Build) void {
 /// Every `-D` option of this package, read once.
 const Options = struct {
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     crypto: common.CryptoOptions,
     host_tools: bool,
     host_target: std.Build.ResolvedTarget,
@@ -29,8 +29,7 @@ const Options = struct {
     fn parse(b: *std.Build) Options {
         // All guests target the same freestanding rv64im profile.
         const target = common.standardGuestTarget(b);
-        // Keep `-Doptimize` exposed to dependency consumers and default to ReleaseSmall.
-        const optimize = b.option(std.builtin.OptimizeMode, "optimize", "Optimization mode (default: ReleaseSmall)") orelse .ReleaseSmall;
+        const optimize = common.standardGuestOptimize(b);
         const host_tools = b.option(bool, "host-tools", "Build native test and helper targets") orelse false;
         return .{
             .target = target,
@@ -46,26 +45,26 @@ const Options = struct {
 const Deps = struct {
     guest_common: *std.Build.Module,
     core_serde: *std.Build.Module,
-    zkvm_accelerators: *std.Build.Module,
+    zkvm_calls: *std.Build.Module,
     lineth_recursion: *std.Build.Dependency,
     /// Imports of the package module (`src/root.zig`).
     package: []const Import,
 
     /// `host_tools` also builds the test-side modules `lineth_recursion` exposes to its consumers.
-    fn init(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_tools: bool) Deps {
+    fn init(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, host_tools: bool) Deps {
         const guest_common = b.dependency("guest_common", .{ .target = target, .optimize = optimize });
         const lineth_recursion = b.dependency("lineth_recursion", .{ .target = target, .optimize = optimize, .@"host-tools" = host_tools });
         // The same instance `guest_common` imports, so one compilation holds the module once.
-        const zkvm_accelerators = b.dependency("lineth_accelerators", .{ .target = target, .optimize = optimize }).module("zkvm_accelerators");
+        const zkvm_calls = common.zkvmAbi(b, target).module("zkvm_calls");
         return .{
             .guest_common = guest_common.module("guest_common"),
             .core_serde = guest_common.module("core_serde"),
-            .zkvm_accelerators = zkvm_accelerators,
+            .zkvm_calls = zkvm_calls,
             .lineth_recursion = lineth_recursion,
             .package = b.allocator.dupe(Import, &.{
                 .{ .name = "guest_common", .module = guest_common.module("guest_common") },
                 .{ .name = "core_serde", .module = guest_common.module("core_serde") },
-                .{ .name = "zkvm_accelerators", .module = zkvm_accelerators },
+                .{ .name = "zkvm_calls", .module = zkvm_calls },
                 .{ .name = "lineth_recursion", .module = lineth_recursion.module("lineth_recursion") },
             }) catch @panic("OOM"),
         };
@@ -95,14 +94,14 @@ const Host = struct {
     native: common.NativeOptions,
 
     fn init(b: *std.Build, target: std.Build.ResolvedTarget) Host {
-        const deps = Deps.init(b, target, .Debug, true);
-        const package = common.createPackageModule(b, target, .Debug, deps.package);
+        const deps = Deps.init(b, target, .debug, true);
+        const package = common.createPackageModule(b, target, .debug, deps.package);
         const devmode_prover = deps.lineth_recursion.module("devmode_prover");
-        const rollup = b.dependency("rollup", .{ .target = target, .optimize = .Debug, .@"host-tools" = true });
+        const rollup = b.dependency("rollup", .{ .target = target, .optimize = .debug, .@"host-tools" = true });
         const scenario = b.createModule(.{
             .root_source_file = b.path("test/support/scenario.zig"),
             .target = target,
-            .optimize = .Debug,
+            .optimize = .debug,
             .imports = &.{
                 .{ .name = "rollup_aggregation", .module = package },
                 .{ .name = "core_serde", .module = deps.core_serde },
@@ -114,7 +113,7 @@ const Host = struct {
             // `std.testing` binary against.
             .native = .{
                 .target = target,
-                .optimize = .Debug,
+                .optimize = .debug,
                 .imports = b.allocator.dupe(Import, &.{
                     .{ .name = "rollup_aggregation", .module = package },
                     .{ .name = "core_serde", .module = deps.core_serde },
@@ -123,7 +122,7 @@ const Host = struct {
                     .{ .name = "devmode_prover", .module = devmode_prover },
                     .{ .name = "rollup", .module = rollup.module("rollup") },
                     .{ .name = "rollup_scenario", .module = rollup.module("scenario") },
-                    .{ .name = "zkvm_accelerators", .module = deps.zkvm_accelerators },
+                    .{ .name = "zkvm_calls", .module = deps.zkvm_calls },
                 }) catch @panic("OOM"),
             },
         };
@@ -148,6 +147,6 @@ fn addFixtureStep(b: *std.Build, host: Host, crypto: common.HostCrypto) void {
     const gen_fixture: *Compile = tools.get("gen_fixture").?;
     crypto.link(gen_fixture);
     const run = b.addRunArtifact(gen_fixture);
-    if (b.args) |args| run.addArgs(args);
+    run.addPassthruArgs();
     b.step("gen-fixture", "Write a sample RollupAggregationInput and its expected output to the paths after `--`").dependOn(&run.step);
 }

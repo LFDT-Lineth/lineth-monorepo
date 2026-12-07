@@ -2,6 +2,7 @@ package lineth.coordinator.clients.prover
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.node.ObjectNode
+import linea.kotlin.decodeHex
 import lineth.coordinator.clients.prover.RollupSpecProverIo.assertSchemaValid
 import lineth.coordinator.clients.prover.RollupSpecProverIo.fixture
 import lineth.coordinator.clients.prover.RollupSpecProverIo.fixtureAs
@@ -26,8 +27,8 @@ class L2ExecutionProofSpecConformanceTest {
 
     assertThat(dto.proverVersion).isEqualTo(json["proverVersion"].asText())
     val domain = L2ExecutionProofResponseDtoMapper(dto)
-    assertThat(domain.endBlockNumber).isEqualTo(json["publicInputs"]["endBlockNumber"].asLong().toULong())
-    assertThat(domain.publicInputs.blockCount).isEqualTo(json["publicInputs"]["blockCount"].asLong().toULong())
+    assertThat(domain.startBlockNumber).isEqualTo(json["startBlockNumber"].asLong().toULong())
+    assertThat(domain.guestOutput).isEqualTo(json["guestOutput"].asText().decodeHex())
   }
 
   @Test
@@ -51,7 +52,7 @@ class L2ExecutionProofSpecConformanceTest {
 
   @Test
   fun `l2-execution proof embedded in a rollup request carries no proverVersion`() {
-    val response = RiscvProverClientTestFixtures.l2ExecutionProofResponseDto(1000501L, 1000520L)
+    val response = RiscvProverClientTestFixtures.l2ExecutionProofResponseDto(startBlockNumber = 1000501L)
     assertThat(response.proverVersion).isNotNull()
 
     val dto = RollupProofRequestDtoMapper(

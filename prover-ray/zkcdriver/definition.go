@@ -446,7 +446,13 @@ func (s *schemaScanner) addConstraintInComp(name string, corsetCS schema.Constra
 			for i := range cols {
 				cols[i] = s.compColumnByCorsetID(recvPort.Module, recvPort.Registers[i]).View()
 			}
-			table := wiop.NewFilteredTable(s.compColumnByCorsetID(recvPort.Module, recvPort.Selector).View(), cols...)
+			var table wiop.Table
+			if recvPort.HasSelector() {
+				selector := s.compColumnByCorsetID(recvPort.Module, recvPort.Selector.Unwrap()).View()
+				table = wiop.NewFilteredTable(selector, cols...)
+			} else {
+				table = wiop.NewTable(cols...)
+			}
 
 			s.Sys.NewMessageBusReceive(s.Sys.Context.Childf("bus-%v", name), "0", name, table)
 		}
@@ -459,7 +465,13 @@ func (s *schemaScanner) addConstraintInComp(name string, corsetCS schema.Constra
 			for i := range cols {
 				cols[i] = s.compColumnByCorsetID(sendPort.Module, sendPort.Registers[i]).View()
 			}
-			table := wiop.NewFilteredTable(s.compColumnByCorsetID(sendPort.Module, sendPort.Selector).View(), cols...)
+			var table wiop.Table
+			if sendPort.HasSelector() {
+				selector := s.compColumnByCorsetID(sendPort.Module, sendPort.Selector.Unwrap()).View()
+				table = wiop.NewFilteredTable(selector, cols...)
+			} else {
+				table = wiop.NewTable(cols...)
+			}
 
 			s.Sys.NewMessageBusSend(s.Sys.Context.Childf("bus-%v", name), "0", name, table)
 		}

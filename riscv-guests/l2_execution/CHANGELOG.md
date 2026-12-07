@@ -1,5 +1,10 @@
 ## [unreleased]
 
+### 🚀 Features
+
+- *(riscv-guest)* Zkvm accel refactoring (#4670)
+- *(riscv-guest)* Upgrade Zig to 0.17.1 (#4675)
+
 ### 🐛 Bug Fixes
 
 - *(riscv-guest)* Hash address lists as abi.encodePacked(address[]) (#4615)

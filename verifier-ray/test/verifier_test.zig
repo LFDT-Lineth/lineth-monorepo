@@ -171,6 +171,54 @@ test "dynamic module: a size below the module minimum is rejected" {
     );
 }
 
+// End-to-end column elision: verify that the ColumnElision fixture actually
+// elides its zero and duplicate columns in the transcript manifest, and that
+// tampering an elided column's claim cell is rejected by buildEntryClaims with
+// the targeted error (ElidedZeroClaimNonZero / AliasClaimMismatch).
+test "column elision: honest manifest elides zero and alias columns and pins their claims" {
+    const i = comptime caseIndex("ColumnElision");
+    const case = comptime vf.get(i);
+    const input = vf.getInput(i);
+
+    comptime std.debug.assert(case.systems.public_input.refs.len == 0);
+    const pcs_sys = case.systems.pcs;
+    const bm = pcs_sys.batch_manifests[0].?;
+    const round0_cells = input.proof.rounds[bm.round].cells;
+
+    // Pin the manifest codes: col 0 (a) Present, col 1 (z) Zero,
+    // col 2 (dup) Alias(0), col 3 (out) Present.
+    try std.testing.expectEqual(pcs.manifest_present, round0_cells[bm.cell_start + 0].base.value);
+    try std.testing.expectEqual(pcs.manifest_zero, round0_cells[bm.cell_start + 1].base.value);
+    try std.testing.expectEqual(pcs.manifest_alias_base + 0, round0_cells[bm.cell_start + 2].base.value);
+    try std.testing.expectEqual(pcs.manifest_present, round0_cells[bm.cell_start + 3].base.value);
+    const flipClaimAndVerify = struct {
+        fn run(honest_input: verifier.VerifyInput, comptime col_idx: usize, comptime shift_slot: usize) !void {
+            const col = pcs_sys.columns[bm.col_start + col_idx];
+            const ref = pcs_sys.all_claim_cells[col.claim_start + shift_slot];
+            const cell_count = case.systems.public_input.round_cell_counts[ref.round];
+
+            var rounds: [case.systems.public_input.round_cell_counts.len]protocol.RoundMessage = undefined;
+            @memcpy(&rounds, honest_input.proof.rounds);
+
+            var cells: [cell_count]protocol.Scalar = undefined;
+            @memcpy(&cells, honest_input.proof.rounds[ref.round].cells);
+            cells[ref.index] = .{ .ext = cells[ref.index].toExt().add(ext.Ext.one()) };
+            rounds[ref.round].cells = &cells;
+
+            var tampered = honest_input.proof;
+            tampered.rounds = &rounds;
+            try verifier.verify(case.spec, case.systems, tampered, honest_input.public_inputs);
+        }
+    }.run;
+
+    // Zero-elided column (col 1, z) claiming a non-zero evaluation must fail with ElidedZeroClaimNonZero.
+    try std.testing.expectError(error.ElidedZeroClaimNonZero, flipClaimAndVerify(input, 1, 0));
+
+    // Alias-elided column (col 2, dup -> a) disagreeing at either shift (0 or 1) must fail with AliasClaimMismatch.
+    try std.testing.expectError(error.AliasClaimMismatch, flipClaimAndVerify(input, 2, 0));
+    try std.testing.expectError(error.AliasClaimMismatch, flipClaimAndVerify(input, 2, 1));
+}
+
 test "multi-size: one baked System verifies proofs of two dynamic sizes" {
     // The runtime-size-reconstructed PCS layout: a committed-dynamic-column
     // protocol is proven at two DIFFERENT dynamic-module sizes, and BOTH proofs
@@ -229,8 +277,8 @@ test "verify rejects proof with wrong round count" {
 
 // Robustness: a sub-verifier reading a transcript cell whose (round, index) ref
 // (trusted, from the compiled System) points past the PROOF's actual rounds/cells
-// slice must return CellRefOutOfRange, not read out of bounds. In R5 ReleaseSmall
-// builds bounds checks are off, so an unbounded proof-driven index would be an OOB
+// slice must return CellRefOutOfRange, not read out of bounds. R5 builds have
+// bounds checks off, so an unbounded proof-driven index would be an OOB
 // read; Context.cell() must guard it. Exercised directly on the logderiv
 // sub-verifier (the same Context.cell path vanishing's cell_value uses).
 test "cell ref past the proof's cells slice is rejected, not read OOB" {

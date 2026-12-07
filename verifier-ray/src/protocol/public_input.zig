@@ -61,9 +61,9 @@ pub fn BoundRoundMessages(comptime spec: Spec) type {
         const Self = @This();
         // One flat buffer sized to the TOTAL number of cells, not
         // round_count * max_cells. The rectangular form charged every round the
-        // largest round's capacity: on the real RISC-V system that is
-        // 5 x 15,236 = 76,180 cells (2.03 MiB) to hold 17,842 (0.48 MiB), so
-        // 1.56 MiB of it was padding. Each round takes a window at its own
+        // largest round's capacity: on large systems (e.g. 5 x 15,236 = 76,180
+        // cells / 2.03 MiB to hold 17,842 / 0.48 MiB on the retired RISC-V
+        // system), most of it was padding. Each round takes a window at its own
         // offset instead.
         const cell_cap = @max(total_cells, 1);
 
@@ -111,8 +111,8 @@ pub fn bindRoundMessages(
 
 /// Fills a caller-owned workspace rather than returning one by value.
 ///
-/// The workspace holds every round cell (17,842 on the real RISC-V system,
-/// 0.48 MiB) and the R5 linker stack is 8 MiB, so returning it by value put the
+/// The workspace holds every round cell (hundreds of KiB on large systems) and
+/// the R5 linker stack is 8 MiB, so returning it by value put the
 /// whole thing — plus a copy at the return — in `verify`'s frame. The R5 entry
 /// point owns it in `.bss` instead and passes a pointer.
 pub fn bindRoundMessagesInto(

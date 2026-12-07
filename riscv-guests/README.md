@@ -9,7 +9,8 @@ riscv-guests/
   .zigversion          Required Zig development version (shared by all guests)
   Makefile             Top-level orchestrator — fans compile/test/… out to every guest in GUESTS
   build_common/        Shared build helpers (+ the shared standalone-ELF link: start.s, linker_script.ld)
-  lineth_accelerators/ Shared library package: Lineth accelerator wrappers + C headers, and the opt-in zkvm_* crypto providers
+  lineth_zkvm_abi/     Shared library package: the zkVM C interface — the C headers (`include/`), their translation for the target (`zkvm_abi` module) and slice-based calls over them (`zkvm_calls` module)
+  lineth_accelerators/ Shared library package: Lineth accelerator wrappers and the opt-in zkvm_* crypto providers, which define the symbols the headers declare
   guest_common/        Shared library package: generic SSZ primitives (`guest_common` module) and the cross-guest wire contracts with their SSZ codecs (`core_serde` module), with its own unit tests
   lineth_da/           Shared library package: data-availability building blocks (`lineth_da` module) — zstd dictionary decompression over upstream libzstd, the truncation of blocks, the 254-bit blob packing, the dataRollingHash, EIP-4844 blob verification and the verification of a DA stream against its chunks — with its own unit and reference tests
   lineth_recursion/    Shared library package: the recursive verification of a proof (`lineth_recursion` module) by the devmode system of verifier-ray, and the devmode prover (`devmode_prover` module) that builds proofs for tests
@@ -24,7 +25,7 @@ Within a guest, `src/` holds **only the production code that ships in the rv64im
 
 ## Required Toolchain
 
-- Zig `0.16.0`. Recorded in `.zigversion` and enforced by `build_common` (`requireZigVersion`).
+- Zig `0.17.1`. Recorded in `.zigversion` and enforced by `build_common` (`requireZigVersion`).
 - Go, for converting compiled ELFs into the JSON input consumed by the ZKC interpreter.
 - `zkc` on `PATH`, for a guest's `exec` / `debug` / fixture targets.
 - `curl`, `tar`, `mktemp` and `sha256sum` (or `shasum`), for fetching the EF zkevm fixtures.
@@ -40,7 +41,7 @@ The **execution-spec-tests `tests-zkevm` fixtures** live in one directory per ma
 
 ## Crypto Backends
 
-The host test and freestanding guest both use Zesu's `extern` crypto backend. Every required `zkvm_*` symbol is provided in-process: Zig `std.crypto` implements SHA-256 and P-256, the `guest_crypto_ctt` Constantine static library implements BLS12-381, BN254, and KZG point evaluation, secp256k1 ecrecover/verify come from a switchable backend (Constantine by default, or Zig `std.crypto`), Zesu supplies modexp/RIPEMD-160/BLAKE2f, and keccak uses either Zig `std.crypto` or the custom RISC-V opcode that the prover arithmetizes. The providers live in `lineth_accelerators` as the `zkvm_provide` module (opt-in through `b.dependency("lineth_accelerators", .{ .@"zkvm-provide" = true })`, with `-Dkeccak-accel` and `-Dsecp256k1-backend` selecting the keccak and secp256k1 providers); its `guest_crypto` module holds the Zig bindings. `zkvm_provide` also owns the guest allocator behind the Constantine archive's C `malloc`/`free`: the guest installs its heap with `setAllocator`, and every allocation fails until it does; `initKzg` builds the KZG trusted-setup context from that heap on request, which a guest calls before its first input-dependent allocation.
+The host test and freestanding guest both use Zesu's `extern` crypto backend. Every required `zkvm_*` symbol is provided in-process: Zig `std.crypto` implements SHA-256 and P-256, the `guest_crypto_ctt` Constantine static library implements BLS12-381, BN254, and KZG point evaluation, secp256k1 ecrecover/verify come from a switchable backend (Constantine by default, or Zig `std.crypto`), Zesu supplies modexp/RIPEMD-160/BLAKE2f, and keccak uses either Zig `std.crypto` or the custom RISC-V opcode that the prover arithmetizes. The interface they implement is the C headers of `lineth_zkvm_abi`, whose `zkvm_abi` module is those headers translated for the target: every package takes `zkvm_abi` and `zkvm_calls` from `build_common.zkvmAbi(b, target)`, which takes the target alone, so one program holds one instance of each. The providers live in `lineth_accelerators` as the `zkvm_provide` module, and each provider is compiled against the translated declaration of its symbol (opt-in through `b.dependency("lineth_accelerators", .{ .@"zkvm-provide" = true })`, with `-Dkeccak-accel` and `-Dsecp256k1-backend` selecting the keccak and secp256k1 providers); its `guest_crypto` module holds the Zig bindings. `zkvm_provide` also owns the guest allocator behind the Constantine archive's C `malloc`/`free`: the guest installs its heap with `setAllocator`, and every allocation fails until it does; `initKzg` builds the KZG trusted-setup context from that heap on request, which a guest calls before its first input-dependent allocation.
 
 ## Development
 
@@ -107,9 +108,9 @@ guest build defaults to accelerated Keccak; ordinary builds can opt out with `KE
 `-Dkeccak-accel=false`. Release staging uses the Zig build default.
 
 Guest ELFs are not bundled in the prover-ray image: put the released `.elf` in prover-ray's guests
-folder. The folder can hold several guests, e.g. both sides of a fork. prover-ray CI and the local
-e2e stack build the ELF from the same commit with `make docker-artifacts GUEST=<guest>` (Docker,
-linux/amd64, pinned Zig), at version `0.0.0-dev`.
+folder. The folder can hold several guests, e.g. both sides of a fork. The e2e stack, locally and in
+CI, and the prover-ray release gate build the ELFs from the same commit with `make release-asset`
+(`make install-deps` installs the toolchain), at version `0.0.0-dev`.
 
 ## Continuous Integration
 

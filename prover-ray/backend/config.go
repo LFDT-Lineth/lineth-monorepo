@@ -3,10 +3,6 @@ package backend
 // Config holds startup parameters for [New]. All paths must be absolute or
 // relative to the working directory of the process.
 type Config struct {
-	// CircuitBinPath is the path to RISCV-ZKC.bin, the compiled RISC-V VM
-	// circuit. Loaded once at startup and reused across all proof requests.
-	CircuitBinPath string
-
 	// GuestsDir holds the guest ELFs, each found by [Job.GuestProgramID]
 	// (see [guests.Store]). Required by every mode that runs a guest.
 	GuestsDir string
