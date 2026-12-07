@@ -14,7 +14,7 @@ class EthConfigClientTest {
     "BUILDER_DEPOSIT_CONTRACT_ADDRESS" to "0x0000bff46984e3725691fa540a8c7589300d8282",
     "BUILDER_EXIT_CONTRACT_ADDRESS" to "0x000064d678505ad48f8ccb093bc65613800e8282",
   )
-  private val pragueContracts =
+  private val osakaContracts =
     amsterdamContracts - "BUILDER_DEPOSIT_CONTRACT_ADDRESS" - "BUILDER_EXIT_CONTRACT_ADDRESS"
   private val expected = SystemContracts(
     beaconRoots = "0x000f3df6d732807ef1319fb7b8bb8522d0beac02",
@@ -49,7 +49,7 @@ class EthConfigClientTest {
   @Test
   fun `a fork before Amsterdam has the zero address for the builder contracts`() {
     val config = EthConfig(
-      current = fork(pragueContracts),
+      current = fork(osakaContracts),
       next = fork(amsterdamContracts, activationTime = 100UL),
       last = null,
     )
@@ -64,7 +64,7 @@ class EthConfigClientTest {
   @Test
   fun `rejects when the current fork lacks a system contract it should define`() {
     listOf(
-      pragueContracts - "DEPOSIT_CONTRACT_ADDRESS",
+      osakaContracts - "DEPOSIT_CONTRACT_ADDRESS",
       amsterdamContracts - "BUILDER_EXIT_CONTRACT_ADDRESS",
     ).forEach { contracts ->
       val config = EthConfig(current = fork(contracts), next = null, last = null)
