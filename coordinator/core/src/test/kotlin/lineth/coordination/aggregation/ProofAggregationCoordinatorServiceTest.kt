@@ -251,6 +251,7 @@ class ProofAggregationCoordinatorServiceTest {
       Aggregation(
         startBlockNumber = blobsToAggregate1.startBlockNumber,
         endBlockNumber = blobsToAggregate1.endBlockNumber,
+        startBlockTimestamp = compressionBlobs1.first().blobCounters.startBlockTimestamp,
         batchCount = compressionBlobs1.sumOf { it.blobCounters.numberOfBatches }.toULong(),
         aggregationProof = aggregationProof1,
       )
@@ -265,6 +266,7 @@ class ProofAggregationCoordinatorServiceTest {
       Aggregation(
         startBlockNumber = blobsToAggregate2.startBlockNumber,
         endBlockNumber = blobsToAggregate2.endBlockNumber,
+        startBlockTimestamp = compressionBlobs2.first().blobCounters.startBlockTimestamp,
         batchCount = compressionBlobs2.sumOf { it.blobCounters.numberOfBatches }.toULong(),
         aggregationProof = aggregationProof2,
       )
@@ -342,12 +344,7 @@ class ProofAggregationCoordinatorServiceTest {
         assertThat(aggregationProofRequestCaptures).hasSize(1)
         assertThat(aggregationProofRequestCaptures.single().first).isEqualTo(aggregation1ProofIndex)
         assertThat(aggregationProofRequestCaptures.single().second).isEqualTo(
-          Aggregation(
-            startBlockNumber = blobsToAggregate1.startBlockNumber,
-            endBlockNumber = blobsToAggregate1.endBlockNumber,
-            batchCount = compressionBlobs1.sumOf { it.blobCounters.numberOfBatches }.toULong(),
-            aggregationProof = null,
-          ),
+          aggregation1.copy(aggregationProof = null),
         )
       }
 
@@ -371,12 +368,7 @@ class ProofAggregationCoordinatorServiceTest {
         assertThat(aggregationProofRequestCaptures).hasSize(2)
         assertThat(aggregationProofRequestCaptures[1].first).isEqualTo(aggregation2ProofIndex)
         assertThat(aggregationProofRequestCaptures[1].second).isEqualTo(
-          Aggregation(
-            startBlockNumber = blobsToAggregate2.startBlockNumber,
-            endBlockNumber = blobsToAggregate2.endBlockNumber,
-            batchCount = compressionBlobs2.sumOf { it.blobCounters.numberOfBatches }.toULong(),
-            aggregationProof = null,
-          ),
+          aggregation2.copy(aggregationProof = null),
         )
       }
   }
