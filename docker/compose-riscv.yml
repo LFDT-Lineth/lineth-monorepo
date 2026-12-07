@@ -42,15 +42,13 @@ services:
   prover-ray:
     container_name: prover-ray
     hostname: prover-ray
-    image: consensys/lineth-prover-ray:${LINEA_PROVER_RAY_TAG:-1.0.0-20261126-498004b}
-    # LINEA_PROVER_RAY_PLATFORM: e.g. linux/arm64 for an image built locally on Apple Silicon.
-    platform: ${LINEA_PROVER_RAY_PLATFORM:-linux/amd64}
+    image: consensys/lineth-prover-ray:${LINEA_PROVER_RAY_TAG:-1.2.0-20261204-6fb0c30}
     profiles: ["riscv"]
     environment:
       CONFIG_FILE: /opt/lineth/prover-ray/config/config.toml
       WORKER_ID: prover-ray-0
     volumes:
-      - ./config/prover/riscv/prover-ray-config.${RISCV_PROVER_MODE:-dev-mock}.toml:/opt/lineth/prover-ray/config/config.toml:ro
+      - ./config/prover/riscv/prover-ray-config.${RISCV_PROVER_MODE:-dev-zkvm}.toml:/opt/lineth/prover-ray/config/config.toml:ro
       - ../tmp/local/prover/riscv:/data/prover/riscv
       # Guest ELFs by Program ID; dev-zkvm stages them (see start-env-with-riscv).
       - ../tmp/local/prover-ray/guests:/opt/lineth/prover-ray/guests:ro
@@ -58,8 +56,8 @@ services:
       - linea
 
   coordinator:
-    # First release with the RISC-V rollup stage.
-    image: ${LINEA_COORDINATOR_IMAGE_NAME:-consensys/linea-coordinator}:${LINEA_COORDINATOR_TAG:-3.1.0-20261203-219fed4}
+    # First release that reads guestOutput from the l2-execution and rollup proof responses.
+    image: ${LINEA_COORDINATOR_IMAGE_NAME:-consensys/linea-coordinator}:${LINEA_COORDINATOR_TAG:-3.2.0-20261203-ed60916}
     # Started by start-env-with-riscv once the L1 contract is deployed.
     profiles: !override ["riscv"]
     depends_on: !override

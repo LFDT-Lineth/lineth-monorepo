@@ -147,7 +147,11 @@ func (m *Machine) PackAt(start int, items, kinds []int) []int {
 }
 
 func (m *Machine) execPack(p packInst, r *Run) {
-	flat := make([]field.Element, p.start)
+	n := p.start
+	for _, k := range p.kinds {
+		n += k
+	}
+	flat := make([]field.Element, p.start, n)
 	for i, it := range p.items {
 		flat = append(flat, r.values[it][:p.kinds[i]]...)
 	}

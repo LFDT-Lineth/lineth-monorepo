@@ -3,6 +3,7 @@ package backend
 import (
 	"context"
 	"fmt"
+	"os/exec"
 	"slices"
 	"strings"
 	"sync"
@@ -71,19 +72,15 @@ func devPartialJob(id [32]byte) Job {
 }
 
 // TestProveDevPartial runs dev-partial on guests that write a given output: it checks
-// the trace, decodes the public inputs from the output and returns a devmode
-// proof of the output hash.
+// the trace and returns the output and a devmode proof of the output hash.
 func TestProveDevPartial(t *testing.T) {
 	hash, framed := referenceFrame(t)
 	badHash := slices.Clone(hash)
 	badHash[0] ^= 0xff
-	// A well-hashed frame whose public inputs are shorter than the fixed head.
-	shortFrame := framed[:guestOutputSchemaIDSize+10]
 
 	dir := t.TempDir()
 	valid := writeGuest(t, dir, minimal_elf.OutputAndLogELF(hash, framed))
 	wrongHash := writeGuest(t, dir, minimal_elf.OutputAndLogELF(badHash, framed))
-	shortInputs := writeGuest(t, dir, minimal_elf.OutputAndLogELF(keccak256(shortFrame), shortFrame))
 
 	c, err := New(Config{Mode: ProverModeDevPartial, GuestsDir: dir})
 	require.NoError(t, err)
@@ -94,8 +91,7 @@ func TestProveDevPartial(t *testing.T) {
 	t.Run("valid output", func(t *testing.T) {
 		result := prove(valid)
 		require.Equal(t, ResultStatusOK, result.Status, "prove err: %v", result.Err)
-		assert.Equal(t, referencePublicInputs(t), result.PublicInputs, "the public inputs should be decoded from the guest output")
-		assert.Equal(t, slices.Concat(hash, framed), result.GuestOutput, "the guest output should be returned for the native runner check")
+		assert.Equal(t, slices.Concat(hash, framed), result.GuestOutput, "the guest output should be returned for the response")
 		assert.Equal(t, devmodeImage(t, hash), result.ProofBytes, "the proof should be a devmode proof of the output hash")
 		assert.Equal(t, [32]byte{}, result.ProgramVK,
 			"the VK should be the one in the devmode proof, zero as nothing is committed")
@@ -107,11 +103,6 @@ func TestProveDevPartial(t *testing.T) {
 		assert.ErrorContains(t, result.Err, "hash does not match")
 	})
 
-	t.Run("public inputs do not decode", func(t *testing.T) {
-		result := prove(shortInputs)
-		assert.Equal(t, ResultStatusFailed, result.Status)
-		assert.ErrorContains(t, result.Err, "fixed head")
-	})
 	testProveRollup(t, ProverModeDevPartial)
 	testProveAggregation(t, ProverModeDevPartial)
 }
@@ -180,6 +171,32 @@ func TestProveDevPartial_Sharded(t *testing.T) {
 	got := c.Prove(context.Background(), job)
 	require.Equal(t, ResultStatusOK, got.Status, "prove err: %v", got.Err)
 	assert.Equal(t, want, got, "sharding should not change the result")
+}
+
+// TestProveDevPartial_GoGen checks that a sharded dev-partial Core runs the
+// tracing fast pass with gogen when gogen is on, and returns what it returns
+// with the interpreter.
+func TestProveDevPartial_GoGen(t *testing.T) {
+	_, err := exec.LookPath("go")
+	require.NoError(t, err, "the Go toolchain should be on PATH to run gogen")
+	hash, framed := referenceFrame(t)
+	dir := t.TempDir()
+	id := writeGuest(t, dir, minimal_elf.OutputAndLogELF(hash, framed))
+	job := devPartialJob(id)
+	core := func(gogen bool) *Core {
+		c, err := New(Config{Mode: ProverModeDevPartial, GuestsDir: dir, ShardSize: devPartialShardSize, GoGen: gogen})
+		require.NoError(t, err)
+		t.Cleanup(func() { assert.NoError(t, c.Close()) })
+		return c
+	}
+	interpreter, generated := core(false), core(true)
+	require.True(t, generated.driver.TracingConfig.GoGen().HasValue(), "the tracing fast pass should run with gogen")
+
+	want := interpreter.Prove(context.Background(), job)
+	require.Equal(t, ResultStatusOK, want.Status, "interpreter err: %v", want.Err)
+	got := generated.Prove(context.Background(), job)
+	require.Equal(t, ResultStatusOK, got.Status, "gogen err: %v", got.Err)
+	assert.Equal(t, want, got, "gogen should not change the result")
 }
 
 // parallelShardSize splits the test guest into enough shards for several

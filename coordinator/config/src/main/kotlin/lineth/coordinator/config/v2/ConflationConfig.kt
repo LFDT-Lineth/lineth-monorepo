@@ -35,6 +35,7 @@ data class ConflationConfig(
   val backtestingDirectory: Path? = null,
   val riscvStartingBlockTimestampInclusive: Instant? = null,
   val rollup: Rollup? = null,
+  val rollupAggregation: RollupAggregation? = null,
 ) : FeatureToggle {
   /** RISC-V rollup stage: the DA stream, blob and rollup cut-offs, and rollup proof requests. */
   data class Rollup(
@@ -52,6 +53,37 @@ data class ConflationConfig(
     init {
       require(maxConflationsToFeedPerTick > 0u) { "maxConflationsToFeedPerTick must be > 0" }
       require(conflationsLimit == null || conflationsLimit > 0u) { "conflationsLimit must be > 0" }
+    }
+  }
+
+  /**
+   * RISC-V rollup aggregation stage: groups consecutive proven rollups into aggregations and requests their proofs.
+   * Aggregations also end at [ProofAggregation.targetEndBlocks] and [ProofAggregation.timestampBasedHardForks].
+   */
+  data class RollupAggregation(
+    val pollingInterval: Duration = 1.seconds,
+    val maxRollupsToFeedPerTick: UInt = 100u,
+    val proofsLimit: UInt = MAX_PROOFS_LIMIT,
+    val blocksLimit: UInt = MAX_BLOCKS_LIMIT,
+    val dataLimit: ULong? = null,
+    val deadline: Duration? = null,
+    val waitForNoL2ActivityToTriggerAggregation: Boolean = false,
+  ) {
+    init {
+      require(pollingInterval.isPositive()) { "pollingInterval must be > 0" }
+      require(maxRollupsToFeedPerTick > 0u) { "maxRollupsToFeedPerTick must be > 0" }
+      require(proofsLimit in 1u..MAX_PROOFS_LIMIT) { "proofsLimit must be in 1..$MAX_PROOFS_LIMIT" }
+      require(blocksLimit in 1u..MAX_BLOCKS_LIMIT) { "blocksLimit must be in 1..$MAX_BLOCKS_LIMIT" }
+      require(dataLimit == null || dataLimit > 0UL) { "dataLimit must be > 0" }
+      require(deadline == null || deadline.isPositive()) { "deadline must be > 0" }
+    }
+
+    companion object {
+      /** Rollup proofs one aggregation proof can verify. */
+      const val MAX_PROOFS_LIMIT: UInt = 1024u
+
+      /** Blocks one aggregation can span: its L2 messaging block offsets, from its first block, are uint16. */
+      const val MAX_BLOCKS_LIMIT: UInt = 65_535u
     }
   }
 

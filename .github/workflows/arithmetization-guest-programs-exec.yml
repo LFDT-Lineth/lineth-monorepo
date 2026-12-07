@@ -9,6 +9,7 @@ on:
       - 'riscv-guests/build_common/**'
       - '.github/actions/setup-arithmetization-riscv/**'
       - '.github/actions/setup-zig/**'
+      - 'riscv-guests/.zigversion'
       - '.github/workflows/arithmetization-*.yml'
   push:
     branches:
@@ -18,6 +19,7 @@ on:
      - 'riscv-guests/build_common/**'
      - '.github/actions/setup-arithmetization-riscv/**'
      - '.github/actions/setup-zig/**'
+     - 'riscv-guests/.zigversion'
      - '.github/workflows/arithmetization-*.yml'
   workflow_call:
     inputs:

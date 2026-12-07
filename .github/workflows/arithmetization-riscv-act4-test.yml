@@ -7,9 +7,10 @@ on:
     paths:
       - 'arithmetization/**'
       - 'riscv-guests/build_common/**'
-      - 'riscv-guests/Makefile'
+      - 'riscv-guests/scripts/install-deps.sh'
       - '.github/actions/setup-arithmetization-riscv/**'
       - '.github/actions/setup-zig/**'
+      - 'riscv-guests/.zigversion'
       - '.github/workflows/arithmetization-*.yml'
   push:
     branches:
@@ -17,9 +18,10 @@ on:
     paths:
      - 'arithmetization/**'
      - 'riscv-guests/build_common/**'
-     - 'riscv-guests/Makefile'
+     - 'riscv-guests/scripts/install-deps.sh'
      - '.github/actions/setup-arithmetization-riscv/**'
      - '.github/actions/setup-zig/**'
+     - 'riscv-guests/.zigversion'
      - '.github/workflows/arithmetization-*.yml'
   workflow_call:
     inputs:

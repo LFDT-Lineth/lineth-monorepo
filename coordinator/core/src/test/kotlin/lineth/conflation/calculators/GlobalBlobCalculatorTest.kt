@@ -144,7 +144,7 @@ class GlobalBlobCalculatorTest {
   fun `a hard fork flushes the blob before the first conflation after the fork`() {
     val fork = baseTime + 1.minutes
     val calculator = calculator(
-      triggers = listOf(BlobTriggerCalculatorByHardForkTimestamp(listOf(fork), initialTimestamp = baseTime)),
+      triggers = listOf(BlobTriggerCalculatorByHardForkTimestamp(listOf(fork))),
     )
 
     calculator.newConflation(conflation(1UL, 10_000, timestamp = fork - 10.seconds))
@@ -157,6 +157,18 @@ class GlobalBlobCalculatorTest {
     assertThat(events.single().flushed).isTrue()
     assertThat(calculator.tryFlush()).isTrue()
     assertThat(events.last().conflationEnds()).containsExactly(3UL)
+  }
+
+  @Test
+  fun `a first conflation at a hard fork goes into the open blob`() {
+    val fork = baseTime + 1.minutes
+    val calculator = calculator(triggers = listOf(BlobTriggerCalculatorByHardForkTimestamp(listOf(fork))))
+
+    calculator.newConflation(conflation(1UL, 10_000, timestamp = fork))
+
+    assertThat(events).isEmpty()
+    assertThat(calculator.tryFlush()).isTrue()
+    assertThat(events.single().conflationEnds()).containsExactly(1UL)
   }
 
   @Test
@@ -223,7 +235,7 @@ class GlobalBlobCalculatorTest {
   fun `a hard fork compares the last block of the previous conflation with the first block of the next`() {
     val fork = baseTime + 1.minutes
     val calculator = calculator(
-      triggers = listOf(BlobTriggerCalculatorByHardForkTimestamp(listOf(fork), initialTimestamp = baseTime)),
+      triggers = listOf(BlobTriggerCalculatorByHardForkTimestamp(listOf(fork))),
     )
 
     // Blocks 1..3 at fork-20s, -18s, -16s; blocks 4..6 at fork-6s, -4s, -2s: no fork between them.
