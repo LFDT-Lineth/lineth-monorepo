@@ -70,10 +70,11 @@ jobs:
           cache: "false"
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
           languages: ${{ matrix.language }}
-          queries: security-extended
+          # security-and-quality = security-extended + CodeQL's maintainability/reliability queries.
+          queries: security-and-quality
           config-file: .github/codeql/codeql-config.yml
           # Only main populates shared dependencies; PRs restore without saving duplicates.
           dependency-caching: ${{ github.ref == 'refs/heads/main' && !startsWith(github.event_name, 'pull_request') && 'full' || 'restore' }}
@@ -92,13 +93,13 @@ jobs:
       - name: Autobuild
         if: matrix.language != 'actions'
         continue-on-error: ${{ matrix.language == 'java-kotlin' }}
-        uses: github/codeql-action/autobuild@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/autobuild@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         env:
           GITHUB_TOKEN: ${{ secrets._GITHUB_TOKEN_RELEASE_ACCESS }}
 
       - name: Perform CodeQL Analysis
         continue-on-error: ${{ matrix.language == 'java-kotlin' }}
-        uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
           category: "/language:${{matrix.language}}"
           output: sarif-results

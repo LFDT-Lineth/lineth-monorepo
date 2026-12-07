@@ -1,13 +1,10 @@
 name: 'Setup Zig (shared cache)'
 description: >
-  Installs Zig and caches its global cache directory under a job-name-agnostic key, so every
-  caller building the same dependency set shares one cache instead of each job growing its own
-  copy. Suppresses mlugg/setup-zig's own built-in cache, which keys on the calling job's id and
-  writes a brand-new entry every run.
+  Installs the Zig pinned in riscv-guests/.zigversion with riscv-guests/scripts/install-deps.sh (the
+  community mirrors, checked against a pinned sha256), the same way dev machines get it, and caches
+  its global cache directory under a job-name-agnostic key, so every caller building the same
+  dependency set shares one cache instead of each job growing its own copy.
 inputs:
-  version:
-    description: 'Version of the Zig compiler to install'
-    required: true
   dependency-hash-paths:
     description: >
       Glob pattern covering the caller's own build.zig.zon file(s), passed to hashFiles(). Scopes
@@ -25,17 +22,22 @@ inputs:
 runs:
   using: 'composite'
   steps:
+    # Both Zig caches go to the workspace's .zig-cache, the directory cached below.
     - name: Install Zig
-      uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
-      with:
-        version: ${{ inputs.version }}
-        use-cache: 'false'
+      id: zig
+      shell: bash
+      run: |
+        riscv-guests/scripts/install-deps.sh zig
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        echo "ZIG_GLOBAL_CACHE_DIR=$GITHUB_WORKSPACE/.zig-cache" >> "$GITHUB_ENV"
+        echo "ZIG_LOCAL_CACHE_DIR=$GITHUB_WORKSPACE/.zig-cache" >> "$GITHUB_ENV"
+        echo "version=$(cat riscv-guests/.zigversion)" >> "$GITHUB_OUTPUT"
 
     - name: Cache Zig global cache directory
       uses: ./.github/actions/cache
       with:
         cache-save: ${{ inputs.cache-save }}
         path: .zig-cache
-        key: setup-zig-global-cache-${{ inputs.version }}-${{ hashFiles(inputs.dependency-hash-paths) }}
+        key: setup-zig-global-cache-${{ steps.zig.outputs.version }}-${{ hashFiles(inputs.dependency-hash-paths) }}
         restore-keys: |
-          setup-zig-global-cache-${{ inputs.version }}-
+          setup-zig-global-cache-${{ steps.zig.outputs.version }}-

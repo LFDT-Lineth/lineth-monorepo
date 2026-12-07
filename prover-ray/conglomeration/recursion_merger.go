@@ -28,9 +28,9 @@ var roles = map[wiop.PublicInputTag]node.Op{
 // merge: it picks the program by the children's kind, checks their coverage,
 // shape and agreement, and proves with the program, whose checks a violation
 // fails at verification. The programs verify the children with the in-machine
-// verifier the caller chooses: verifier.New in production, which fails until
-// the wiop verifier is written in the machine's instructions, and
-// verifiertest.NewMock in dev and test, under which the merger is not sound.
+// verifier the caller chooses: verifier.New in production, the wiop verifier
+// in the machine's instructions, or verifiertest.NewMock in dev and test,
+// under which the merger is not sound.
 //
 // Merge is safe for concurrent use, as [Reducer] requires.
 type RecursionMerger struct {
@@ -43,9 +43,12 @@ type RecursionMerger struct {
 // NewRecursionMerger compiles the leaf and internal programs for the
 // public-input layout of sys, a compiled RISCV-ZKC system (see
 // risc5.CheckPublicInputs), verifying their children with the verifiers
-// newVerifier returns. Both programs are compiled with opts, on top of the
-// size-obliviousness the in-machine verifier of their proofs needs, so that
-// they share their PCS parameters. The root programs are compiled apart, by
+// newVerifier returns. With verifier.New, sys must be compiled with a
+// size-oblivious PCS (pcs.WithSizeOblivious), as the full mode of package
+// backend compiles it: the leaf program then has the internal one's chips.
+// Both programs are compiled with opts, on top of the size-obliviousness the
+// in-machine verifier of their proofs needs, so that they share their PCS
+// parameters. The root programs are compiled apart, by
 // [RecursionMerger.NewRoot].
 func NewRecursionMerger(
 	sys *wiop.System, newVerifier verifier.Constructor, opts ...compilers.Option,

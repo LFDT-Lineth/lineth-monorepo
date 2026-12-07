@@ -161,7 +161,8 @@ open class Web3JLineaValidiumSmartContractClientReadOnly(
       .toSafeFuture()
   }
 
-  override fun currentFinalizedShnarf(blockParameter: BlockParameter): SafeFuture<ByteArray> {
+  /** Validium has no data rolling hash yet: its finalized shnarf plays that role. */
+  override fun currentDataRollingHash(blockParameter: BlockParameter): SafeFuture<ByteArray> {
     return contractClientAtBlock(blockParameter).currentFinalizedShnarf().sendAsync().toSafeFuture()
   }
 }

@@ -10,6 +10,8 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/bit"
 )
 
+
+// Note : these input names are tied to the arithmetization/src/main/common/inputs.zkc file
 const (
 	// EntryPointAndBlobsCountInput is the public input containing the ELF entry
 	// point followed by the number of sparse memory blobs.

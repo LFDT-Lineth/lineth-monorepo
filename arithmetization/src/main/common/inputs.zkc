@@ -5,6 +5,9 @@
 //   - predecoding/main.zkc
 include "type.zkc"
 
+// Note : the input names are used in the predecoding package
+// gopkg/predecoding/encode_inputs.go
+
 // Entry point of the RISC-V executable binary and number of sparse memory blobs to copy into RAM before execution
 pub input entry_point_and_blobs_count(i:u1) -> (entry_point:Address, blobs_count:u32)
 

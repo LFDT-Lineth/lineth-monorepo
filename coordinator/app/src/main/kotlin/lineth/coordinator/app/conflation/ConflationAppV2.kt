@@ -12,12 +12,6 @@ import linea.ethapi.extensions.ethGetBlocksByNumberRangeFullTxs
 import linea.ethapi.systemContracts
 import linea.ftx.ForcedTransactionsApp
 import linea.kotlin.encodeHex
-import linea.web3j.createWeb3jHttpService
-import linea.web3j.ethapi.Web3jEthConfigClient
-import linea.web3j.ethapi.Web3jExecutionPayloadClient
-import linea.web3j.ethapi.Web3jExecutionWitnessClient
-import linea.web3j.ethapi.createEthApiClient
-import linea.web3j.ethapi.validateLinethBlock
 import lineth.conflation.ConflationService
 import lineth.conflation.calculators.CalculatorsFactory
 import lineth.conflation.calculators.GlobalBlockConflationCalculator
@@ -86,6 +80,7 @@ class ConflationAppV2(
   private val targetCheckpointPauseController: TargetCheckpointPauseController,
   private val lastProcessedBlocks: LastProcessedBlocks,
   private val rollupStageDependencies: RollupStageDependencies?,
+  private val l2Clients: RiscvL2Clients,
 ) : LongRunningService {
 
   private val log = LogManager.getLogger(ConflationAppV2::class.java)
@@ -106,13 +101,7 @@ class ConflationAppV2(
     }
   }
 
-  private val l2EthClient: EthApiClient = createEthApiClient(
-    rpcUrl = configs.conflation.l2Endpoint.toString(),
-    log = LogManager.getLogger("clients.l2.eth.conflation"),
-    requestRetryConfig = configs.conflation.l2RequestRetries,
-    vertx = vertx,
-    blockValidator = ::validateLinethBlock,
-  )
+  private val l2EthClient: EthApiClient = l2Clients.ethApi
 
   private val riscvProverConfig: RiscvProverConfig =
     configs.proversConfig.currentProver.riscvConfig ?: configs.proversConfig.nextProver?.riscvConfig!!
@@ -144,25 +133,20 @@ class ConflationAppV2(
 
     val l2ExecutionProverClient = proverClientFactory.l2ExecutionProverClient()
 
-    val web3jService = createWeb3jHttpService(rpcUrl = configs.conflation.l2Endpoint.toString())
-    val executionWitnessClient = Web3jExecutionWitnessClient(web3jService)
-    val executionPayloadClient = Web3jExecutionPayloadClient(
-      createWeb3jHttpService(rpcUrl = requireNotNull(configs.conflation.l2EngineEndpoint).toString()),
-    )
     val requestBuilder = L2ExecutionRequestBuilderImpl(
-      executionWitnessClient = executionWitnessClient,
-      executionPayloadClient = executionPayloadClient,
+      executionWitnessClient = l2Clients.executionWitness,
+      executionPayloadClient = l2Clients.executionPayload,
       forcedTransactionsDao = forcedTransactionsDao,
       chainId = chainId,
-      systemContracts = Web3jEthConfigClient(web3jService).ethConfig().get().systemContracts(expectedChainId = chainId),
+      systemContracts = l2Clients.ethConfig.ethConfig().get().systemContracts(expectedChainId = chainId),
     )
 
     val batchProofHandler = BatchProofHandlerImpl(batchesRepository)
-    val l2ExecutionProofHandler = L2ExecutionProofHandler { proof, proofIndex ->
+    val l2ExecutionProofHandler = L2ExecutionProofHandler { _, proofIndex ->
       batchProofHandler.acceptNewBatch(
         Batch(
-          startBlockNumber = proof.startBlockNumber,
-          endBlockNumber = proof.endBlockNumber,
+          startBlockNumber = proofIndex.startBlockNumber,
+          endBlockNumber = proofIndex.endBlockNumber,
           proofIndexHash = proofIndex.hash,
         ),
       )
@@ -212,7 +196,10 @@ class ConflationAppV2(
         DaCodecVersion.FAKE -> FakeDaStreamFactory()
         DaCodecVersion.V1 -> ZigDaFactory.bundled
       },
-      blobTriggers = ConflationAppHelper.rollupBlobTriggers(rollupConfig),
+      blobTriggers = ConflationAppHelper.rollupBlobTriggers(
+        config = rollupConfig,
+        timestampBasedHardForks = configs.conflation.proofAggregation.timestampBasedHardForks,
+      ),
       rollupTriggers = ConflationAppHelper.rollupTriggers(rollupConfig, aggregationTargetEndBlockNumbers),
       blockEncoder = BlockRLPEncoder::encode,
       config = RollupProofGeneratingCoordinator.Config(

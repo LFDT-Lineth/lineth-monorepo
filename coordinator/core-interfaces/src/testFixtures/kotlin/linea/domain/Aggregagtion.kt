@@ -1,10 +1,15 @@
 package linea.domain
 
+import linea.kotlin.trimToSecondPrecision
+import kotlin.time.Clock
+import kotlin.time.Instant
+
 fun createAggregation(
   startBlockNumber: Long? = null,
   endBlockNumber: Long? = null,
   batchCount: Long = 1,
   aggregationProof: ProofToFinalize? = null,
+  startBlockTimestamp: Instant = Clock.System.now().trimToSecondPrecision(),
 ): Aggregation {
   require(
     (startBlockNumber != null && endBlockNumber != null) ||
@@ -18,6 +23,7 @@ fun createAggregation(
   return Aggregation(
     startBlockNumber = effectiveAggregationProof.firstBlockNumber.toULong(),
     endBlockNumber = effectiveAggregationProof.finalBlockNumber.toULong(),
+    startBlockTimestamp = startBlockTimestamp,
     batchCount = batchCount.toULong(),
     aggregationProof = effectiveAggregationProof,
   )

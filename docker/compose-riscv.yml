@@ -22,9 +22,18 @@ services:
       # The RISC-V local deployment does not include the liveness contract.
       - --plugin-linea-liveness-enabled=false
 
-  # These zkEVM-only services are not used by the RISC-V execution flow.
+  # The RPC node, without the tracer and Shomei features that only the zkEVM flow uses.
   l2-node-besu:
-    profiles: !override ["zkevm"]
+    command:
+      - --config-file=/var/lib/besu/l2-node-besu.config.toml
+      - --genesis-file=/initialization/genesis-besu.json
+      - --plugin-linea-node-type=RPC
+      - --plugin-linea-tracing-end-timestamp=0
+      - --bootnodes=enode://14408801a444dafc44afbccce2eb755f902aed3b5743fed787b3c790e021fef28b8c827ed896aa4e8fb46e22bd67c39f994a73768b4b382f8597b0d44370e15d@11.11.11.101:30303
+    volumes:
+      - ./config/l2-node-besu/l2-node-besu-config-basic.toml:/var/lib/besu/l2-node-besu.config.toml:ro
+
+  # These zkEVM-only services are not used by the RISC-V execution flow.
   prover-v3:
     profiles: !override ["zkevm"]
   shomei:
@@ -33,15 +42,13 @@ services:
   prover-ray:
     container_name: prover-ray
     hostname: prover-ray
-    image: consensys/lineth-prover-ray:${LINEA_PROVER_RAY_TAG:-1.0.0-20261126-498004b}
-    # LINEA_PROVER_RAY_PLATFORM: e.g. linux/arm64 for an image built locally on Apple Silicon.
-    platform: ${LINEA_PROVER_RAY_PLATFORM:-linux/amd64}
+    image: consensys/lineth-prover-ray:${LINEA_PROVER_RAY_TAG:-1.2.0-20261204-6fb0c30}
     profiles: ["riscv"]
     environment:
       CONFIG_FILE: /opt/lineth/prover-ray/config/config.toml
       WORKER_ID: prover-ray-0
     volumes:
-      - ./config/prover/riscv/prover-ray-config.${RISCV_PROVER_MODE:-dev-mock}.toml:/opt/lineth/prover-ray/config/config.toml:ro
+      - ./config/prover/riscv/prover-ray-config.${RISCV_PROVER_MODE:-dev-zkvm}.toml:/opt/lineth/prover-ray/config/config.toml:ro
       - ../tmp/local/prover/riscv:/data/prover/riscv
       # Guest ELFs by Program ID; dev-zkvm stages them (see start-env-with-riscv).
       - ../tmp/local/prover-ray/guests:/opt/lineth/prover-ray/guests:ro
@@ -49,8 +56,8 @@ services:
       - linea
 
   coordinator:
-    # First release whose prover requests match prover-ray 0.2.0.
-    image: ${LINEA_COORDINATOR_IMAGE_NAME:-consensys/linea-coordinator}:${LINEA_COORDINATOR_TAG:-3.0.0-20261126-20d2e5e}
+    # First release that reads guestOutput from the l2-execution and rollup proof responses.
+    image: ${LINEA_COORDINATOR_IMAGE_NAME:-consensys/linea-coordinator}:${LINEA_COORDINATOR_TAG:-3.2.0-20261203-ed60916}
     # Started by start-env-with-riscv once the L1 contract is deployed.
     profiles: !override ["riscv"]
     depends_on: !override
@@ -65,7 +72,7 @@ services:
     environment:
       COORDINATOR_CONFIG_FILES: config/coordinator-config.toml config/coordinator-config-riscv.toml
       config__override__prover__l2_execution__program_id: *riscv-execution-program-id
-      # Set by start-env-with-riscv in dev-zkvm-rollup, where the rollup guest needs real blobs.
+      # Set by start-env-with-riscv in dev-zkvm, where the rollup guest needs real blobs.
       config__override__prover__rollup__program_id: ${R5_ROLLUP_PROGRAM_ID:-0x0000000000000000000000000000000000000000000000000000000000000000}
       config__override__conflation__rollup__da_codec: ${R5_ROLLUP_DA_CODEC:-fake-v1}
     volumes:

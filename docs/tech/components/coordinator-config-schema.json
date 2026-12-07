@@ -452,6 +452,86 @@
         "deprecated": false,
         "replacement": null
       },
+      "conflation.rollup-aggregation": {
+        "type": "RollupAggregationToml?",
+        "section": true,
+        "required": false,
+        "default": null,
+        "description": "RISC-V rollup aggregation stage: groups consecutive proven rollups into aggregations and requests their proofs. Requires conflation.rollup. Aggregations also end at conflation.proof-aggregation.target-end-blocks and timestamp-based-hard-forks. Omit to disable it.",
+        "example": null,
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.rollup-aggregation.blocks-limit": {
+        "type": "UInt",
+        "section": false,
+        "required": false,
+        "default": "65535",
+        "description": "Maximum number of blocks an aggregation spans, at most 65535: its L2 messaging block offsets are 16-bit.",
+        "example": null,
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.rollup-aggregation.data-limit": {
+        "type": "ULong?",
+        "section": false,
+        "required": false,
+        "default": null,
+        "description": "Maximum bytes of the blobs the rollups of an aggregation cover; a blob shared by adjacent rollups counts towards both. Omit for no limit.",
+        "example": "6291456",
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.rollup-aggregation.deadline": {
+        "type": "Duration?",
+        "section": false,
+        "required": false,
+        "default": null,
+        "description": "Maximum time, from the first block's timestamp, an aggregation stays open before it is ended. Rollups reach the aggregation stage only once their proof is persisted, so set it well above the rollup proving time, or every aggregation holds a single rollup. Omit to disable.",
+        "example": "PT2H",
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.rollup-aggregation.max-rollups-to-feed-per-tick": {
+        "type": "UInt",
+        "section": false,
+        "required": false,
+        "default": "100",
+        "description": "Maximum number of persisted rollups fed into the aggregation calculator per tick.",
+        "example": null,
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.rollup-aggregation.polling-interval": {
+        "type": "Duration",
+        "section": false,
+        "required": false,
+        "default": "PT1S",
+        "description": "Interval between rollup aggregation stage ticks.",
+        "example": null,
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.rollup-aggregation.proofs-limit": {
+        "type": "UInt",
+        "section": false,
+        "required": false,
+        "default": "1024",
+        "description": "Maximum number of rollup proofs in an aggregation, at most 1024. Lower it to what the aggregation prover can recursively verify.",
+        "example": null,
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.rollup-aggregation.wait-for-no-l2-activity-to-trigger-aggregation": {
+        "type": "Boolean",
+        "section": false,
+        "required": false,
+        "default": "false",
+        "description": "Whether the deadline also waits for L2 to stop producing blocks, as conflation.proof-aggregation.wait-for-no-l2-activity-to-trigger-aggregation does.",
+        "example": null,
+        "deprecated": false,
+        "replacement": null
+      },
       "conflation.rollup.blob-deadline": {
         "type": "Duration?",
         "section": false,

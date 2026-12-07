@@ -213,7 +213,6 @@ async function fundBatch(params: {
   wallet: Wallet;
   targets: FundingTarget[];
   fees: FeeOverrides;
-  gasLimit: bigint;
 }) {
   const startedMs = Date.now();
   const receiptTimeoutMs = envNumber("RUNTIME_FUNDING_RECEIPT_TIMEOUT_MS", process.env, 300_000);
@@ -231,9 +230,23 @@ async function fundBatch(params: {
 
     const senderBalance = await params.provider.getBalance(params.wallet.address);
     const requiredValue = plans.reduce((total, plan) => total + plan.topUp, 0n);
-    // Size the gas budget from the selected single fee model: the legacy
-    // gasPrice, or the EIP-1559 maxFeePerGas ceiling.
-    const requiredGas = BigInt(plans.length) * params.gasLimit * feeBudgetPricePerGas(params.fees);
+    // Estimate each transfer so chain-specific execution costs are reflected in
+    // both the sender budget and the submitted transaction.
+    const gasLimits = await Promise.all(
+      plans.map((plan) =>
+        params.provider.estimateGas({
+          from: params.wallet.address,
+          to: plan.address,
+          value: plan.topUp,
+          type: 0,
+          ...params.fees,
+        }),
+      ),
+    );
+    const requiredGas = gasLimits.reduce(
+      (total, gasLimit) => total + gasLimit * feeBudgetPricePerGas(params.fees),
+      0n,
+    );
     const requiredTotal = requiredValue + requiredGas;
     if (senderBalance < requiredTotal) {
       die(
@@ -250,12 +263,19 @@ async function fundBatch(params: {
         die(`Missing funding plan at index ${index}`);
       }
       const nonce = firstNonce + index;
+      const gasLimit = gasLimits[index];
+      if (gasLimit === undefined) {
+        die(`Missing gas estimate for ${plan.label}`);
+      }
       log(`${params.label} funding ${plan.label}: value=${plan.topUp} wei nonce=${nonce}`);
       const tx = await params.wallet.sendTransaction({
         to: plan.address,
         value: plan.topUp,
         nonce,
-        gasLimit: params.gasLimit,
+        gasLimit,
+        // The quickstart selects legacy gasPrice deliberately. Pin type 0 so
+        // ethers cannot infer an EIP-1559 transaction from the provider.
+        type: 0,
         ...params.fees,
       });
       log(`${params.label} funding ${plan.label}: tx=${tx.hash} nonce=${nonce}`);
@@ -348,7 +368,6 @@ async function main() {
       provider: l1Provider,
       wallet: l1Wallet,
       fees: assertSingleFeeModel({ gasPrice: policyConfig.l1DeployGasPriceWei }),
-      gasLimit: 21000n,
       targets: [
         {
           label: "blob submitter",
@@ -376,7 +395,6 @@ async function main() {
       provider: l2Provider,
       wallet: l2Wallet,
       fees: assertSingleFeeModel({ gasPrice: policyConfig.l2GasPriceWei }),
-      gasLimit: 21000n,
       targets: [
         {
           label: "message anchorer",

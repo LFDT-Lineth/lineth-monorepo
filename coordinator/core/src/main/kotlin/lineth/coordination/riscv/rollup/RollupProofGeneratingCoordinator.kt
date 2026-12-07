@@ -36,6 +36,7 @@ import net.consensys.linea.traces.TracesCountersV5
 import org.apache.logging.log4j.LogManager
 import org.apache.logging.log4j.Logger
 import tech.pegasys.teku.infrastructure.async.SafeFuture
+import java.util.concurrent.CompletionException
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -158,7 +159,7 @@ class RollupProofGeneratingCoordinator(
 
   /**
    * Whether the pipeline is open. Requests the resume point once and opens the pipeline when it is known; a failed
-   * request is retried on the next tick.
+   * request is logged and retried on the next tick, so the stage starts once the failure's cause is fixed.
    */
   @Synchronized
   private fun ensureInitialized(): Boolean {
@@ -166,7 +167,12 @@ class RollupProofGeneratingCoordinator(
     val resumePoint = pendingResumePoint ?: resumePointSupplier().also { pendingResumePoint = it }
     if (!resumePoint.isDone) return false
     pendingResumePoint = null
-    initPipeline(resumePoint.join())
+    val known = runCatching { resumePoint.join() }.getOrElse { error ->
+      val cause = (error as? CompletionException)?.cause ?: error
+      log.error("rollup stage not started, resume point failed, retrying: errorMessage={}", cause.message)
+      return false
+    }
+    initPipeline(known)
     return true
   }
 

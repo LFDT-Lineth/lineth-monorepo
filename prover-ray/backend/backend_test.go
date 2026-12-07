@@ -3,14 +3,14 @@ package backend
 import (
 	"bytes"
 	"fmt"
-	"os"
-	"path/filepath"
 	"sync"
 	"testing"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/embedded"
 	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/predecoding"
 	minimal_elf "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/minimal-elf"
+	"github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -80,28 +80,19 @@ func TestCore_BuildInputs_DoesNotMutateCachedProgram(t *testing.T) {
 	assert.Equal(t, wantDecoded, g.decoded.Decoded)
 }
 
-// embeddedZKCBin serializes the embedded R5 arithmetization, writes it to a
-// temp file, and returns the path. Core.New reads a compiled circuit bin from
-// disk and binds its guest_output memory as public inputs unconditionally, so
-// the bin must declare one.
-func embeddedZKCBin(t *testing.T) string {
-	t.Helper()
+// TestNew checks that New needs no guest ELF, the guest being loaded per job,
+// and that full uses the circuit embedded in the prover.
+func TestNew(t *testing.T) {
+	c, err := New(Config{GuestsDir: t.TempDir()})
+	require.NoError(t, err, "an empty guests folder is enough to start")
 
 	binF, err := embedded.CompiledBinaryFile()
 	require.NoError(t, err)
-	binBytes, err := binF.MarshalBinary()
+	want, err := binF.MarshalBinary()
 	require.NoError(t, err)
-
-	binPath := filepath.Join(t.TempDir(), "circuit.bin")
-	//nolint:gosec // G703 false positive: binPath is under the test's own t.TempDir().
-	require.NoError(t, os.WriteFile(binPath, binBytes, 0o600))
-	return binPath
-}
-
-// TestNew checks that New needs no guest ELF: the guest is loaded per job.
-func TestNew(t *testing.T) {
-	_, err := New(Config{CircuitBinPath: embeddedZKCBin(t), GuestsDir: t.TempDir()})
-	require.NoError(t, err, "an empty guests folder is enough to start")
+	got, err := c.driver.BinaryFile.MarshalBinary()
+	require.NoError(t, err)
+	assert.True(t, bytes.Equal(want, got), "the driver should use the embedded circuit")
 }
 
 func prepareTestProgram(t *testing.T) guestProgram {
@@ -118,11 +109,8 @@ func TestNew_Errors(t *testing.T) {
 		cfg     Config
 		wantErr string
 	}{
-		{"MissingCircuitBin",
-			Config{CircuitBinPath: "does/not/exist.bin", GuestsDir: t.TempDir()},
-			"circuit bin"},
 		{"MissingGuestsDir",
-			Config{CircuitBinPath: embeddedZKCBin(t)},
+			Config{Mode: ProverModeFull},
 			"guests folder"},
 		{"DevZkVMMissingGuestsDir",
 			Config{Mode: ProverModeDevZkVM},
@@ -135,5 +123,30 @@ func TestNew_Errors(t *testing.T) {
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tc.wantErr)
 		})
+	}
+}
+
+// TestNew_WarnsWithoutShardSize checks that full and dev-partial warn when
+// shard_size is not set, and only then.
+func TestNew_WarnsWithoutShardSize(t *testing.T) {
+	for _, mode := range []ProverMode{ProverModeFull, ProverModeDevPartial} {
+		for _, shardSize := range []uint64{0, 100} {
+			t.Run(fmt.Sprintf("%s shard_size=%d", mode, shardSize), func(t *testing.T) {
+				hook := new(logtest.Hook)
+				hooks := logrus.StandardLogger().ReplaceHooks(logrus.LevelHooks{})
+				logrus.AddHook(hook)
+				t.Cleanup(func() { logrus.StandardLogger().ReplaceHooks(hooks) })
+
+				_, err := New(Config{Mode: mode, GuestsDir: t.TempDir(), ShardSize: shardSize})
+				require.NoError(t, err)
+
+				want := string(mode) + " without shard_size: a real block does not fit in one shard"
+				warned := false
+				for _, e := range hook.AllEntries() {
+					warned = warned || (e.Level == logrus.WarnLevel && e.Message == want)
+				}
+				assert.Equal(t, shardSize == 0, warned, "warned %q", want)
+			})
+		}
 	}
 }

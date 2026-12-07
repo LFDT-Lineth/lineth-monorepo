@@ -13,7 +13,9 @@ import linea.domain.BlockIntervalProofIndex
 import linea.domain.BlocksConflation
 import linea.domain.ConflationCalculationResult
 import linea.domain.ConflationTrigger
+import linea.kotlin.toInstantFromEpochSeconds
 import lineth.conflation.calculators.BlobTriggerCalculator
+import lineth.conflation.calculators.BlobTriggerCalculatorByHardForkTimestamp
 import lineth.conflation.calculators.BlobTriggerCalculatorByTargetBlockNumbers
 import lineth.conflation.calculators.DaTestConflations
 import lineth.conflation.calculators.DaTestConflations.baseTime
@@ -33,6 +35,8 @@ import lineth.vertx.vertxTestOptions
 import net.consensys.FakeFixedClock
 import net.consensys.linea.async.get
 import net.consensys.linea.traces.TracesCountersV5
+import org.apache.logging.log4j.LogManager
+import org.apache.logging.log4j.Logger
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
@@ -40,12 +44,14 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 class RollupProofGeneratingCoordinatorTest {
   /** Fails the next [failures] proof request creations. */
@@ -131,8 +137,10 @@ class RollupProofGeneratingCoordinatorTest {
     resumePoint: RollupResumePoint = RollupResumePoint(0UL, DaStreamPosition.fresh(genesisDataRollingHash)),
     rollupTriggers: List<RollupTriggerCalculator> = listOf(RollupTriggerCalculatorByConflationCount(3)),
     blobTriggers: List<BlobTriggerCalculator> = emptyList(),
+    hardForks: List<Instant> = emptyList(),
     rollupDeadline: Duration? = null,
     resumePointSupplier: () -> SafeFuture<RollupResumePoint> = { SafeFuture.completedFuture(resumePoint) },
+    log: Logger = LogManager.getLogger(RollupProofGeneratingCoordinator::class.java),
   ): RollupProofGeneratingCoordinator =
     RollupProofGeneratingCoordinator(
       rollupProverClient = proverClient,
@@ -145,7 +153,9 @@ class RollupProofGeneratingCoordinatorTest {
       },
       daCompressorFactory = FakeDaCompressorFactory(),
       daStreamFactory = FakeDaStreamFactory(),
-      blobTriggers = blobTriggers,
+      blobTriggers = blobTriggers + listOfNotNull(
+        hardForks.takeIf { it.isNotEmpty() }?.let(::BlobTriggerCalculatorByHardForkTimestamp),
+      ),
       rollupTriggers = rollupTriggers,
       blockEncoder = DaTestConflations.encoder,
       config = RollupProofGeneratingCoordinator.Config(
@@ -156,6 +166,7 @@ class RollupProofGeneratingCoordinatorTest {
       ),
       vertx = vertx,
       clock = clock,
+      log = log,
     )
 
   /** Delivers the proofs of all tracked requests to the handler and returns their contexts, in request order. */
@@ -243,9 +254,11 @@ class RollupProofGeneratingCoordinatorTest {
   }
 
   @Test
-  fun `a failed resume point request is retried on the next tick`() {
+  fun `a failed resume point request is logged and retried on the next tick`() {
     var attempts = 0
+    val log = mock<Logger>()
     val coordinator = createCoordinator(
+      log = log,
       blobTriggers = listOf(BlobTriggerCalculatorByTargetBlockNumbers(setOf(1UL))),
       resumePointSupplier = {
         attempts++
@@ -258,7 +271,9 @@ class RollupProofGeneratingCoordinatorTest {
     )
     prove(a)
 
-    assertThatThrownBy { coordinator.action().get() }.hasMessageContaining("L1 unavailable")
+    coordinator.action().get()
+    verify(log).error("rollup stage not started, resume point failed, retrying: errorMessage={}", "L1 unavailable")
+    assertThat(requests).isEmpty()
     coordinator.action().get()
     assertThat(attempts).isEqualTo(2)
     assertThat(requests).hasSize(1)
@@ -322,6 +337,48 @@ class RollupProofGeneratingCoordinatorTest {
 
     assertThat(fetchedRanges).containsExactly(4UL..4UL, 5UL..5UL)
     assertThat(requests.single()).isEqualTo(expectedRequest2)
+  }
+
+  @Test
+  fun `a hard fork flushes the open blob before the fork's first block, which ends the rollup there`() {
+    val fork = c.blocks.first().timestamp.toInstantFromEpochSeconds()
+    val coordinator = createCoordinator(
+      blobTriggers = listOf(BlobTriggerCalculatorByTargetBlockNumbers(setOf(5UL))),
+      hardForks = listOf(fork),
+    )
+    prove(a, b, c, d, e)
+
+    coordinator.action().get()
+
+    assertThat(requests.map { it.startBlockNumber..it.endBlockNumber }).containsExactly(1UL..2UL, 3UL..5UL)
+    val (request1, request2) = requests
+    assertThat(request2.parentSharedBlobCarryOverTailBytes).`as`("fresh blob after the fork").isEqualTo(0u)
+    assertThat(request2.chunks.first()).isNotEqualTo(request1.chunks.last())
+  }
+
+  @Test
+  fun `a restart after a hard fork does not cut at that fork again`() {
+    // The fork falls before b, so rollup 1 is [a]; rollup 2 is [b, c, d] and ends inside the blob that e then fills.
+    val hardForks = listOf(b.blocks.first().timestamp.toInstantFromEpochSeconds())
+    val blobTriggers = { listOf(BlobTriggerCalculatorByTargetBlockNumbers(setOf(5UL))) }
+    val uninterrupted = createCoordinator(blobTriggers = blobTriggers(), hardForks = hardForks)
+    prove(a, b, c, d, e)
+    uninterrupted.action().get()
+    assertThat(requests.map { it.startBlockNumber..it.endBlockNumber }).containsExactly(1UL..1UL, 2UL..4UL, 5UL..5UL)
+    val expectedRequest3 = requests.last()
+    val context2 = pollProofs()[1]
+    assertThat(context2.finalSharedBlobCarryOverTailBytes).`as`("rollup 2 ends inside a shared blob").isNotEqualTo(0u)
+    proverClient.delegate.requests.clear()
+    proverClient.delegate.responseProvider = { null }
+
+    val restarted = createCoordinator(
+      resumePoint = resumePointAfter(context2),
+      blobTriggers = blobTriggers(),
+      hardForks = hardForks,
+    )
+    restarted.action().get()
+
+    assertThat(requests.single()).isEqualTo(expectedRequest3)
   }
 
   @Test
