@@ -101,7 +101,7 @@ All messages are stored in a configurable Postgres DB.
 - `L2_L1_EOA_ENABLED`: Enable L2->L1 EOA messages
 - `L2_L1_CALLDATA_ENABLED`: Enable L2->L1 calldata messages
 - `L2_L1_AUTO_CLAIM_ENABLED`: Enable auto-claiming for L2->L1 messages
-- `ENABLE_LINETH_ESTIMATE_GAS`: Enable `linea_estimateGas` endpoint usage for L2 chain gas fees estimation
+- `LINETH_ENABLE_LINEA_ESTIMATE_GAS`: Enable `linea_estimateGas` endpoint usage for L2 chain gas fees estimation
 - `DB_CLEANER_ENABLED`: Enable DB cleaning to delete old claimed messages
 - `L1_L2_ENABLE_POSTMAN_SPONSORING`: Enable L1->L2 Postman sponsoring for claiming messages
 - `L2_L1_ENABLE_POSTMAN_SPONSORING`: Enable L2->L1 Postman sponsoring for claiming messages
