@@ -39,7 +39,7 @@ class AggregationTriggerCalculatorByProofLimitTest {
       blobCounters.add(blob)
 
       assertThat(aggregationTrigger.checkAggregationTrigger(blob)).isNull()
-      aggregationTrigger.newBlob(blob)
+      aggregationTrigger.newUnit(blob)
     }
     val blob = createBlob(startBlockNumber, endBlockNumber, 1u)
     blobCounters.add(blob)
@@ -70,7 +70,7 @@ class AggregationTriggerCalculatorByProofLimitTest {
       blobCounters.add(blob)
 
       assertThat(aggregationTrigger.checkAggregationTrigger(blob)).isNull()
-      aggregationTrigger.newBlob(blob)
+      aggregationTrigger.newUnit(blob)
     }
     val blob = createBlob(startBlockNumber, endBlockNumber, batchesCount)
     blobCounters.add(blob)
@@ -104,7 +104,7 @@ class AggregationTriggerCalculatorByProofLimitTest {
       blobCounters.add(blob)
 
       assertThat(aggregationTrigger.checkAggregationTrigger(blob)).isNull()
-      aggregationTrigger.newBlob(blob)
+      aggregationTrigger.newUnit(blob)
     }
 
     aggregationTrigger.reset()
@@ -118,7 +118,7 @@ class AggregationTriggerCalculatorByProofLimitTest {
       blobCountersAfterReset.add(blob)
 
       assertThat(aggregationTrigger.checkAggregationTrigger(blob)).isNull()
-      aggregationTrigger.newBlob(blob)
+      aggregationTrigger.newUnit(blob)
     }
     val blob = createBlob(startBlockNumber, endBlockNumber, batchesCount)
     blobCountersAfterReset.add(blob)
@@ -150,7 +150,7 @@ class AggregationTriggerCalculatorByProofLimitTest {
 
       blobCounters.add(blob)
       assertThat(aggregationTriggerCalculator.checkAggregationTrigger(blob)).isNull()
-      aggregationTriggerCalculator.newBlob(blob)
+      aggregationTriggerCalculator.newUnit(blob)
     }
     // Proof count should be 9
 
@@ -177,7 +177,7 @@ class AggregationTriggerCalculatorByProofLimitTest {
     aggregationTriggerCalculator.reset()
     // Proof Count should be zero after reset
     // Since that blob was not included in the aggregation it should be added to the calculator
-    assertDoesNotThrow { aggregationTriggerCalculator.newBlob(blob) }
+    assertDoesNotThrow { aggregationTriggerCalculator.newUnit(blob) }
     // Now proofCount = proofLimit
 
     // The next blob should trigger an aggregation
@@ -198,7 +198,7 @@ class AggregationTriggerCalculatorByProofLimitTest {
     aggregationTriggerCalculator.reset()
     // Proof Count should be zero after reset
     // Since the blob was not included in the aggregation it should be added to the calculator
-    assertDoesNotThrow { aggregationTriggerCalculator.newBlob(blob) }
+    assertDoesNotThrow { aggregationTriggerCalculator.newUnit(blob) }
   }
 
   @Test
@@ -239,11 +239,11 @@ class AggregationTriggerCalculatorByProofLimitTest {
       endBlockNumber = startBlockNumber + Random.nextULong(10uL)
 
       assertThat(aggregationTrigger.checkAggregationTrigger(blob)).isNull()
-      aggregationTrigger.newBlob(blob)
+      aggregationTrigger.newUnit(blob)
     }
     // Proof count should be 9, add a new blob without checking for aggregation and reset will cause overflow
     val blob = createBlob(startBlockNumber, endBlockNumber, batchesCount)
-    val exception = assertThrows<IllegalStateException> { aggregationTrigger.newBlob(blob) }
+    val exception = assertThrows<IllegalStateException> { aggregationTrigger.newUnit(blob) }
     assertThat(exception.message)
       .isEqualTo("Proof count already overflowed, should have been reset before this new blob")
   }
@@ -264,7 +264,7 @@ class AggregationTriggerCalculatorByProofLimitTest {
     assertThat(exception1.message)
       .contains("Number of proofs in one blob exceed the aggregation proof limit")
 
-    val exception2 = assertThrows<IllegalArgumentException> { aggregationTrigger.newBlob(blob) }
+    val exception2 = assertThrows<IllegalArgumentException> { aggregationTrigger.newUnit(blob) }
     assertThat(exception2.message)
       .contains("Number of proofs in one blob exceed the aggregation proof limit")
   }

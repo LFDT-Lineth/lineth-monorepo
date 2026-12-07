@@ -58,7 +58,7 @@ class AggregationTriggerCalculatorByProofLimit(private val maxProofsPerAggregati
   }
 
   @Synchronized
-  override fun newBlob(unit: AggregationUnit) {
+  override fun newUnit(unit: AggregationUnit) {
     val unitProofCount = unit.proofsCount
     if (unitProofCount > maxProofsPerAggregation) {
       throw IllegalArgumentException(

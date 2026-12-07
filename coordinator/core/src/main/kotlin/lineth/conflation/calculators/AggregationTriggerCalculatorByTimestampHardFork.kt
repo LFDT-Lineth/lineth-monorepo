@@ -57,7 +57,7 @@ class AggregationTriggerCalculatorByTimestampHardFork(
   }
 
   @Synchronized
-  override fun newBlob(unit: AggregationUnit) {
+  override fun newUnit(unit: AggregationUnit) {
     inFlightAggregation =
       AggregationInterval(
         inFlightAggregation?.startBlockNumber ?: unit.startBlockNumber,

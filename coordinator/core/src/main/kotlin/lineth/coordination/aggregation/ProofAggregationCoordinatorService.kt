@@ -126,7 +126,7 @@ class ProofAggregationCoordinatorService(
       .thenApply { blobs ->
         blobs.forEach {
           pendingBlobs.offer(it)
-          aggregationCalculator.newBlob(it.blobCounters)
+          aggregationCalculator.newUnit(it.blobCounters)
         }
         if (blobs.isNotEmpty()) {
           nextBlockNumberToPoll = blobs.last().blobCounters.endBlockNumber.toLong() + 1

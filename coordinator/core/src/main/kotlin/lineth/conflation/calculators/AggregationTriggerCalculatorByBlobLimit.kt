@@ -35,7 +35,7 @@ class AggregationTriggerCalculatorByBlobLimit(private val maxBlobsPerAggregation
   }
 
   @Synchronized
-  override fun newBlob(unit: AggregationUnit) {
+  override fun newUnit(unit: AggregationUnit) {
     val blobCount = (inFlightAggregation?.blobsCount ?: 0u) + 1u
     if (willReachBlobLimitWithOneMoreBlob()) {
       throw IllegalArgumentException(

@@ -123,7 +123,7 @@ class ProofAggregationCoordinatorServiceTest {
     val blobsToAggregate1 = AggregationInterval(11u, 33u)
     val blobsToAggregate2 = AggregationInterval(34u, 60u)
 
-    whenever(mockAggregationCalculator.newBlob(any<BlobCounters>())).thenAnswer {
+    whenever(mockAggregationCalculator.newUnit(any<BlobCounters>())).thenAnswer {
       if (it.getArgument<BlobCounters>(0) == blob1[1].blobCounters) {
         proofAggregationCoordinatorService.onAggregation(blobsToAggregate1)
       } else if (it.getArgument<BlobCounters>(0) == blob2[0].blobCounters) {

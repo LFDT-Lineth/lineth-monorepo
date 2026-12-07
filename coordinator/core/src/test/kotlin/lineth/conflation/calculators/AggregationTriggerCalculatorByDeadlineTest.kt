@@ -48,7 +48,7 @@ class AggregationTriggerCalculatorByDeadlineTest {
     aggregationTriggerByDeadline.checkAggregation().get()
     assertThat(aggregationTrigger).isNull()
 
-    aggregationTriggerByDeadline.newBlob(
+    aggregationTriggerByDeadline.newUnit(
       BlobCounters(
         numberOfBatches = 3u,
         startBlockNumber = 100UL,
@@ -61,7 +61,7 @@ class AggregationTriggerCalculatorByDeadlineTest {
     aggregationTriggerByDeadline.checkAggregation().get()
     assertThat(aggregationTrigger).isNull()
 
-    aggregationTriggerByDeadline.newBlob(
+    aggregationTriggerByDeadline.newUnit(
       BlobCounters(
         numberOfBatches = 3u,
         startBlockNumber = 111UL,
@@ -125,7 +125,7 @@ class AggregationTriggerCalculatorByDeadlineTest {
     aggregationTriggerByDeadline.checkAggregation().get()
     assertThat(deadlineTriggered).isNotCompleted
 
-    aggregationTriggerByDeadline.newBlob(
+    aggregationTriggerByDeadline.newUnit(
       BlobCounters(
         numberOfBatches = 3u,
         startBlockNumber = blobStartBlockNumber,
@@ -200,7 +200,7 @@ class AggregationTriggerCalculatorByDeadlineTest {
     val firstBloblStartBlockTimeStamp = Instant.fromEpochMilliseconds(100)
     val firstBlobEndBlockTimeStamp = firstBloblStartBlockTimeStamp.plus(50.milliseconds)
 
-    aggregationTriggerByDeadline.newBlob(
+    aggregationTriggerByDeadline.newUnit(
       BlobCounters(
         numberOfBatches = 3u,
         startBlockNumber = 11u,
@@ -232,7 +232,7 @@ class AggregationTriggerCalculatorByDeadlineTest {
     val blobStartBlockNumber = 11uL
     val blobEndBlockNumber = 15uL
 
-    aggregationTriggerByDeadline.newBlob(
+    aggregationTriggerByDeadline.newUnit(
       BlobCounters(
         numberOfBatches = 3u,
         startBlockNumber = blobStartBlockNumber,
@@ -310,7 +310,7 @@ class AggregationTriggerCalculatorByDeadlineTest {
     aggregationTriggerByDeadline.checkAggregation().get()
     assertThat(deadlineTriggered).isNotCompleted
 
-    aggregationTriggerByDeadline.newBlob(
+    aggregationTriggerByDeadline.newUnit(
       BlobCounters(
         numberOfBatches = 3u,
         startBlockNumber = blobStartBlockNumber,
@@ -351,7 +351,7 @@ class AggregationTriggerCalculatorByDeadlineTest {
     aggregationTriggerByDeadline.checkAggregation().get()
     assertThat(deadlineTriggered).isNotCompleted
 
-    aggregationTriggerByDeadline.newBlob(
+    aggregationTriggerByDeadline.newUnit(
       BlobCounters(
         numberOfBatches = 3u,
         startBlockNumber = latestBlockNumber,

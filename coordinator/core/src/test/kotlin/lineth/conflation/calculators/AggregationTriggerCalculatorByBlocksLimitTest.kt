@@ -10,7 +10,7 @@ class AggregationTriggerCalculatorByBlocksLimitTest {
   private val calculator = AggregationTriggerCalculatorByBlocksLimit(maxBlocksPerAggregation = 10u)
 
   private fun feed(unit: RollupToAggregate): AggregationTrigger? =
-    calculator.checkAggregationTrigger(unit).also { if (it == null) calculator.newBlob(unit) }
+    calculator.checkAggregationTrigger(unit).also { if (it == null) calculator.newUnit(unit) }
 
   private fun blocksLimitTrigger(start: ULong, end: ULong) =
     AggregationTrigger(AggregationTriggerType.BLOCKS_LIMIT, AggregationInterval(start, end))
