@@ -57,7 +57,7 @@ services:
 
   coordinator:
     # First release that reads guestOutput from the l2-execution and rollup proof responses.
-    image: ${LINEA_COORDINATOR_IMAGE_NAME:-consensys/linea-coordinator}:${LINEA_COORDINATOR_TAG:-3.2.0-20261203-ed60916}
+    image: ${LINETH_COORDINATOR_IMAGE_NAME:-consensys/linea-coordinator}:${LINETH_COORDINATOR_TAG:-3.2.0-20261203-ed60916}
     # Started by start-env-with-riscv once the L1 contract is deployed.
     profiles: !override ["riscv"]
     depends_on: !override

@@ -918,7 +918,7 @@ check_runtime_config_and_validium_guardrails() {
   render_postman_env="$STACK/scripts/services/render-postman-config.sh"
   runtime_finalize="$STACK/scripts/phases/05-render-postdeploy-configs.sh"
   coordinator_template="$STACK/config/services/coordinator/coordinator-config.toml.template"
-  validium_assignment='LINEA_COORDINATOR_DATA_AVAILABILITY=VAL''IDIUM'
+  validium_assignment='LINETH_COORDINATOR_DATA_AVAILABILITY=VAL''IDIUM'
 
   bad_private_keys="$(grep -n 'private-key = "0x' "$coordinator_template" \
     | grep -v 'private-key = "0x0000000000000000000000000000000000000000000000000000000000000000"' || true)"
@@ -928,7 +928,7 @@ check_runtime_config_and_validium_guardrails() {
     fail "coordinator template must not contain real-looking web3j private keys: $(printf '%s' "$bad_private_keys" | tr '\n' ' ')"
   fi
 
-  if grep -q 'LINEA_COORDINATOR_DATA_AVAILABILITY: ${LINEA_COORDINATOR_DATA_AVAILABILITY:-ROLLUP}' "$compose" \
+  if grep -q 'LINETH_COORDINATOR_DATA_AVAILABILITY: ${LINETH_COORDINATOR_DATA_AVAILABILITY:-ROLLUP}' "$compose" \
     && grep -q 'is not supported by this quickstart; use ROLLUP' "$config_render" \
     && grep -q 'is not supported by this quickstart; use ROLLUP' "$deploy_contracts" \
     && grep -q 'data availability mode' "$coordinator_entrypoint" \

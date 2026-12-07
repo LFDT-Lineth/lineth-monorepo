@@ -115,11 +115,11 @@ runs:
         E2E_STACK: ${{ inputs.stack }}
         E2E_IMAGE_TAG: ${{ inputs.image_tag }}
         E2E_ARTIFACT_DIR: ${{ github.workspace }}/${{ inputs.working-directory }}/tmp/artifacts
-        LINEA_BESU_PACKAGE_TAG: ${{ inputs.linea_besu_package_tag }}
-        LINEA_COORDINATOR_TAG: ${{ inputs.coordinator_tag }}
-        LINEA_POSTMAN_TAG: ${{ inputs.postman_tag }}
-        LINEA_PROVER_TAG: ${{ inputs.prover_tag }}
-        LINEA_TRANSACTION_EXCLUSION_API_TAG: ${{ inputs.tx_exclusion_api_tag }}
+        LINETH_BESU_PACKAGE_TAG: ${{ inputs.linea_besu_package_tag }}
+        LINETH_COORDINATOR_TAG: ${{ inputs.coordinator_tag }}
+        LINETH_POSTMAN_TAG: ${{ inputs.postman_tag }}
+        LINETH_PROVER_TAG: ${{ inputs.prover_tag }}
+        LINETH_TRANSACTION_EXCLUSION_API_TAG: ${{ inputs.tx_exclusion_api_tag }}
         MARU_TAG: ${{ inputs.maru_tag }}
       run: make -s e2e-ci-load-images >> "$GITHUB_ENV"
 

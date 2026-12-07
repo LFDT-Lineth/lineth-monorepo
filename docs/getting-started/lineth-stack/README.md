@@ -513,7 +513,7 @@ PROVER_GOMEMLIMIT=24GiB
 Use partial mode only for validation runs with enough Docker memory. For normal
 testing, demos, Blockscout, traffic, and bridge smokes, use dev-proof mode.
 
-This quickstart supports `LINEA_COORDINATOR_DATA_AVAILABILITY=ROLLUP` only.
+This quickstart supports `LINETH_COORDINATOR_DATA_AVAILABILITY=ROLLUP` only.
 Other values fail during init.
 
 ## Troubleshooting
