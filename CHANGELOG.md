@@ -131,6 +131,8 @@
 - *(coordinator)* Submit each RISC-V blob once when adjacent rollups share a blob (#4605)
 - *(coordinator)* RISC-V switch test through the orchestrator, and read the V9 data rolling hash (#4693)
 - *(coordinator)* Read the RISC-V start data rolling hash at the finalization tag, and switch test follow-ups (#4700)
+- *(coordinator)* End RISC-V rollups at hard forks (#4724)
+- *(coordinator)* Store the aggregation's first block timestamp (#4725)
 
 ### 🚜 Refactor
 
