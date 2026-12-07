@@ -164,6 +164,11 @@ jobs:
         with:
           paths: ${{ inputs.folder-name }}/CHANGELOG.md
           message: "chore(${{ inputs.component-name == 'linea-besu-package' && 'linea-besu' || inputs.component-name }}): update CHANGELOG.md for ${{ steps.prepend-changelog.outputs.next_tag }} release [skip ci]"
+          # Outside main the checkout is the approved commit (github.sha), so push fast-forward only.
+          # A rebase would pull commits pushed to the branch after the approval into the working tree,
+          # and the local actions below (create-release-tag, compute-*) would then be loaded from them
+          # while the release-bot token sits in .git/config.
+          rebase: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Create pull request
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3

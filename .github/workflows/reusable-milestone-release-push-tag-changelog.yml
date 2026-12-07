@@ -246,6 +246,11 @@ jobs:
             CHANGELOG.md
             **/CHANGELOG.md
           message: "chore(misc): update CHANGELOG.md for milestone v${{ inputs.release_version }} [skip ci]"
+          # Outside main the checkout is the approved commit (github.sha), so push fast-forward only.
+          # A rebase would pull commits pushed to the branch after the approval into the working tree,
+          # and create-release-tag below would then be loaded from them while the release-bot token
+          # sits in .git/config.
+          rebase: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Create pull request
         if: ${{ inputs.create_pull_request }}
