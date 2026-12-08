@@ -67,7 +67,7 @@ contract Validium is
 
     emit LegacyShnarfMigrated(migratedDataRollingHash);
 
-    emit LineaRollupVersionChanged(bytes8("2.0"), bytes8(bytes(_VALIDIUM_CONTRACT_VERSION)));
+    emit LineaRollupVersionChanged(bytes8("2.0"), bytes8(bytes(CONTRACT_VERSION())));
   }
 
   /**

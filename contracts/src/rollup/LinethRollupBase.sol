@@ -61,10 +61,6 @@ abstract contract LinethRollupBase is
   ///   254-bit-packed usable payload length, minus one. Calldata submissions always use 0.
   uint256 internal constant MAX_DATA_TAIL_BYTES = 130046;
 
-  /// @notice Number of low-order bits of the finalized state slot used by the three packed uint64
-  ///   `currentFinalized*` variables. Any bit set above this means the slot still holds the legacy hash.
-  uint256 internal constant FINALIZED_STATE_USED_BITS = 192;
-
   /// @notice This is the ABI version and not the reinitialize version.
   string private constant _CONTRACT_VERSION = "9.0";
 
@@ -231,9 +227,6 @@ abstract contract LinethRollupBase is
     _dataRollingHashExists[genesisDataRollingHash] = DATA_ROLLING_HASH_EXISTS_DEFAULT_VALUE;
 
     currentFinalizedTimestamp = SafeCastUpgradeable.toUint64(_initializationData.genesisTimestamp);
-    currentFinalizedL1RollingHashMessageNumber = 0;
-    currentFinalizedForcedTransactionNumber = 0;
-
     nextForcedTransactionNumber = 1;
 
     address dataRollingHashProviderAddress = _initializationData.dataRollingHashProvider;
@@ -677,14 +670,9 @@ abstract contract LinethRollupBase is
     uint64 _messageNumber,
     uint64 _forcedTransactionNumber
   ) internal view {
-    bytes32 rawFinalizedStateSlot;
-    assembly {
-      rawFinalizedStateSlot := sload(currentFinalizedTimestamp.slot)
-    }
-
     // The three uint64 variables only ever occupy the low 192 bits. Any set upper bit means the slot still holds
     // the legacy hash, whose fragments must never be accepted as finalized state values.
-    if (uint256(rawFinalizedStateSlot) >> FINALIZED_STATE_USED_BITS == 0) {
+    if (_legacyFinalizedStateHashUpperBits == 0) {
       if (
         _timestamp == currentFinalizedTimestamp &&
         _messageNumber == currentFinalizedL1RollingHashMessageNumber &&
@@ -692,17 +680,24 @@ abstract contract LinethRollupBase is
       ) {
         return;
       }
-    } else if (
+    } else {
       // TODO(migration): delete this legacy branch once every network has finalized once on this version.
-      FinalizedStateHashing._computeLastFinalizedState(
-        _messageNumber,
-        rollingHashes[_messageNumber],
-        _forcedTransactionNumber,
-        forcedTransactionRollingHashes[_forcedTransactionNumber],
-        _timestamp
-      ) == rawFinalizedStateSlot
-    ) {
-      return;
+      bytes32 rawFinalizedStateSlot;
+      assembly {
+        rawFinalizedStateSlot := sload(currentFinalizedTimestamp.slot)
+      }
+
+      if (
+        FinalizedStateHashing._computeLastFinalizedState(
+          _messageNumber,
+          rollingHashes[_messageNumber],
+          _forcedTransactionNumber,
+          forcedTransactionRollingHashes[_forcedTransactionNumber],
+          _timestamp
+        ) == rawFinalizedStateSlot
+      ) {
+        return;
+      }
     }
 
     revert FinalizationStateIncorrect(_timestamp, _messageNumber, _forcedTransactionNumber);
