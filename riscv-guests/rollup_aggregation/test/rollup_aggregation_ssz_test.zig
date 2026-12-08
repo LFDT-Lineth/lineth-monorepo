@@ -8,6 +8,11 @@ const scenario = @import("scenario");
 
 const rollup_aggregation_ssz = rollup_aggregation.rollup_aggregation_ssz;
 
+/// Outputs the reference encoder writes: one with filtered addresses and roots, one that adds
+/// messaging offsets.
+const reference_output = @embedFile("aggregation_output.ssz");
+const reference_output_offsets = @embedFile("aggregation_output_offsets.ssz");
+
 fn sampleInput(alloc: std.mem.Allocator) !rollup_aggregation_ssz.RollupAggregationInput {
     const messages = [_][32]u8{ @splat(0x71), @splat(0x72) };
     const proofs = try scenario.build(alloc, &.{
@@ -67,18 +72,26 @@ test "encodeInput/decodeInput: an input without proofs round-trips" {
     try std.testing.expectEqual(@as(usize, 0), decoded.rollup_proofs.items.len);
 }
 
-test "encodeOutput: the commitment to the frame, then the 0x0007 schema id and the public inputs" {
+test "encodeOutput: the 0x0007 schema id and the public inputs after the 32-byte commitment" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const alloc = arena.allocator();
 
     const pi = samplePublicInput();
     const out = try rollup_aggregation_ssz.encodeOutput(alloc, pi);
-    var digest: [32]u8 = undefined;
-    std.crypto.hash.sha3.Keccak256.hash(out[32..], &digest, .{});
-    try std.testing.expectEqualSlices(u8, &digest, out[0..32]);
     try std.testing.expectEqualSlices(u8, &[_]u8{ 0x00, 0x07 }, out[32..34]);
     try std.testing.expectEqualDeep(pi, try rollup_aggregation_ssz.decodeOutput(alloc, out));
+}
+
+test "encodeOutput/decodeOutput: reproduces the reference outputs byte for byte" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+
+    for ([_][]const u8{ reference_output, reference_output_offsets }) |reference| {
+        const pi = try rollup_aggregation_ssz.decodeOutput(alloc, reference);
+        try std.testing.expectEqualSlices(u8, reference, try rollup_aggregation_ssz.encodeOutput(alloc, pi));
+    }
 }
 
 test "decodeOutput: rejects a tampered commitment, a tampered frame and an input frame" {

@@ -145,7 +145,7 @@ testnet accounts.
 
 - Do not introduce real secrets or production keys. `.env` and `artifacts/` are gitignored — keep it
   that way.
-- Data availability is `ROLLUP` only. Any other `LINEA_COORDINATOR_DATA_AVAILABILITY` fails at init.
+- Data availability is `ROLLUP` only. Any other `LINETH_COORDINATOR_DATA_AVAILABILITY` fails at init.
 - Do not reintroduce raw runtime-signer private keys into rendered service env. Coordinator and
   Postman sign through Web3Signer.
 - Do not log deployer private keys, keystore passwords, or keystore JSON.

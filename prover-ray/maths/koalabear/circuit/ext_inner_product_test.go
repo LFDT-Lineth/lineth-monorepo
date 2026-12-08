@@ -55,15 +55,15 @@ func (c *TestInnerProductBaseExtCircuit) Define(api frontend.API) error {
 func getInnerProductWitness(t *testing.T) *TestInnerProductBaseExtCircuit {
 	var scale, result, scaled field.Ext
 	_, err := scale.SetRandom()
-	require.NoError(t, err)
+	require.NoError(t, err, "random scale")
 	circ := &TestInnerProductBaseExtCircuit{Scale: NewExt(scale)}
 	for i := range circ.Coefs {
 		var coef field.Ext
 		var x field.Element
 		_, err = coef.SetRandom()
-		require.NoError(t, err)
+		require.NoError(t, err, "random coef %d", i)
 		_, err = x.SetRandom()
-		require.NoError(t, err)
+		require.NoError(t, err, "random x %d", i)
 		circ.Coefs[i] = NewExt(coef)
 		circ.Xs[i] = NewElementFromKoala(x)
 
@@ -82,22 +82,23 @@ func getInnerProductWitness(t *testing.T) *TestInnerProductBaseExtCircuit {
 func solveInnerProduct(t *testing.T, w *TestInnerProductBaseExtCircuit) error {
 	var circuit TestInnerProductBaseExtCircuit
 	ccs, err := frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder, &circuit)
-	require.NoError(t, err)
+	require.NoError(t, err, "compile inner-product circuit")
 	full, err := frontend.NewWitness(w, ecc.BN254.ScalarField())
-	require.NoError(t, err)
+	require.NoError(t, err, "build witness")
 	_, err = ccs.Solve(full)
 	return err
 }
 
 func TestInnerProductBaseExt(t *testing.T) {
-	require.NoError(t, solveInnerProduct(t, getInnerProductWitness(t)))
+	require.NoError(t, solveInnerProduct(t, getInnerProductWitness(t)),
+		"honest witness must satisfy the inner-product circuit")
 }
 
 func TestInnerProductBaseExtRejectsWrongResult(t *testing.T) {
 	w := getInnerProductWitness(t)
 	var bad field.Ext
 	_, err := bad.SetRandom()
-	require.NoError(t, err)
+	require.NoError(t, err, "random wrong result")
 	w.Result = NewExt(bad)
-	require.Error(t, solveInnerProduct(t, w))
+	require.Error(t, solveInnerProduct(t, w), "circuit must reject a wrong inner-product result")
 }

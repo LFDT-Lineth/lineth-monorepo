@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend"
@@ -15,53 +14,13 @@ import (
 const referenceL2ExecutionResponse = "../../../rollup_spec/src/rollup_spec/prover_io/testdata/10-11-getZkL2ExecutionProofV1.response.json"
 
 func TestNewExecutionResponse_MapsV1Fields(t *testing.T) {
-	result := backend.Result{
-		ProofBytes: []byte{0xca, 0xfe},
-		PublicInputs: backend.PublicInputs{
-			ParentBlockHash:                       filledHash(0x01),
-			EndBlockHash:                          filledHash(0x02),
-			EndBlockNumber:                        1000503,
-			EndBlockTimestamp:                     1763000101,
-			EndL1L2BridgeRollingHash:              filledHash(0x05),
-			EndL1L2BridgeRollingHashMessageNumber: 12,
-			DynamicChainConfigHash:                filledHash(0x06),
-			ParentFtxRollingHash:                  filledHash(0x07),
-			ParentFtxNumber:                       13,
-			EndFtxRollingHash:                     filledHash(0x08),
-			EndProcessedFtxNumber:                 14,
-			FilteredAddresses:                     [][20]byte{{0x09}},
-			TxFromsHash:                           filledHash(0x0a),
-			BlockCount:                            3,
-			L2MessagingBlocksOffsets:              []uint16{1, 3},
-			L2L1Messages:                          [][32]byte{filledHash(0x11), filledHash(0x22)},
-		},
-	}
-
-	result.ProgramVK = filledHash(0xbb)
+	result := backend.Result{ProofBytes: []byte{0xca, 0xfe}, ProgramVK: filledHash(0xbb)}
 	resp := newExecutionResponse(result, 1000501, "test-version")
 
 	assert.Equal(t, "test-version", resp.ProverVersion)
 	assert.Equal(t, "0xcafe", resp.ProofHex)
 	assert.Equal(t, uint64(1000501), resp.StartBlockNumber)
 	assert.Equal(t, repeatHex(0xbb), resp.ProgramVk)
-
-	pi := resp.PublicInputs
-	assert.Equal(t, repeatHex(0x01), pi.ParentBlockHash)
-	assert.Equal(t, repeatHex(0x02), pi.EndBlockHash)
-	assert.Equal(t, uint64(1000503), pi.EndBlockNumber)
-	assert.Equal(t, uint64(1763000101), pi.EndBlockTimestamp)
-	assert.Equal(t, []string{repeatHex(0x11), repeatHex(0x22)}, pi.L2L1Messages)
-	assert.Equal(t, repeatHex(0x05), pi.EndL1L2BridgeRollingHash)
-	assert.Equal(t, uint64(12), pi.EndL1L2BridgeRollingHashMessageNumber)
-	assert.Equal(t, repeatHex(0x06), pi.DynamicChainConfigHash)
-	assert.Equal(t, repeatHex(0x07), pi.ParentFtxRollingHash)
-	assert.Equal(t, uint64(13), pi.ParentFtxNumber)
-	assert.Equal(t, repeatHex(0x08), pi.EndFtxRollingHash)
-	assert.Equal(t, uint64(14), pi.EndProcessedFtxNumber)
-	assert.Equal(t, []string{"0x09" + strings.Repeat("00", 19)}, pi.FilteredAddresses)
-	assert.Equal(t, repeatHex(0x0a), pi.TxFromsHash)
-	assert.Equal(t, uint64(3), pi.BlockCount)
-	assert.Equal(t, []uint16{1, 3}, pi.L2MessagingBlocksOffsets)
 }
 
 func TestNewExecutionResponse_MatchesReferenceResponseShape(t *testing.T) {
@@ -74,17 +33,20 @@ func TestNewExecutionResponse_MatchesReferenceResponseShape(t *testing.T) {
 	assert.NotContains(t, raw, "jobId")
 }
 
+// TestNewExecutionResponse_MatchesReferenceResponseValues checks that a result
+// holding the values of the spec's reference response gives that response.
 func TestNewExecutionResponse_MatchesReferenceResponseValues(t *testing.T) {
-	// This is the target test for the fully wired response path. It is expected
-	// to fail until proof serialization, public-input extraction, and the
-	// l2L1Messages/txFroms/filteredAddresses response arrays are provided by the
-	// backend result.
-	t.Skip("enable after proof serialization, public-input extraction, and l2L1Messages/txFroms/filteredAddresses response arrays are wired")
+	want := readReferenceResponse(t)
+	result := backend.Result{
+		ProofBytes:  mustHex(t, want[proofKey].(string)),
+		ProgramVK:   [32]byte(mustHex(t, want[programVkKey].(string))),
+		GuestOutput: mustHex(t, want[guestOutputKey].(string)),
+	}
+	resp := newExecutionResponse(result, uint64(want[startBlockNumberKey].(float64)), want["proverVersion"].(string))
 
-	got, err := jsonMarshalObject(newExecutionResponse(backend.Result{}, 1000501, ""))
+	got, err := jsonMarshalObject(resp)
 	require.NoError(t, err)
-
-	assert.Equal(t, readReferenceResponse(t), got)
+	assert.Equal(t, want, got)
 }
 
 // TestNewResponses_GuestOutput checks that the l2-execution and rollup
@@ -105,12 +67,10 @@ func TestNewResponses_GuestOutput(t *testing.T) {
 	}
 }
 
-// assertResponseShapeMatchesReference checks that got has the fields of the
-// spec's reference response, and publicInputs.
+// assertResponseShapeMatchesReference checks that got has exactly the fields of
+// the spec's reference response.
 func assertResponseShapeMatchesReference(t *testing.T, got map[string]any) {
 	t.Helper()
-	require.Contains(t, got, "publicInputs")
-	delete(got, "publicInputs")
 	assertJSONShape(t, readReferenceResponse(t), got, "response")
 }
 

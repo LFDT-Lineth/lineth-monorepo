@@ -6,6 +6,7 @@ import linea.domain.BlockParameter
 import linea.domain.toBlockParameter
 import linea.ethapi.EthLogsSearcherImpl
 import linea.ethapi.FakeEthApiClient
+import linea.kotlin.encodeHex
 import lineth.vertx.vertxTestOptions
 import net.consensys.FakeFixedClock
 import org.assertj.core.api.Assertions.assertThat
@@ -13,8 +14,16 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
+import org.web3j.abi.FunctionEncoder
+import org.web3j.abi.datatypes.Function
 import org.web3j.protocol.Web3j
+import org.web3j.protocol.core.Request
+import org.web3j.protocol.core.methods.request.Transaction
+import org.web3j.protocol.core.methods.response.EthCall
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 import kotlin.time.Duration.Companion.seconds
 
@@ -95,6 +104,44 @@ class Web3JLinethRollupSmartContractClientReadOnlyTest {
     assertThat(fakeClient.getVersion().get()).isEqualTo(LinethRollupContractVersion.V9)
     assertThat(fetchCount).isEqualTo(2)
   }
+
+  @Test
+  fun `currentDataRollingHash reads with the contract version at the requested block`() {
+    val v8Shnarf = ByteArray(32) { 0x08 }
+    val v9DataRollingHash = ByteArray(32) { 0x09 }
+    val web3j = mock<Web3j>()
+    whenever(web3j.ethCall(any(), any())).thenAnswer { invocation ->
+      val data = invocation.getArgument<Transaction>(0).data
+      val result = when {
+        data.startsWith(methodId("currentFinalizedShnarf")) -> v8Shnarf
+        data.startsWith(methodId("currentDataRollingHash")) -> v9DataRollingHash
+        else -> error("unexpected eth_call data=$data")
+      }
+      mock<Request<*, EthCall>> { on { send() } doReturn EthCall().apply { this.result = result.encodeHex() } }
+    }
+    // Upgraded to V9 at LATEST, while the finalized block still runs V8.
+    val upgradingClient = object : Web3JLinethRollupSmartContractClientReadOnly(
+      web3j = web3j,
+      contractAddress = contractAddress,
+      ethLogsSearcher = EthLogsSearcherImpl(vertx = vertx, ethApiClient = l1Client),
+    ) {
+      override fun fetchSmartContractVersion(
+        blockParameter: BlockParameter,
+      ): SafeFuture<LinethRollupContractVersion> =
+        SafeFuture.completedFuture(
+          if (blockParameter == BlockParameter.Tag.LATEST) {
+            LinethRollupContractVersion.V9
+          } else {
+            LinethRollupContractVersion.V8
+          },
+        )
+    }
+
+    assertThat(upgradingClient.currentDataRollingHash(BlockParameter.Tag.FINALIZED).get()).isEqualTo(v8Shnarf)
+    assertThat(upgradingClient.currentDataRollingHash(BlockParameter.Tag.LATEST).get()).isEqualTo(v9DataRollingHash)
+  }
+
+  private fun methodId(name: String): String = FunctionEncoder.encode(Function(name, emptyList(), emptyList()))
 
   @Test
   fun `findFinalizedStateEvent locates the event by finalized block number across bounded chunks`() {

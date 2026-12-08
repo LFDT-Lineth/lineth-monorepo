@@ -115,11 +115,11 @@ runs:
         E2E_STACK: ${{ inputs.stack }}
         E2E_IMAGE_TAG: ${{ inputs.image_tag }}
         E2E_ARTIFACT_DIR: ${{ github.workspace }}/${{ inputs.working-directory }}/tmp/artifacts
-        LINEA_BESU_PACKAGE_TAG: ${{ inputs.linea_besu_package_tag }}
-        LINEA_COORDINATOR_TAG: ${{ inputs.coordinator_tag }}
-        LINEA_POSTMAN_TAG: ${{ inputs.postman_tag }}
-        LINEA_PROVER_TAG: ${{ inputs.prover_tag }}
-        LINEA_TRANSACTION_EXCLUSION_API_TAG: ${{ inputs.tx_exclusion_api_tag }}
+        LINETH_BESU_PACKAGE_TAG: ${{ inputs.linea_besu_package_tag }}
+        LINETH_COORDINATOR_TAG: ${{ inputs.coordinator_tag }}
+        LINETH_POSTMAN_TAG: ${{ inputs.postman_tag }}
+        LINETH_PROVER_TAG: ${{ inputs.prover_tag }}
+        LINETH_TRANSACTION_EXCLUSION_API_TAG: ${{ inputs.tx_exclusion_api_tag }}
         MARU_TAG: ${{ inputs.maru_tag }}
       run: make -s e2e-ci-load-images >> "$GITHUB_ENV"
 
@@ -138,8 +138,8 @@ runs:
         E2E_IMAGE_TAG: ${{ inputs.image_tag }}
       run: make e2e-ci-build-images
 
-    # The l2-execution guest ELF depends only on riscv-guests/ (its Docker build context), so the
-    # directory's git tree hash keys it: commits that leave it alone reuse main's build.
+    # The l2-execution guest ELF depends only on riscv-guests/ (all its path dependencies are there), so
+    # the directory's git tree hash keys it: commits that leave it alone reuse main's build.
     - name: Compute RISC-V l2-execution guest cache key
       id: riscv-l2-execution-guest-key
       if: ${{ inputs.stack == 'riscv' }}
@@ -155,14 +155,6 @@ runs:
         path: ${{ inputs.working-directory }}/tmp/e2e-l2-execution-guest-artifacts
         key: riscv-guest-l2-execution-${{ steps.riscv-l2-execution-guest-key.outputs.tree }}
 
-    - name: Build RISC-V l2-execution guest
-      if: ${{ inputs.stack == 'riscv' && steps.riscv-l2-execution-guest-cache.outputs.cache-hit != 'true' }}
-      shell: bash
-      working-directory: ${{ inputs.working-directory }}
-      env:
-        E2E_STACK: ${{ inputs.stack }}
-      run: make e2e-ci-build-l2-execution-guest
-
     # The rollup guest also compiles verifier-ray's devmode system, generated from prover-ray, so its key
     # adds verifier-ray/ and the generated system: prover-ray changes that leave the system alone reuse main's build.
     - name: Setup Go for the RISC-V rollup guest
@@ -173,19 +165,11 @@ runs:
         cache-dependency-path: verifier-ray/go.sum
 
     # The devmode system generator runs `zig fmt`, so the key needs Zig even when the guest is cached.
-    - name: Read pinned Zig version
-      id: zigversion
-      if: ${{ inputs.stack == 'riscv' }}
-      shell: bash
-      working-directory: ${{ inputs.working-directory }}
-      run: echo "version=$(cat riscv-guests/.zigversion)" >> "$GITHUB_OUTPUT"
-
     - name: Install Zig for the RISC-V rollup guest key
       if: ${{ inputs.stack == 'riscv' }}
-      uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+      uses: ./.github/actions/setup-zig
       with:
-        version: ${{ steps.zigversion.outputs.version }}
-        use-cache: 'false'
+        dependency-hash-paths: ${{ inputs.working-directory }}/riscv-guests/*/build.zig.zon
 
     - name: Compute RISC-V rollup guest cache key
       id: riscv-rollup-guest-key
@@ -205,9 +189,30 @@ runs:
         path: ${{ inputs.working-directory }}/tmp/e2e-rollup-guest-artifacts
         key: riscv-guest-rollup-${{ steps.riscv-rollup-guest-key.outputs.key }}
 
+    # The rollup-aggregation guest has the same inputs as the rollup guest, so it shares its key.
+    - name: Restore RISC-V rollup-aggregation guest from cache
+      id: riscv-rollup-aggregation-guest-cache
+      if: ${{ inputs.stack == 'riscv' }}
+      uses: ./.github/actions/cache
+      with:
+        path: ${{ inputs.working-directory }}/tmp/e2e-rollup-aggregation-guest-artifacts
+        key: riscv-guest-rollup-aggregation-${{ steps.riscv-rollup-guest-key.outputs.key }}
+
+    # The guests build natively, as start-env-with-riscv does locally.
     - name: Setup RISC-V guests environment
-      if: ${{ inputs.stack == 'riscv' && steps.riscv-rollup-guest-cache.outputs.cache-hit != 'true' }}
+      if: >-
+        ${{ inputs.stack == 'riscv' && (steps.riscv-l2-execution-guest-cache.outputs.cache-hit != 'true'
+        || steps.riscv-rollup-guest-cache.outputs.cache-hit != 'true'
+        || steps.riscv-rollup-aggregation-guest-cache.outputs.cache-hit != 'true') }}
       uses: ./.github/actions/setup-riscv-guests
+
+    - name: Build RISC-V l2-execution guest
+      if: ${{ inputs.stack == 'riscv' && steps.riscv-l2-execution-guest-cache.outputs.cache-hit != 'true' }}
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        E2E_STACK: ${{ inputs.stack }}
+      run: make e2e-ci-build-l2-execution-guest
 
     - name: Build RISC-V rollup guest
       if: ${{ inputs.stack == 'riscv' && steps.riscv-rollup-guest-cache.outputs.cache-hit != 'true' }}
@@ -216,6 +221,14 @@ runs:
       env:
         E2E_STACK: ${{ inputs.stack }}
       run: make e2e-ci-build-rollup-guest
+
+    - name: Build RISC-V rollup-aggregation guest
+      if: ${{ inputs.stack == 'riscv' && steps.riscv-rollup-aggregation-guest-cache.outputs.cache-hit != 'true' }}
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        E2E_STACK: ${{ inputs.stack }}
+      run: make e2e-ci-build-rollup-aggregation-guest
 
     - name: Spin up fresh environment with retry
       shell: bash

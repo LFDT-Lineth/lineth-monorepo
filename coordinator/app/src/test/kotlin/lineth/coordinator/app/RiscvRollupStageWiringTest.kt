@@ -3,8 +3,12 @@ package lineth.coordinator.app
 import io.vertx.core.Vertx
 import linea.ethapi.EthApiClient
 import linea.ethapi.FakeEthApiClient
+import lineth.conflation.calculators.BlobTriggerCalculatorByHardForkTimestamp
+import lineth.conflation.calculators.BlobTriggerCalculatorByTargetBlockNumbers
 import lineth.coordinator.app.conflation.ConflationAppHelper.awaitLastPreRiscvBlockFinalized
+import lineth.coordinator.app.conflation.ConflationAppHelper.rollupBlobTriggers
 import lineth.coordinator.app.conflation.ConflationAppHelper.validateRiscvRollupTransition
+import lineth.coordinator.config.v2.ConflationConfig
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.awaitility.Awaitility.await
@@ -117,5 +121,18 @@ class RiscvRollupStageWiringTest {
   fun `a rollup stage requires DB schema 5`() {
     assertThatThrownBy { validate(dbSchemaVersion = 4) }
       .hasMessageContaining("conflation.rollup requires database.schema-version >= 5")
+  }
+
+  @Test
+  fun `the rollup stage flushes blobs at hard forks only when hard forks are configured`() {
+    val config = ConflationConfig.Rollup(blobTargetEndBlocks = setOf(10UL))
+
+    assertThat(rollupBlobTriggers(config, timestampBasedHardForks = emptyList()))
+      .singleElement().isInstanceOf(BlobTriggerCalculatorByTargetBlockNumbers::class.java)
+    assertThat(rollupBlobTriggers(config, timestampBasedHardForks = listOf(cutover)))
+      .hasExactlyElementsOfTypes(
+        BlobTriggerCalculatorByTargetBlockNumbers::class.java,
+        BlobTriggerCalculatorByHardForkTimestamp::class.java,
+      )
   }
 }

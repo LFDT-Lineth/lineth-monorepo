@@ -2,13 +2,10 @@ package backend
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 
-	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/embedded"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver"
@@ -24,18 +21,11 @@ import (
 // traces concurrently on the same Core, and checks that each proof is the one
 // of its own trace.
 func TestRunProve_SplitTraceRound(t *testing.T) {
-	binF, err := embedded.CompiledBinaryFile()
-	require.NoError(t, err)
-	binBytes, err := binF.MarshalBinary()
-	require.NoError(t, err)
-	binPath := filepath.Join(t.TempDir(), "circuit.bin")
-	require.NoError(t, os.WriteFile(binPath, binBytes, 0o600))
-
 	dir := t.TempDir()
 	elf, _ := minimal_elf.AllInOneElfProgram()
 	id := writeGuest(t, dir, elf)
 
-	cfg := Config{CircuitBinPath: binPath, GuestsDir: dir}
+	cfg := Config{GuestsDir: dir}
 	c, err := New(cfg)
 	require.NoError(t, err)
 
