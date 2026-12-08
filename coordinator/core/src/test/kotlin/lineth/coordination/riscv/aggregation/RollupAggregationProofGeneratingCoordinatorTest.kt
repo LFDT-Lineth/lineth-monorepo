@@ -6,15 +6,20 @@ import linea.clients.FakeRollupAggregationProverClient
 import linea.clients.RollupAggregationProofRequestV1
 import linea.clients.RollupAggregationProverClientV1
 import linea.clients.dummyRollupAggregationProofResponse
+import linea.domain.AggregationInterval
 import linea.domain.AggregationV2
+import linea.domain.BlockHeaderSummary
 import linea.domain.BlockIntervalProofIndex
 import linea.domain.RiscvRollupRecord
 import linea.domain.createBlobData
 import linea.domain.createRiscvRollupRecord
+import linea.kotlin.ByteArrayExt
 import lineth.conflation.SafeBlockProvider
 import lineth.conflation.calculators.CalculatorsFactory
+import lineth.conflation.calculators.RiscvAggregationCalculators
 import lineth.persistence.FakeAggregationsRepositoryV2
 import lineth.persistence.FakeRiscvRollupsDao
+import lineth.persistence.RiscvRollupsDao
 import lineth.vertx.vertxTestOptions
 import net.consensys.FakeFixedClock
 import net.consensys.linea.async.get
@@ -24,6 +29,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 import kotlin.random.Random
 import kotlin.time.Duration
@@ -49,10 +55,28 @@ class RollupAggregationProofGeneratingCoordinatorTest {
     }
   }
 
+  /** Fails the next [loadFailures] loads of consecutive rollups. */
+  private class FlakyRollupsDao(
+    val delegate: FakeRiscvRollupsDao,
+  ) : RiscvRollupsDao by delegate {
+    var loadFailures = 0
+
+    override fun getConsecutiveRollupsFromBlockNumber(
+      startingBlockNumberInclusive: ULong,
+      endBlockCreatedBefore: Instant,
+    ): SafeFuture<List<RiscvRollupRecord>> {
+      if (loadFailures > 0) {
+        loadFailures--
+        return SafeFuture.failedFuture(RuntimeException("database unavailable"))
+      }
+      return delegate.getConsecutiveRollupsFromBlockNumber(startingBlockNumberInclusive, endBlockCreatedBefore)
+    }
+  }
+
   private val baseTime = Instant.parse("2026-10-01T00:00:00Z")
   private val vertx = Vertx.vertx(vertxTestOptions)
   private val clock = FakeFixedClock(baseTime)
-  private val rollupsDao = FakeRiscvRollupsDao()
+  private val rollupsDao = FlakyRollupsDao(FakeRiscvRollupsDao())
   private val aggregationsRepository = FakeAggregationsRepositoryV2()
   private val proverClient = FlakyProverClient(FakeRollupAggregationProverClient(responseProvider = { null }))
   private val requests: List<RollupAggregationProofRequestV1> get() = proverClient.delegate.requests
@@ -99,13 +123,16 @@ class RollupAggregationProofGeneratingCoordinatorTest {
     targetEndBlocks: Set<ULong> = emptySet(),
     hardForks: List<Instant> = emptyList(),
     deadline: Duration? = null,
-    maxRollupsToFeedPerTick: Int = 100,
+    deadlineNoL2ActivityTimeout: Duration = Duration.ZERO,
+    safeBlockProvider: SafeBlockProvider = mock<SafeBlockProvider>(),
+    calculatorsFactory: ((RollupAggregationResumePoint) -> RiscvAggregationCalculators)? = null,
+    adjustCalculators: (RiscvAggregationCalculators) -> Unit = {},
   ): RollupAggregationProofGeneratingCoordinator =
     RollupAggregationProofGeneratingCoordinator(
       proverClient = proverClient,
       rollupsDao = rollupsDao,
       resumePointSupplier = resumePointSupplier,
-      calculatorsFactory = { known ->
+      calculatorsFactory = calculatorsFactory ?: { known ->
         CalculatorsFactory.createForRiscvAggregation(
           lastAggregatedBlockNumber = known.lastAggregatedBlockNumber,
           lastAggregatedTimestamp = known.lastAggregatedBlockTimestamp,
@@ -114,17 +141,14 @@ class RollupAggregationProofGeneratingCoordinatorTest {
           aggregationTargetEndBlockNumbers = targetEndBlocks,
           timestampBasedHardForks = hardForks,
           deadline = deadline,
-          deadlineNoL2ActivityTimeout = Duration.ZERO,
-          safeBlockProvider = mock<SafeBlockProvider>(),
+          deadlineNoL2ActivityTimeout = deadlineNoL2ActivityTimeout,
+          safeBlockProvider = safeBlockProvider,
           clock = clock,
           metricsFacade = MicrometerMetricsFacade(SimpleMeterRegistry()),
-        )
+        ).also(adjustCalculators)
       },
       proofPoller = poller,
-      config = RollupAggregationProofGeneratingCoordinator.Config(
-        pollingInterval = 1.seconds,
-        maxRollupsToFeedPerTick = maxRollupsToFeedPerTick,
-      ),
+      config = RollupAggregationProofGeneratingCoordinator.Config(pollingInterval = 1.seconds),
       vertx = vertx,
     )
 
@@ -193,18 +217,6 @@ class RollupAggregationProofGeneratingCoordinatorTest {
   }
 
   @Test
-  fun `at most the configured number of rollups is fed per tick`() {
-    persistRollups(4)
-    val coordinator = createCoordinator(proofsLimit = 4u, maxRollupsToFeedPerTick = 3)
-
-    coordinator.action().get()
-    assertThat(requests).isEmpty()
-
-    coordinator.action().get()
-    assertThat(requestedRanges).containsExactly(1UL..40UL)
-  }
-
-  @Test
   fun `aggregations are cut by the blocks limit`() {
     persistRollups(5)
 
@@ -243,6 +255,123 @@ class RollupAggregationProofGeneratingCoordinatorTest {
     clock.setTimeTo(timestampOf(1UL) + 11.minutes)
     coordinator.action().get()
     assertThat(requestedRanges).containsExactly(1UL..20UL)
+  }
+
+  @Test
+  fun `with the no-L2-activity wait, a failed safe block read delays the deadline cut to a later tick`() {
+    persistRollups(2)
+    val safeBlockProvider = mock<SafeBlockProvider>()
+    whenever(safeBlockProvider.getLatestSafeBlockHeader())
+      .thenReturn(SafeFuture.failedFuture(RuntimeException("safe block unavailable")))
+      .thenReturn(
+        SafeFuture.completedFuture(
+          BlockHeaderSummary(number = 20UL, hash = ByteArrayExt.random32(), timestamp = timestampOf(20UL)),
+        ),
+      )
+    val coordinator = createCoordinator(
+      deadline = 10.minutes,
+      deadlineNoL2ActivityTimeout = 1.minutes,
+      safeBlockProvider = safeBlockProvider,
+    )
+    clock.setTimeTo(timestampOf(1UL) + 11.minutes)
+
+    coordinator.action().get()
+    assertThat(requests).isEmpty()
+
+    coordinator.action().get()
+    assertThat(requestedRanges).containsExactly(1UL..20UL)
+  }
+
+  @Test
+  fun `a calculator error while the deadline cuts an aggregation stops the stage`() {
+    persistRollups(2)
+    lateinit var coordinator: RollupAggregationProofGeneratingCoordinator
+    coordinator = createCoordinator(
+      proofsLimit = 3u,
+      deadline = 10.minutes,
+      // The deadline cuts an aggregation that does not end at a fed rollup.
+      adjustCalculators = { calculators ->
+        calculators.deadlineTrigger!!.onAggregationTrigger { coordinator.onAggregation(AggregationInterval(1UL, 15UL)) }
+      },
+    )
+    clock.setTimeTo(timestampOf(1UL) + 11.minutes)
+
+    assertThatThrownBy { coordinator.action().get() }.hasMessageContaining("does not match the fed rollups")
+
+    persistRollup(21UL, 30UL)
+    coordinator.action().get()
+    assertThat(requests).isEmpty()
+  }
+
+  @Test
+  fun `an aggregation that does not match the fed rollups removes none of them`() {
+    persistRollups(2)
+    val coordinator = createCoordinator()
+    coordinator.action().get()
+
+    assertThatThrownBy { coordinator.onAggregation(AggregationInterval(1UL, 15UL)) }
+      .hasMessageContaining("does not match the fed rollups")
+
+    coordinator.onAggregation(AggregationInterval(1UL, 20UL))
+    coordinator.action().get()
+    assertThat(requestedRanges).containsExactly(1UL..20UL)
+  }
+
+  @Test
+  fun `a failed resume point is requested again on the next tick`() {
+    persistRollups(2)
+    var supplierCalls = 0
+    val coordinator = createCoordinator(proofsLimit = 2u, resumePointSupplier = {
+      supplierCalls++
+      if (supplierCalls == 1) {
+        SafeFuture.failedFuture(RuntimeException("resume point unavailable"))
+      } else {
+        SafeFuture.completedFuture(RollupAggregationResumePoint(0UL, timestampOf(0UL)))
+      }
+    })
+
+    coordinator.action().get()
+    assertThat(requests).isEmpty()
+
+    coordinator.action().get()
+    assertThat(supplierCalls).isEqualTo(2)
+    assertThat(requestedRanges).containsExactly(1UL..20UL)
+  }
+
+  @Test
+  fun `failing to build the calculators stops the stage`() {
+    persistRollups(2)
+    var supplierCalls = 0
+    val coordinator = createCoordinator(
+      resumePointSupplier = {
+        supplierCalls++
+        SafeFuture.completedFuture(RollupAggregationResumePoint(0UL, timestampOf(0UL)))
+      },
+      calculatorsFactory = { throw IllegalArgumentException("invalid aggregation limit") },
+    )
+
+    assertThatThrownBy { coordinator.action().get() }.hasMessageContaining("invalid aggregation limit")
+
+    coordinator.action().get()
+    assertThat(supplierCalls).isEqualTo(1)
+    assertThat(requests).isEmpty()
+  }
+
+  @Test
+  fun `a failed rollups load still submits the aggregations already cut, and loads again on the next tick`() {
+    persistRollups(2)
+    proverClient.failures = 1
+    val coordinator = createCoordinator(proofsLimit = 2u)
+    assertThatThrownBy { coordinator.action().get() }.hasMessageContaining("prover unavailable")
+
+    rollupsDao.loadFailures = 1
+    coordinator.action().get()
+    assertThat(requestedRanges).containsExactly(1UL..20UL)
+
+    persistRollup(21UL, 30UL)
+    persistRollup(31UL, 40UL)
+    coordinator.action().get()
+    assertThat(requestedRanges).containsExactly(1UL..20UL, 21UL..40UL)
   }
 
   @Test

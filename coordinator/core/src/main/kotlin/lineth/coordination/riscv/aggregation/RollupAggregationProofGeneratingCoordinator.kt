@@ -30,14 +30,17 @@ data class RollupAggregationResumePoint(
  * Each tick of [action]:
  * 1. until the resume point is known, only waits for it: the [resumePointSupplier] future may take long, so a tick
  *    never blocks on it. Then builds the aggregation calculator with [calculatorsFactory];
- * 2. feeds the next consecutive persisted rollups, at most [Config.maxRollupsToFeedPerTick], to the calculator, which
- *    emits aggregations to [onAggregation];
+ * 2. feeds the next consecutive persisted rollups the DAO returns to the calculator, which emits aggregations to
+ *    [onAggregation]. A failed load is logged and retried on the next tick; the tick still goes on;
  * 3. checks the aggregation deadline;
- * 4. submits the pending aggregations in order. An aggregation is dropped from the queue only once its request
- *    succeeds; a request rebuilt after a restart is identical, so an existing proof is reused instead.
+ * 4. submits the pending aggregations in order, dropping one from the queue only once its request succeeds. Before
+ *    creating a request, it looks up the proof response for that same request, e.g. one requested before a restart,
+ *    and reuses it instead of requesting the proof again.
  *
- * Ticks never overlap (fixed-delay timer) and the calculator calls back only within a tick, so the queues are only
- * touched by one tick at a time. A calculator error (e.g. a rollup over a limit) stops the stage.
+ * Ticks never overlap (fixed-delay timer), but they and their future callbacks can run on different threads, so the
+ * state is volatile and the queues are concurrent; no two threads touch it at the same time. A calculator error (e.g.
+ * a rollup over a limit), whether raised while feeding, checking the deadline or building the calculators, stops the
+ * stage.
  */
 class RollupAggregationProofGeneratingCoordinator(
   private val proverClient: RollupAggregationProverClientV1,
@@ -59,7 +62,6 @@ class RollupAggregationProofGeneratingCoordinator(
 
   data class Config(
     val pollingInterval: Duration,
-    val maxRollupsToFeedPerTick: Int = 100,
   )
 
   @Volatile
@@ -71,6 +73,7 @@ class RollupAggregationProofGeneratingCoordinator(
   @Volatile
   private var lastFedBlockNumber: ULong = 0UL
 
+  @Volatile
   private var pendingResumePoint: SafeFuture<RollupAggregationResumePoint>? = null
 
   /** Rollups fed to the calculator and not yet in an aggregation, in block order. */
@@ -79,13 +82,12 @@ class RollupAggregationProofGeneratingCoordinator(
   /** Aggregations cut by the calculator and not yet requested, in block order. */
   private val pendingAggregations = ConcurrentLinkedDeque<List<RollupToAggregate>>()
 
-  /** Called by the calculator during [feed] or the deadline check: only moves the aggregation's rollups to the queue. */
+  /**
+   * Called by the calculator during [feed] or the deadline check: only moves the aggregation's rollups to the queue.
+   * The rollups are checked before any is removed, so a mismatch, which stops the stage, leaves the queue intact.
+   */
   override fun onAggregation(aggregation: AggregationInterval) {
-    val rollups = buildList {
-      while (unaggregatedRollups.peekFirst()?.let { it.endBlockNumber <= aggregation.endBlockNumber } == true) {
-        add(unaggregatedRollups.removeFirst())
-      }
-    }
+    val rollups = unaggregatedRollups.takeWhile { it.endBlockNumber <= aggregation.endBlockNumber }
     check(
       rollups.isNotEmpty() &&
         rollups.first().startBlockNumber == aggregation.startBlockNumber &&
@@ -94,6 +96,7 @@ class RollupAggregationProofGeneratingCoordinator(
       "aggregation=${aggregation.intervalString()} does not match the fed " +
         "rollups=${rollups.map { it.intervalString() }}"
     }
+    repeat(rollups.size) { unaggregatedRollups.removeFirst() }
     log.info("rollup aggregation cut: aggregation={} rollups={}", aggregation.intervalString(), rollups.size)
     pendingAggregations.addLast(rollups)
   }
@@ -112,7 +115,7 @@ class RollupAggregationProofGeneratingCoordinator(
 
   /**
    * The calculators, once built. Requests the resume point once and builds them when it is known; a failed request is
-   * logged and retried on the next tick.
+   * logged and retried on the next tick. Failing to build them (e.g. an invalid limit) stops the stage.
    */
   private fun ensureInitialized(): RiscvAggregationCalculators? {
     calculators?.let { return it }
@@ -126,18 +129,30 @@ class RollupAggregationProofGeneratingCoordinator(
     }
     lastFedBlockNumber = known.lastAggregatedBlockNumber
     log.info("rollup aggregation stage resumed: resumePoint={}", known)
-    return calculatorsFactory(known).also { built ->
+    return runOrStop { calculatorsFactory(known) }.also { built ->
       built.aggregationCalculator.onAggregation(this)
       calculators = built
     }
   }
 
-  /** The next persisted rollups after [lastFedBlockNumber], in order and without gaps. */
+  /**
+   * The next persisted rollups after [lastFedBlockNumber], in order and without gaps. A failed load gives no rollups,
+   * so the deadline check and the submission still run; the next tick loads again.
+   */
   private fun loadNextRollups(): SafeFuture<List<RollupToAggregate>> =
     rollupsDao.getConsecutiveRollupsFromBlockNumber(
       startingBlockNumberInclusive = lastFedBlockNumber + 1UL,
       endBlockCreatedBefore = Instant.DISTANT_FUTURE,
-    ).thenApply { records -> records.take(config.maxRollupsToFeedPerTick).map { it.toRollupToAggregate() } }
+    )
+      .thenApply { records -> records.map { it.toRollupToAggregate() } }
+      .exceptionally { error ->
+        log.warn(
+          "rollup aggregation stage could not load rollups, will retry: fromBlockNumber={} errorMessage={}",
+          lastFedBlockNumber + 1UL,
+          error.message,
+        )
+        emptyList()
+      }
 
   private fun feed(calculators: RiscvAggregationCalculators, rollups: List<RollupToAggregate>) {
     runOrStop {
@@ -153,24 +168,31 @@ class RollupAggregationProofGeneratingCoordinator(
   }
 
   /**
-   * Checks the deadline. With the no-L2-activity wait, the check reads the latest L2 block and can fail; it is then
-   * logged and checked again on the next tick, and the pending aggregations are still submitted.
+   * Checks the deadline. The deadline trigger retries a failed latest L2 block read itself, so a failed check comes
+   * from the calculator cutting the aggregation, and stops the stage.
    */
   private fun checkDeadline(calculators: RiscvAggregationCalculators): SafeFuture<Unit> {
     val deadlineTrigger = calculators.deadlineTrigger ?: return SafeFuture.completedFuture(Unit)
-    return deadlineTrigger.checkAggregation().exceptionally { error ->
-      log.warn("rollup aggregation deadline check failed, will retry: errorMessage={}", error.message)
-    }
+    return deadlineTrigger.checkAggregation().whenException { error -> stopOnCalculatorError(error) }
   }
 
   private fun <T> runOrStop(block: () -> T): T =
     try {
       block()
     } catch (e: Exception) {
-      failure = e
-      log.error("aggregation calculator failed, stopping the rollup aggregation stage: errorMessage={}", e.message, e)
+      stopOnCalculatorError(e)
       throw e
     }
+
+  private fun stopOnCalculatorError(error: Throwable) {
+    val cause = (error as? CompletionException)?.cause ?: error
+    failure = cause
+    log.error(
+      "aggregation calculator failed, stopping the rollup aggregation stage: errorMessage={}",
+      cause.message,
+      cause,
+    )
+  }
 
   private fun submitPendingAggregations(): SafeFuture<Unit> {
     val next = pendingAggregations.peekFirst() ?: return SafeFuture.completedFuture(Unit)
@@ -192,10 +214,10 @@ class RollupAggregationProofGeneratingCoordinator(
   private fun submitAggregation(rollups: List<RollupToAggregate>): SafeFuture<Unit> {
     val request = RollupAggregationProofRequestV1(rollupProofs = rollups.map { it.toProofIndex() })
     val proofIndex = proverClient.getProofIndex(request)
-    // A request rebuilt after a restart is identical, so its proof may already exist.
-    return proverClient.findProofResponse(proofIndex)
-      .thenCompose { existing ->
-        if (existing != null) SafeFuture.completedFuture(proofIndex) else proverClient.createProofRequest(request)
+    // The proof response for this same request may already exist, e.g. from before a restart: reuse it.
+    return proverClient.isProofAlreadyDone(proofIndex)
+      .thenCompose { done ->
+        if (done) SafeFuture.completedFuture(proofIndex) else proverClient.createProofRequest(request)
       }
       .thenApply { requested -> trackProofInProgress(requested, rollups) }
   }
