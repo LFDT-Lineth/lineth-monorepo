@@ -32,6 +32,8 @@ const Options = struct {
     fork: Fork,
     /// Directory holding the EF zkevm fixtures; its `blockchain_tests/` is the corpus.
     zkevm_fixtures: ?std.Build.LazyPath,
+    /// The Linea mainnet window input; enables the test/mainnet suites.
+    mainnet_window: ?std.Build.LazyPath,
     host_tools: bool,
 
     fn parse(b: *std.Build) Options {
@@ -40,6 +42,7 @@ const Options = struct {
         const optimize = common.standardGuestOptimize(b);
         const fork = b.option(Fork, "fork", "EVM fork the guest executes (default: osaka)") orelse .osaka;
         const zkevm_fixtures = b.option(std.Build.LazyPath, "zkevm-fixtures", "Directory holding the EF zkevm fixtures; enables the corpus suites and reference steps");
+        const mainnet_window = b.option(std.Build.LazyPath, "mainnet-window", "The Linea mainnet window input (.ssz); enables the test/mainnet suites");
         const host_tools = b.option(bool, "host-tools", "Build native test and helper targets") orelse false;
         return .{
             .target = target,
@@ -47,6 +50,7 @@ const Options = struct {
             .crypto = common.CryptoOptions.parse(b),
             .fork = fork,
             .zkevm_fixtures = zkevm_fixtures,
+            .mainnet_window = mainnet_window,
             .host_tools = host_tools,
         };
     }
@@ -205,6 +209,21 @@ fn addHostTests(b: *std.Build, host: Host, options: Options) void {
     guest_crypto_tests.root_module.addImport("zkvm_abi", common.zkvmAbi(b, host.native.target).module("zkvm_abi"));
     addCryptoVectors(b, host.zesu, guest_crypto_tests);
     addCorpusTests(b, host, options);
+    addMainnetTests(b, host, options);
+}
+
+/// The suites under test/mainnet/ run Linea mainnet Osaka blocks, the input `-Dmainnet-window` names
+/// (`make test` fetches it); they register for the Osaka guest under `test`.
+fn addMainnetTests(b: *std.Build, host: Host, options: Options) void {
+    if (options.fork != .osaka) return;
+    const window = options.mainnet_window orelse {
+        std.log.warn("test/mainnet skipped: pass -Dmainnet-window=<file> (`make test` does)", .{});
+        return;
+    };
+    const suites = common.addTests(b, host.test_step, host.native, .{ .dir = "test/mainnet" });
+    host.crypto.linkAll(suites);
+    var it = suites.valueIterator();
+    while (it.next()) |suite| suite.*.root_module.addAnonymousImport("linea_mainnet_window.ssz", .{ .root_source_file = window });
 }
 
 /// The suites under test/corpus/ read EF zkevm corpus vectors, which are Amsterdam blocks; they
