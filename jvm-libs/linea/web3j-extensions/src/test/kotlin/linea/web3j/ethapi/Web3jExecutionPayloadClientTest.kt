@@ -12,6 +12,7 @@ import io.vertx.core.json.JsonArray
 import io.vertx.core.json.JsonObject
 import linea.domain.BlockParameter
 import linea.domain.toBesu
+import linea.domain.toLinethBesu
 import linea.kotlin.decodeHex
 import linea.kotlin.encodeHex
 import linea.rlp.RLP
@@ -166,6 +167,21 @@ class Web3jExecutionPayloadClientTest {
     assertThat(RLP.encodeBlock(acquired.toBesu())).isEqualTo(RLP.encodeBlock(legacy))
     assertThat(client.getExecutionPayload(acquired).get().blockAccessList).isEmpty()
     server.verify(2, postRequestedFor(urlEqualTo("/")))
+  }
+
+  @Test
+  fun `an Osaka block keeps the header its node hashes through Lineth RLP encoding`() {
+    val header = BlockHeaderBuilder.fromHeader(block.header).blockHeaderFunctions(MainnetBlockHeaderFunctions())
+      .slotNumber(null).balHash(null).buildBlockHeader()
+    val osaka = Block(header, block.body)
+    val json = rpcBlock.copy().put("hash", header.hash.bytes.toHexString())
+    listOf("slotNumber", "blockAccessListHash").forEach { json.remove(it) }
+    stub("eth_getBlockByNumber", json)
+
+    val acquired = requireNotNull(ethClient.ethFindBlockByNumberFullTxs(BlockParameter.fromNumber(20UL)).get())
+    assertThat(acquired.slotNumber).isNull()
+    assertThat(RLP.encodeBlock(acquired.toLinethBesu())).isEqualTo(RLP.encodeBlock(osaka))
+    assertThat(acquired.toLinethBesu().header.hash.bytes.toArray()).isEqualTo(acquired.hash)
   }
 
   @Test
