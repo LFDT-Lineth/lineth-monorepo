@@ -1,0 +1,53 @@
+# Pre-RISC-V to RISC-V transition, layered on coordinator-config-v2.toml. docker/compose-riscv-transition.yml sets
+# conflation.riscv-starting-block-timestamp-inclusive and prover.new.switch-block-timestamp to the cutover timestamp.
+# The RISC-V stages start once L1 finalizes the last pre-RISC-V block.
+
+# The transition genesis adds the Amsterdam builder request contract stub, which changes the genesis state root.
+# Matches LINETH_RISCV_TRANSITION_GENESIS_STATE_ROOT_HASH in the Makefile. The shnarf is
+# Keccak256(0x00..00, 0x00..00, genesis-state-root-hash, 0x00..00, 0x00..00).
+[protocol.genesis]
+genesis-state-root-hash = "0x770cb9405e4e53a34e205786021c5f697d89cc883e3e1ae204f30fc115b1965a"
+genesis-shnarf = "0x7ef011e2c6ae74e59566b6a7d767d10871dd82eb04378fb3e13b1d65a15cab8f"
+
+# With empty blocks, the L2 message service is deployed some 20 blocks after genesis, not at block 3. Before this block
+# the coordinator uses the genesis anchored-message state, so it must not be lower than the deployment block (no
+# L1 to L2 message is anchored that early in this stack).
+[protocol.l2]
+contract-deployment-block-number = 100
+
+# Pre-RISC-V conflation pauses at the cutover until L1 finalizes the last pre-RISC-V block, so no RISC-V rollup is
+# built before then.
+[conflation.proof-aggregation]
+wait-target-block-l1-finalization = true
+
+# The deadlines count from block timestamps and must stay well above the proving times.
+[conflation.rollup]
+da-codec = "v0.1.0"
+blob-deadline = "PT2M"
+conflations-limit = 5
+deadline = "PT5M"
+
+[conflation.rollup-aggregation]
+rollups-limit = 2
+deadline = "PT10M"
+
+[prover.new]
+type = "riscv"
+proving-system-version = "riscv-local"
+fork-name = "Amsterdam"
+[prover.new.l2-execution]
+program-id = "0x17d2e0660946012c80c5fe6bbecc2076a6f6f5aa58606efe66a14426d2ffe46f"
+fs-requests-directory = "/data/prover/riscv/execution/requests"
+fs-responses-directory = "/data/prover/riscv/execution/responses"
+[prover.new.rollup]
+program-id = "0x0000000000000000000000000000000000000000000000000000000000000000"
+fs-requests-directory = "/data/prover/riscv/rollup/requests"
+fs-responses-directory = "/data/prover/riscv/rollup/responses"
+[prover.new.rollup-aggregation]
+program-id = "0x0000000000000000000000000000000000000000000000000000000000000000"
+fs-requests-directory = "/data/prover/riscv/aggregation/requests"
+fs-responses-directory = "/data/prover/riscv/aggregation/responses"
+
+# The rollup stage reads each batch's proof index hash, stored from schema version 5.
+[database]
+schema-version = 5

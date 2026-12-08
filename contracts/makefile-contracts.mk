@@ -2,6 +2,9 @@
 # Directory containing this file (contracts package root); works with relative or absolute include paths.
 contracts_package_dir := $(dir $(lastword $(MAKEFILE_LIST)))
 
+# State root of the local L2 genesis (docker/config/l2-genesis-initialization) that the LinethRollup starts from.
+LINETH_L2_GENESIS_STATE_ROOT_HASH ?= 0x01d9afcd495c870f3ae9d8362cd0257a7de2057055058183596719285cae6101
+
 pnpm-install:
 		pnpm install
 
@@ -39,7 +42,7 @@ deploy-lineth-rollup:
 		DEPLOYER_PRIVATE_KEY=$${DEPLOYMENT_PRIVATE_KEY:-0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80} \
 		RPC_URL=http:\\localhost:8445/ \
 		VERIFIER_CONTRACT_NAME=IntegrationTestTrueVerifier \
-		INITIAL_L2_STATE_ROOT_HASH=0x01d9afcd495c870f3ae9d8362cd0257a7de2057055058183596719285cae6101 \
+		INITIAL_L2_STATE_ROOT_HASH=$(LINETH_L2_GENESIS_STATE_ROOT_HASH) \
 		INITIAL_L2_BLOCK_NUMBER=0 \
 		L2_GENESIS_TIMESTAMP=$${FORK_TIMESTAMP:-1683325137} \
 		L1_SECURITY_COUNCIL=0x90F79bf6EB2c4f870365E785982E1f101E93b906 \

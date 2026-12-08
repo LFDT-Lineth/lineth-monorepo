@@ -1,0 +1,9 @@
+# Keep blocks coming across the RISC-V cutover without a transaction generator.
+allow-empty-blocks = true
+
+# Required by block-producing nodes with Amsterdam scheduled.
+[qbft]
+target-gas-limit = 2000000000
+
+[follower-engine-apis]
+follower-besu = { endpoint = "http://l2-node-besu:8550" }

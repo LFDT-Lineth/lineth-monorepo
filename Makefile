@@ -66,6 +66,25 @@ start-env-with-riscv:
 	COMPOSE_PROFILES=l1,l2,riscv docker compose -f $(LINETH_RISCV_COMPOSE_FILE) up -d --no-deps --wait --wait-timeout 600 prover-ray coordinator
 	$(MAKE) deploy-l2-evm-opcode-tester
 
+.PHONY: start-env-with-riscv-transition
+
+# Seconds from start to the RISC-V cutover: the stack starts and runs pre-RISC-V blocks for a few minutes first.
+LINETH_RISCV_CUTOVER_DELAY_SECONDS ?= 200
+# The riscv-transition genesis adds the Amsterdam builder request contract stub, which changes the genesis state root.
+# Also in docker/config/coordinator/coordinator-config-riscv-transition.toml.
+LINETH_RISCV_TRANSITION_GENESIS_STATE_ROOT_HASH := 0x770cb9405e4e53a34e205786021c5f697d89cc883e3e1ae204f30fc115b1965a
+
+## zkEVM stack switching to RISC-V (prover-ray in dev-mock) at LINETH_RISCV_CUTOVER_TIMESTAMP, which defaults to
+## LINETH_RISCV_CUTOVER_DELAY_SECONDS from now.
+start-env-with-riscv-transition:
+	@cutover=$${LINETH_RISCV_CUTOVER_TIMESTAMP:-$$(( $$(date +%s) + $(LINETH_RISCV_CUTOVER_DELAY_SECONDS) ))}; \
+	cutover_time=$$(date -u -r $$cutover +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d @$$cutover +%Y-%m-%dT%H:%M:%SZ); \
+	echo "RISC-V cutover: $$cutover_time ($$cutover)"; \
+	LINETH_RISCV_CUTOVER_TIMESTAMP=$$cutover LINETH_RISCV_CUTOVER_TIME=$$cutover_time $(MAKE) start-env \
+		COMPOSE_FILE="docker/compose-tracing-v2.yml -f docker/compose-riscv-transition.yml" \
+		LINETH_PROTOCOL_CONTRACTS_ONLY=true \
+		LINETH_L2_GENESIS_STATE_ROOT_HASH=$(LINETH_RISCV_TRANSITION_GENESIS_STATE_ROOT_HASH)
+
 ##
 ## CI e2e entry points, used by .github/actions/run-e2e-tests.
 ## E2E_STACK selects the stack and suite: zkevm (default) or riscv.

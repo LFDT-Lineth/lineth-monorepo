@@ -97,4 +97,14 @@ LINETH_PROVER_RAY_TAG=local make start-env-with-riscv
 ```
 
 CI runs this suite on pushes to `main` only, in dev-zkvm with prover-ray and the guests built from the commit.
+
+### Pre-RISC-V to RISC-V transition
+
+```bash
+make start-env-with-riscv-transition
+```
+
+The zkEVM stack produces Osaka blocks, proven by prover-v3 and finalized on L1, until the cutover (`LINETH_RISCV_CUTOVER_TIMESTAMP`, by default `LINETH_RISCV_CUTOVER_DELAY_SECONDS=200` after start), then Amsterdam blocks proven by prover-ray in dev-mock.
+The coordinator's RISC-V stages start once L1 finalizes the last pre-RISC-V block.
+It needs a coordinator and a prover-ray with the RISC-V rollup aggregation stage; to run them from the checkout, build their images and set `LINETH_COORDINATOR_TAG` and `LINETH_PROVER_RAY_TAG`.
 Each guest ELF is cached by its inputs (`riscv-guests/`, plus `verifier-ray/` and its generated devmode system for the rollup and rollup-aggregation guests), so commits that leave a guest alone reuse the last build.

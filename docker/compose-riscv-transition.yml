@@ -1,0 +1,63 @@
+# Pre-RISC-V to RISC-V transition overrides for the zkEVM local stack in compose-tracing-v2.yml: Osaka blocks are
+# proven by prover-v3 and finalized on L1 up to LINETH_RISCV_CUTOVER_TIMESTAMP, Amsterdam blocks from it by prover-ray
+# (dev-mock). Started by start-env-with-riscv-transition.
+x-riscv-cutover-timestamp: &riscv-cutover-timestamp ${LINETH_RISCV_CUTOVER_TIMESTAMP:?set by start-env-with-riscv-transition}
+
+services:
+  l2-genesis-initialization:
+    environment:
+      L2_GENESIS_MODE: riscv-transition
+      RISCV_CUTOVER_TIMESTAMP: *riscv-cutover-timestamp
+
+  maru:
+    volumes:
+      - ./config/maru/sequencer.riscv-transition.config.overrides.toml:/opt/lineth/maru/configs/config.stack.toml:ro
+
+  # The tracer stops at the cutover: RISC-V blocks are not traced.
+  sequencer:
+    command:
+      - --config-file=/var/lib/besu/sequencer.config.toml
+      - --node-private-key-file=/var/lib/besu/key
+      - --plugin-linea-rejected-tx-endpoint=http://transaction-exclusion-api:8080
+      - --plugin-linea-node-type=SEQUENCER
+      - --plugin-linea-tracing-end-timestamp=${LINETH_RISCV_CUTOVER_TIMESTAMP}
+      # debug_executionWitness, which RISC-V execution proof requests read, needs Bonsai storage.
+      - --data-storage-format=BONSAI
+
+  l2-node-besu:
+    command:
+      - --config-file=/var/lib/besu/l2-node-besu.config.toml
+      - --genesis-file=/initialization/genesis-besu.json
+      - --plugin-linea-rejected-tx-endpoint=http://transaction-exclusion-api:8080
+      - --plugin-linea-node-type=RPC
+      - --plugin-linea-tracing-end-timestamp=${LINETH_RISCV_CUTOVER_TIMESTAMP}
+      # The zkEVM tracer that Shomei runs on block import, to compare with its trie logs, does not know Amsterdam and
+      # would stop the node at the cutover.
+      - --plugin-shomei-enable-zktracer=false
+      - --plugin-shomei-zktrace-comparison-mode=0
+      - --bootnodes=enode://14408801a444dafc44afbccce2eb755f902aed3b5743fed787b3c790e021fef28b8c827ed896aa4e8fb46e22bd67c39f994a73768b4b382f8597b0d44370e15d@11.11.11.101:30303
+
+  prover-ray:
+    container_name: prover-ray
+    hostname: prover-ray
+    image: consensys/lineth-prover-ray:${LINETH_PROVER_RAY_TAG:-1.2.0-20261204-6fb0c30}
+    profiles: ["l2"]
+    environment:
+      CONFIG_FILE: /opt/lineth/prover-ray/config/config.toml
+      WORKER_ID: prover-ray-0
+    volumes:
+      - ./config/prover/riscv/prover-ray-config.dev-mock.toml:/opt/lineth/prover-ray/config/config.toml:ro
+      - ../tmp/local/prover/riscv:/data/prover/riscv
+    networks:
+      - linea
+
+  coordinator:
+    environment:
+      COORDINATOR_CONFIG_FILES: config/coordinator-config.toml config/coordinator-config-riscv-transition.toml
+      # Env overrides are strings, which the coordinator decodes as ISO-8601 instants only.
+      config__override__conflation__riscv_starting_block_timestamp_inclusive: &riscv-cutover-time ${LINETH_RISCV_CUTOVER_TIME:?set by start-env-with-riscv-transition}
+      config__override__prover__new__switch_block_timestamp: *riscv-cutover-time
+      # Pre-RISC-V seals its last batch and aggregation at the cutover.
+      config__override__conflation__proof_aggregation__timestamp_based_hard_forks: *riscv-cutover-time
+    volumes:
+      - ./config/coordinator/coordinator-config-riscv-transition.toml:/opt/lineth/coordinator/config/coordinator-config-riscv-transition.toml:ro
