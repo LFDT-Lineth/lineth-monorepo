@@ -471,6 +471,7 @@ func (a *KoalaBearAPI) InnerProductBaseExt(coefs []Ext, xs []Element) Ext {
 		for i := range xs {
 			terms[i][0], terms[i][1] = &get(&coefs[i]).EV, &xs[i].EV
 		}
+		// Constraints: range-checked hint outputs (result, quotient, carries) and one deferred polynomial check.
 		return Element{EV: *a.emulatedAPI.Eval(terms, ones)}
 	}
 	return Ext{

@@ -117,6 +117,7 @@ var cubeCoefs = []int{1}
 // reduces x first if it is lazily reduced.
 func (a *KoalaBearAPI) Cube(x Element) Element {
 	e := x.Emulated()
+	// Constraints: range-checked hint outputs (result, quotient, carries) and one deferred polynomial check.
 	return Element{EV: *a.emulatedAPI.Eval([][]*emulated.Element[emulated.KoalaBear]{{e, e, e}}, cubeCoefs)}
 }
 
