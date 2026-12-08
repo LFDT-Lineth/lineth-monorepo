@@ -1,3 +1,26 @@
+## [unreleased]
+
+### 🚀 Features
+
+- *(prover-ray)* Remove the native runner check (#4730)
+- *(prover-ray)* The conglomeration root publishes the statement only and has its own arity (#4711)
+- *(prover-ray)* Shard proofs the leaf program verifies (#4729)
+## [1.2.0] - 2026-12-04
+
+### 🚀 Features
+
+- *(rollup-spec, coordinator, prover-ray)* Replace publicInputs with guestOutput in the l2-execution and rollup proof API (#4624)
+- *(prover-ray)* Use the gogen manager for execution and the tracing fast pass (#4717)
+- *(prover-ray)* Compile the embedded circuit at startup in full mode (#4721)
+- *(prover-ray)* Remove publicInputs from the l2-execution and rollup proof API (#4718)
+
+### ⚡ Performance
+
+- *(prover-ray)* Execute the recursion program's independent instructions concurrently (#4674)
+
+### ⚙️ Miscellaneous Tasks
+
+- *(prover-ray)* Use alpine as the base of the image (#4719)
 ## [1.1.0] - 2026-12-03
 
 ### 🚀 Features

@@ -67,7 +67,8 @@ Options:
 
 VERSION, VCS_REF and BUILD_DATE build args are injected automatically (from the
 primary tag, GITHUB_SHA or git HEAD, and the current UTC time) so every image
-carries provenance labels. Override with the VCS_REF / BUILD_DATE env vars.
+carries provenance labels. Override with the LINETH_VCS_REF / LINETH_BUILD_DATE
+env vars.
   -h, --help                Show this help.
 EOF
 }
@@ -194,8 +195,8 @@ PRIMARY_IMAGE="${IMAGE_NAME}:${TAGS[0]}"
 # traceable to a commit without each workflow repeating the same three lines.
 # They are emitted before any caller-supplied --build-arg, so a caller can still
 # override them (buildx takes the last occurrence).
-VCS_REF="${VCS_REF:-${GITHUB_SHA:-$(git rev-parse HEAD 2>/dev/null || echo unknown)}}"
-BUILD_DATE="${BUILD_DATE:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
+VCS_REF="${LINETH_VCS_REF:-${GITHUB_SHA:-$(git rev-parse HEAD 2>/dev/null || echo unknown)}}"
+BUILD_DATE="${LINETH_BUILD_DATE:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
 METADATA_ARGS=(
   "VERSION=${TAGS[0]}"
   "VCS_REF=${VCS_REF}"

@@ -1,3 +1,23 @@
+## [unreleased]
+
+### 🚀 Features
+
+- *(coordinator)* Add the RISC-V rollup aggregation config (#4727)
+
+### 🐛 Bug Fixes
+
+- *(coordinator)* Read the RISC-V start data rolling hash at the finalization tag, and switch test follow-ups (#4700)
+- *(coordinator)* End RISC-V rollups at hard forks (#4724)
+- *(coordinator)* Store the aggregation's first block timestamp (#4725)
+
+### ⚙️ Miscellaneous Tasks
+
+- *(misc)* Use the LINETH prefix for env vars (#4722)
+## [3.2.0] - 2026-12-03
+
+### 🚀 Features
+
+- *(rollup-spec, coordinator, prover-ray)* Replace publicInputs with guestOutput in the l2-execution and rollup proof API (#4624)
 ## [3.1.0] - 2026-12-03
 
 ### 🚀 Features

@@ -165,6 +165,8 @@ data class ProofToFinalize(
 }
 
 interface AggregationG<T> : BlockInterval {
+  /** Timestamp of the aggregation's first block. */
+  val startBlockTimestamp: Instant
   val batchCount: ULong
   val aggregationProof: T?
 }
@@ -172,6 +174,7 @@ interface AggregationG<T> : BlockInterval {
 data class Aggregation(
   override val startBlockNumber: ULong,
   override val endBlockNumber: ULong,
+  override val startBlockTimestamp: Instant,
   override val batchCount: ULong,
   override val aggregationProof: ProofToFinalize?,
 ) : AggregationG<ProofToFinalize> {
@@ -184,6 +187,7 @@ data class Aggregation(
 data class AggregationV2(
   override val startBlockNumber: ULong,
   override val endBlockNumber: ULong,
+  override val startBlockTimestamp: Instant,
   override val batchCount: ULong,
   override val aggregationProof: RollupAggregationProofResponseV1?,
 ) : AggregationG<RollupAggregationProofResponseV1>

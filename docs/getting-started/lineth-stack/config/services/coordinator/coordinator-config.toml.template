@@ -26,6 +26,8 @@ contract-address = "__L2_MESSAGE_SERVICE_ADDRESS__"
 contract-deployment-block-number = __LINETH_ROLLUP_DEPLOY_BLOCK__
 
 [conflation]
+# Engine API endpoint required when RISC-V conflation is enabled.
+l2-engine-endpoint = "http://sequencer:8550"
 disabled = false
 blocks-limit = 2
 new-blocks-polling-interval="PT1S"
@@ -71,9 +73,6 @@ fs-responses-directory = "/data/prover/v3/execution/responses"
 [prover.blob-compression]
 fs-requests-directory = "/data/prover/v3/compression/requests"
 fs-responses-directory = "/data/prover/v3/compression/responses"
-[prover.invalidity]
-fs-requests-directory = "/data/prover/v3/invalidity/requests"
-fs-responses-directory = "/data/prover/v3/invalidity/responses"
 [prover.proof-aggregation]
 fs-requests-directory = "/data/prover/v3/aggregation/requests"
 fs-responses-directory = "/data/prover/v3/aggregation/responses"
@@ -93,7 +92,6 @@ fs-responses-directory = "/data/prover/v3/aggregation/responses"
 #fs-responses-directory = "/data/prover/v3/aggregation/responses"
 
 [traces]
-expected-traces-api-version = "beta-v5.0-rc3"
 [traces.counters]
 endpoints = ["http://l2-node-besu:8545/"]
 request-limit-per-endpoint = 1
@@ -110,7 +108,6 @@ backoff-delay = "PT1S"
 failures-warning-threshold = 10
 
 [state-manager]
-version = "3.2.3"
 endpoints = ["http://shomei:8888/"]
 request-limit-per-endpoint = 3
 [state-manager.request-retries]
@@ -164,7 +161,7 @@ disabled = false
 submission-delay = "PT1S"
 submission-tick-interval = "PT1S"
 max-submission-transactions-per-tick = 10
-target-blobs-per-transaction=9
+target-blobs-per-transaction=6
 db-max-blobs-to-return = 100
 [l1-submission.blob.gas]
 gas-limit = 10000000
@@ -282,6 +279,9 @@ polling-interval = "PT0.2S"
 polling-timeout = "PT10S"
 eth-logs-search-success-backoff-delay = "PT0.5S"
 eth-logs-search-block-chunk-size = 1000
+# Widest block span for binary-search point lookups (e.g. ForcedTransactionAdded by ftx number).
+# Bound to the provider's eth_getLogs cap (e.g. Infura rejects spans > 10000 blocks).
+eth-logs-search-max-block-range = 10000
 
 [l2-network-gas-pricing] # old [dynamic-gas-price-service]
 disabled = false
@@ -324,7 +324,7 @@ hostname = "coordinator-pg"
 port=5432
 username = "postgres"
 password = "postgres"
-schema = "linea_coordinator"
+database-name = "linea_coordinator"
 schema-version = 4
 read-pool-size = 10
 read-pipelining-limit = 10

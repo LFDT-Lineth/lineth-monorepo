@@ -121,6 +121,13 @@ const (
 	aggregationBlocksOffsetPos     = 332
 )
 
+func TestCheckGuestOutputFrame_AggregationCommitsToPublicInputHash(t *testing.T) {
+	hash, framed := aggregationFrame(t, referenceAggregationOutput)
+	require.NoError(t, checkGuestOutputFrame(hash, framed, aggregationOutputSchemaID))
+	err := checkGuestOutputFrame(keccak256(framed), framed, aggregationOutputSchemaID)
+	assert.ErrorContains(t, err, "hash does not match the L1 public-input hash")
+}
+
 // The outputs come from rollup_spec, see utils/ssz/testdata/generate.py.
 func TestDecodeAggregationPublicInputs(t *testing.T) {
 	withOffsets := referenceAggregationPublicInputs(t)

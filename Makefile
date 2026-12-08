@@ -31,33 +31,35 @@ clean-environment:
 
 .PHONY: start-env-with-riscv
 
-RISCV_PROVER_MODE ?= dev-mock
-export RISCV_PROVER_MODE
-# dev-zkvm l2-execution guest ELF source dir (e.g. release assets); empty builds it from riscv-guests.
-RISCV_L2_EXECUTION_GUEST_ARTIFACTS ?=
-# The same for the rollup guest, built natively (needs Zig, Nim, clang and Go).
-RISCV_ROLLUP_GUEST_ARTIFACTS ?=
-RISCV_COMPOSE_FILE = docker/compose-tracing-v2.yml -f docker/compose-riscv.yml$(if $(OVERRIDE_COMPOSE_FILE), -f $(abspath $(OVERRIDE_COMPOSE_FILE)))
+LINETH_RISCV_PROVER_MODE ?= dev-zkvm
+export LINETH_RISCV_PROVER_MODE
+# dev-zkvm l2-execution guest ELF source dir (e.g. release assets); empty builds it natively from
+# riscv-guests (needs Zig, Nim, clang and Go).
+LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS ?=
+# The same for the rollup guest.
+LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS ?=
+LINETH_RISCV_COMPOSE_FILE = docker/compose-tracing-v2.yml -f docker/compose-riscv.yml$(if $(OVERRIDE_COMPOSE_FILE), -f $(abspath $(OVERRIDE_COMPOSE_FILE)))
 
 start-env-with-riscv:
-	@test -f docker/config/prover/riscv/prover-ray-config.$(RISCV_PROVER_MODE).toml || \
-		{ echo "Unsupported RISCV_PROVER_MODE=$(RISCV_PROVER_MODE) (expected dev-mock or dev-zkvm)"; exit 1; }
-	@if [ "$(RISCV_PROVER_MODE)" = dev-zkvm ] && [ -z "$(LINEA_PROVER_RAY_TAG)" ]; then \
-		echo "dev-zkvm needs a prover-ray image with guest lookup: build one (make -C prover-ray docker-build) and set LINEA_PROVER_RAY_TAG"; exit 1; \
+	@test -f docker/config/prover/riscv/prover-ray-config.$(LINETH_RISCV_PROVER_MODE).toml || \
+		{ echo "Unsupported LINETH_RISCV_PROVER_MODE=$(LINETH_RISCV_PROVER_MODE) (expected dev-mock or dev-zkvm)"; exit 1; }
+	@if [ "$(LINETH_RISCV_PROVER_MODE)" = dev-zkvm ] && \
+		{ [ -z "$(LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS)" ] || [ -z "$(LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS)" ]; }; then \
+		$(MAKE) -C riscv-guests install-deps; \
 	fi
-	$(MAKE) start-env COMPOSE_FILE="$(RISCV_COMPOSE_FILE)" \
+	$(MAKE) start-env COMPOSE_FILE="$(LINETH_RISCV_COMPOSE_FILE)" \
 		L1_CONTRACT_VERSION=9 LINETH_PROTOCOL_CONTRACTS_ONLY=true \
 		LINETH_L1_CONTRACT_DEPLOYMENT_TARGET=deploy-lineth-rollup-v9-stub \
 		DEPLOY_FORCED_TRANSACTION_GATEWAY=false
 	# The coordinator needs the deployed L1 contract, so it starts last. dev-zkvm
 	# stages both guests and gives the coordinator their Program IDs. The rollup guest
 	# checks real blobs, so the coordinator uses the native DA codec.
-	if [ "$(RISCV_PROVER_MODE)" = dev-zkvm ]; then \
-		R5_L2_EXECUTION_PROGRAM_ID=$$(prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(RISCV_L2_EXECUTION_GUEST_ARTIFACTS),"$(RISCV_L2_EXECUTION_GUEST_ARTIFACTS)")) || exit 1; \
-		R5_ROLLUP_PROGRAM_ID=$$(GUEST=rollup prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(RISCV_ROLLUP_GUEST_ARTIFACTS),"$(RISCV_ROLLUP_GUEST_ARTIFACTS)")) || exit 1; \
+	if [ "$(LINETH_RISCV_PROVER_MODE)" = dev-zkvm ]; then \
+		R5_L2_EXECUTION_PROGRAM_ID=$$(prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS),"$(LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS)")) || exit 1; \
+		R5_ROLLUP_PROGRAM_ID=$$(GUEST=rollup prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS),"$(LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS)")) || exit 1; \
 		export R5_L2_EXECUTION_PROGRAM_ID R5_ROLLUP_PROGRAM_ID R5_ROLLUP_DA_CODEC=v0.1.0; \
 	fi; \
-	COMPOSE_PROFILES=l1,l2,riscv docker compose -f $(RISCV_COMPOSE_FILE) up -d --no-deps --wait --wait-timeout 600 prover-ray coordinator
+	COMPOSE_PROFILES=l1,l2,riscv docker compose -f $(LINETH_RISCV_COMPOSE_FILE) up -d --no-deps --wait --wait-timeout 600 prover-ray coordinator
 	$(MAKE) deploy-l2-evm-opcode-tester
 
 ##
@@ -81,12 +83,11 @@ E2E_TEST_TIMEOUT := 40m
 E2E_FALLBACK_IMAGE_TAG :=
 # CI always runs dev-zkvm with prover-ray and the guests built from this commit (see e2e-ci-build-images,
 # e2e-ci-build-l2-execution-guest and e2e-ci-build-rollup-guest), so the suite never runs against a stale prover-ray.
-export RISCV_PROVER_MODE := dev-zkvm
-export LINEA_PROVER_RAY_TAG := $(E2E_IMAGE_TAG)
-E2E_L2_EXECUTION_GUEST_ARTIFACTS := tmp/e2e-l2-execution-guest-artifacts
-export RISCV_L2_EXECUTION_GUEST_ARTIFACTS := $(CURDIR)/$(E2E_L2_EXECUTION_GUEST_ARTIFACTS)
-E2E_ROLLUP_GUEST_ARTIFACTS := tmp/e2e-rollup-guest-artifacts
-export RISCV_ROLLUP_GUEST_ARTIFACTS := $(CURDIR)/$(E2E_ROLLUP_GUEST_ARTIFACTS)
+export LINETH_RISCV_PROVER_MODE := dev-zkvm
+export LINETH_PROVER_RAY_TAG := $(E2E_IMAGE_TAG)
+e2e_guest_artifacts = tmp/e2e-$(1)-guest-artifacts
+export LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS := $(CURDIR)/$(call e2e_guest_artifacts,l2-execution)
+export LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS := $(CURDIR)/$(call e2e_guest_artifacts,rollup)
 else ifeq ($(E2E_STACK),zkevm)
 E2E_START_TARGET := $(if $(OVERRIDE_COMPOSE_FILE),start-env-with-tracing-v2-ci-override OVERRIDE_COMPOSE_FILE=$(abspath $(OVERRIDE_COMPOSE_FILE)),start-env-with-tracing-v2-ci)
 E2E_TEST_SCRIPT := test:local
@@ -119,21 +120,13 @@ else
 	@echo "No local images to build for E2E_STACK=$(E2E_STACK)"
 endif
 
-# Built once here, outside tmp/local, which env retries wipe. Cleared first: the
-# export merges, so a stale Program-ID-named ELF would make staging ambiguous.
-e2e-ci-build-l2-execution-guest:
+# Built natively, like start-env-with-riscv does, once here and outside tmp/local, which env
+# retries wipe. Cleared first: a stale Program-ID-named ELF would make staging ambiguous.
+e2e-ci-build-l2-execution-guest e2e-ci-build-rollup-guest: e2e-ci-build-%-guest:
 ifeq ($(E2E_STACK),riscv)
-	rm -rf "$(CURDIR)/$(E2E_L2_EXECUTION_GUEST_ARTIFACTS)"
-	$(MAKE) -C riscv-guests docker-artifacts GUEST=l2-execution OUT="$(CURDIR)/$(E2E_L2_EXECUTION_GUEST_ARTIFACTS)"
-else
-	@echo "No guest to build for E2E_STACK=$(E2E_STACK)"
-endif
-
-# Built natively: the Docker guest build cannot build the rollup guest (it depends on verifier-ray).
-e2e-ci-build-rollup-guest:
-ifeq ($(E2E_STACK),riscv)
-	rm -rf "$(CURDIR)/$(E2E_ROLLUP_GUEST_ARTIFACTS)"
-	$(MAKE) -C riscv-guests release-asset GUEST=rollup RELEASE_VERSION=0.0.0-dev RELEASE_DIR="$(CURDIR)/$(E2E_ROLLUP_GUEST_ARTIFACTS)"
+	rm -rf "$(CURDIR)/$(call e2e_guest_artifacts,$*)"
+	$(MAKE) -C riscv-guests release-asset GUEST=$* RELEASE_VERSION=0.0.0-dev \
+		RELEASE_DIR="$(CURDIR)/$(call e2e_guest_artifacts,$*)"
 else
 	@echo "No guest to build for E2E_STACK=$(E2E_STACK)"
 endif
