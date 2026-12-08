@@ -10,7 +10,8 @@ dotenv.config();
 const bootstrapLogger = new WinstonLogger("Bootstrap");
 let app: PostmanApp | undefined;
 // A claim cycle can wait up to the receipt timeout (minutes); do not hold SIGTERM that long.
-const SHUTDOWN_TIMEOUT_MS = 30_000;
+// Below the default Kubernetes terminationGracePeriodSeconds (30s) so we exit before SIGKILL.
+const SHUTDOWN_TIMEOUT_MS = 25_000;
 
 async function main() {
   const options = loadPostmanOptionsFromEnv();
@@ -23,10 +24,14 @@ async function shutdown() {
   try {
     await Promise.race([
       app?.stop(),
-      wait(SHUTDOWN_TIMEOUT_MS).then(() => bootstrapLogger.warn("Shutdown timed out — exiting with work in flight.")),
+      wait(SHUTDOWN_TIMEOUT_MS).then(() => {
+        throw new Error("Shutdown timed out.");
+      }),
     ]);
-    // eslint-disable-next-line no-empty
-  } catch {}
+  } catch (error) {
+    bootstrapLogger.warn("Shutdown did not complete — exiting with work in flight.", { error });
+    process.exit(1);
+  }
   process.exit(0);
 }
 

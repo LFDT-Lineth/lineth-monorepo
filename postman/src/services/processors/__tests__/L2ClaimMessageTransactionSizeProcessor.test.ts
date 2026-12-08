@@ -135,6 +135,36 @@ describe("L2ClaimMessageTransactionSizeProcessor", () => {
       ]);
     });
 
+    it("Should compute the rest of the batch when marking a message non-executable fails", async () => {
+      errorParser.parse.mockReturnValue({ retryable: false, message: "" });
+      const loggerErrorSpy = jest.spyOn(logger, "error");
+      const messages = [1, 2].map((id) => generateMessage({ id, status: MessageStatus.ANCHORED }));
+      jest.spyOn(databaseService, "getNFirstMessagesByStatus").mockResolvedValue(messages);
+      jest
+        .spyOn(l2ContractClientMock, "estimateClaimGasFees")
+        .mockRejectedValueOnce(new Error("revert"))
+        .mockResolvedValueOnce({
+          gasLimit: 50_000n,
+          maxPriorityFeePerGas: DEFAULT_MAX_FEE_PER_GAS,
+          maxFeePerGas: DEFAULT_MAX_FEE_PER_GAS,
+        });
+      jest.spyOn(transactionSizeCalculator, "calculateTransactionSize").mockResolvedValue(100);
+      const updateError = new Error("db down");
+      jest.spyOn(databaseService, "updateMessage").mockRejectedValueOnce(updateError).mockResolvedValueOnce(undefined);
+
+      await transactionSizeProcessor.process();
+
+      expect(loggerErrorSpy).toHaveBeenCalledWith("Failed to mark message as non-executable.", {
+        messageHash: messages[0].messageHash,
+        error: updateError,
+      });
+      expect(databaseService.updateMessage).toHaveBeenCalledTimes(2);
+      expect(messages.map((m) => m.status)).toEqual([
+        MessageStatus.NON_EXECUTABLE,
+        MessageStatus.TRANSACTION_SIZE_COMPUTED,
+      ]);
+    });
+
     it("Should log generic error when message is null (error before message assignment)", async () => {
       errorParser.parse.mockReturnValue({ retryable: false, message: "" });
       const loggerErrorSpy = jest.spyOn(logger, "error");

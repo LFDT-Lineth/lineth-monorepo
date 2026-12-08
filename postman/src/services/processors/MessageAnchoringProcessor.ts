@@ -44,10 +44,6 @@ export class MessageAnchoringProcessor implements IMessageAnchoringProcessor {
         this.config.originContractAddress,
       );
 
-      if (messages.length === this.maxFetchMessagesFromDb) {
-        this.logger.warn("Limit of messages sent to listen reached.", { limit: this.maxFetchMessagesFromDb });
-      }
-
       if (messages.length === 0) {
         this.logger.debug("No messages to process for anchoring.");
         return;
@@ -56,6 +52,7 @@ export class MessageAnchoringProcessor implements IMessageAnchoringProcessor {
       this.logger.debug("Fetched messages for anchoring.", { count: messages.length });
 
       const lastClaimableBlockNumber = await this.getLastClaimableBlockNumber?.();
+      let cutByClaimableBlock = false;
 
       for (const message of messages) {
         // Messages are sorted by sentBlockNumber, so every later one is above the limit too.
@@ -64,6 +61,7 @@ export class MessageAnchoringProcessor implements IMessageAnchoringProcessor {
             fromBlockNumber: message.sentBlockNumber,
             lastClaimableBlockNumber: lastClaimableBlockNumber.toString(),
           });
+          cutByClaimableBlock = true;
           break;
         }
 
@@ -98,6 +96,11 @@ export class MessageAnchoringProcessor implements IMessageAnchoringProcessor {
       }
 
       await this.messageRepository.saveMessages(messages);
+
+      // A full batch that was cut by the finalization window is only waiting, not backlogged.
+      if (messages.length === this.maxFetchMessagesFromDb && !cutByClaimableBlock) {
+        this.logger.warn("Limit of messages sent to listen reached.", { limit: this.maxFetchMessagesFromDb });
+      }
     } catch (e) {
       this.logger.error("Error processing message anchoring.", { error: e });
     }

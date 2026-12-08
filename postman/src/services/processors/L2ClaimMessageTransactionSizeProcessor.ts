@@ -12,6 +12,8 @@ import {
 import { IL2ClaimTransactionSizeCalculator } from "../../core/services/processors/IL2ClaimTransactionSizeCalculator";
 
 export class L2ClaimMessageTransactionSizeProcessor implements IL2ClaimMessageTransactionSizeProcessor {
+  private readonly maxFetchMessagesFromDb: number;
+
   /**
    * Constructs a new instance of the `L2ClaimMessageTransactionSizeProcessor`.
    *
@@ -28,7 +30,9 @@ export class L2ClaimMessageTransactionSizeProcessor implements IL2ClaimMessageTr
     private readonly config: L2ClaimMessageTransactionSizeProcessorConfig,
     private readonly logger: ILogger,
     private readonly errorParser: IErrorParser,
-  ) {}
+  ) {
+    this.maxFetchMessagesFromDb = Math.max(config.maxFetchMessagesFromDb, 0);
+  }
 
   /**
    * Computes the transaction size and gas limit for a batch of anchored L2 claim messages.
@@ -42,7 +46,7 @@ export class L2ClaimMessageTransactionSizeProcessor implements IL2ClaimMessageTr
       messages = await this.messageRepository.getNFirstMessagesByStatus(
         MessageStatus.ANCHORED,
         this.config.direction,
-        this.config.maxFetchMessagesFromDb,
+        this.maxFetchMessagesFromDb,
         this.config.originContractAddress,
       );
     } catch (e) {
@@ -103,12 +107,20 @@ export class L2ClaimMessageTransactionSizeProcessor implements IL2ClaimMessageTr
 
     if (!retryable && message) {
       message.edit({ status: MessageStatus.NON_EXECUTABLE });
-      await this.messageRepository.updateMessage(message);
       this.logger.error("Non-retryable error computing transaction size.", {
         messageHash: message.messageHash,
         retryable,
         error: e,
       });
+      try {
+        await this.messageRepository.updateMessage(message);
+      } catch (updateError) {
+        // Must not escape: the rest of the batch still has to be processed.
+        this.logger.error("Failed to mark message as non-executable.", {
+          messageHash: message.messageHash,
+          error: updateError,
+        });
+      }
       return;
     }
 

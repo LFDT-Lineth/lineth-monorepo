@@ -46,7 +46,12 @@ describe("TestMessageAnchoringProcessor", () => {
       const maxFetchMessagesFromDb = testL2NetworkConfig.listener.maxFetchMessagesFromDb;
       jest
         .spyOn(messageRepository, "getNFirstMessagesByStatus")
-        .mockResolvedValue(Array(maxFetchMessagesFromDb).map(() => testMessage));
+        .mockResolvedValue(
+          Array.from({ length: maxFetchMessagesFromDb }, (_, i) =>
+            generateMessage({ id: i + 1, status: MessageStatus.SENT }),
+          ),
+        );
+      jest.spyOn(l2ContractClientMock, "getMessageStatus").mockResolvedValue(OnChainMessageStatus.UNKNOWN);
 
       await anchoringProcessor.process();
 
@@ -95,12 +100,13 @@ describe("TestMessageAnchoringProcessor", () => {
     });
 
     it("Should only look up messages at or below the last claimable block", async () => {
+      const loggerWarnSpy = jest.spyOn(logger, "warn");
       const processor = new MessageAnchoringProcessor(
         l2ContractClientMock,
         messageRepository,
         {
           direction: Direction.L2_TO_L1,
-          maxFetchMessagesFromDb: 10,
+          maxFetchMessagesFromDb: 4,
           originContractAddress: testL2NetworkConfig.messageServiceContractAddress,
         },
         logger,
@@ -121,6 +127,8 @@ describe("TestMessageAnchoringProcessor", () => {
         MessageStatus.SENT,
         MessageStatus.SENT,
       ]);
+      // A full batch cut by the finalization window is not a backlog.
+      expect(loggerWarnSpy).not.toHaveBeenCalled();
     });
 
     it("Should save the rest of the batch when one status lookup throws", async () => {
