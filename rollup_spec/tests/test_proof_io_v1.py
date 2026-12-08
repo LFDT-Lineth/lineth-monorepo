@@ -617,7 +617,7 @@ def _sample_finalization_submission() -> FinalizationSubmission:
             l2_l1_tree_depth=5,
             l2_l1_roots=[Hash32(bytes.fromhex(root[2:])) for root in _expected_aggregation_response()["publicInputs"]["l2L1Roots"]],
             filtered_addresses=[Address(bytes([0x01]) * 20)],
-            program_vks=[Hash32(bytes([0x11]) * 32), Hash32(bytes([0x22]) * 32)],
+            program_vks=[_EXEC_VK, _ROLLUP_VK],
         ),
         proof=b"\xde\xad\xbe\xef",
     )
@@ -756,7 +756,7 @@ def test_encode_aggregation_response_is_l1_sufficient() -> None:
     assert pi["endDataRollingHash"] == "0x" + ("8d" * 32)
     assert pi["parentFtxNumber"] == 7
     assert pi["endProcessedFtxNumber"] == 9
-    assert pi["programVks"] == ["0x" + ("11" * 32), "0x" + ("22" * 32)]
+    assert pi["programVks"] == ["0x" + ("aa" * 32), "0x" + ("bb" * 32)]
     assert set(pi.keys()) == {
         "endBlockNumber", "endBlockTimestamp",
         "endL1L2BridgeRollingHash", "endL1L2BridgeRollingHashMessageNumber",
