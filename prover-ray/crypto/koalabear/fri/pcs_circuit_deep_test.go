@@ -27,10 +27,10 @@ func newDeepGroupingFixture(t *testing.T) pcsOpenVerifyFixture {
 	t.Helper()
 
 	params, err := NewParams(4, 3, pcsCircuitNumQueries)
-	require.NoError(t, err)
+	require.NoError(t, err, "fixture params")
 	params.MerkleCapHeight = pcsCircuitCapHeight
 	pcs, err := NewPCS(params, makeEncoders(int(params.numRounds()+1), 2))
-	require.NoError(t, err)
+	require.NoError(t, err, "fixture PCS")
 
 	prng := rand.New(utils.NewRandSource(20261203))
 	witness := make(Batch, 4)
@@ -113,7 +113,7 @@ func TestPCSVerifyGnarkDeepGroupingMatchesNative(t *testing.T) {
 	fx := newDeepGroupingFixture(t)
 
 	plan, err := fx.pcs.VerifierPlan(fx.input.Shapes, fx.input.Shifts)
-	require.NoError(t, err)
+	require.NoError(t, err, "verifier plan")
 	var mixed, baseOnly, extOnly, multiBatch, multiShiftCols int
 	for _, bundle := range plan.layout {
 		type col struct {

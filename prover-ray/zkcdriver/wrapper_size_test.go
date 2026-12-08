@@ -133,9 +133,9 @@ func TestWrapperSize(t *testing.T) {
 		pcs.WithRSBlowup(rootBlowup), pcs.WithFRINumQueries(rootQueries), pcs.WithMerkleHash(fri.MerkleHashBNPacked))
 
 	binf, err := embedded.CompiledBinaryFile()
-	require.NoError(t, err)
+	require.NoError(t, err, "load embedded compiled binary")
 	raw, err := binf.MarshalBinary()
-	require.NoError(t, err)
+	require.NoError(t, err, "marshal compiled binary")
 	r5 := wiop.NewSystemf("r5")
 	r5.NewRound()
 	zkcdriver.NewZkCDriver(r5, zkcdriver.Settings{TraceRound: 1, ShardSize: 1 << 20}, bytes.NewReader(raw))
@@ -186,7 +186,7 @@ func TestWrapperSize(t *testing.T) {
 	if prof != nil {
 		prof.Stop()
 	}
-	require.NoError(t, err)
+	require.NoError(t, err, "compile wrapper circuit")
 	n := ccs.GetNbConstraints()
 	t.Logf("[gnark] PLONK constraints=%d (2^%.2f) compile=%v", n, math.Log2(float64(n)), time.Since(start))
 }
