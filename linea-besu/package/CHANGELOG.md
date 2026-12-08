@@ -7,6 +7,7 @@
 ### ⚙️ Miscellaneous Tasks
 
 - *(misc)* Ci jvm test config fix (#4638)
+- *(misc)* Use the LINETH prefix for env vars (#4722)
 ## [3.0.0] - 2026-11-26
 
 ### 🚀 Features

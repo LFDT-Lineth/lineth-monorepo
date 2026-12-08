@@ -307,7 +307,7 @@ describe("loadPostmanOptionsFromEnv", () => {
       {
         ...TEST_ENV_VARS,
         L2_MESSAGE_TREE_DEPTH: "32",
-        ENABLE_LINEA_ESTIMATE_GAS: "true",
+        LINETH_ENABLE_LINEA_ESTIMATE_GAS: "true",
       },
       () => {
         const options = loadPostmanOptionsFromEnv();

@@ -124,6 +124,39 @@ class FinalizationSubmission:
     proof: bytes
 
 
+def compute_public_input(pi: FinalizationPublicInput) -> Hash32:
+    """The hash the L1 contract computes in `_computePublicInput` before reducing it modulo the
+    field: keccak256 of 20 ABI words, each 32 bytes (a `uint` is big-endian, a hash is itself, a list
+    is the keccak256 of its elements; filtered addresses are left-padded to a word and offsets are
+    2 bytes big-endian), in the order of the code below."""
+    def word(value: int) -> bytes:
+        return int(value).to_bytes(32, "big")
+
+    words = [
+        pi.parent_block_hash,
+        pi.end_block_hash,
+        word(pi.end_block_timestamp),
+        word(pi.end_block_number),
+        pi.end_l1_l2_bridge_rolling_hash,
+        word(pi.end_l1_l2_bridge_rolling_hash_message_number),
+        pi.parent_ftx_rolling_hash,
+        pi.end_ftx_rolling_hash,
+        word(pi.parent_ftx_number),
+        word(pi.end_processed_ftx_number),
+        word(pi.l2_l1_tree_depth),
+        pi.parent_data_rolling_hash,
+        pi.end_data_rolling_hash,
+        word(pi.parent_shared_blob_carry_over_tail_bytes),
+        word(pi.final_shared_blob_carry_over_tail_bytes),
+        keccak256(b"".join(pi.l2_l1_roots)),
+        pi.dynamic_chain_config_hash,
+        keccak256(b"".join(bytes(12) + bytes(address) for address in pi.filtered_addresses)),
+        keccak256(b"".join(pi.program_ids)),
+        keccak256(b"".join(offset.to_bytes(2, "big") for offset in pi.l2_messaging_blocks_offsets)),
+    ]
+    return keccak256(b"".join(bytes(w) for w in words))
+
+
 def anchor_chunk_submission(
     state: LinethRollupState,
     parent_data_rolling_hash: Hash32,

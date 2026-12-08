@@ -20,6 +20,7 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/messagebus"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/risc5"
 	"github.com/LFDT-Lineth/zkc/pkg/util"
@@ -156,7 +157,13 @@ func New(cfg Config) (*Core, error) {
 	if mode == ProverModeDevPartial {
 		return newDevPartial(cfg, mode)
 	}
+	return newFull(cfg, mode)
+}
 
+// newFull builds a Core that proves: the R5 arithmetization and its public
+// inputs, compiled with a size-oblivious PCS and pcsOpts on top, for the
+// tests to lower the PCS parameters of the shard proofs.
+func newFull(cfg Config, mode ProverMode, pcsOpts ...pcs.Option) (*Core, error) {
 	sys, driver, err := newR5Driver(mode, cfg.ShardSize)
 	if err != nil {
 		return nil, err
@@ -170,8 +177,13 @@ func New(cfg Config) (*Core, error) {
 
 	// Shared randomness is off: no preflight computes γ yet. Unsound: the bus
 	// coins then depend on round 0 only, not on the trace.
+	//
+	// The PCS is size-oblivious, the opening the in-machine verifier of the
+	// leaf program verifies (see conglomeration.NewRecursionMerger): its
+	// layout does not depend on the shard's module sizes.
 	if err := compilers.CompileFull(sys,
 		compilers.ConfigureMessageBus(messagebus.WithoutSharedRandomness()),
+		compilers.ConfigurePCS(append([]pcs.Option{pcs.WithSizeOblivious()}, pcsOpts...)...),
 	); err != nil {
 		return nil, fmt.Errorf("compiling the wiop system: %w", err)
 	}
@@ -583,19 +595,30 @@ func guestError(err error) error {
 	return fmt.Errorf("guest VM execution failed: %w", err)
 }
 
-// checkGuestOutputFrame checks the spec frame of the guest output: hash is
-// keccak256(schema || public inputs) and framed is schema || public inputs. The
-// public inputs are bound by the hash, which dev-partial checks against the
-// trace.
+// checkGuestOutputFrame checks the spec frame of the guest output: framed is
+// schema || public inputs and hash commits to it. The commitment is
+// keccak256(framed), except for the aggregation schema, where it is the L1
+// public-input hash of the decoded public inputs. The public inputs are bound
+// by the hash, which dev-partial checks against the trace.
 func checkGuestOutputFrame(hash, framed []byte, schema uint16) error {
 	if len(framed) < guestOutputSchemaIDSize {
 		return fmt.Errorf("%d bytes after the hash, shorter than the schema id", len(framed))
 	}
-	if !bytes.Equal(hash, keccak256(framed)) {
-		return errors.New("hash does not match keccak256(schema id || public inputs)")
-	}
 	if got := binary.BigEndian.Uint16(framed); got != schema {
 		return fmt.Errorf("schema id is 0x%04x, want 0x%04x", got, schema)
+	}
+	if schema == aggregationOutputSchemaID {
+		pi, err := decodeAggregationPublicInputs(framed)
+		if err != nil {
+			return fmt.Errorf("decoding the public inputs: %w", err)
+		}
+		if !bytes.Equal(hash, aggregationPublicInputHash(pi)) {
+			return errors.New("hash does not match the L1 public-input hash of the public inputs")
+		}
+		return nil
+	}
+	if !bytes.Equal(hash, keccak256(framed)) {
+		return errors.New("hash does not match keccak256(schema id || public inputs)")
 	}
 	return nil
 }

@@ -5,10 +5,10 @@ import io.vertx.core.Vertx
 import io.vertx.junit5.VertxExtension
 import linea.clients.ProofAggregationProverClientV2
 import linea.domain.Aggregation
+import linea.domain.AggregationInterval
 import linea.domain.AggregationProofIndex
 import linea.domain.BlobAndBatchCounters
 import linea.domain.BlobCounters
-import linea.domain.BlobsToAggregate
 import linea.domain.BlockIntervals
 import linea.domain.CompressionProofIndex
 import linea.domain.InvalidityProofIndex
@@ -67,7 +67,7 @@ class ProofAggregationCoordinatorServiceTest {
   @Test
   fun `test aggregation flow`(vertx: Vertx) {
     // FIXME this it's only happy path, with should cover other scenarios
-    val mockAggregationCalculator = mock<AggregationCalculator>()
+    val mockAggregationCalculator = mock<AggregationCalculator<BlobCounters>>()
     val mockAggregationsRepository = mock<AggregationsRepository>()
     val mockProofAggregationClient = mock<ProofAggregationProverClientV2>()
     val mockAggregationL2StateProvider = mock<AggregationL2StateProvider>()
@@ -120,10 +120,10 @@ class ProofAggregationCoordinatorServiceTest {
         }
       }
 
-    val blobsToAggregate1 = BlobsToAggregate(11u, 33u)
-    val blobsToAggregate2 = BlobsToAggregate(34u, 60u)
+    val blobsToAggregate1 = AggregationInterval(11u, 33u)
+    val blobsToAggregate2 = AggregationInterval(34u, 60u)
 
-    whenever(mockAggregationCalculator.newBlob(any<BlobCounters>())).thenAnswer {
+    whenever(mockAggregationCalculator.newUnit(any<BlobCounters>())).thenAnswer {
       if (it.getArgument<BlobCounters>(0) == blob1[1].blobCounters) {
         proofAggregationCoordinatorService.onAggregation(blobsToAggregate1)
       } else if (it.getArgument<BlobCounters>(0) == blob2[0].blobCounters) {
@@ -251,6 +251,7 @@ class ProofAggregationCoordinatorServiceTest {
       Aggregation(
         startBlockNumber = blobsToAggregate1.startBlockNumber,
         endBlockNumber = blobsToAggregate1.endBlockNumber,
+        startBlockTimestamp = compressionBlobs1.first().blobCounters.startBlockTimestamp,
         batchCount = compressionBlobs1.sumOf { it.blobCounters.numberOfBatches }.toULong(),
         aggregationProof = aggregationProof1,
       )
@@ -265,6 +266,7 @@ class ProofAggregationCoordinatorServiceTest {
       Aggregation(
         startBlockNumber = blobsToAggregate2.startBlockNumber,
         endBlockNumber = blobsToAggregate2.endBlockNumber,
+        startBlockTimestamp = compressionBlobs2.first().blobCounters.startBlockTimestamp,
         batchCount = compressionBlobs2.sumOf { it.blobCounters.numberOfBatches }.toULong(),
         aggregationProof = aggregationProof2,
       )
@@ -342,12 +344,7 @@ class ProofAggregationCoordinatorServiceTest {
         assertThat(aggregationProofRequestCaptures).hasSize(1)
         assertThat(aggregationProofRequestCaptures.single().first).isEqualTo(aggregation1ProofIndex)
         assertThat(aggregationProofRequestCaptures.single().second).isEqualTo(
-          Aggregation(
-            startBlockNumber = blobsToAggregate1.startBlockNumber,
-            endBlockNumber = blobsToAggregate1.endBlockNumber,
-            batchCount = compressionBlobs1.sumOf { it.blobCounters.numberOfBatches }.toULong(),
-            aggregationProof = null,
-          ),
+          aggregation1.copy(aggregationProof = null),
         )
       }
 
@@ -371,12 +368,7 @@ class ProofAggregationCoordinatorServiceTest {
         assertThat(aggregationProofRequestCaptures).hasSize(2)
         assertThat(aggregationProofRequestCaptures[1].first).isEqualTo(aggregation2ProofIndex)
         assertThat(aggregationProofRequestCaptures[1].second).isEqualTo(
-          Aggregation(
-            startBlockNumber = blobsToAggregate2.startBlockNumber,
-            endBlockNumber = blobsToAggregate2.endBlockNumber,
-            batchCount = compressionBlobs2.sumOf { it.blobCounters.numberOfBatches }.toULong(),
-            aggregationProof = null,
-          ),
+          aggregation2.copy(aggregationProof = null),
         )
       }
   }
