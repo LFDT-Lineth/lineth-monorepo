@@ -56,8 +56,8 @@ services:
       - linea
 
   coordinator:
-    # First release that reads guestOutput from the l2-execution and rollup proof responses.
-    image: ${LINETH_COORDINATOR_IMAGE_NAME:-consensys/linea-coordinator}:${LINETH_COORDINATOR_TAG:-3.2.0-20261203-ed60916}
+    # First release that starts on an Osaka chain, which lists no builder system contracts.
+    image: ${LINETH_COORDINATOR_IMAGE_NAME:-consensys/linea-coordinator}:${LINETH_COORDINATOR_TAG:-3.3.0-20261208-137caf7}
     # Started by start-env-with-riscv once the L1 contract is deployed.
     profiles: !override ["riscv"]
     depends_on: !override
