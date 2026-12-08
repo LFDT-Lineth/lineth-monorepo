@@ -11,7 +11,7 @@ import linea.clients.RollupProofResponseV1
 import linea.clients.StateManagerV1JsonRpcClient
 import linea.clients.dummyRollupAggregationProofResponse
 import linea.clients.dummyRollupProofResponse
-import linea.contract.l1.FakeLinethRollupSmartContractClient
+import linea.contract.l1.FakeLinethRollupSmartContractClientReadOnly
 import linea.domain.AggregationV2
 import linea.domain.Batch
 import linea.domain.Block
@@ -113,7 +113,7 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
   private lateinit var rollupsDao: RiscvRollupsDao
   private lateinit var forcedTransactionsDao: PostgresForcedTransactionsDao
   private lateinit var l2: FakeEthApiClient
-  private lateinit var l1: FakeLinethRollupSmartContractClient
+  private lateinit var l1: FakeLinethRollupSmartContractClientReadOnly
   private lateinit var rollupProver: FakeRollupProverClient
   private lateinit var aggregationProver: FakeRollupAggregationProverClient
 
@@ -148,7 +148,7 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
     )
     forcedTransactionsDao = PostgresForcedTransactionsDao(connection = sqlClient, clock = clock)
     l2 = chain()
-    l1 = FakeLinethRollupSmartContractClient().also { it.currentDataRollingHash = lastPreRiscvDataRollingHash }
+    l1 = FakeLinethRollupSmartContractClientReadOnly().also { it.currentDataRollingHash = lastPreRiscvDataRollingHash }
     rollupProver = FakeRollupProverClient().also { prover ->
       prover.responseProvider = { proofOnceRequested(prover, it) }
     }

@@ -206,6 +206,24 @@ open class Web3JLinethRollupSmartContractClientReadOnly(
       }
   }
 
+  override fun dataRollingHashExists(blockParameter: BlockParameter, dataRollingHash: ByteArray): SafeFuture<Boolean> {
+    return getVersion()
+      .thenCompose { version ->
+        when (version) {
+          LinethRollupContractVersion.V6,
+          LinethRollupContractVersion.V7,
+          LinethRollupContractVersion.V8,
+          -> throw UnsupportedOperationException("dataRollingHashExists is only supported from V9: version=$version")
+          LinethRollupContractVersion.V9 -> contractClientV9AtBlock(
+            blockParameter,
+          ).dataRollingHashExists(dataRollingHash)
+        }
+          .sendAsync()
+          .thenApply { it != BigInteger.ZERO }
+          .toSafeFuture()
+      }
+  }
+
   override fun getLatestFinalizedState(blockParameter: BlockParameter): SafeFuture<LinethRollupFinalizedState> {
     return getVersion()
       .thenApply { contractVersion ->

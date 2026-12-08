@@ -39,7 +39,7 @@ data class FinalizedBlock(
   }
 }
 
-class FakeLinethRollupSmartContractClient(
+class FakeLinethRollupSmartContractClientReadOnly(
   val contractAddress: String = Random.nextBytes(20).encodeHex(),
   @get:Synchronized @set:Synchronized
   var contractVersion: LinethRollupContractVersion = LinethRollupContractVersion.V6,
@@ -62,6 +62,9 @@ class FakeLinethRollupSmartContractClient(
   @get:Synchronized @set:Synchronized
   var currentDataRollingHash: ByteArray = ByteArray(32)
   val finalizedBlocks: MutableMap<ULong, FinalizedBlock> = ConcurrentHashMap()
+
+  /** Data rolling hashes stored on L1, encoded as hex: those of the last blob of each submitted blobs transaction. */
+  val storedDataRollingHashes: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
   init {
     require(_finalizedBlocks.size > 0) { "At least one finalized block is required" }
@@ -116,4 +119,11 @@ class FakeLinethRollupSmartContractClient(
 
   override fun currentDataRollingHash(blockParameter: BlockParameter): SafeFuture<ByteArray> =
     SafeFuture.completedFuture(currentDataRollingHash)
+
+  fun storeDataRollingHash(dataRollingHash: ByteArray) {
+    storedDataRollingHashes.add(dataRollingHash.encodeHex())
+  }
+
+  override fun dataRollingHashExists(blockParameter: BlockParameter, dataRollingHash: ByteArray): SafeFuture<Boolean> =
+    SafeFuture.completedFuture(storedDataRollingHashes.contains(dataRollingHash.encodeHex()))
 }
