@@ -18,14 +18,6 @@ on:
         required: false
         type: boolean
         default: false
-      fork:
-        description: 'EVM fork the released guest executes'
-        required: false
-        type: choice
-        options:
-          - osaka
-          - amsterdam
-        default: osaka
 
 concurrency:
   group: riscv-l2-execution-release-${{ github.ref }}
@@ -38,5 +30,4 @@ jobs:
       guest: l2-execution
       release_tag_suffix: ${{ inputs.release_tag_suffix }}
       pre_release: ${{ inputs.pre_release }}
-      fork: ${{ inputs.fork }}
     secrets: inherit

@@ -14,11 +14,6 @@ on:
         required: false
         type: boolean
         default: false
-      # EVM fork of the release ELF, for a guest that builds one per fork; empty for the guest's default.
-      fork:
-        required: false
-        type: string
-        default: ''
 
 permissions:
   contents: write
@@ -70,8 +65,7 @@ jobs:
       - name: Stage release ELF from a clean checkout
         env:
           GUEST: ${{ inputs.guest }}
-          FORK: ${{ inputs.fork }}
-        run: make -C riscv-guests release-asset GUEST="$GUEST" ${FORK:+FORK="$FORK"} RELEASE_VERSION=0.0.0-preflight RELEASE_DIR="$RUNNER_TEMP/preflight-release-assets"
+        run: make -C riscv-guests release-asset GUEST="$GUEST" RELEASE_VERSION=0.0.0-preflight RELEASE_DIR="$RUNNER_TEMP/preflight-release-assets"
       - name: Test and compile selected guest
         env:
           GUEST: ${{ inputs.guest }}
@@ -122,22 +116,19 @@ jobs:
         id: artifact
         env:
           GUEST: ${{ inputs.guest }}
-          FORK: ${{ inputs.fork }}
           RELEASE_VERSION: ${{ needs.push-tag-and-changelog.outputs.release_version }}
         run: |
           test -n "$RELEASE_VERSION"
-          make -C riscv-guests release-asset GUEST="$GUEST" ${FORK:+FORK="$FORK"} RELEASE_VERSION="$RELEASE_VERSION" RELEASE_DIR="$GITHUB_WORKSPACE/release-assets"
+          make -C riscv-guests release-asset GUEST="$GUEST" RELEASE_VERSION="$RELEASE_VERSION" RELEASE_DIR="$GITHUB_WORKSPACE/release-assets"
       - name: Write release notes
         env:
           CHANGELOG: ${{ needs.push-tag-and-changelog.outputs.changelog }}
           ID: ${{ steps.artifact.outputs.program_id }}
           TAG: ${{ needs.push-tag-and-changelog.outputs.release_tag }}
           FILENAME: ${{ steps.artifact.outputs.filename }}
-          FORK: ${{ steps.artifact.outputs.fork }}
         run: |
           printf '%s\n' "$CHANGELOG" > "$RUNNER_TEMP/guest-release-notes.md"
           printf '\n### Guest program\n\nProgram ID (Keccak-256 of complete ELF): `0x%s`\n\nELF: `%s`\n\nSource tag: `%s`\n' "$ID" "$FILENAME" "$TAG" >> "$RUNNER_TEMP/guest-release-notes.md"
-          if [ -n "$FORK" ]; then printf '\nEVM fork: `%s`\n' "$FORK" >> "$RUNNER_TEMP/guest-release-notes.md"; fi
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:

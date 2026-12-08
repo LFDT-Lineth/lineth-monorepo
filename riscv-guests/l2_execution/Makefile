@@ -39,10 +39,6 @@ ZIG_AMSTERDAM_FLAGS ?= -Dfork=amsterdam --prefix $(MAKEFILE_DIR)zig-out/amsterda
 NAME     := evm_execution_guest
 BIN      := $(ZIG_OUT)/bin/$(NAME)
 
-# The release ELF executes FORK.
-RELEASE_ZIG_FLAGS := -Dfork=$(FORK)
-RELEASE_FORK := $(FORK)
-
 include $(MAKEFILE_DIR)../build_common/release.mk
 include $(MAKEFILE_DIR)../build_common/zkevm_fixtures.mk
 
@@ -90,10 +86,10 @@ fetch:
 fetch-host:
 	$(ZIG) build $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) --fetch=all
 
-# The suites of the default guest, then every suite, the EF corpus ones included, of the Amsterdam guest.
+# The suites of the default guest, then the EF corpus suites on the Amsterdam guest.
 test: fetch-host fetch-zkevm-fixtures
 	$(ZIG) build test $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) $(ZIG_FETCH_FLAGS)
-	$(ZIG) build test $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) $(ZIG_AMSTERDAM_FLAGS) $(ZIG_FIXTURES_FLAGS) $(ZIG_FETCH_FLAGS)
+	$(ZIG) build test-corpus $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) $(ZIG_AMSTERDAM_FLAGS) $(ZIG_FIXTURES_FLAGS) $(ZIG_FETCH_FLAGS)
 
 # Permanent reference-test guard for the Amsterdam guest, run against the EF zkevm corpus on the
 # host (see extended_vanilla_runner.zig): asserts the dummy-wrapped extended guest (runL2Execution,

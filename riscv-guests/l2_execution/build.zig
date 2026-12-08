@@ -208,15 +208,22 @@ fn addHostTests(b: *std.Build, host: Host, options: Options) void {
 }
 
 /// The suites under test/corpus/ read EF zkevm corpus vectors, which are Amsterdam blocks; they
-/// register for the Amsterdam guest when `-Dzkevm-fixtures` is given.
+/// register for the Amsterdam guest when `-Dzkevm-fixtures` is given, under `test-corpus` alone and
+/// under `test` with every other suite.
 fn addCorpusTests(b: *std.Build, host: Host, options: Options) void {
-    if (options.fork != .amsterdam) return;
+    const corpus_step = b.step("test-corpus", "Run the native suites over EF zkevm corpus vectors (needs -Dfork=amsterdam -Dzkevm-fixtures=<dir>)");
+    if (options.fork != .amsterdam) {
+        corpus_step.dependOn(&b.addFail("test-corpus needs -Dfork=amsterdam: the EF zkevm corpus holds Amsterdam blocks").step);
+        return;
+    }
     const fixtures = options.zkevm_fixtures orelse {
         std.log.warn("test/corpus skipped: pass -Dzkevm-fixtures=<dir> (`make test` does)", .{});
+        corpus_step.dependOn(&b.addFail("test-corpus needs -Dzkevm-fixtures=<dir>; use `make -C riscv-guests/l2_execution test`").step);
         return;
     };
     embedFixtures(b, host.support, fixtures);
-    host.crypto.linkAll(common.addTests(b, host.test_step, host.native, .{ .dir = "test/corpus" }));
+    host.crypto.linkAll(common.addTests(b, corpus_step, host.native, .{ .dir = "test/corpus" }));
+    host.test_step.dependOn(corpus_step);
 }
 
 /// Embeds two corpus vectors straight from the fixtures directory (no committed copy). The empty-block

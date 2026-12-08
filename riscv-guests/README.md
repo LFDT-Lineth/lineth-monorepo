@@ -72,7 +72,7 @@ make -C l2_execution compile ZIG=/path/to/zig                  # Osaka, under zi
 make -C l2_execution compile ZIG=/path/to/zig FORK=amsterdam   # Amsterdam, under zig-out/amsterdam/
 ```
 
-The EF zkevm fixtures are Amsterdam blocks, so the suites that execute them (`test/corpus/`, `reference-test`, `reference-test-zkc`) build the Amsterdam guest. `make test` runs the other suites on the Osaka guest, then every suite on the Amsterdam one. `test/testdata/stateless_input.ssz` is an Osaka block, `stateless_input_amsterdam.ssz` and the `block_amsterdam_*.ssz` files are Amsterdam blocks. `zig build refork-input -Dhost-tools=true -- <input.ssz> <output.ssz>` rewrites an input into one of the build's fork by executing its blocks again: that is how the Osaka sample was made from the Amsterdam one.
+The EF zkevm fixtures are Amsterdam blocks, so the suites that execute them (`test/corpus/`, `reference-test`, `reference-test-zkc`) build the Amsterdam guest. `make test` runs the other suites on the Osaka guest, then the `test/corpus/` suites on the Amsterdam one (`zig build test-corpus -Dfork=amsterdam`). `test/testdata/stateless_input.ssz` is an Osaka block, `stateless_input_amsterdam.ssz` and the `block_amsterdam_*.ssz` files are Amsterdam blocks. `zig build refork-input -Dhost-tools=true -- <input.ssz> <output.ssz>` rewrites an input into one of the build's fork by executing its blocks again: that is how the Osaka sample was made from the Amsterdam one.
 
 ### Reference tests (full EF zkevm fixture suite)
 
