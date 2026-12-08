@@ -135,6 +135,7 @@
 - *(coordinator)* Read the RISC-V start data rolling hash at the finalization tag, and switch test follow-ups (#4700)
 - *(coordinator)* End RISC-V rollups at hard forks (#4724)
 - *(coordinator)* Store the aggregation's first block timestamp (#4725)
+- *(postman)* Claim recovery, L1 fee cap, blocked claims (#4583)
 
 ### 🚜 Refactor
 
