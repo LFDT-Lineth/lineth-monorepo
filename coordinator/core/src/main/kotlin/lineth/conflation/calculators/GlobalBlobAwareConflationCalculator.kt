@@ -152,7 +152,10 @@ class GlobalBlobAwareConflationCalculator(
 
   @Synchronized
   override fun newBlock(blockCounters: BlockCounters) {
-    blobBlockCounters.add(blockCounters)
+    // A block the conflation does not conflate (the RISC-V cutover) never ends up in a blob.
+    if (!conflationCalculator.isAtOrAfterLastBlockTimestamp(blockCounters)) {
+      blobBlockCounters.add(blockCounters)
+    }
     conflationCalculator.newBlock(blockCounters)
   }
 

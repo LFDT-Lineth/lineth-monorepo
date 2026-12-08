@@ -138,6 +138,8 @@ class ConflationAppV1(
     aggregationSizeMultipleOf = configs.conflation.proofAggregation.aggregationSizeMultipleOf,
     aggregationTargetEndBlockNumbers = configs.conflation.proofAggregation.targetEndBlocks?.toSet() ?: emptySet(),
     extraSyncCalculators = listOf(forcedTransactionsApp.conflationCalculator),
+    // The RISC-V cutover block only seals the last pre-RISC-V batch.
+    lastBlockTimestampExclusive = configs.conflation.riscvStartingBlockTimestampInclusive,
     timerFactory = VertxTimerFactory(vertx),
     safeBlockProvider = FixedLaggingHeadSafeBlockProvider(
       ethApiBlockClient = l2EthClient,
@@ -396,6 +398,13 @@ class ConflationAppV1(
       tracesCountersClient = tracesClients.tracesCountersClient,
       vertx = vertx,
       encoder = BlockRLPEncoder,
+      // RISC-V blocks are not traced; the cutover block only seals the last pre-RISC-V batch at the hard fork.
+      untracedBlocks = configs.conflation.riscvStartingBlockTimestampInclusive?.let {
+        BlockToBatchSubmissionCoordinator.UntracedBlocks(
+          fromTimestampInclusive = it,
+          emptyTracesCounters = configs.conflation.tracesLimits.emptyTracesCounters,
+        )
+      },
     )
   }
 
