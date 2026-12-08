@@ -71,6 +71,7 @@ start-env-with-riscv:
 
 E2E_STACK ?= zkevm
 E2E_IMAGE_TAG ?=
+E2E_BUILD_COORDINATOR ?= false
 E2E_ARTIFACT_DIR ?= tmp/artifacts
 E2E_BESU_PACKAGE_PROVIDED ?= false
 OVERRIDE_COMPOSE_FILE ?=
@@ -81,12 +82,15 @@ E2E_TEST_SCRIPT := test:riscv:local
 E2E_TEST_TIMEOUT := 40m
 # Empty: keep the image tags pinned in docker/compose-riscv.yml.
 E2E_FALLBACK_IMAGE_TAG :=
-# CI always runs dev-zkvm with prover-ray, the coordinator and the guests built from this commit (see
-# e2e-ci-build-images, e2e-ci-build-l2-execution-guest and e2e-ci-build-rollup-guest), so the suite never runs
-# against a stale prover-ray or coordinator, manual runs included.
+# CI always runs dev-zkvm with prover-ray and the guests built from this commit (see e2e-ci-build-images,
+# e2e-ci-build-l2-execution-guest and e2e-ci-build-rollup-guest), so the suite never runs against a stale prover-ray.
+# The coordinator of this commit is built and run too when the commit changes it (E2E_BUILD_COORDINATOR=true, set by
+# the run-e2e-tests action, manual runs included); otherwise the stack runs the one pinned in docker/compose-riscv.yml.
 export LINETH_RISCV_PROVER_MODE := dev-zkvm
 export LINETH_PROVER_RAY_TAG := $(E2E_IMAGE_TAG)
+ifeq ($(E2E_BUILD_COORDINATOR),true)
 export LINETH_COORDINATOR_TAG := $(E2E_IMAGE_TAG)
+endif
 e2e_guest_artifacts = tmp/e2e-$(1)-guest-artifacts
 export LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS := $(CURDIR)/$(call e2e_guest_artifacts,l2-execution)
 export LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS := $(CURDIR)/$(call e2e_guest_artifacts,rollup)
@@ -118,9 +122,11 @@ endif
 e2e-ci-build-images:
 ifeq ($(E2E_STACK),riscv)
 	$(MAKE) -C prover-ray docker-build IMAGE_TAG="$(E2E_IMAGE_TAG)"
+ifeq ($(E2E_BUILD_COORDINATOR),true)
 	./gradlew coordinator:app:installDist
 	docker build -f coordinator/Dockerfile --build-context libs=coordinator/app/build/install/coordinator/lib \
 		-t consensys/linea-coordinator:"$(E2E_IMAGE_TAG)" .
+endif
 else
 	@echo "No local images to build for E2E_STACK=$(E2E_STACK)"
 endif
