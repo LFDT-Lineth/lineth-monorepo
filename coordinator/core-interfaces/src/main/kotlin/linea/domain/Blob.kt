@@ -72,10 +72,17 @@ data class BlobCounters(
   val numberOfBatches: UInt,
   override val startBlockNumber: ULong,
   override val endBlockNumber: ULong,
-  val startBlockTimestamp: Instant,
-  val endBlockTimestamp: Instant,
+  override val startBlockTimestamp: Instant,
+  override val endBlockTimestamp: Instant,
   val expectedShnarf: ByteArray,
-) : BlockInterval {
+) : AggregationUnit {
+  /** One execution proof per batch, plus the blob's compression proof. */
+  override val proofsCount: UInt
+    get() = numberOfBatches + 1u
+
+  override val batchesCount: UInt
+    get() = numberOfBatches
+
   override fun equals(other: Any?): Boolean {
     if (this === other) return true
     if (javaClass != other?.javaClass) return false

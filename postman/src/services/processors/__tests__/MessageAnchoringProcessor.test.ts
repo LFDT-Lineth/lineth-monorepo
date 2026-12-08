@@ -122,5 +122,24 @@ describe("TestMessageAnchoringProcessor", () => {
         MessageStatus.SENT,
       ]);
     });
+
+    it("Should save the rest of the batch when one status lookup throws", async () => {
+      const messages = [1, 2, 3].map((id) => generateMessage({ id, status: MessageStatus.SENT }));
+      jest.spyOn(messageRepository, "getNFirstMessagesByStatus").mockResolvedValue(messages);
+      jest
+        .spyOn(l2ContractClientMock, "getMessageStatus")
+        .mockResolvedValueOnce(OnChainMessageStatus.CLAIMABLE)
+        .mockRejectedValueOnce(new Error("rpc down"))
+        .mockResolvedValueOnce(OnChainMessageStatus.CLAIMED);
+
+      await anchoringProcessor.process();
+
+      expect(messageRepository.saveMessages).toHaveBeenCalledTimes(1);
+      expect(messages.map((m) => m.status)).toEqual([
+        MessageStatus.ANCHORED,
+        MessageStatus.SENT,
+        MessageStatus.CLAIMED_SUCCESS,
+      ]);
+    });
   });
 });

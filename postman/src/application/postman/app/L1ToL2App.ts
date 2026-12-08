@@ -17,6 +17,7 @@ import { ITransactionRetrier } from "../../../core/services/ITransactionRetrier"
 import { ITransactionValidationService } from "../../../core/services/ITransactionValidationService";
 import { IPoller } from "../../../core/services/pollers/IPoller";
 import { IL2ClaimTransactionSizeCalculator } from "../../../core/services/processors/IL2ClaimTransactionSizeCalculator";
+import { Address } from "../../../core/types";
 import { IntervalPoller } from "../../../services/pollers";
 import {
   L2ClaimMessageTransactionSizeProcessor,
@@ -33,6 +34,7 @@ export type L1ToL2Deps = {
   l1Provider: IProvider;
   l2MessageServiceClient: IL2MessageServiceClient;
   l2Provider: ILineaProvider;
+  l2SignerAddress: Address;
   l2NonceManager: INonceManager;
   l2TransactionRetrier: ITransactionRetrier;
   l2ReceiptPoller: IReceiptPoller;
@@ -57,6 +59,7 @@ export class L1ToL2App {
       l1Provider,
       l2MessageServiceClient,
       l2Provider,
+      l2SignerAddress,
       l2NonceManager,
       l2TransactionRetrier,
       l2ReceiptPoller,
@@ -157,6 +160,7 @@ export class L1ToL2App {
       l2ReceiptPoller,
       messageRepository,
       {
+        signerAddress: l2SignerAddress,
         receiptPollingTimeout: l2Config.claiming.messageSubmissionTimeout,
         receiptPollingInterval: l2Config.listener.receiptPollingInterval,
       },

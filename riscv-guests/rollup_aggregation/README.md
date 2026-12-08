@@ -1,6 +1,6 @@
 # Rollup-aggregation Guest
 
-The RISC-V guest program of the rollup-aggregation proof (`rollup_spec/Readme.md` §2.3). It decodes the canonical `RollupAggregationInput` SSZ envelope (schema id `0x0006`, a container holding the list of verifiable rollup proofs), runs the aggregation statement over it and emits the finalization public inputs (schema id `0x0007`: `keccak256(frame) || frame`, where `frame` is the schema id followed by the SSZ public inputs). The codecs are `src/rollup_aggregation_ssz.zig`; the rollup proofs the input embeds are the `core_serde.rollup_proof` wire contract of `guest_common`.
+The RISC-V guest program of the rollup-aggregation proof (`rollup_spec/Readme.md` §2.3). It decodes the canonical `RollupAggregationInput` SSZ envelope (schema id `0x0006`, a container holding the list of verifiable rollup proofs), runs the aggregation statement over it and emits the finalization public inputs (schema id `0x0007`: `publicInputHash || frame`, where `frame` is the schema id followed by the SSZ public inputs and `publicInputHash` is the hash the L1 contract computes over them in `_computePublicInput` before its reduction modulo the field). The codecs are `src/rollup_aggregation_ssz.zig`; the rollup proofs the input embeds are the `core_serde.rollup_proof` wire contract of `guest_common`.
 
 ## Statement
 
@@ -61,6 +61,7 @@ make -C rollup_aggregation zkc-smoke-exec   # the same run, whose output has to 
 
 - `test/rollup_aggregation_test.zig`: the public inputs of one proof and of a chain of three.
 - `test/rejection_test.zig`: one test per rule of the statement (the shape of the request, recursion, tiling, each continuity rule, the messaging offsets, the bounds of the output), each asserting the error and its exit-code category.
+- `test/rollup_aggregation_ssz_test.zig`: the framing of the input and the output, and the outputs `rollup_spec` encodes (`prover-ray/utils/ssz/testdata/`), which the codec reproduces byte for byte.
 - `test/sample_fixture_test.zig`: the statement over the committed sample request yields the committed output.
 - `test/reference/linea_aggregation_test.zig`: three adjacent rollup requests built from the Linea mainnet window of the rollup package (`rollup`'s `test/testdata/`; no EF corpus is needed), each run through the real rollup statement and proved under a rollup program VK, aggregated; the finalization public inputs are asserted against the rollup outputs.
 

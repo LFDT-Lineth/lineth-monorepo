@@ -36,7 +36,7 @@ the same chain as CI's
 `.github/actions/linea-besu-package/build-plugins-and-assemble`
 (`build-besu` → `build-tracer-and-sequencer` → `clean` → `assemble` in
 `linea-besu/package/Makefile`) and produces `consensys/linea-besu-package:local`,
-the tag `docker/compose-*.yml` expects via `LINEA_BESU_PACKAGE_TAG`.
+the tag `docker/compose-*.yml` expects via `LINETH_BESU_PACKAGE_TAG`.
 
 Once assembled, iterate on the image alone with `SKIP_PREBUILD=true`. Two
 deliberate deviations from CI: the build context stays at `linea-besu/package/tmp`
@@ -56,8 +56,8 @@ which `make -C linea-besu/package clean` removes).
 | `SKIP_PREBUILD` | `false` | `true` skips the gradle/dist step |
 | `NODE_VERSION` | from `.nvmrc` | Passed to the Node-based images, like `.github/actions/get-node-version` does |
 | `NODE_IMAGE_DIGEST` | pinned in each Dockerfile | Digest of the node base image (`node:${NODE_VERSION}-slim`; postman uses `-trixie-slim`). When overriding `NODE_VERSION`, override this too — the digest, not the tag, decides what actually gets built |
-| `LINEA_BESU_VCS_REF` | `git rev-parse HEAD` | `VCS_REF` build arg for `linea-besu-package` (CI passes `github.sha`) |
-| `LINEA_BESU_BUILD_DATE` | today, UTC | `BUILD_DATE` build arg for `linea-besu-package` |
+| `LINETH_VCS_REF` | `GITHUB_SHA`, else `git rev-parse HEAD` | `VCS_REF` build arg for every image |
+| `LINETH_BUILD_DATE` | now, UTC (RFC 3339) | `BUILD_DATE` build arg for every image |
 
 ### Simulating a multi-arch publish build
 
@@ -87,7 +87,8 @@ on Linux run `docker run --privileged --rm tonistiigi/binfmt --install arm64`).
   `HEAD`) and `BUILD_DATE` (RFC 3339, UTC) are injected as build args on every
   build. Each first-party Dockerfile declares those three `ARG`s and turns them
   into `org.label-schema.*` labels, so images are traceable to a commit. A
-  caller-supplied `--build-arg` of the same name still wins.
+  caller-supplied `--build-arg` of the same name still wins; `LINETH_VCS_REF` and
+  `LINETH_BUILD_DATE` override the defaults.
 * **Licenses** — a locally loaded image must carry the
   `org.opencontainers.image.licenses` label and `/licenses/LICENSE-APACHE` and
   `/licenses/LICENSE-MIT`, otherwise the build fails. Downstream images that do

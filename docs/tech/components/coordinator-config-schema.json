@@ -472,16 +472,6 @@
         "deprecated": false,
         "replacement": null
       },
-      "conflation.rollup-aggregation.data-limit": {
-        "type": "ULong?",
-        "section": false,
-        "required": false,
-        "default": null,
-        "description": "Maximum bytes of the blobs the rollups of an aggregation cover; a blob shared by adjacent rollups counts towards both. Omit for no limit.",
-        "example": "6291456",
-        "deprecated": false,
-        "replacement": null
-      },
       "conflation.rollup-aggregation.deadline": {
         "type": "Duration?",
         "section": false,

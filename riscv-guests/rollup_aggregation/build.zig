@@ -130,7 +130,7 @@ const Host = struct {
 };
 
 /// The `test/*_test.zig` suites and the `test/reference/*_test.zig` suites over real rollup
-/// requests; the sample suite embeds the committed fixture.
+/// requests; the sample suite embeds the committed fixture and the wire suite the reference outputs.
 fn addHostTests(b: *std.Build, host: Host, crypto: common.HostCrypto) void {
     const test_step = b.step("test", "Run native Zig tests for the rollup-aggregation guest");
     const tests = common.addTests(b, test_step, host.native, .{});
@@ -139,6 +139,10 @@ fn addHostTests(b: *std.Build, host: Host, crypto: common.HostCrypto) void {
     const sample = tests.get("test/sample_fixture_test.zig").?.root_module;
     sample.addAnonymousImport("sample.request.ssz", .{ .root_source_file = b.path("test/testdata/sample.request.ssz") });
     sample.addAnonymousImport("sample.output.bin", .{ .root_source_file = b.path("test/testdata/sample.output.bin") });
+    const wire = tests.get("test/rollup_aggregation_ssz_test.zig").?.root_module;
+    inline for (.{ "aggregation_output.ssz", "aggregation_output_offsets.ssz" }) |name| {
+        wire.addAnonymousImport(name, .{ .root_source_file = b.path("../../prover-ray/utils/ssz/testdata/" ++ name) });
+    }
 }
 
 /// Runs `gen_fixture` with the arguments after `--`.
