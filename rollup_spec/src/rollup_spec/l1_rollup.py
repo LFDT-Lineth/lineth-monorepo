@@ -4,14 +4,16 @@ from typing import Dict, List, Set
 from ethereum.crypto.hash import Hash32, keccak256
 from ethereum.state import Address
 from ethereum_types.numeric import U64
+from py_ecc.optimized_bn128 import curve_order
 
 from .l2_execution import ZERO_HASH
 from .rollup import DataRollingHashWitness
 
 
-# Order of the BN254 scalar field. A public input of the final SNARK is an element of this field, so
-# a 32-byte value is read as a big-endian number and reduced modulo it.
-SNARK_SCALAR_FIELD = 21888242871839275222246405745257275088548364400416034343698204186575808495617
+# Order of the BN254 scalar field, defined in EIP-196 and EIP-197. The L1 verifier checks the final SNARK with the precompiles of EIP-196
+# and EIP-197. A public input of the final SNARK is an element of this field, so a 32-byte value is
+# read as a big-endian number and reduced modulo it.
+SNARK_SCALAR_FIELD = curve_order
 
 
 def _encode_carry_over_tail_bytes(carry_over_tail_bytes: int) -> bytes:
@@ -167,7 +169,7 @@ def compute_public_input(pi: FinalizationPublicInput) -> Hash32:
     return keccak256(b"".join(bytes(w) for w in words))
 
 
-def snark_public_inputs(pi: FinalizationPublicInput, aggregation_program_vk: Hash32) -> List[int]:
+def snark_public_inputs(public_input_hash: Hash32, aggregation_program_vk: Hash32) -> List[int]:
     """The two public inputs L1 passes to the final SNARK verifier, each 32 bytes read as a
     big-endian number and reduced modulo the scalar field:
 
@@ -176,7 +178,7 @@ def snark_public_inputs(pi: FinalizationPublicInput, aggregation_program_vk: Has
 
     The proof binds both: it verifies only for the guest output and the program VK it was made with."""
     return [
-        int.from_bytes(compute_public_input(pi), "big") % SNARK_SCALAR_FIELD,
+        int.from_bytes(public_input_hash, "big") % SNARK_SCALAR_FIELD,
         int.from_bytes(aggregation_program_vk, "big") % SNARK_SCALAR_FIELD,
     ]
 
@@ -234,7 +236,7 @@ def finalize_rollup(
     for program_vk in pi.program_vks:
         if program_vk not in state.approved_program_vks:
             raise Exception("program VK is not approved")
-    if not verify_rollup_aggregation_snark(submission.proof, snark_public_inputs(pi, aggregation_program_vk)):
+    if not verify_rollup_aggregation_snark(submission.proof, snark_public_inputs(compute_public_input(pi), aggregation_program_vk)):
         raise Exception("invalid rollup-aggregation proof")
     if keccak256(parent_data_rolling_hash + _encode_carry_over_tail_bytes(parent_shared_blob_carry_over_tail_bytes)) != state.current_finalized_position_commitment:
         raise Exception("parentDataRollingHash/parentSharedBlobCarryOverTailBytes do not match the finalized position commitment")
