@@ -6,14 +6,13 @@ import linea.contract.l1.LineaValidiumSmartContractClient
 import linea.contract.l1.LinethRollupSmartContractClient
 import linea.domain.BlobData
 import linea.domain.BlobSubmittedEvent
-import linea.domain.BlockInterval
 import linea.domain.RiscvRollupRecord
 import linea.domain.toBlockIntervalsString
 import linea.kotlin.trimToMinutePrecision
 import linea.timer.TimerSchedule
 import linea.timer.VertxPeriodicPollingService
 import lineth.gaspricing.GasPriceCapProviderV2
-import lineth.persistence.AggregationsRepositoryG
+import lineth.persistence.AggregationsRepositoryV2
 import lineth.persistence.RiscvRollupsDao
 import net.consensys.linea.async.AsyncFilter
 import org.apache.logging.log4j.LogManager
@@ -36,7 +35,7 @@ import kotlin.time.Duration
 class BlobSubmissionCoordinatorV2(
   private val config: Config,
   private val riscvRollupsDao: RiscvRollupsDao,
-  private val aggregationsRepository: AggregationsRepositoryG<out BlockInterval>,
+  private val aggregationsRepository: AggregationsRepositoryV2,
   private val lineaSmartContractClient: LineaSmartContractClient,
   private val blobSubmitter: BlobSubmitterV2,
   private val vertx: Vertx,
@@ -240,7 +239,7 @@ class BlobSubmissionCoordinatorV2(
     fun create(
       config: Config,
       riscvRollupsDao: RiscvRollupsDao,
-      aggregationsRepository: AggregationsRepositoryG<out BlockInterval>,
+      aggregationsRepository: AggregationsRepositoryV2,
       lineaSmartContractClient: LineaSmartContractClient,
       gasPriceCapProvider: GasPriceCapProviderV2?,
       alreadySubmittedBlobsFilter: AsyncFilter<BlobData> =
