@@ -79,22 +79,6 @@
     {
       "inputs": [
         {
-          "internalType": "bytes32",
-          "name": "expected",
-          "type": "bytes32"
-        },
-        {
-          "internalType": "bytes32",
-          "name": "value",
-          "type": "bytes32"
-        }
-      ],
-      "name": "FinalizationStateIncorrect",
-      "type": "error"
-    },
-    {
-      "inputs": [
-        {
           "internalType": "uint256",
           "name": "blockNumber",
           "type": "uint256"
@@ -588,29 +572,19 @@
         {
           "components": [
             {
-              "internalType": "uint256",
+              "internalType": "uint64",
               "name": "timestamp",
-              "type": "uint256"
+              "type": "uint64"
             },
             {
-              "internalType": "uint256",
+              "internalType": "uint64",
               "name": "messageNumber",
-              "type": "uint256"
+              "type": "uint64"
             },
             {
-              "internalType": "bytes32",
-              "name": "messageRollingHash",
-              "type": "bytes32"
-            },
-            {
-              "internalType": "uint256",
+              "internalType": "uint64",
               "name": "forcedTransactionNumber",
-              "type": "uint256"
-            },
-            {
-              "internalType": "bytes32",
-              "name": "forcedTransactionRollingHash",
-              "type": "bytes32"
+              "type": "uint64"
             }
           ],
           "internalType": "struct IForcedTransactionGateway.LastFinalizedState",

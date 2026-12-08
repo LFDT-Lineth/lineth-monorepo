@@ -220,6 +220,9 @@ async function submitBlob(
  *   `lastFinalizedTimestamp` must match whatever `INITIAL_L2_BLOCK_HASH` / `L2_GENESIS_TIMESTAMP` the
  *   contract was actually deployed with (see `contracts/deploy/03_deploy_LinethRollup.ts`) — the values
  *   below assume the deploy step reused the same fixture values as `blocks-1-46.json`.
+ * @dev The L1 rolling hash is no longer supplied: the contract looks it up from `rollingHashes` by
+ *   `l1RollingHashMessageNumber`, and the previous finalized state is only the timestamp, message number and
+ *   forced transaction number.
  * @dev The blob stream is consumed whole: `parentDataRollingHash` is the genesis dataRollingHash seeded at
  *   initialization, `endDataRollingHash` is the value anchored by `submitBlobs`, and both tail-byte fields
  *   are 0 because the fixtures end on a chunk boundary.
@@ -246,14 +249,11 @@ async function sendProof(proofFile: any, blobChain: BlobEntry[]) {
     endBlockNumber: BigInt(proofFile.finalBlockNumber),
     lastFinalizedTimestamp: BigInt(proofFile.parentAggregationLastBlockTimestamp),
     finalTimestamp: BigInt(proofFile.finalTimestamp),
-    lastFinalizedL1RollingHash: ethers.ZeroHash,
-    l1RollingHash: proofFile.l1RollingHash,
     lastFinalizedL1RollingHashMessageNumber: 0n,
     l1RollingHashMessageNumber: BigInt(proofFile.l1RollingHashMessageNumber),
     l2MerkleTreesDepth: BigInt(proofFile.l2MerkleTreesDepth),
     lastFinalizedForcedTransactionNumber: 0n,
     finalForcedTransactionNumber: 0n,
-    lastFinalizedForcedTransactionRollingHash: ethers.ZeroHash,
     finalBlockHash: lastBlob.finalBlockHash,
     parentDataRollingHash: blobChain[0].parentDataRollingHash,
     endDataRollingHash: lastBlob.expectedDataRollingHash,

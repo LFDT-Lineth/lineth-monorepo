@@ -20,12 +20,19 @@ contract TestLinethRollup is LinethRollup, CalldataBlobAcceptor {
     rollingHashes[_messageNumber] = _rollingHash;
   }
 
-  function validateL2ComputedRollingHash(
-    uint256 _rollingHashMessageNumber,
-    bytes32 _rollingHash,
-    uint256 _lastFinalizedRollingHashMessageNumber
+  function validateAndGetL1RollingHash(
+    uint64 _rollingHashMessageNumber,
+    uint64 _lastFinalizedRollingHashMessageNumber
+  ) external view returns (bytes32) {
+    return _validateAndGetL1RollingHash(_rollingHashMessageNumber, _lastFinalizedRollingHashMessageNumber);
+  }
+
+  function validateLastFinalizedState(
+    uint64 _timestamp,
+    uint64 _messageNumber,
+    uint64 _forcedTransactionNumber
   ) external view {
-    _validateL2ComputedRollingHash(_rollingHashMessageNumber, _rollingHash, _lastFinalizedRollingHashMessageNumber);
+    _validateLastFinalizedState(_timestamp, _messageNumber, _forcedTransactionNumber);
   }
 
   function setupParentDataRollingHash(bytes32 _dataRollingHash) external {
@@ -61,20 +68,35 @@ contract TestLinethRollup is LinethRollup, CalldataBlobAcceptor {
     return EfficientLeftRightKeccak._efficientKeccak(_parentDataRollingHash, _chunkHash);
   }
 
-  function setLastFinalizedState(
+  function setLastFinalizedState(uint64 _timestamp, uint64 _messageNumber, uint64 _forcedTransactionNumber) external {
+    currentFinalizedTimestamp = _timestamp;
+    currentFinalizedL1RollingHashMessageNumber = _messageNumber;
+    currentFinalizedForcedTransactionNumber = _forcedTransactionNumber;
+  }
+
+  function getRawFinalizedStateSlot() external view returns (bytes32 rawSlot) {
+    assembly {
+      rawSlot := sload(currentFinalizedTimestamp.slot)
+    }
+  }
+
+  function setLegacyLastFinalizedState(
     uint256 _messageNumber,
     bytes32 _rollingHash,
     uint256 _forcedTransactionNumber,
     bytes32 _forcedTransactionRollingHash,
     uint256 _timestamp
   ) external {
-    currentFinalizedState = FinalizedStateHashing._computeLastFinalizedState(
+    bytes32 legacyState = FinalizedStateHashing._computeLastFinalizedState(
       _messageNumber,
       _rollingHash,
       _forcedTransactionNumber,
       _forcedTransactionRollingHash,
       _timestamp
     );
+    assembly {
+      sstore(currentFinalizedTimestamp.slot, legacyState)
+    }
   }
 
   function setForcedTransactionBlockNumber(uint256 _blockNumber) external {

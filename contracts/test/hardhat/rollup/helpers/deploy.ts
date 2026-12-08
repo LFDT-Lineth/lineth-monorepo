@@ -18,7 +18,7 @@ import {
   ValidiumV3Stub,
 } from "contracts/typechain-types";
 import { toBeHex } from "ethers";
-import { ethers } from "hardhat";
+import { artifacts, ethers } from "hardhat";
 
 import { getAccountsFixture, getRoleAddressesFixture, getValidiumRoleAddressesFixture } from "./before";
 import {
@@ -56,6 +56,55 @@ export async function deployRevertingVerifier(scenario: bigint): Promise<string>
   const verifier = await revertingVerifierFactory.deploy(scenario);
   await verifier.waitForDeployment();
   return await verifier.getAddress();
+}
+
+/**
+ * Runtime bytecode of a minimal verifier mock that records the (single) public input it was asked to verify.
+ *
+ * - `getChainConfiguration()` (calldata is just the 4 byte selector) returns 32 zero bytes.
+ * - `Verify(bytes,uint256[])` stores `public_inputs[0]` in storage slot 0 and returns `true`.
+ */
+const PUBLIC_INPUT_CAPTURING_VERIFIER_RUNTIME_CODE = [
+  "6004", // PUSH1 4
+  "36", // CALLDATASIZE
+  "11", // GT                    (calldatasize > 4)
+  "600e", // PUSH1 0x0e
+  "57", // JUMPI                 -> Verify path
+  "6020", // PUSH1 0x20
+  "6000", // PUSH1 0
+  "f3", // RETURN                (getChainConfiguration: 32 zero bytes)
+  "fefe", // padding
+  "5b", // JUMPDEST (0x0e)
+  "6024", // PUSH1 0x24
+  "35", // CALLDATALOAD          (offset of the public inputs array)
+  "6024", // PUSH1 0x24
+  "01", // ADD                   (4 + offset + 0x20: first array element)
+  "35", // CALLDATALOAD
+  "6000", // PUSH1 0
+  "55", // SSTORE                (slot 0 = public_inputs[0])
+  "6001", // PUSH1 1
+  "6000", // PUSH1 0
+  "52", // MSTORE
+  "6020", // PUSH1 0x20
+  "6000", // PUSH1 0
+  "f3", // RETURN                (true)
+].reduce((code, op) => code + op, "0x");
+
+/**
+ * Deploys (via `hardhat_setCode`) a verifier mock that always accepts the proof and records the public input
+ * the rollup computed. Used instead of the real PLONK verifier because the pre-generated proof fixtures were
+ * produced for an older public input layout and can no longer be verified; the recorded public input is asserted
+ * against `computeExpectedPublicInput` instead.
+ */
+export async function deployPublicInputCapturingVerifier(): Promise<string> {
+  const address = ethers.Wallet.createRandom().address;
+  await ethers.provider.send("hardhat_setCode", [address, PUBLIC_INPUT_CAPTURING_VERIFIER_RUNTIME_CODE]);
+  return address;
+}
+
+/** Reads the public input recorded by the capturing verifier during the last `Verify` call. */
+export async function getCapturedPublicInput(verifier: string): Promise<bigint> {
+  return BigInt(await ethers.provider.getStorage(verifier, 0));
 }
 
 export async function deployCallForwardingProxy(target: string): Promise<CallForwardingProxy> {
@@ -174,11 +223,12 @@ export async function deployAddressFilter(securityCouncil: string, nonAuthorized
   return { addressFilter };
 }
 
-export async function deployForcedTransactionGatewayFixture() {
-  const { securityCouncil } = await loadFixture(getAccountsFixture);
-  const { linethRollup, addressFilter, verifier, yieldManager, linethRollupInitializationData } =
-    await loadFixture(deployLinethRollupFixture);
-
+/** Deploys a ForcedTransactionGateway pointing at an already deployed rollup (no role is granted). */
+export async function deployForcedTransactionGatewayForRollup(
+  linethRollup: TestLinethRollup,
+  addressFilter: AddressFilter,
+  securityCouncilAddress: string,
+): Promise<ForcedTransactionGateway> {
   const forcedTransactionGatewayFactory = await ethers.getContractFactory("ForcedTransactionGateway");
 
   const forcedTransactionGateway = (await forcedTransactionGatewayFactory.deploy(
@@ -188,13 +238,26 @@ export async function deployForcedTransactionGatewayFixture() {
     MIN_FORCED_TRANSACTION_GAS_LIMIT,
     MAX_FORCED_TRANSACTION_GAS_LIMIT,
     MAX_INPUT_LENGTH_LIMIT,
-    securityCouncil.address,
+    securityCouncilAddress,
     await addressFilter.getAddress(),
     L2_BLOCK_DURATION_SECONDS,
     BLOCK_NUMBER_DEADLINE_BUFFER,
   )) as unknown as ForcedTransactionGateway;
 
   await forcedTransactionGateway.waitForDeployment();
+  return forcedTransactionGateway;
+}
+
+export async function deployForcedTransactionGatewayFixture() {
+  const { securityCouncil } = await loadFixture(getAccountsFixture);
+  const { linethRollup, addressFilter, verifier, yieldManager, linethRollupInitializationData } =
+    await loadFixture(deployLinethRollupFixture);
+
+  const forcedTransactionGateway = await deployForcedTransactionGatewayForRollup(
+    linethRollup,
+    addressFilter,
+    securityCouncil.address,
+  );
 
   return {
     linethRollup,
@@ -259,4 +322,22 @@ async function deployTestPlonkVerifierForDataAggregation(): Promise<string> {
   );
   await verifier.waitForDeployment();
   return await verifier.getAddress();
+}
+
+/**
+ * Reads the storage slot of a state variable from the compiler storage layout (the OpenZeppelin upgrades plugin
+ * forces `storageLayout` into the build output), so tests do not hard-code slot numbers.
+ */
+export async function getStateVariableSlot(fullyQualifiedName: string, label: string): Promise<bigint> {
+  const buildInfo = await artifacts.getBuildInfo(fullyQualifiedName);
+  const [sourceName, contractName] = fullyQualifiedName.split(":");
+  const layout = (
+    buildInfo?.output.contracts[sourceName]?.[contractName] as
+      { storageLayout?: { storage: { label: string; slot: string }[] } } | undefined
+  )?.storageLayout;
+  const entry = layout?.storage.find((item) => item.label === label);
+  if (!entry) {
+    throw new Error(`Storage slot for ${label} not found in ${fullyQualifiedName}`);
+  }
+  return BigInt(entry.slot);
 }

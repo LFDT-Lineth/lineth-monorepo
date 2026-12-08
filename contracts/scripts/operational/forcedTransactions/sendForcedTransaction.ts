@@ -2,9 +2,9 @@
  * sendForcedTransaction.ts
  *
  * Submits a forced transaction to the ForcedTransactionGateway contract on L1.
- * The script automatically resolves the current LastFinalizedState from on-chain
- * data (falling back to genesis defaults on fresh deployments) and supports two
- * modes for providing the L2 EIP-1559 transaction.
+ * The script automatically resolves the current LastFinalizedState ({ timestamp, messageNumber,
+ * forcedTransactionNumber }, each uint64) from on-chain data and supports two modes for providing the L2
+ * EIP-1559 transaction.
  *
  * Both gateway versions are supported and detected on-chain:
  *   - V9 gateway (LinethRollup 9.0+): 10-field transaction struct, gas floor read from MIN_GAS_LIMIT().
@@ -88,9 +88,19 @@ import { abi as LegacyForcedTransactionGatewayAbi } from "../../../local-deploym
 
 dotenv.config();
 
-// The rollup functions and events used here (currentFinalizedState, currentL2BlockNumber, rollingHashes,
-// forcedTransactionRollingHashes, getRequiredForcedTransactionFields, FinalizedStateUpdated, ForcedTransactionAdded)
-// are identical in LinethRollup 8.0 and 9.0, so the V8 ABI serves both. Only the gateway ABI differs by version.
+// The legacy (LinethRollup 8.0) rollup is driven through the V8 ABI: it stores the finalized state as a hash
+// (currentFinalizedState) and getRequiredForcedTransactionFields() takes no arguments.
+// The current (9.0+) rollup stores the state in three uint64 getters and validates the state tuple itself in
+// getRequiredForcedTransactionFields(timestamp, messageNumber, forcedTransactionNumber), reverting with
+// FinalizationStateIncorrect if it is not the current one. The events used here (FinalizedStateUpdated,
+// ForcedTransactionAdded) and currentL2BlockNumber are identical in both, so the V8 ABI is also used for those.
+const CurrentRollupAbi = [
+  "function currentFinalizedTimestamp() view returns (uint64)",
+  "function currentFinalizedL1RollingHashMessageNumber() view returns (uint64)",
+  "function currentFinalizedForcedTransactionNumber() view returns (uint64)",
+  "function getRequiredForcedTransactionFields(uint64 lastFinalizedTimestamp, uint64 lastFinalizedL1RollingHashMessageNumber, uint64 lastFinalizedForcedTransactionNumber) view returns (bytes32 previousForcedTransactionRollingHash, uint256 previousForcedTransactionBlockDeadline, uint256 currentFinalizedL2BlockNumber, uint256 forcedTransactionFeeAmount)",
+  "function currentL2BlockNumber() view returns (uint256)",
+];
 
 // The gas floor hardcoded in the legacy (LinethRollup 8.0) ForcedTransactionGateway.
 const LEGACY_GATEWAY_MIN_GAS_LIMIT = 21000n;
@@ -103,16 +113,18 @@ const DEFAULT_LAST_FINALIZED_TIMESTAMP = 1770394477n;
 const DEFAULT_FINALIZED_STATE = {
   timestamp: DEFAULT_LAST_FINALIZED_TIMESTAMP,
   messageNumber: 0n,
-  messageRollingHash: ethers.ZeroHash,
   forcedTransactionNumber: 0n,
-  forcedTransactionRollingHash: ethers.ZeroHash,
 };
 
 type LastFinalizedState = {
   timestamp: bigint;
   messageNumber: bigint;
-  messageRollingHash: string;
   forcedTransactionNumber: bigint;
+};
+
+// The frozen legacy gateway (LinethRollup 8.0) still takes the 5-field state, whose hash the rollup stores.
+type LegacyLastFinalizedState = LastFinalizedState & {
+  messageRollingHash: string;
   forcedTransactionRollingHash: string;
 };
 
@@ -221,10 +233,10 @@ function recoverSigner(tx: Eip1559TransactionStruct, chainId: bigint): string {
 }
 
 /**
- * Computes the finalized state hash identical to
- * FinalizedStateHashing._computeLastFinalizedState in Solidity.
+ * Computes the legacy finalized state hash identical to FinalizedStateHashing._computeLastFinalizedState in
+ * Solidity. Only used for the legacy (LinethRollup 8.0) gateway and rollup.
  */
-function computeFinalizedStateHash(state: LastFinalizedState): string {
+function computeLegacyFinalizedStateHash(state: LegacyLastFinalizedState): string {
   return ethers.keccak256(
     ethers.AbiCoder.defaultAbiCoder().encode(
       ["uint256", "bytes32", "uint256", "bytes32", "uint256"],
@@ -239,28 +251,21 @@ function computeFinalizedStateHash(state: LastFinalizedState): string {
   );
 }
 
+async function toLegacyState(rollup: ethers.Contract, state: LastFinalizedState): Promise<LegacyLastFinalizedState> {
+  const [messageRollingHash, forcedTransactionRollingHash]: [string, string] = await Promise.all([
+    rollup.rollingHashes(state.messageNumber),
+    rollup.forcedTransactionRollingHashes(state.forcedTransactionNumber),
+  ]);
+  return { ...state, messageRollingHash, forcedTransactionRollingHash };
+}
+
 /**
- * Resolves the current LastFinalizedState from on-chain data.
- *
- * 1. Checks if the on-chain hash matches the default (genesis) state.
- * 2. If not, reconstructs the state from the FinalizedStateUpdated event
- *    and the rollingHashes / forcedTransactionRollingHashes mappings.
+ * Reads the latest FinalizedStateUpdated event (emitted for the current L2 block number) as a candidate state.
  */
-async function resolveLastFinalizedState(
+async function readLastFinalizedStateFromEvent(
   rollup: ethers.Contract,
   provider: ethers.JsonRpcProvider,
 ): Promise<LastFinalizedState> {
-  const onChainStateHash: string = await rollup.currentFinalizedState();
-  console.log(`On-chain currentFinalizedState: ${onChainStateHash}`);
-
-  const defaultHash = computeFinalizedStateHash(DEFAULT_FINALIZED_STATE);
-  if (onChainStateHash === defaultHash) {
-    console.log("Finalized state matches default genesis state.");
-    return { ...DEFAULT_FINALIZED_STATE };
-  }
-
-  console.log("Finalized state differs from default — reconstructing from on-chain events...");
-
   const currentL2BlockNumber: bigint = await rollup.currentL2BlockNumber();
   console.log(`currentL2BlockNumber: ${currentL2BlockNumber}`);
 
@@ -297,32 +302,101 @@ async function resolveLastFinalizedState(
   console.log(
     `Event data — timestamp=${timestamp}, messageNumber=${messageNumber}, forcedTransactionNumber=${forcedTransactionNumber}`,
   );
+  return { timestamp, messageNumber, forcedTransactionNumber };
+}
 
-  const [messageRollingHash, forcedTransactionRollingHash]: [string, string] = await Promise.all([
-    rollup.rollingHashes(messageNumber),
-    rollup.forcedTransactionRollingHashes(forcedTransactionNumber),
-  ]);
+function formatState(state: LastFinalizedState): string {
+  return `timestamp=${state.timestamp}, messageNumber=${state.messageNumber}, forcedTransactionNumber=${state.forcedTransactionNumber}`;
+}
 
-  console.log(`messageRollingHash=${messageRollingHash}, forcedTransactionRollingHash=${forcedTransactionRollingHash}`);
+/**
+ * Resolves the current LastFinalizedState of a legacy (LinethRollup 8.0) rollup, which stores a hash of it.
+ *
+ * 1. Checks if the on-chain hash matches the default (genesis) state.
+ * 2. If not, reconstructs the state from the FinalizedStateUpdated event and the rollingHashes /
+ *    forcedTransactionRollingHashes mappings, and validates it against the on-chain hash.
+ */
+async function resolveLegacyLastFinalizedState(
+  rollup: ethers.Contract,
+  provider: ethers.JsonRpcProvider,
+): Promise<LastFinalizedState> {
+  const onChainStateHash: string = await rollup.currentFinalizedState();
+  console.log(`On-chain currentFinalizedState: ${onChainStateHash}`);
 
-  const reconstructed: LastFinalizedState = {
-    timestamp,
-    messageNumber,
-    messageRollingHash,
-    forcedTransactionNumber,
-    forcedTransactionRollingHash,
-  };
+  const matches = async (state: LastFinalizedState) =>
+    computeLegacyFinalizedStateHash(await toLegacyState(rollup, state)) === onChainStateHash;
 
-  const reconstructedHash = computeFinalizedStateHash(reconstructed);
-  if (reconstructedHash !== onChainStateHash) {
+  if (await matches(DEFAULT_FINALIZED_STATE)) {
+    console.log("Finalized state matches default genesis state.");
+    return { ...DEFAULT_FINALIZED_STATE };
+  }
+
+  console.log("Finalized state differs from default — reconstructing from on-chain events...");
+  const reconstructed = await readLastFinalizedStateFromEvent(rollup, provider);
+
+  if (!(await matches(reconstructed))) {
     throw new Error(
-      `Reconstructed state hash (${reconstructedHash}) does not match on-chain hash (${onChainStateHash}). ` +
+      `Reconstructed state (${formatState(reconstructed)}) does not match on-chain hash (${onChainStateHash}). ` +
         `State reconstruction failed.`,
     );
   }
 
   console.log("Reconstructed state validated successfully.");
   return reconstructed;
+}
+
+/**
+ * Resolves the current LastFinalizedState of a current (9.0+) rollup and returns it with the forced transaction fee.
+ *
+ * The state is simply read from the three getters. The rollup authenticates the tuple itself, so it is validated
+ * by calling getRequiredForcedTransactionFields. Until the first finalization after an in-place upgrade the slot
+ * still holds the legacy hash and the getters return meaningless fragments of it (the rollup rejects those); the
+ * script then reconstructs the state from the FinalizedStateUpdated event, which the rollup accepts against the
+ * legacy hash.
+ */
+async function resolveCurrentLastFinalizedState(
+  rollup: ethers.Contract,
+  provider: ethers.JsonRpcProvider,
+): Promise<{ state: LastFinalizedState; feeAmount: bigint }> {
+  const tryState = async (state: LastFinalizedState): Promise<bigint | undefined> => {
+    try {
+      const fields = await rollup.getRequiredForcedTransactionFields(
+        state.timestamp,
+        state.messageNumber,
+        state.forcedTransactionNumber,
+      );
+      return fields.forcedTransactionFeeAmount;
+    } catch (error) {
+      if (ethers.isCallException(error)) {
+        return undefined;
+      }
+      throw error;
+    }
+  };
+
+  const [timestamp, messageNumber, forcedTransactionNumber]: [bigint, bigint, bigint] = await Promise.all([
+    rollup.currentFinalizedTimestamp(),
+    rollup.currentFinalizedL1RollingHashMessageNumber(),
+    rollup.currentFinalizedForcedTransactionNumber(),
+  ]);
+  const fromGetters: LastFinalizedState = { timestamp, messageNumber, forcedTransactionNumber };
+  console.log(`On-chain finalized state getters — ${formatState(fromGetters)}`);
+
+  const feeFromGetters = await tryState(fromGetters);
+  if (feeFromGetters !== undefined) {
+    return { state: fromGetters, feeAmount: feeFromGetters };
+  }
+
+  console.log(
+    "Rollup rejected the getter values (slot may still hold the legacy hash) — reconstructing from on-chain events...",
+  );
+  const reconstructed = await readLastFinalizedStateFromEvent(rollup, provider);
+  const feeFromEvent = await tryState(reconstructed);
+  if (feeFromEvent === undefined) {
+    throw new Error(`The rollup rejected the reconstructed last finalized state (${formatState(reconstructed)}).`);
+  }
+  console.log("Reconstructed state validated successfully.");
+  return { state: reconstructed, feeAmount: feeFromEvent };
 }
 
 /**
@@ -440,6 +514,8 @@ async function main() {
 
   // --- Contract Instances ---
   const rollup = new ethers.Contract(rollupAddress, LinethRollupV8Abi, l1Wallet);
+  // The same rollup address through the current (9.0+) ABI, used when the gateway is not the legacy one.
+  const currentRollup = new ethers.Contract(rollupAddress, CurrentRollupAbi, l1Wallet);
   const gatewayInfo = await resolveGateway(gatewayAddress, l1Wallet);
   const { gateway } = gatewayInfo;
   console.log(
@@ -448,10 +524,15 @@ async function main() {
 
   // --- Resolve Last Finalized State ---
   console.log("\n--- Resolving last finalized state ---");
-  const lastFinalizedState = await resolveLastFinalizedState(rollup, provider);
-  console.log(
-    `Last finalized state — timestamp=${lastFinalizedState.timestamp}, messageNumber=${lastFinalizedState.messageNumber}, messageRollingHash=${lastFinalizedState.messageRollingHash}, forcedTransactionNumber=${lastFinalizedState.forcedTransactionNumber}, forcedTransactionRollingHash=${lastFinalizedState.forcedTransactionRollingHash}`,
-  );
+  let lastFinalizedState: LastFinalizedState;
+  let feeAmount: bigint;
+  if (gatewayInfo.isLegacy) {
+    lastFinalizedState = await resolveLegacyLastFinalizedState(rollup, provider);
+    [, , , , feeAmount] = await rollup.getRequiredForcedTransactionFields();
+  } else {
+    ({ state: lastFinalizedState, feeAmount } = await resolveCurrentLastFinalizedState(currentRollup, provider));
+  }
+  console.log(`Last finalized state — ${formatState(lastFinalizedState)}`);
 
   // --- Build EIP-1559 Transaction ---
   console.log("\n--- Building EIP-1559 transaction ---");
@@ -476,7 +557,6 @@ async function main() {
 
   // --- Read Fee & Submit ---
   console.log("\n--- Submitting forced transaction ---");
-  const [, , , , feeAmount] = await rollup.getRequiredForcedTransactionFields();
 
   // get1559Fees uses truthiness checks, so 0n values are omitted.
   // Query fee data directly to handle zero priority fees on local chains.
@@ -499,7 +579,11 @@ async function main() {
   // The legacy gateway's struct carries the access list, which must be empty to match the signature.
   const gatewayTransaction = gatewayInfo.isLegacy ? { ...forcedTransaction, accessList: [] } : forcedTransaction;
 
-  const tx = await gateway.submitForcedTransaction(gatewayTransaction, lastFinalizedState, {
+  const gatewayLastFinalizedState = gatewayInfo.isLegacy
+    ? await toLegacyState(rollup, lastFinalizedState)
+    : lastFinalizedState;
+
+  const tx = await gateway.submitForcedTransaction(gatewayTransaction, gatewayLastFinalizedState, {
     value: feeAmount,
     ...l1GasOverrides,
   });

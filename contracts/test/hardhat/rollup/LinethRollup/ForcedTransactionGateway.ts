@@ -16,6 +16,8 @@ import {
   getForcedTransactionRollingHash,
   setForcedTransactionFee,
   decodeForcedTransactionAdded,
+  expectFinalizedState,
+  readFinalizedStateFragments,
 } from "./../helpers";
 import l2SendMessageTransaction from "../../_testData/eip1559RlpEncoderTransactions/l2SendMessage.json";
 import transactionWithCalldata from "../../_testData/eip1559RlpEncoderTransactions/withCalldata.json";
@@ -35,12 +37,12 @@ import {
   THREE_DAYS_IN_SECONDS,
   DEFAULT_FUTURE_NEXT_NETWORK_TIMESTAMP,
   FORCED_TRANSACTION_FEE,
+  MAX_UINT64,
   BLOCK_NUMBER_DEADLINE_BUFFER,
 } from "../../common/constants";
 import {
   buildAccessErrorMessage,
   buildForcedTransaction,
-  calculateLastFinalizedState,
   expectEvent,
   expectRevertWithCustomError,
   expectRevertWithReason,
@@ -57,9 +59,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
   let nonAuthorizedAccount: SignerWithAddress;
   let defaultFinalizedState: LastFinalizedState = {
     messageNumber: 0n,
-    messageRollingHash: HASH_ZERO,
     forcedTransactionNumber: 0n,
-    forcedTransactionRollingHash: HASH_ZERO,
     timestamp: DEFAULT_LAST_FINALIZED_TIMESTAMP,
   };
 
@@ -82,9 +82,7 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
 
     defaultFinalizedState = {
       messageNumber: 0n,
-      messageRollingHash: HASH_ZERO,
       forcedTransactionNumber: 0n,
-      forcedTransactionRollingHash: HASH_ZERO,
       timestamp: DEFAULT_LAST_FINALIZED_TIMESTAMP,
     };
   });
@@ -491,36 +489,329 @@ describe("Lineth Rollup contract: Forced Transactions", () => {
       }
     });
 
-    it("Should fail if the last finalized state hash does not match", async () => {
+    it("Should fail with the rollup's FinalizationStateIncorrect and the supplied values if the state does not match", async () => {
       const forcedTransaction = buildForcedTransaction(l2SendMessageTransaction.result);
 
-      const defaultFinalizedStateHash = calculateLastFinalizedState(
-        defaultFinalizedState.messageNumber,
-        defaultFinalizedState.messageRollingHash,
-        defaultFinalizedState.forcedTransactionNumber,
-        defaultFinalizedState.forcedTransactionRollingHash,
+      await expectFinalizedState(
+        linethRollup,
         defaultFinalizedState.timestamp,
+        defaultFinalizedState.messageNumber,
+        defaultFinalizedState.forcedTransactionNumber,
       );
 
-      const corruptedFinalizedStateStruct = {
-        ...defaultFinalizedState,
-        forcedTransactionNumber: 1n,
-      };
+      for (const corruptedFinalizedStateStruct of [
+        { ...defaultFinalizedState, forcedTransactionNumber: 1n },
+        { ...defaultFinalizedState, messageNumber: 1n },
+        { ...defaultFinalizedState, timestamp: defaultFinalizedState.timestamp + 1n },
+      ]) {
+        // The error is raised by the rollup and bubbles through the gateway, so assert with the rollup's ABI.
+        await expectRevertWithCustomError(
+          linethRollup,
+          forcedTransactionGateway.submitForcedTransaction(forcedTransaction, corruptedFinalizedStateStruct),
+          "FinalizationStateIncorrect",
+          [
+            corruptedFinalizedStateStruct.timestamp,
+            corruptedFinalizedStateStruct.messageNumber,
+            corruptedFinalizedStateStruct.forcedTransactionNumber,
+          ],
+        );
+      }
+    });
 
-      const corruptedFinalizationStateHash = calculateLastFinalizedState(
-        corruptedFinalizedStateStruct.messageNumber,
-        corruptedFinalizedStateStruct.messageRollingHash,
-        corruptedFinalizedStateStruct.forcedTransactionNumber,
-        corruptedFinalizedStateStruct.forcedTransactionRollingHash,
-        corruptedFinalizedStateStruct.timestamp,
+    it("Should check the last finalized state before the fee (wrong fee and wrong state => FinalizationStateIncorrect)", async () => {
+      const forcedTransaction = buildForcedTransaction(l2SendMessageTransaction.result);
+      await setForcedTransactionFee(linethRollup, FORCED_TRANSACTION_FEE, securityCouncil);
+      const wrongState = { ...defaultFinalizedState, messageNumber: 1n };
+
+      await expectRevertWithCustomError(
+        linethRollup,
+        forcedTransactionGateway.submitForcedTransaction(forcedTransaction, wrongState, {
+          value: FORCED_TRANSACTION_FEE - 1n,
+        }),
+        "FinalizationStateIncorrect",
+        [wrongState.timestamp, wrongState.messageNumber, wrongState.forcedTransactionNumber],
       );
+    });
+
+    it("Should fail with ForcedTransactionFeeNotMet if the fee is wrong but the state is correct", async () => {
+      const forcedTransaction = buildForcedTransaction(l2SendMessageTransaction.result);
+      await setForcedTransactionFee(linethRollup, FORCED_TRANSACTION_FEE, securityCouncil);
 
       await expectRevertWithCustomError(
         forcedTransactionGateway,
-        forcedTransactionGateway.submitForcedTransaction(forcedTransaction, corruptedFinalizedStateStruct),
-        "FinalizationStateIncorrect",
-        [defaultFinalizedStateHash, corruptedFinalizationStateHash],
+        forcedTransactionGateway.submitForcedTransaction(forcedTransaction, defaultFinalizedState, {
+          value: FORCED_TRANSACTION_FEE - 1n,
+        }),
+        "ForcedTransactionFeeNotMet",
+        [FORCED_TRANSACTION_FEE, FORCED_TRANSACTION_FEE - 1n],
       );
+    });
+
+    it("Should submit against a non-genesis packed state", async () => {
+      const forcedTransaction = buildForcedTransaction(l2SendMessageTransaction.result);
+      const finalizedState: LastFinalizedState = {
+        timestamp: 123456789n,
+        messageNumber: 7n,
+        forcedTransactionNumber: 4n,
+      };
+      await linethRollup.setLastFinalizedState(
+        finalizedState.timestamp,
+        finalizedState.messageNumber,
+        finalizedState.forcedTransactionNumber,
+      );
+
+      await expect(forcedTransactionGateway.submitForcedTransaction(forcedTransaction, finalizedState)).to.not.be
+        .reverted;
+      await expectFinalizedState(
+        linethRollup,
+        finalizedState.timestamp,
+        finalizedState.messageNumber,
+        finalizedState.forcedTransactionNumber,
+      );
+    });
+
+    describe("Legacy hash migration fallback", () => {
+      it("Should submit against a legacy hash state using the rolling hashes stored on the rollup", async () => {
+        const forcedTransaction = buildForcedTransaction(l2SendMessageTransaction.result);
+        const finalizedState: LastFinalizedState = {
+          timestamp: 123456789n,
+          messageNumber: 7n,
+          forcedTransactionNumber: 4n,
+        };
+        const messageRollingHash = generateRandomBytes(32);
+        const forcedTransactionRollingHash = generateRandomBytes(32);
+        await linethRollup.setRollingHash(finalizedState.messageNumber, messageRollingHash);
+        await linethRollup.setForcedTransactionRollingHash(
+          finalizedState.forcedTransactionNumber,
+          forcedTransactionRollingHash,
+        );
+        await linethRollup.setLegacyLastFinalizedState(
+          finalizedState.messageNumber,
+          messageRollingHash,
+          finalizedState.forcedTransactionNumber,
+          forcedTransactionRollingHash,
+          finalizedState.timestamp,
+        );
+
+        await expect(forcedTransactionGateway.submitForcedTransaction(forcedTransaction, finalizedState)).to.not.be
+          .reverted;
+      });
+
+      it("Should submit against a legacy hash state with zero numbers", async () => {
+        const forcedTransaction = buildForcedTransaction(l2SendMessageTransaction.result);
+        await linethRollup.setLegacyLastFinalizedState(0n, HASH_ZERO, 0n, HASH_ZERO, defaultFinalizedState.timestamp);
+
+        await expect(forcedTransactionGateway.submitForcedTransaction(forcedTransaction, defaultFinalizedState)).to.not
+          .be.reverted;
+      });
+
+      it("Should fail if the legacy state's rolling hashes differ from the rollup's stored mappings", async () => {
+        const forcedTransaction = buildForcedTransaction(l2SendMessageTransaction.result);
+        const finalizedState: LastFinalizedState = {
+          timestamp: 123456789n,
+          messageNumber: 7n,
+          forcedTransactionNumber: 4n,
+        };
+        await linethRollup.setRollingHash(finalizedState.messageNumber, generateRandomBytes(32));
+        await linethRollup.setForcedTransactionRollingHash(
+          finalizedState.forcedTransactionNumber,
+          generateRandomBytes(32),
+        );
+        await linethRollup.setLegacyLastFinalizedState(
+          finalizedState.messageNumber,
+          generateRandomBytes(32),
+          finalizedState.forcedTransactionNumber,
+          generateRandomBytes(32),
+          finalizedState.timestamp,
+        );
+
+        await expectRevertWithCustomError(
+          linethRollup,
+          forcedTransactionGateway.submitForcedTransaction(forcedTransaction, finalizedState),
+          "FinalizationStateIncorrect",
+          [finalizedState.timestamp, finalizedState.messageNumber, finalizedState.forcedTransactionNumber],
+        );
+      });
+
+      it("Should reject the three getter fragments of a legacy hash state in submitForcedTransaction and getRequiredForcedTransactionFields", async () => {
+        const forcedTransaction = buildForcedTransaction(l2SendMessageTransaction.result);
+        const messageRollingHash = generateRandomBytes(32);
+        const forcedTransactionRollingHash = generateRandomBytes(32);
+        await linethRollup.setRollingHash(7n, messageRollingHash);
+        await linethRollup.setForcedTransactionRollingHash(4n, forcedTransactionRollingHash);
+        await linethRollup.setLegacyLastFinalizedState(
+          7n,
+          messageRollingHash,
+          4n,
+          forcedTransactionRollingHash,
+          123456789n,
+        );
+        const [timestamp, messageNumber, forcedTransactionNumber] = await readFinalizedStateFragments(linethRollup);
+        const fragmentState: LastFinalizedState = { timestamp, messageNumber, forcedTransactionNumber };
+
+        await expectRevertWithCustomError(
+          linethRollup,
+          forcedTransactionGateway.submitForcedTransaction(forcedTransaction, fragmentState),
+          "FinalizationStateIncorrect",
+          [timestamp, messageNumber, forcedTransactionNumber],
+        );
+        await expectRevertWithCustomError(
+          linethRollup,
+          linethRollup.getRequiredForcedTransactionFields(timestamp, messageNumber, forcedTransactionNumber),
+          "FinalizationStateIncorrect",
+          [timestamp, messageNumber, forcedTransactionNumber],
+        );
+      });
+    });
+
+    describe("getRequiredForcedTransactionFields", () => {
+      async function expectedFields() {
+        const previousForcedTransactionNumber = (await linethRollup.nextForcedTransactionNumber()) - 1n;
+        return [
+          await linethRollup.forcedTransactionRollingHashes(previousForcedTransactionNumber),
+          await linethRollup.forcedTransactionL2BlockNumbers(previousForcedTransactionNumber),
+          await linethRollup.currentL2BlockNumber(),
+          await linethRollup.forcedTransactionFeeInWei(),
+        ];
+      }
+
+      it("Should return the four values on a correct packed genesis state", async () => {
+        await setForcedTransactionFee(linethRollup, FORCED_TRANSACTION_FEE, securityCouncil);
+
+        const result = await linethRollup.getRequiredForcedTransactionFields(DEFAULT_LAST_FINALIZED_TIMESTAMP, 0n, 0n);
+
+        expect([...result]).to.deep.equal(await expectedFields());
+        expect(result.previousForcedTransactionRollingHash).to.equal(HASH_ZERO);
+        expect(result.previousForcedTransactionBlockDeadline).to.equal(0n);
+        expect(result.forcedTransactionFeeAmount).to.equal(FORCED_TRANSACTION_FEE);
+      });
+
+      it("Should return the stored previous forced transaction fields on a non-genesis packed state", async () => {
+        await setForcedTransactionFee(linethRollup, FORCED_TRANSACTION_FEE, securityCouncil);
+        const previousRollingHash = generateRandomBytes(32);
+        await linethRollup.setForcedTransactionBlockNumber(555n);
+        await linethRollup.setForcedTransactionRollingHash(1n, previousRollingHash);
+        await linethRollup.setLastFinalizedState(123456789n, 7n, 1n);
+
+        const result = await linethRollup.getRequiredForcedTransactionFields(123456789n, 7n, 1n);
+
+        expect(result.previousForcedTransactionRollingHash).to.equal(previousRollingHash);
+        expect(result.previousForcedTransactionBlockDeadline).to.equal(555n);
+        expect(result.forcedTransactionFeeAmount).to.equal(FORCED_TRANSACTION_FEE);
+        expect([...result]).to.deep.equal(await expectedFields());
+      });
+
+      it("Should return the four values on a legacy hash state with non-zero numbers", async () => {
+        await setForcedTransactionFee(linethRollup, FORCED_TRANSACTION_FEE, securityCouncil);
+        const messageRollingHash = generateRandomBytes(32);
+        const forcedTransactionRollingHash = generateRandomBytes(32);
+        await linethRollup.setForcedTransactionBlockNumber(555n);
+        await linethRollup.setRollingHash(7n, messageRollingHash);
+        await linethRollup.setForcedTransactionRollingHash(1n, forcedTransactionRollingHash);
+        await linethRollup.setLegacyLastFinalizedState(
+          7n,
+          messageRollingHash,
+          1n,
+          forcedTransactionRollingHash,
+          123456789n,
+        );
+
+        const result = await linethRollup.getRequiredForcedTransactionFields(123456789n, 7n, 1n);
+
+        expect(result.previousForcedTransactionRollingHash).to.equal(forcedTransactionRollingHash);
+        expect(result.previousForcedTransactionBlockDeadline).to.equal(555n);
+        expect([...result]).to.deep.equal(await expectedFields());
+      });
+
+      it("Should return the four values on a legacy hash state with zero numbers", async () => {
+        await setForcedTransactionFee(linethRollup, FORCED_TRANSACTION_FEE, securityCouncil);
+        await linethRollup.setLegacyLastFinalizedState(0n, HASH_ZERO, 0n, HASH_ZERO, DEFAULT_LAST_FINALIZED_TIMESTAMP);
+
+        const result = await linethRollup.getRequiredForcedTransactionFields(DEFAULT_LAST_FINALIZED_TIMESTAMP, 0n, 0n);
+
+        expect([...result]).to.deep.equal(await expectedFields());
+      });
+
+      it("Should revert with the exact supplied values on a mismatch", async () => {
+        await linethRollup.setLastFinalizedState(123456789n, 7n, 4n);
+
+        for (const [timestamp, messageNumber, forcedTransactionNumber] of [
+          [123456790n, 7n, 4n],
+          [123456789n, 8n, 4n],
+          [123456789n, 7n, 5n],
+          [0n, 0n, 0n],
+        ]) {
+          await expectRevertWithCustomError(
+            linethRollup,
+            linethRollup.getRequiredForcedTransactionFields(timestamp, messageNumber, forcedTransactionNumber),
+            "FinalizationStateIncorrect",
+            [timestamp, messageNumber, forcedTransactionNumber],
+          );
+        }
+      });
+
+      it("Should revert on a mismatch against a legacy hash state whose mappings differ", async () => {
+        await linethRollup.setRollingHash(7n, generateRandomBytes(32));
+        await linethRollup.setForcedTransactionRollingHash(4n, generateRandomBytes(32));
+        await linethRollup.setLegacyLastFinalizedState(
+          7n,
+          generateRandomBytes(32),
+          4n,
+          generateRandomBytes(32),
+          123456789n,
+        );
+
+        await expectRevertWithCustomError(
+          linethRollup,
+          linethRollup.getRequiredForcedTransactionFields(123456789n, 7n, 4n),
+          "FinalizationStateIncorrect",
+          [123456789n, 7n, 4n],
+        );
+      });
+
+      it("Should not fall back to the legacy hash once the state is packed", async () => {
+        const messageRollingHash = generateRandomBytes(32);
+        const forcedTransactionRollingHash = generateRandomBytes(32);
+        await linethRollup.setRollingHash(7n, messageRollingHash);
+        await linethRollup.setForcedTransactionRollingHash(4n, forcedTransactionRollingHash);
+        await linethRollup.setLastFinalizedState(123456790n, 8n, 5n);
+
+        await expectRevertWithCustomError(
+          linethRollup,
+          linethRollup.getRequiredForcedTransactionFields(123456789n, 7n, 4n),
+          "FinalizationStateIncorrect",
+          [123456789n, 7n, 4n],
+        );
+      });
+    });
+
+    it("Should reject a last finalized state field larger than uint64 max", async () => {
+      const forcedTransaction = buildForcedTransaction(l2SendMessageTransaction.result);
+      const encoded = forcedTransactionGateway.interface.encodeFunctionData("submitForcedTransaction", [
+        forcedTransaction,
+        defaultFinalizedState,
+      ]);
+
+      // Control: the unmodified calldata passes the state check (simulated).
+      await securityCouncil.call({
+        to: await forcedTransactionGateway.getAddress(),
+        data: encoded,
+      });
+
+      // The state struct is static (3 words) and is encoded inline in the head after the dynamic transaction's
+      // offset word: patch each of its words with 2^64.
+      for (let field = 0; field < 3; field++) {
+        const data = ethers.getBytes(encoded);
+        const fieldStart = 4 + 32 + field * 32;
+        data.set(ethers.getBytes(ethers.toBeHex(MAX_UINT64 + 1n, 32)), fieldStart);
+
+        await expect(
+          securityCouncil.sendTransaction({
+            to: await forcedTransactionGateway.getAddress(),
+            data: ethers.hexlify(data),
+          }),
+        ).to.be.revertedWithoutReason();
+      }
     });
 
     it("Should fail LinethRollup.storeForcedTransaction if not FORCED_TRANSACTION_SENDER_ROLE", async () => {

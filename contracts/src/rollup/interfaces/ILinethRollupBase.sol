@@ -49,17 +49,14 @@ interface ILinethRollupBase {
    * @param endBlockNumber is the end block finalizing until.
    * @param lastFinalizedTimestamp is the expected last finalized block's timestamp.
    * @param finalTimestamp is the timestamp of the last block being finalized.
-   * @param lastFinalizedL1RollingHash is the last stored L2 computed rolling hash used in finalization.
-   * @param l1RollingHash is the calculated rolling hash on L2 that is expected to match L1 at l1RollingHashMessageNumber.
-   *   Together with l1RollingHashMessageNumber it MAY be the default (EMPTY_HASH / 0) to signal no L1 rolling hash
-   *   transition: the defaults are used as-is in the public input, while the last finalized rolling hash and message
-   *   number are kept in the stored finalized state. Supplying only one of the two as a default is invalid.
    * @param lastFinalizedL1RollingHashMessageNumber is the last stored L2 computed message number used in finalization.
-   * @param l1RollingHashMessageNumber is the calculated message number on L2 that is expected to match the existing L1 rolling hash.
+   * @param l1RollingHashMessageNumber is the calculated message number on L2. The matching L1 rolling hash is looked up
+   *   from `rollingHashes` on L1 (it is no longer supplied). It MAY be 0 to signal no L1 rolling hash transition: 0 and
+   *   EMPTY_HASH are used as-is in the public input, while the last finalized message number is kept in the stored
+   *   finalized state.
    * @param l2MerkleTreesDepth is the depth of all l2MerkleRoots.
    * @param lastFinalizedForcedTransactionNumber is the last proven forced transaction number processed on L2.
    * @param finalForcedTransactionNumber is the final forced transaction being finalized.
-   * @param lastFinalizedForcedTransactionRollingHash is the last proven forced transaction rolling hash.
    * @param finalBlockHash The L2 final block hash that the current finalization ends on.
    * @param parentDataRollingHash The parent dataRollingHash this finalization range starts from. Must match
    *   the on-chain `currentDataRollingHash`.
@@ -79,16 +76,13 @@ interface ILinethRollupBase {
   struct FinalizationDataV5 {
     bytes32 parentBlockHash;
     uint256 endBlockNumber;
-    uint256 lastFinalizedTimestamp;
-    uint256 finalTimestamp;
-    bytes32 lastFinalizedL1RollingHash;
-    bytes32 l1RollingHash;
-    uint256 lastFinalizedL1RollingHashMessageNumber;
-    uint256 l1RollingHashMessageNumber;
+    uint64 lastFinalizedTimestamp;
+    uint64 finalTimestamp;
+    uint64 lastFinalizedL1RollingHashMessageNumber;
+    uint64 l1RollingHashMessageNumber;
     uint256 l2MerkleTreesDepth;
-    uint256 lastFinalizedForcedTransactionNumber;
-    uint256 finalForcedTransactionNumber;
-    bytes32 lastFinalizedForcedTransactionRollingHash;
+    uint64 lastFinalizedForcedTransactionNumber;
+    uint64 finalForcedTransactionNumber;
     bytes32 finalBlockHash;
     bytes32 parentDataRollingHash;
     bytes32 endDataRollingHash;
@@ -170,7 +164,7 @@ interface ILinethRollupBase {
    * @dev The `lastFinalizedState` fields are needed for liveness recovery as well as forced transactions.
    * @param blockNumber The indexed L2 block number indicating which block the finalization the data ends on.
    * @param timestamp The timestamp of the last block being finalized.
-   * @param messageNumber The finalized L1 rolling hash message number, as stored in `currentFinalizedState`. Equal to
+   * @param messageNumber The finalized L1 rolling hash message number, as stored in `currentFinalizedL1RollingHashMessageNumber`. Equal to
    *   the last finalized message number when the finalization passed the default (no transition).
    * @param forcedTransactionNumber The final forced transaction finalized.
    */
@@ -189,14 +183,12 @@ interface ILinethRollupBase {
   event LineaRollupBaseInitialized(bytes8 indexed initialContractVersion, BaseInitializationData initializationData);
 
   /**
-   * @dev Thrown when finalizationData.l1RollingHash does not exist on L1 (Feedback loop).
+   * @dev Thrown when the supplied last finalized state does not match the stored finalized state.
+   * @param timestamp The supplied last finalized timestamp.
+   * @param messageNumber The supplied last finalized L1 rolling hash message number.
+   * @param forcedTransactionNumber The supplied last finalized forced transaction number.
    */
-  error L1RollingHashDoesNotExistOnL1(uint256 messageNumber, bytes32 rollingHash);
-
-  /**
-   * @dev Thrown when finalization state does not match.
-   */
-  error FinalizationStateIncorrect(bytes32 expected, bytes32 value);
+  error FinalizationStateIncorrect(uint256 timestamp, uint256 messageNumber, uint256 forcedTransactionNumber);
 
   /**
    * @dev Thrown when the final block hash equals the zero hash during finalization.
@@ -214,12 +206,7 @@ interface ILinethRollupBase {
   error FinalizationInTheFuture(uint256 l2BlockTimestamp, uint256 currentBlockTimestamp);
 
   /**
-   * @dev Thrown when a rolling hash is provided without a corresponding message number.
-   */
-  error MissingMessageNumberForRollingHash(bytes32 rollingHash);
-
-  /**
-   * @dev Thrown when a message number is provided without a corresponding rolling hash.
+   * @dev Thrown when a non-zero message number has no corresponding rolling hash stored on L1.
    */
   error MissingRollingHashForMessageNumber(uint256 messageNumber);
 

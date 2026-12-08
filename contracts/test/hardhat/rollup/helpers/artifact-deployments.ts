@@ -61,8 +61,13 @@ export const LEGACY_GATEWAY_MIN_GAS_LIMIT = 21_000n;
 export const GENESIS_FINALIZED_STATE: LastFinalizedState = {
   timestamp: BigInt(GENESIS_L2_TIMESTAMP),
   messageNumber: 0n,
-  messageRollingHash: HASH_ZERO,
   forcedTransactionNumber: 0n,
+};
+
+/** The same genesis state in the legacy (V8 gateway ABI) 5-field shape that carries the rolling hashes. */
+export const LEGACY_GENESIS_FINALIZED_STATE = {
+  ...GENESIS_FINALIZED_STATE,
+  messageRollingHash: HASH_ZERO,
   forcedTransactionRollingHash: HASH_ZERO,
 };
 

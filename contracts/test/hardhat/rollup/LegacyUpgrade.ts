@@ -17,13 +17,14 @@
 import { SignerWithAddress } from "@nomicfoundation/hardhat-ethers/signers";
 import { loadFixture } from "@nomicfoundation/hardhat-network-helpers";
 import { expect } from "chai";
-import { ForcedTransactionGateway } from "contracts/typechain-types";
+import { ForcedTransactionGateway, TestLinethRollup } from "contracts/typechain-types";
 import { InterfaceAbi, Wallet } from "ethers";
 import { ethers } from "hardhat";
 
 import {
   ArtifactContract,
   GENESIS_FINALIZED_STATE,
+  LEGACY_GENESIS_FINALIZED_STATE,
   LEGACY_GATEWAY_MIN_GAS_LIMIT,
   decodeForcedTransactionAdded,
   deployAddressFilterArtifact,
@@ -33,6 +34,7 @@ import {
   LOCAL_STACK_GATEWAY_CONFIG,
   legacyInitData,
   signForcedTransactionData,
+  getStateVariableSlot,
 } from "./helpers";
 import LinethRollupV8Artifact from "../../../local-deployments-artifacts/dynamic-artifacts/LinethRollupV8.json";
 import ValidiumV2Artifact from "../../../local-deployments-artifacts/dynamic-artifacts/ValidiumV2.json";
@@ -55,6 +57,7 @@ import {
   expectRevertWithCustomError,
   expectRevertWithReason,
   generateRandomBytes,
+  packedFinalizedStateSlot,
 } from "../common/helpers";
 
 const toBytes8 = (version: string) => ethers.zeroPadBytes(ethers.toUtf8Bytes(version), 8);
@@ -76,14 +79,11 @@ function postUpgradeFinalizationData(
     endBlockNumber: 10n,
     lastFinalizedTimestamp: BigInt(GENESIS_L2_TIMESTAMP),
     finalTimestamp,
-    lastFinalizedL1RollingHash: HASH_ZERO,
-    l1RollingHash: HASH_ZERO, // default: no L1 rolling hash transition
     lastFinalizedL1RollingHashMessageNumber: 0n,
     l1RollingHashMessageNumber: 0n, // default
     l2MerkleTreesDepth: 0n,
     lastFinalizedForcedTransactionNumber: 0n,
     finalForcedTransactionNumber, // actual value: 0 unless forced transactions were submitted
-    lastFinalizedForcedTransactionRollingHash: HASH_ZERO,
     finalBlockHash: generateRandomBytes(32),
     parentDataRollingHash,
     endDataRollingHash,
@@ -94,6 +94,29 @@ function postUpgradeFinalizationData(
     programKeys: [],
     l2MessagingBlocksOffsets: "0x",
   };
+}
+
+/** Post-upgrade `getRequiredForcedTransactionFields` call against the (still legacy-hash) genesis finalized state. */
+const genesisRequiredFields = (rollup: {
+  getRequiredForcedTransactionFields(
+    timestamp: bigint,
+    messageNumber: bigint,
+    forcedTransactionNumber: bigint,
+  ): Promise<ReturnType<TestLinethRollup["getRequiredForcedTransactionFields"]> extends Promise<infer R> ? R : never>;
+}) =>
+  rollup.getRequiredForcedTransactionFields(
+    GENESIS_FINALIZED_STATE.timestamp,
+    GENESIS_FINALIZED_STATE.messageNumber,
+    GENESIS_FINALIZED_STATE.forcedTransactionNumber,
+  );
+
+const VALIDIUM_FQN = "src/rollup/Validium.sol:Validium";
+const LINETH_ROLLUP_FQN = "src/_testing/unit/rollup/TestLinethRollup.sol:TestLinethRollup";
+
+/** Raw word of the slot shared by the three `currentFinalized*` variables (read straight from storage). */
+async function rawFinalizedSlot(proxyAddress: string, fullyQualifiedName: string): Promise<string> {
+  const slot = await getStateVariableSlot(fullyQualifiedName, "currentFinalizedTimestamp");
+  return ethers.zeroPadValue(await ethers.provider.getStorage(proxyAddress, slot), 32);
 }
 
 describe("Legacy in-place upgrades (real previous bytecode)", () => {
@@ -163,7 +186,8 @@ describe("Legacy in-place upgrades (real previous bytecode)", () => {
       const v = fixture.validium;
 
       expect(await v.currentL2BlockNumber()).to.equal(before.currentL2BlockNumber);
-      expect(await v.currentFinalizedState()).to.equal(before.currentFinalizedState);
+      // The slot (legacy hash before the first finalization) is preserved bit for bit.
+      expect(await rawFinalizedSlot(fixture.proxyAddress, VALIDIUM_FQN)).to.equal(before.currentFinalizedState);
       expect(await v.verifiers(0)).to.equal(before.verifier);
       expect(await v.nextForcedTransactionNumber()).to.equal(before.nextForcedTransactionNumber);
       // The renamed provider slot keeps the legacy value (address(this) when deployed with the zero address).
@@ -257,7 +281,13 @@ describe("Legacy in-place upgrades (real previous bytecode)", () => {
         0n,
       ]);
 
-      expect(legacyFinalizedState).to.not.equal(await v.currentFinalizedState());
+      expect(legacyFinalizedState).to.not.equal(await rawFinalizedSlot(fixture.proxyAddress, VALIDIUM_FQN));
+      expect(await v.currentFinalizedTimestamp()).to.equal(finalizationData.finalTimestamp);
+      expect(await v.currentFinalizedL1RollingHashMessageNumber()).to.equal(0n);
+      expect(await v.currentFinalizedForcedTransactionNumber()).to.equal(0n);
+      expect(await rawFinalizedSlot(fixture.proxyAddress, VALIDIUM_FQN)).to.equal(
+        packedFinalizedStateSlot(finalizationData.finalTimestamp, 0n, 0n),
+      );
       expect(await v.currentDataRollingHash()).to.equal(endDataRollingHash);
       expect(await v.currentL2BlockNumber()).to.equal(finalizationData.endBlockNumber);
       expect(await v.blockHashes(finalizationData.endBlockNumber)).to.equal(finalizationData.finalBlockHash);
@@ -319,7 +349,8 @@ describe("Legacy in-place upgrades (real previous bytecode)", () => {
       expect(await r.currentFinalizedShnarf_DEPRECATED()).to.equal(HASH_ZERO);
 
       expect(await r.currentL2BlockNumber()).to.equal(before.currentL2BlockNumber);
-      expect(await r.currentFinalizedState()).to.equal(before.currentFinalizedState);
+      // The slot (legacy hash before the first finalization) is preserved bit for bit.
+      expect(await rawFinalizedSlot(fixture.proxyAddress, LINETH_ROLLUP_FQN)).to.equal(before.currentFinalizedState);
       expect(await r.verifiers(0)).to.equal(before.verifier);
       expect(await r.livenessRecoveryOperator()).to.equal(before.livenessRecoveryOperator);
       expect(await r.dataRollingHashProvider()).to.equal(before.shnarfProvider);
@@ -401,7 +432,7 @@ describe("Legacy in-place upgrades (real previous bytecode)", () => {
         const fee = (await fixture.proxy.getRequiredForcedTransactionFields())[4];
         const tx = await fixture.legacyGateway.submitForcedTransaction(
           buildEip1559Transaction(data),
-          GENESIS_FINALIZED_STATE,
+          LEGACY_GENESIS_FINALIZED_STATE,
           { value: fee },
         );
         const [added] = await decodeForcedTransactionAdded(tx, fixture.proxy);
@@ -457,7 +488,8 @@ describe("Legacy in-place upgrades (real previous bytecode)", () => {
         expect(await r.forcedTransactionL2BlockNumbers(1n)).to.equal(before.blockNumberDeadline);
         expect(await r.forcedTransactionFeeInWei()).to.equal(before.fee);
         expect(await r.addressFilter()).to.equal(before.addressFilter);
-        expect([...(await r.getRequiredForcedTransactionFields())]).to.deep.equal([...before.requiredFields]);
+        // The legacy 5-value return led with the finalized state hash; the new 4-value return drops it.
+        expect([...(await genesisRequiredFields(r))]).to.deep.equal([...before.requiredFields].slice(1));
         // The upgrade itself does not touch roles: the legacy gateway keeps its role until it is revoked.
         expect(await r.hasRole(FORCED_TRANSACTION_SENDER_ROLE, await fixture.legacyGateway.getAddress())).to.be.true;
       });
@@ -470,7 +502,7 @@ describe("Legacy in-place upgrades (real previous bytecode)", () => {
         const r = fixture.linethRollup;
 
         const data = await signForcedTransactionData(l2Wallet, { nonce: 1 });
-        const fee = (await r.getRequiredForcedTransactionFields()).forcedTransactionFeeAmount;
+        const fee = (await genesisRequiredFields(r)).forcedTransactionFeeAmount;
         const tx = await gateway.submitForcedTransaction(buildForcedTransaction(data), GENESIS_FINALIZED_STATE, {
           value: fee,
         });
@@ -504,15 +536,21 @@ describe("Legacy in-place upgrades (real previous bytecode)", () => {
         await upgradeLinethRollup(fixture);
         const gateway = await cutOverToV9Gateway(fixture);
         const r = fixture.linethRollup;
-        const fee = (await r.getRequiredForcedTransactionFields()).forcedTransactionFeeAmount;
+        const fee = (await genesisRequiredFields(r)).forcedTransactionFeeAmount;
         const data = await signForcedTransactionData(l2Wallet, { gasLimit: LOCAL_STACK_GATEWAY_CONFIG.minGasLimit });
 
-        await expectRevertWithReason(
-          fixture.legacyGateway.submitForcedTransaction(buildEip1559Transaction(data), GENESIS_FINALIZED_STATE, {
+        // The legacy gateway calls the removed zero-argument `getRequiredForcedTransactionFields()` on the upgraded
+        // rollup, which no longer exists, so it reverts before reaching the role check (a missing role would otherwise
+        // produce the AccessControl error). Either way it can no longer submit.
+        await expect(
+          fixture.legacyGateway.submitForcedTransaction(buildEip1559Transaction(data), LEGACY_GENESIS_FINALIZED_STATE, {
             value: fee,
           }),
-          `AccessControl: account ${(await fixture.legacyGateway.getAddress()).toLowerCase()} is missing role ${FORCED_TRANSACTION_SENDER_ROLE}`,
-        );
+        ).to.be.revertedWithoutReason();
+        expect(await r.nextForcedTransactionNumber()).to.equal(1n);
+
+        // With the sender role revoked the legacy gateway is also not authorised.
+        expect(await r.hasRole(FORCED_TRANSACTION_SENDER_ROLE, await fixture.legacyGateway.getAddress())).to.be.false;
 
         // The V9 gateway has a different submitForcedTransaction selector (no access list in the struct).
         await expect(
@@ -520,7 +558,7 @@ describe("Legacy in-place upgrades (real previous bytecode)", () => {
             to: await gateway.getAddress(),
             data: fixture.legacyGateway.interface.encodeFunctionData("submitForcedTransaction", [
               buildEip1559Transaction(data),
-              GENESIS_FINALIZED_STATE,
+              LEGACY_GENESIS_FINALIZED_STATE,
             ]),
             value: fee,
           }),
@@ -538,7 +576,7 @@ describe("Legacy in-place upgrades (real previous bytecode)", () => {
 
         const data = await signForcedTransactionData(l2Wallet, { nonce: 1 });
         await gateway.submitForcedTransaction(buildForcedTransaction(data), GENESIS_FINALIZED_STATE, {
-          value: (await r.getRequiredForcedTransactionFields()).forcedTransactionFeeAmount,
+          value: (await genesisRequiredFields(r)).forcedTransactionFeeAmount,
         });
 
         const compressedData = generateRandomBytes(64);

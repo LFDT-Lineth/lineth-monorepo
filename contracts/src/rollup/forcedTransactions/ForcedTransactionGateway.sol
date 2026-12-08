@@ -4,7 +4,6 @@ import { IGenericErrors } from "../../interfaces/IGenericErrors.sol";
 import { IAcceptForcedTransactions } from "./interfaces/IAcceptForcedTransactions.sol";
 import { IForcedTransactionGateway } from "./interfaces/IForcedTransactionGateway.sol";
 import { IAddressFilter } from "./interfaces/IAddressFilter.sol";
-import { FinalizedStateHashing } from "../../libraries/FinalizedStateHashing.sol";
 import { ErrorUtils } from "../../libraries/ErrorUtils.sol";
 import { AccessControl } from "@openzeppelin/contracts/access/AccessControl.sol";
 
@@ -18,7 +17,6 @@ import { ECDSA } from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
  */
 contract ForcedTransactionGateway is AccessControl, IForcedTransactionGateway {
   using LibRLP for *;
-  using FinalizedStateHashing for *;
 
   /// @notice Contains the minimum gas allowed for a forced transaction.
   /// @dev A flat floor set at deployment; execution gas is bounded separately by `MAX_GAS_LIMIT`. The contract does
@@ -131,37 +129,20 @@ contract ForcedTransactionGateway is AccessControl, IForcedTransactionGateway {
 
     require(block.number > lastSubmissionBlock, ForcedTransactionAlreadySubmittedInBlock(block.number));
 
+    /// @dev The last finalized state check happens inside this view call (reverts with `FinalizationStateIncorrect`),
+    ///   so it now runs before the fee check below.
     (
-      bytes32 currentFinalizedState,
       bytes32 previousForcedTransactionRollingHash,
       uint256 previousForcedTransactionBlockDeadline,
       uint256 currentFinalizedL2BlockNumber,
       uint256 forcedTransactionFeeAmount
-    ) = LINEA_ROLLUP.getRequiredForcedTransactionFields();
+    ) = LINEA_ROLLUP.getRequiredForcedTransactionFields(
+        _lastFinalizedState.timestamp,
+        _lastFinalizedState.messageNumber,
+        _lastFinalizedState.forcedTransactionNumber
+      );
 
     require(msg.value == forcedTransactionFeeAmount, ForcedTransactionFeeNotMet(forcedTransactionFeeAmount, msg.value));
-
-    if (
-      currentFinalizedState !=
-      FinalizedStateHashing._computeLastFinalizedState(
-        _lastFinalizedState.messageNumber,
-        _lastFinalizedState.messageRollingHash,
-        _lastFinalizedState.forcedTransactionNumber,
-        _lastFinalizedState.forcedTransactionRollingHash,
-        _lastFinalizedState.timestamp
-      )
-    ) {
-      revert FinalizationStateIncorrect(
-        currentFinalizedState,
-        FinalizedStateHashing._computeLastFinalizedState(
-          _lastFinalizedState.messageNumber,
-          _lastFinalizedState.messageRollingHash,
-          _lastFinalizedState.forcedTransactionNumber,
-          _lastFinalizedState.forcedTransactionRollingHash,
-          _lastFinalizedState.timestamp
-        )
-      );
-    }
 
     LibRLP.List memory transactionFieldList = LibRLP.p(DESTINATION_CHAIN_ID);
     transactionFieldList = LibRLP.p(transactionFieldList, _forcedTransaction.nonce);

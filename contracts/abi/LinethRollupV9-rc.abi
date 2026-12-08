@@ -162,14 +162,19 @@
     {
       "inputs": [
         {
-          "internalType": "bytes32",
-          "name": "expected",
-          "type": "bytes32"
+          "internalType": "uint256",
+          "name": "timestamp",
+          "type": "uint256"
         },
         {
-          "internalType": "bytes32",
-          "name": "value",
-          "type": "bytes32"
+          "internalType": "uint256",
+          "name": "messageNumber",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "forcedTransactionNumber",
+          "type": "uint256"
         }
       ],
       "name": "FinalizationStateIncorrect",
@@ -290,22 +295,6 @@
           "type": "uint256"
         },
         {
-          "internalType": "bytes32",
-          "name": "rollingHash",
-          "type": "bytes32"
-        }
-      ],
-      "name": "L1RollingHashDoesNotExistOnL1",
-      "type": "error"
-    },
-    {
-      "inputs": [
-        {
-          "internalType": "uint256",
-          "name": "messageNumber",
-          "type": "uint256"
-        },
-        {
           "internalType": "uint256",
           "name": "lastFinalizedMessageNumber",
           "type": "uint256"
@@ -392,17 +381,6 @@
         }
       ],
       "name": "MessageSendingFailed",
-      "type": "error"
-    },
-    {
-      "inputs": [
-        {
-          "internalType": "bytes32",
-          "name": "rollingHash",
-          "type": "bytes32"
-        }
-      ],
-      "name": "MissingMessageNumberForRollingHash",
       "type": "error"
     },
     {
@@ -2184,6 +2162,32 @@
     },
     {
       "inputs": [],
+      "name": "currentFinalizedForcedTransactionNumber",
+      "outputs": [
+        {
+          "internalType": "uint64",
+          "name": "",
+          "type": "uint64"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "currentFinalizedL1RollingHashMessageNumber",
+      "outputs": [
+        {
+          "internalType": "uint64",
+          "name": "",
+          "type": "uint64"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
       "name": "currentFinalizedShnarf_DEPRECATED",
       "outputs": [
         {
@@ -2197,12 +2201,12 @@
     },
     {
       "inputs": [],
-      "name": "currentFinalizedState",
+      "name": "currentFinalizedTimestamp",
       "outputs": [
         {
-          "internalType": "bytes32",
+          "internalType": "uint64",
           "name": "",
-          "type": "bytes32"
+          "type": "uint64"
         }
       ],
       "stateMutability": "view",
@@ -2304,34 +2308,24 @@
               "type": "uint256"
             },
             {
-              "internalType": "uint256",
+              "internalType": "uint64",
               "name": "lastFinalizedTimestamp",
-              "type": "uint256"
+              "type": "uint64"
             },
             {
-              "internalType": "uint256",
+              "internalType": "uint64",
               "name": "finalTimestamp",
-              "type": "uint256"
+              "type": "uint64"
             },
             {
-              "internalType": "bytes32",
-              "name": "lastFinalizedL1RollingHash",
-              "type": "bytes32"
-            },
-            {
-              "internalType": "bytes32",
-              "name": "l1RollingHash",
-              "type": "bytes32"
-            },
-            {
-              "internalType": "uint256",
+              "internalType": "uint64",
               "name": "lastFinalizedL1RollingHashMessageNumber",
-              "type": "uint256"
+              "type": "uint64"
             },
             {
-              "internalType": "uint256",
+              "internalType": "uint64",
               "name": "l1RollingHashMessageNumber",
-              "type": "uint256"
+              "type": "uint64"
             },
             {
               "internalType": "uint256",
@@ -2339,19 +2333,14 @@
               "type": "uint256"
             },
             {
-              "internalType": "uint256",
+              "internalType": "uint64",
               "name": "lastFinalizedForcedTransactionNumber",
-              "type": "uint256"
+              "type": "uint64"
             },
             {
-              "internalType": "uint256",
+              "internalType": "uint64",
               "name": "finalForcedTransactionNumber",
-              "type": "uint256"
-            },
-            {
-              "internalType": "bytes32",
-              "name": "lastFinalizedForcedTransactionRollingHash",
-              "type": "bytes32"
+              "type": "uint64"
             },
             {
               "internalType": "bytes32",
@@ -2468,14 +2457,25 @@
       "type": "function"
     },
     {
-      "inputs": [],
+      "inputs": [
+        {
+          "internalType": "uint64",
+          "name": "_lastFinalizedTimestamp",
+          "type": "uint64"
+        },
+        {
+          "internalType": "uint64",
+          "name": "_lastFinalizedL1RollingHashMessageNumber",
+          "type": "uint64"
+        },
+        {
+          "internalType": "uint64",
+          "name": "_lastFinalizedForcedTransactionNumber",
+          "type": "uint64"
+        }
+      ],
       "name": "getRequiredForcedTransactionFields",
       "outputs": [
-        {
-          "internalType": "bytes32",
-          "name": "finalizedState",
-          "type": "bytes32"
-        },
         {
           "internalType": "bytes32",
           "name": "previousForcedTransactionRollingHash",
@@ -3096,29 +3096,19 @@
     {
       "inputs": [
         {
-          "internalType": "uint256",
-          "name": "_messageNumber",
-          "type": "uint256"
-        },
-        {
-          "internalType": "bytes32",
-          "name": "_rollingHash",
-          "type": "bytes32"
-        },
-        {
-          "internalType": "uint256",
-          "name": "_lastFinalizedForcedTransactionNumber",
-          "type": "uint256"
-        },
-        {
-          "internalType": "bytes32",
-          "name": "_lastFinalizedForcedTransactionRollingHash",
-          "type": "bytes32"
-        },
-        {
-          "internalType": "uint256",
+          "internalType": "uint64",
           "name": "_lastFinalizedTimestamp",
-          "type": "uint256"
+          "type": "uint64"
+        },
+        {
+          "internalType": "uint64",
+          "name": "_lastFinalizedL1RollingHashMessageNumber",
+          "type": "uint64"
+        },
+        {
+          "internalType": "uint64",
+          "name": "_lastFinalizedForcedTransactionNumber",
+          "type": "uint64"
         }
       ],
       "name": "setLivenessRecoveryOperator",

@@ -259,22 +259,16 @@ export function getFinalizationStreamPosition(
     return undefined;
   }
 
-  // Fresh start (first finalization): the live currentDataRollingHash is the empty accumulator.
-  if (!base) {
-    const gen = isBlob ? generateBlobParentDataRollingHash : generateParentDataRollingHash;
-    const { storedDataRollingHash } = gen(blobParentShnarfIndex, isMultiple);
-    return {
-      parentDataRollingHash: GENESIS_DATA_ROLLING_HASH,
-      endDataRollingHash: storedDataRollingHash,
-    };
-  }
+  const gen = isBlob ? generateBlobParentDataRollingHash : generateParentDataRollingHash;
+  const { storedDataRollingHash } = gen(blobParentShnarfIndex, isMultiple);
 
-  // Second finalization: continue from the position stored by the first finalize. The fixtures submit a
-  // single continuous chunk chain `[0, N)` and the second range's tail index points past the last fixture
-  // chunk, so no new chunks are folded — the end accumulator equals the first range's end (the chain tail).
+  // Fresh start (first finalization): the live currentDataRollingHash is the empty accumulator.
+  // Second finalization: continue from the position stored by the first finalize and advance to the end of the
+  // submission range. The end accumulator must differ from the parent, otherwise the same-dataRollingHash tail
+  // progression guard (`InvalidDataTailProgression`) applies.
   return {
-    parentDataRollingHash: base.dataRollingHash,
-    endDataRollingHash: base.dataRollingHash,
+    parentDataRollingHash: base ? base.dataRollingHash : GENESIS_DATA_ROLLING_HASH,
+    endDataRollingHash: storedDataRollingHash,
   };
 }
 
@@ -313,7 +307,6 @@ export function proofDataToFinalizationParams(context: ProofFinalizationContext)
   const stream = getFinalizationStreamPosition(blobParentShnarfIndex, { isMultiple, isBlob, base });
 
   return {
-    l1RollingHash: proofData.l1RollingHash,
     l1RollingHashMessageNumber: BigInt(proofData.l1RollingHashMessageNumber),
     lastFinalizedTimestamp: BigInt(proofData.parentAggregationLastBlockTimestamp),
     endBlockNumber: BigInt(proofData.finalBlockNumber),
@@ -324,9 +317,7 @@ export function proofDataToFinalizationParams(context: ProofFinalizationContext)
     l2MerkleTreesDepth: BigInt(proofData.l2MerkleTreesDepth),
     l2MessagingBlocksOffsets: proofData.l2MessagingBlocksOffsets,
     aggregatedProof: proofData.aggregatedProof,
-    lastFinalizedL1RollingHash: proofData.lastFinalizedL1RollingHash,
     lastFinalizedL1RollingHashMessageNumber: BigInt(proofData.lastFinalizedL1RollingHashMessageNumber),
-    lastFinalizedForcedTransactionRollingHash: proofData.parentAggregationFtxRollingHash,
     lastFinalizedForcedTransactionNumber: BigInt(proofData.parentAggregationFtxNumber),
     finalForcedTransactionNumber: BigInt(proofData.finalFtxNumber),
     filteredAddresses: proofData.filteredAddresses,
@@ -347,17 +338,14 @@ export async function generateFinalizationData(overrides?: Partial<FinalizationD
     parentBlockHash: HASH_ZERO,
     lastFinalizedTimestamp: BigInt((await networkTime.latest()) - 2),
     finalTimestamp: BigInt(await networkTime.latest()),
-    l1RollingHash: generateRandomBytes(32),
     l1RollingHashMessageNumber: 10n,
     l2MerkleRoots: [generateRandomBytes(32)],
     filteredAddresses: [],
     l2MerkleTreesDepth: 5n,
     l2MessagingBlocksOffsets: generateL2MessagingBlocksOffsets(1, 1),
-    lastFinalizedL1RollingHash: HASH_ZERO,
     lastFinalizedL1RollingHashMessageNumber: 0n,
     lastFinalizedForcedTransactionNumber: 0n,
     finalForcedTransactionNumber: 0n,
-    lastFinalizedForcedTransactionRollingHash: HASH_ZERO,
     finalBlockHash: generateRandomBytes(32),
     parentDataRollingHash: GENESIS_DATA_ROLLING_HASH,
     endDataRollingHash: HASH_ZERO,

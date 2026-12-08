@@ -10,7 +10,10 @@ import {
   deployCallForwardingProxy,
   deployForcedTransactionGatewayFixture,
   deployLinethRollupFixture,
+  expectFinalizedState,
+  getStateVariableSlot,
   expectSuccessfulFinalizeViaCallForwarder,
+  readFinalizedStateFragments,
   getAccountsFixture,
   getRoleAddressesFixture,
   sendBlobTransactionViaCallForwarder,
@@ -21,6 +24,7 @@ import {
   ADDRESS_ZERO,
   FALLBACK_OPERATOR_ADDRESS,
   HASH_ZERO,
+  MAX_UINT64,
   INITIAL_MIGRATION_BLOCK,
   INITIAL_WITHDRAW_LIMIT,
   ONE_DAY_IN_SECONDS,
@@ -47,7 +51,6 @@ import {
   expectRevertWithCustomError,
   expectRevertWithReason,
   generateBlobParentDataRollingHash,
-  calculateLastFinalizedState,
   expectNoEvent,
   expectEventDirectFromReceiptData,
   computeDataRollingHash,
@@ -262,6 +265,27 @@ describe("Lineth Rollup contract", () => {
       const expectedGenesisDataRollingHash = computeDataRollingHash(HASH_ZERO, initializationData.initialBlockHash);
       expect(await linethRollup.currentDataRollingHash()).to.equal(expectedGenesisDataRollingHash);
       expect(await linethRollup.dataRollingHashExists(expectedGenesisDataRollingHash)).to.equal(1n);
+    });
+
+    it("Should store the genesis finalized state: timestamp in bits 0-63 and zero numbers", async () => {
+      const genesisTimestamp = BigInt(GENESIS_L2_TIMESTAMP);
+      const linethRollup = await deployLinethRollupWithConfig(createDefaultInitData());
+
+      await expectFinalizedState(linethRollup, genesisTimestamp, 0n, 0n);
+
+      // Pin the exact layout: timestamp in bits 0-63, message number 64-127, forced tx number 128-191, top 64 bits zero.
+      expect(await linethRollup.getRawFinalizedStateSlot()).to.equal(
+        "0x" + "0".repeat(16) + "0".repeat(16) + "0".repeat(16) + genesisTimestamp.toString(16).padStart(16, "0"),
+      );
+    });
+
+    it("Should revert if the genesis timestamp does not fit in a uint64", async () => {
+      const deployCall = deployLinethRollupWithConfig({
+        ...createDefaultInitData(),
+        genesisTimestamp: MAX_UINT64 + 1n,
+      });
+
+      await expectRevertWithReason(deployCall, "SafeCast: value doesn't fit in 64 bits");
     });
 
     it("Should assign the VERIFIER_SETTER_ROLE to both SecurityCouncil and Operator", async () => {
@@ -551,58 +575,38 @@ describe("Lineth Rollup contract", () => {
     });
   });
 
-  describe("Validate L2 computed rolling hash", () => {
-    it("Should revert if l1 message number == 0 and l1 rolling hash is not empty", async () => {
-      const l1MessageNumber = 0;
-      const l1RollingHash = generateRandomBytes(32);
-
-      await expectRevertWithCustomError(
-        linethRollup,
-        linethRollup.validateL2ComputedRollingHash(l1MessageNumber, l1RollingHash, 0n),
-        "MissingMessageNumberForRollingHash",
-        [l1RollingHash],
-      );
-    });
-
-    it("Should revert if l1 message number != 0 and l1 rolling hash is empty", async () => {
+  describe("Validate and get L1 rolling hash", () => {
+    it("Should revert if l1 message number != 0 and has no stored rolling hash", async () => {
       const l1MessageNumber = 1n;
-      const l1RollingHash = HASH_ZERO;
 
       await expectRevertWithCustomError(
         linethRollup,
-        linethRollup.validateL2ComputedRollingHash(l1MessageNumber, l1RollingHash, 0n),
+        linethRollup.validateAndGetL1RollingHash(l1MessageNumber, 0n),
         "MissingRollingHashForMessageNumber",
         [l1MessageNumber],
       );
     });
 
-    it("Should revert if l1RollingHash does not exist on L1", async () => {
-      const l1MessageNumber = 1n;
-      const l1RollingHash = generateRandomBytes(32);
+    it("Should return the zero hash without a lookup if l1 message number == 0", async () => {
+      // Even when something is (unexpectedly) stored for message number 0 it must not be read.
+      await linethRollup.setRollingHash(0n, generateRandomBytes(32));
 
-      await expectRevertWithCustomError(
-        linethRollup,
-        linethRollup.validateL2ComputedRollingHash(l1MessageNumber, l1RollingHash, 0n),
-        "L1RollingHashDoesNotExistOnL1",
-        [l1MessageNumber, l1RollingHash],
-      );
+      expect(await linethRollup.validateAndGetL1RollingHash(0n, 0n)).to.equal(HASH_ZERO);
     });
 
-    it("Should succeed if l1 message number == 0 and l1 rolling hash is empty", async () => {
-      const l1MessageNumber = 0;
-      const l1RollingHash = HASH_ZERO;
-      await expect(linethRollup.validateL2ComputedRollingHash(l1MessageNumber, l1RollingHash, 0n)).to.not.be.reverted;
+    it("Should not apply the monotonicity check if l1 message number == 0", async () => {
+      expect(await linethRollup.validateAndGetL1RollingHash(0n, 5n)).to.equal(HASH_ZERO);
     });
 
-    it("Should succeed if l1 message number != 0, l1 rolling hash is not empty and exists on L1", async () => {
+    it("Should return the stored rolling hash if l1 message number != 0", async () => {
       const l1MessageNumber = 1n;
       const messageHash = generateRandomBytes(32);
 
       await linethRollup.addRollingHash(l1MessageNumber, messageHash);
 
-      const l1RollingHash = calculateRollingHash(HASH_ZERO, messageHash);
-
-      await expect(linethRollup.validateL2ComputedRollingHash(l1MessageNumber, l1RollingHash, 0n)).to.not.be.reverted;
+      expect(await linethRollup.validateAndGetL1RollingHash(l1MessageNumber, 0n)).to.equal(
+        calculateRollingHash(HASH_ZERO, messageHash),
+      );
     });
 
     it("Should revert if l1 message number is lower than the last finalized message number", async () => {
@@ -611,14 +615,22 @@ describe("Lineth Rollup contract", () => {
 
       await linethRollup.addRollingHash(l1MessageNumber, messageHash);
 
-      const l1RollingHash = calculateRollingHash(HASH_ZERO, messageHash);
-
       const lastFinalizedMessageNumber = l1MessageNumber + 1n;
       await expectRevertWithCustomError(
         linethRollup,
-        linethRollup.validateL2ComputedRollingHash(l1MessageNumber, l1RollingHash, lastFinalizedMessageNumber),
+        linethRollup.validateAndGetL1RollingHash(l1MessageNumber, lastFinalizedMessageNumber),
         "L1RollingHashMessageNumberDecreasing",
         [l1MessageNumber, lastFinalizedMessageNumber],
+      );
+    });
+
+    it("Should check monotonicity before the rolling hash lookup", async () => {
+      // Nothing is stored for message number 5: the decreasing error must win over the missing rolling hash error.
+      await expectRevertWithCustomError(
+        linethRollup,
+        linethRollup.validateAndGetL1RollingHash(5n, 6n),
+        "L1RollingHashMessageNumberDecreasing",
+        [5n, 6n],
       );
     });
 
@@ -630,81 +642,367 @@ describe("Lineth Rollup contract", () => {
 
       const l1RollingHash = calculateRollingHash(HASH_ZERO, messageHash);
 
-      await expect(linethRollup.validateL2ComputedRollingHash(l1MessageNumber, l1RollingHash, l1MessageNumber)).to.not
+      expect(await linethRollup.validateAndGetL1RollingHash(l1MessageNumber, l1MessageNumber)).to.equal(l1RollingHash);
+      expect(await linethRollup.validateAndGetL1RollingHash(l1MessageNumber, l1MessageNumber - 1n)).to.equal(
+        l1RollingHash,
+      );
+    });
+  });
+
+  describe("Validate last finalized state", () => {
+    const messageNumber = 5n;
+    const messageRollingHash = generateRandomBytes(32);
+    const forcedTransactionNumber = 3n;
+    const forcedTransactionRollingHash = generateRandomBytes(32);
+
+    it("Should accept the packed genesis state", async () => {
+      await expect(linethRollup.validateLastFinalizedState(DEFAULT_LAST_FINALIZED_TIMESTAMP, 0n, 0n)).to.not.be
+        .reverted;
+    });
+
+    it("Should accept a packed state", async () => {
+      await linethRollup.setLastFinalizedState(123456789n, messageNumber, forcedTransactionNumber);
+
+      await expect(linethRollup.validateLastFinalizedState(123456789n, messageNumber, forcedTransactionNumber)).to.not
         .be.reverted;
-      await expect(linethRollup.validateL2ComputedRollingHash(l1MessageNumber, l1RollingHash, l1MessageNumber - 1n)).to
-        .not.be.reverted;
+    });
+
+    it("Should accept the maximum uint64 values in a packed state", async () => {
+      await linethRollup.setLastFinalizedState(MAX_UINT64, MAX_UINT64, MAX_UINT64);
+
+      await expectFinalizedState(linethRollup, MAX_UINT64, MAX_UINT64, MAX_UINT64);
+      expect(await linethRollup.getRawFinalizedStateSlot()).to.equal(ethers.toBeHex((1n << 192n) - 1n, 32));
+      await expect(linethRollup.validateLastFinalizedState(MAX_UINT64, MAX_UINT64, MAX_UINT64)).to.not.be.reverted;
+    });
+
+    it("Should revert with the exact stored and packed values if a packed state field does not match", async () => {
+      await linethRollup.setLastFinalizedState(123456789n, messageNumber, forcedTransactionNumber);
+
+      for (const [timestamp, message, forced] of [
+        [123456790n, messageNumber, forcedTransactionNumber],
+        [123456789n, messageNumber + 1n, forcedTransactionNumber],
+        [123456789n, messageNumber, forcedTransactionNumber + 1n],
+      ]) {
+        await expectRevertWithCustomError(
+          linethRollup,
+          linethRollup.validateLastFinalizedState(timestamp, message, forced),
+          "FinalizationStateIncorrect",
+          [timestamp, message, forced],
+        );
+      }
+    });
+
+    it("Should accept a legacy hash state through the migration fallback using the stored rolling hashes", async () => {
+      await linethRollup.setRollingHash(messageNumber, messageRollingHash);
+      await linethRollup.setForcedTransactionRollingHash(forcedTransactionNumber, forcedTransactionRollingHash);
+      await linethRollup.setLegacyLastFinalizedState(
+        messageNumber,
+        messageRollingHash,
+        forcedTransactionNumber,
+        forcedTransactionRollingHash,
+        123456789n,
+      );
+
+      await expect(linethRollup.validateLastFinalizedState(123456789n, messageNumber, forcedTransactionNumber)).to.not
+        .be.reverted;
+    });
+
+    it("Should accept a legacy hash state with zero numbers (no stored rolling hashes)", async () => {
+      await linethRollup.setLegacyLastFinalizedState(0n, HASH_ZERO, 0n, HASH_ZERO, DEFAULT_LAST_FINALIZED_TIMESTAMP);
+
+      await expect(linethRollup.validateLastFinalizedState(DEFAULT_LAST_FINALIZED_TIMESTAMP, 0n, 0n)).to.not.be
+        .reverted;
+    });
+
+    it("Should revert if the legacy state was built with rolling hashes that differ from the stored ones", async () => {
+      await linethRollup.setRollingHash(messageNumber, messageRollingHash);
+      await linethRollup.setForcedTransactionRollingHash(forcedTransactionNumber, forcedTransactionRollingHash);
+      await linethRollup.setLegacyLastFinalizedState(
+        messageNumber,
+        generateRandomBytes(32),
+        forcedTransactionNumber,
+        forcedTransactionRollingHash,
+        123456789n,
+      );
+
+      await expectRevertWithCustomError(
+        linethRollup,
+        linethRollup.validateLastFinalizedState(123456789n, messageNumber, forcedTransactionNumber),
+        "FinalizationStateIncorrect",
+        [123456789n, messageNumber, forcedTransactionNumber],
+      );
+    });
+
+    it("Should revert on a legacy hash state if the timestamp does not match", async () => {
+      await linethRollup.setRollingHash(messageNumber, messageRollingHash);
+      await linethRollup.setForcedTransactionRollingHash(forcedTransactionNumber, forcedTransactionRollingHash);
+      await linethRollup.setLegacyLastFinalizedState(
+        messageNumber,
+        messageRollingHash,
+        forcedTransactionNumber,
+        forcedTransactionRollingHash,
+        123456789n,
+      );
+
+      await expectRevertWithCustomError(
+        linethRollup,
+        linethRollup.validateLastFinalizedState(123456788n, messageNumber, forcedTransactionNumber),
+        "FinalizationStateIncorrect",
+        [123456788n, messageNumber, forcedTransactionNumber],
+      );
+    });
+  });
+
+  describe("Legacy hash state safeguards", () => {
+    const legacyMessageNumber = 7n;
+    const legacyForcedTransactionNumber = 4n;
+    const legacyTimestamp = DEFAULT_LAST_FINALIZED_TIMESTAMP;
+
+    async function setupLegacyState() {
+      const messageRollingHash = generateRandomBytes(32);
+      const forcedTransactionRollingHash = generateRandomBytes(32);
+      await linethRollup.setRollingHash(legacyMessageNumber, messageRollingHash);
+      await linethRollup.setForcedTransactionRollingHash(legacyForcedTransactionNumber, forcedTransactionRollingHash);
+      await linethRollup.setLegacyLastFinalizedState(
+        legacyMessageNumber,
+        messageRollingHash,
+        legacyForcedTransactionNumber,
+        forcedTransactionRollingHash,
+        legacyTimestamp,
+      );
+      const rawSlot = await linethRollup.getRawFinalizedStateSlot();
+      // The raw slot holds the 256-bit legacy hash: the upper 64 bits are set, so the packed branch is not taken.
+      expect(BigInt(rawSlot) >> 192n).to.not.equal(0n);
+      return rawSlot;
+    }
+
+    it("Should expose the legacy hash fragments through the three getters", async () => {
+      const rawSlot = BigInt(await setupLegacyState());
+      const [timestamp, messageNumber, forcedTransactionNumber] = await readFinalizedStateFragments(linethRollup);
+
+      expect(timestamp).to.equal(rawSlot & MAX_UINT64);
+      expect(messageNumber).to.equal((rawSlot >> 64n) & MAX_UINT64);
+      expect(forcedTransactionNumber).to.equal((rawSlot >> 128n) & MAX_UINT64);
+    });
+
+    it("Should reject the three getter fragments of a legacy hash state in validateLastFinalizedState", async () => {
+      await setupLegacyState();
+      const [timestamp, messageNumber, forcedTransactionNumber] = await readFinalizedStateFragments(linethRollup);
+
+      await expectRevertWithCustomError(
+        linethRollup,
+        linethRollup.validateLastFinalizedState(timestamp, messageNumber, forcedTransactionNumber),
+        "FinalizationStateIncorrect",
+        [timestamp, messageNumber, forcedTransactionNumber],
+      );
+      // The real values still pass through the fallback.
+      await expect(
+        linethRollup.validateLastFinalizedState(legacyTimestamp, legacyMessageNumber, legacyForcedTransactionNumber),
+      ).to.not.be.reverted;
+    });
+
+    it("Should reject the three getter fragments of a real legacy hash state in setLivenessRecoveryOperator", async () => {
+      await setupLegacyState();
+      const [timestamp, messageNumber, forcedTransactionNumber] = await readFinalizedStateFragments(linethRollup);
+      await networkTime.increase(SIX_MONTHS_IN_SECONDS);
+
+      // The timestamp fragment of a real hash is a random uint64, in practice far in the future, so the time check
+      // rejects first. The state authentication is exercised with a time-compatible fragment in the next test.
+      await expectRevertWithCustomError(
+        linethRollup,
+        linethRollup.setLivenessRecoveryOperator(timestamp, messageNumber, forcedTransactionNumber),
+        "LastFinalizationTimeNotLapsed",
+      );
+      expect(await linethRollup.hasRole(OPERATOR_ROLE, FALLBACK_OPERATOR_ADDRESS)).to.be.false;
+    });
+
+    it("Should reject legacy-slot fragments in setLivenessRecoveryOperator once the time check is satisfied", async () => {
+      // A hash word whose timestamp fragment is a past timestamp cannot be ground out, so craft the raw word directly:
+      // non-zero upper 64 bits (legacy hash marker), arbitrary message/forced transaction fragments, a valid timestamp.
+      const slot = await getStateVariableSlot(
+        "src/_testing/unit/rollup/TestLinethRollup.sol:TestLinethRollup",
+        "currentFinalizedTimestamp",
+      );
+      const craftedWord = (0xdeadbeefn << 192n) | (4n << 128n) | (7n << 64n) | DEFAULT_LAST_FINALIZED_TIMESTAMP;
+      await linethRollup.setSlotValue(slot, craftedWord);
+      await networkTime.increase(SIX_MONTHS_IN_SECONDS);
+
+      const [timestamp, messageNumber, forcedTransactionNumber] = await readFinalizedStateFragments(linethRollup);
+      expect([timestamp, messageNumber, forcedTransactionNumber]).to.deep.equal([
+        DEFAULT_LAST_FINALIZED_TIMESTAMP,
+        7n,
+        4n,
+      ]);
+
+      await expectRevertWithCustomError(
+        linethRollup,
+        linethRollup.setLivenessRecoveryOperator(timestamp, messageNumber, forcedTransactionNumber),
+        "FinalizationStateIncorrect",
+        [timestamp, messageNumber, forcedTransactionNumber],
+      );
+      expect(await linethRollup.hasRole(OPERATOR_ROLE, FALLBACK_OPERATOR_ADDRESS)).to.be.false;
+    });
+
+    it("Should not fall back to the legacy hash once the state is packed", async () => {
+      // Mappings consistent with a legacy state at (7, 4, ts) exist, but the slot holds a packed state.
+      const messageRollingHash = generateRandomBytes(32);
+      const forcedTransactionRollingHash = generateRandomBytes(32);
+      await linethRollup.setRollingHash(legacyMessageNumber, messageRollingHash);
+      await linethRollup.setForcedTransactionRollingHash(legacyForcedTransactionNumber, forcedTransactionRollingHash);
+      await linethRollup.setLastFinalizedState(legacyTimestamp + 1n, 8n, 5n);
+      await expectFinalizedState(linethRollup, legacyTimestamp + 1n, 8n, 5n);
+
+      for (const [timestamp, messageNumber, forcedTransactionNumber] of [
+        [legacyTimestamp, legacyMessageNumber, legacyForcedTransactionNumber],
+        [legacyTimestamp + 1n, 8n, 4n],
+        [legacyTimestamp + 1n, 7n, 5n],
+        [legacyTimestamp, 8n, 5n],
+        [0n, 0n, 0n],
+      ]) {
+        await expectRevertWithCustomError(
+          linethRollup,
+          linethRollup.validateLastFinalizedState(timestamp, messageNumber, forcedTransactionNumber),
+          "FinalizationStateIncorrect",
+          [timestamp, messageNumber, forcedTransactionNumber],
+        );
+      }
+
+      // Raw slot is untouched by the failed validations.
+      await expectFinalizedState(linethRollup, legacyTimestamp + 1n, 8n, 5n);
     });
   });
 
   // calculateY was removed with the blockhash-centric shnarf cutover (no L1 Horner evaluation).
 
   describe("liveness recovery operator Role", () => {
-    const expectedLastFinalizedState = calculateLastFinalizedState(
-      0n,
-      HASH_ZERO,
-      0n,
-      HASH_ZERO,
-      DEFAULT_LAST_FINALIZED_TIMESTAMP,
-    );
-
     it("Should revert if trying to set liveness recovery operator role before six months have passed", async () => {
       const initialBlock = await ethers.provider.getBlock("latest");
 
       await expectRevertWithCustomError(
         linethRollup,
-        linethRollup.setLivenessRecoveryOperator(0n, HASH_ZERO, 0n, HASH_ZERO, BigInt(initialBlock!.timestamp)),
+        linethRollup.setLivenessRecoveryOperator(BigInt(initialBlock!.timestamp), 0n, 0n),
         "LastFinalizationTimeNotLapsed",
       );
     });
 
     it("Should revert if the time has passed and the last finalized timestamp does not match", async () => {
       await networkTime.increase(SIX_MONTHS_IN_SECONDS);
-      const actualSentState = calculateLastFinalizedState(0n, HASH_ZERO, 0n, HASH_ZERO, 123456789n);
 
       await expectRevertWithCustomError(
         linethRollup,
-        linethRollup.setLivenessRecoveryOperator(0n, HASH_ZERO, 0n, HASH_ZERO, 123456789n),
+        linethRollup.setLivenessRecoveryOperator(123456789n, 0n, 0n),
         "FinalizationStateIncorrect",
-        [expectedLastFinalizedState, actualSentState],
+        [123456789n, 0n, 0n],
       );
     });
 
     it("Should revert if the time has passed and the last finalized L1 message number does not match", async () => {
       await networkTime.increase(SIX_MONTHS_IN_SECONDS);
-      const actualSentState = calculateLastFinalizedState(
-        1n,
-        HASH_ZERO,
-        0n,
-        HASH_ZERO,
-        DEFAULT_LAST_FINALIZED_TIMESTAMP,
-      );
 
       await expectRevertWithCustomError(
         linethRollup,
-        linethRollup.setLivenessRecoveryOperator(1n, HASH_ZERO, 0n, HASH_ZERO, DEFAULT_LAST_FINALIZED_TIMESTAMP),
+        linethRollup.setLivenessRecoveryOperator(DEFAULT_LAST_FINALIZED_TIMESTAMP, 1n, 0n),
         "FinalizationStateIncorrect",
-        [expectedLastFinalizedState, actualSentState],
+        [DEFAULT_LAST_FINALIZED_TIMESTAMP, 1n, 0n],
       );
     });
 
-    it("Should revert if the time has passed and the last finalized L1 rolling hash does not match", async () => {
+    it("Should revert if the time has passed and the last finalized forced transaction number does not match", async () => {
       await networkTime.increase(SIX_MONTHS_IN_SECONDS);
-      const random32Bytes = generateRandomBytes(32);
-      const actualSentState = calculateLastFinalizedState(
-        0n,
-        random32Bytes,
-        0n,
-        HASH_ZERO,
-        DEFAULT_LAST_FINALIZED_TIMESTAMP,
-      );
 
       await expectRevertWithCustomError(
         linethRollup,
-        linethRollup.setLivenessRecoveryOperator(0n, random32Bytes, 0n, HASH_ZERO, DEFAULT_LAST_FINALIZED_TIMESTAMP),
+        linethRollup.setLivenessRecoveryOperator(DEFAULT_LAST_FINALIZED_TIMESTAMP, 0n, 1n),
         "FinalizationStateIncorrect",
-        [expectedLastFinalizedState, actualSentState],
+        [DEFAULT_LAST_FINALIZED_TIMESTAMP, 0n, 1n],
       );
+    });
+
+    it("Should set the liveness recovery operator role on a non-genesis packed state", async () => {
+      await linethRollup.setLastFinalizedState(DEFAULT_LAST_FINALIZED_TIMESTAMP, 7n, 4n);
+      await networkTime.increase(SIX_MONTHS_IN_SECONDS);
+
+      await expectEvent(
+        linethRollup,
+        linethRollup.setLivenessRecoveryOperator(DEFAULT_LAST_FINALIZED_TIMESTAMP, 7n, 4n),
+        "LivenessRecoveryOperatorRoleGranted",
+        [admin.address, FALLBACK_OPERATOR_ADDRESS],
+      );
+    });
+
+    it("Should set the liveness recovery operator role on a legacy hash state (migration fallback)", async () => {
+      const messageRollingHash = generateRandomBytes(32);
+      const forcedTransactionRollingHash = generateRandomBytes(32);
+      await linethRollup.setRollingHash(7n, messageRollingHash);
+      await linethRollup.setForcedTransactionRollingHash(4n, forcedTransactionRollingHash);
+      await linethRollup.setLegacyLastFinalizedState(
+        7n,
+        messageRollingHash,
+        4n,
+        forcedTransactionRollingHash,
+        DEFAULT_LAST_FINALIZED_TIMESTAMP,
+      );
+      await networkTime.increase(SIX_MONTHS_IN_SECONDS);
+
+      await expectEvent(
+        linethRollup,
+        linethRollup.setLivenessRecoveryOperator(DEFAULT_LAST_FINALIZED_TIMESTAMP, 7n, 4n),
+        "LivenessRecoveryOperatorRoleGranted",
+        [admin.address, FALLBACK_OPERATOR_ADDRESS],
+      );
+    });
+
+    it("Should set the liveness recovery operator role on a legacy hash state with zero numbers", async () => {
+      await linethRollup.setLegacyLastFinalizedState(0n, HASH_ZERO, 0n, HASH_ZERO, DEFAULT_LAST_FINALIZED_TIMESTAMP);
+      await networkTime.increase(SIX_MONTHS_IN_SECONDS);
+
+      await expectEvent(
+        linethRollup,
+        linethRollup.setLivenessRecoveryOperator(DEFAULT_LAST_FINALIZED_TIMESTAMP, 0n, 0n),
+        "LivenessRecoveryOperatorRoleGranted",
+        [admin.address, FALLBACK_OPERATOR_ADDRESS],
+      );
+    });
+
+    it("Should revert on a legacy hash state whose stored hashes do not match the mappings", async () => {
+      await linethRollup.setRollingHash(7n, generateRandomBytes(32));
+      await linethRollup.setForcedTransactionRollingHash(4n, generateRandomBytes(32));
+      await linethRollup.setLegacyLastFinalizedState(
+        7n,
+        generateRandomBytes(32),
+        4n,
+        generateRandomBytes(32),
+        DEFAULT_LAST_FINALIZED_TIMESTAMP,
+      );
+      await networkTime.increase(SIX_MONTHS_IN_SECONDS);
+
+      await expectRevertWithCustomError(
+        linethRollup,
+        linethRollup.setLivenessRecoveryOperator(DEFAULT_LAST_FINALIZED_TIMESTAMP, 7n, 4n),
+        "FinalizationStateIncorrect",
+        [DEFAULT_LAST_FINALIZED_TIMESTAMP, 7n, 4n],
+      );
+    });
+
+    it("Should reject any argument larger than uint64 max in raw calldata", async () => {
+      await networkTime.increase(SIX_MONTHS_IN_SECONDS);
+      const encoded = linethRollup.interface.encodeFunctionData("setLivenessRecoveryOperator", [
+        DEFAULT_LAST_FINALIZED_TIMESTAMP,
+        0n,
+        0n,
+      ]);
+
+      // Control: the unmodified calldata is accepted (simulated).
+      await admin.call({ to: await linethRollup.getAddress(), data: encoded });
+
+      for (let argument = 0; argument < 3; argument++) {
+        const data = ethers.getBytes(encoded);
+        data.set(ethers.getBytes(ethers.toBeHex(MAX_UINT64 + 1n, 32)), 4 + argument * 32);
+
+        await expect(
+          admin.sendTransaction({ to: await linethRollup.getAddress(), data: ethers.hexlify(data) }),
+        ).to.be.revertedWithoutReason();
+      }
     });
 
     it("Should set the liveness recovery operator role after six months have passed", async () => {
@@ -712,7 +1010,7 @@ describe("Lineth Rollup contract", () => {
 
       await expectEvent(
         linethRollup,
-        linethRollup.setLivenessRecoveryOperator(0n, HASH_ZERO, 0n, HASH_ZERO, DEFAULT_LAST_FINALIZED_TIMESTAMP),
+        linethRollup.setLivenessRecoveryOperator(DEFAULT_LAST_FINALIZED_TIMESTAMP, 0n, 0n),
         "LivenessRecoveryOperatorRoleGranted",
         [admin.address, FALLBACK_OPERATOR_ADDRESS],
       );
@@ -725,7 +1023,7 @@ describe("Lineth Rollup contract", () => {
 
       await expectEvent(
         linethRollup,
-        linethRollup.setLivenessRecoveryOperator(0n, HASH_ZERO, 0n, HASH_ZERO, DEFAULT_LAST_FINALIZED_TIMESTAMP),
+        linethRollup.setLivenessRecoveryOperator(DEFAULT_LAST_FINALIZED_TIMESTAMP, 0n, 0n),
         "LivenessRecoveryOperatorRoleGranted",
         [admin.address, FALLBACK_OPERATOR_ADDRESS],
       );
@@ -734,7 +1032,7 @@ describe("Lineth Rollup contract", () => {
 
       await expectNoEvent(
         linethRollup,
-        linethRollup.setLivenessRecoveryOperator(0n, HASH_ZERO, 0n, HASH_ZERO, DEFAULT_LAST_FINALIZED_TIMESTAMP),
+        linethRollup.setLivenessRecoveryOperator(DEFAULT_LAST_FINALIZED_TIMESTAMP, 0n, 0n),
         "LivenessRecoveryOperatorRoleGranted",
       );
     });
@@ -744,7 +1042,7 @@ describe("Lineth Rollup contract", () => {
 
       await expectEvent(
         linethRollup,
-        linethRollup.setLivenessRecoveryOperator(0n, HASH_ZERO, 0n, HASH_ZERO, DEFAULT_LAST_FINALIZED_TIMESTAMP),
+        linethRollup.setLivenessRecoveryOperator(DEFAULT_LAST_FINALIZED_TIMESTAMP, 0n, 0n),
         "LivenessRecoveryOperatorRoleGranted",
         [admin.address, FALLBACK_OPERATOR_ADDRESS],
       );
@@ -800,7 +1098,7 @@ describe("Lineth Rollup contract", () => {
 
       await expectEvent(
         upgradedContract,
-        upgradedContract.setLivenessRecoveryOperator(0n, HASH_ZERO, 0n, HASH_ZERO, DEFAULT_LAST_FINALIZED_TIMESTAMP),
+        upgradedContract.setLivenessRecoveryOperator(DEFAULT_LAST_FINALIZED_TIMESTAMP, 0n, 0n),
         "LivenessRecoveryOperatorRoleGranted",
         [admin.address, forwardingProxyAddress],
       );

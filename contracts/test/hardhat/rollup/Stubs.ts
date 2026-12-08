@@ -26,14 +26,11 @@ const emptyFinalizationData = () => ({
   endBlockNumber: 10n,
   lastFinalizedTimestamp: 0n,
   finalTimestamp: 0n,
-  lastFinalizedL1RollingHash: HASH_ZERO,
-  l1RollingHash: HASH_ZERO,
   lastFinalizedL1RollingHashMessageNumber: 0n,
   l1RollingHashMessageNumber: 0n,
   l2MerkleTreesDepth: 0n,
   lastFinalizedForcedTransactionNumber: 0n,
   finalForcedTransactionNumber: 0n,
-  lastFinalizedForcedTransactionRollingHash: HASH_ZERO,
   finalBlockHash: generateRandomBytes(32),
   parentDataRollingHash: generateRandomBytes(32),
   endDataRollingHash: generateRandomBytes(32),
@@ -79,7 +76,9 @@ describe("Integration stubs", () => {
     it("finalizeBlocks is a no-op for the operator", async () => {
       const before = {
         currentL2BlockNumber: await stub.currentL2BlockNumber(),
-        currentFinalizedState: await stub.currentFinalizedState(),
+        currentFinalizedTimestamp: await stub.currentFinalizedTimestamp(),
+        currentFinalizedMessageNumber: await stub.currentFinalizedL1RollingHashMessageNumber(),
+        currentFinalizedForcedTransactionNumber: await stub.currentFinalizedForcedTransactionNumber(),
         currentDataRollingHash: await stub.currentDataRollingHash(),
       };
 
@@ -90,7 +89,11 @@ describe("Integration stubs", () => {
       );
 
       expect(await stub.currentL2BlockNumber()).to.equal(before.currentL2BlockNumber);
-      expect(await stub.currentFinalizedState()).to.equal(before.currentFinalizedState);
+      expect(await stub.currentFinalizedTimestamp()).to.equal(before.currentFinalizedTimestamp);
+      expect(await stub.currentFinalizedL1RollingHashMessageNumber()).to.equal(before.currentFinalizedMessageNumber);
+      expect(await stub.currentFinalizedForcedTransactionNumber()).to.equal(
+        before.currentFinalizedForcedTransactionNumber,
+      );
       expect(await stub.currentDataRollingHash()).to.equal(before.currentDataRollingHash);
     });
 
@@ -151,7 +154,9 @@ describe("Integration stubs", () => {
     it("finalizeBlocks is a no-op for the operator", async () => {
       const before = {
         currentL2BlockNumber: await stub.currentL2BlockNumber(),
-        currentFinalizedState: await stub.currentFinalizedState(),
+        currentFinalizedTimestamp: await stub.currentFinalizedTimestamp(),
+        currentFinalizedMessageNumber: await stub.currentFinalizedL1RollingHashMessageNumber(),
+        currentFinalizedForcedTransactionNumber: await stub.currentFinalizedForcedTransactionNumber(),
         currentDataRollingHash: await stub.currentDataRollingHash(),
       };
 
@@ -162,7 +167,11 @@ describe("Integration stubs", () => {
       );
 
       expect(await stub.currentL2BlockNumber()).to.equal(before.currentL2BlockNumber);
-      expect(await stub.currentFinalizedState()).to.equal(before.currentFinalizedState);
+      expect(await stub.currentFinalizedTimestamp()).to.equal(before.currentFinalizedTimestamp);
+      expect(await stub.currentFinalizedL1RollingHashMessageNumber()).to.equal(before.currentFinalizedMessageNumber);
+      expect(await stub.currentFinalizedForcedTransactionNumber()).to.equal(
+        before.currentFinalizedForcedTransactionNumber,
+      );
       expect(await stub.currentDataRollingHash()).to.equal(before.currentDataRollingHash);
     });
 

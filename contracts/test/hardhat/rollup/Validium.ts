@@ -9,12 +9,20 @@ import {
 import { AddressFilter, TestValidium, Validium__factory } from "contracts/typechain-types";
 import { ethers } from "hardhat";
 
-import { deployValidiumFixture, getAccountsFixture, getValidiumRoleAddressesFixture } from "./helpers";
+import {
+  deployValidiumFixture,
+  expectFinalizedState,
+  getAccountsFixture,
+  getValidiumRoleAddressesFixture,
+  readFinalizedStateFragments,
+} from "./helpers";
 import firstCompressedDataContent from "../_testData/compressedData/blocks-1-46.json";
 import {
   ADDRESS_ZERO,
   GENERAL_PAUSE_TYPE,
   HASH_ZERO,
+  MAX_UINT64,
+  DEFAULT_LAST_FINALIZED_TIMESTAMP,
   INITIAL_MIGRATION_BLOCK,
   INITIAL_WITHDRAW_LIMIT,
   ONE_DAY_IN_SECONDS,
@@ -554,58 +562,38 @@ describe("Validium contract", () => {
     });
   });
 
-  describe("Validate L2 computed rolling hash", () => {
-    it("Should revert if l1 message number == 0 and l1 rolling hash is not empty", async () => {
-      const l1MessageNumber = 0;
-      const l1RollingHash = generateRandomBytes(32);
-
-      await expectRevertWithCustomError(
-        validium,
-        validium.validateL2ComputedRollingHash(l1MessageNumber, l1RollingHash, 0n),
-        "MissingMessageNumberForRollingHash",
-        [l1RollingHash],
-      );
-    });
-
-    it("Should revert if l1 message number != 0 and l1 rolling hash is empty", async () => {
+  describe("Validate and get L1 rolling hash", () => {
+    it("Should revert if l1 message number != 0 and has no stored rolling hash", async () => {
       const l1MessageNumber = 1n;
-      const l1RollingHash = HASH_ZERO;
 
       await expectRevertWithCustomError(
         validium,
-        validium.validateL2ComputedRollingHash(l1MessageNumber, l1RollingHash, 0n),
+        validium.validateAndGetL1RollingHash(l1MessageNumber, 0n),
         "MissingRollingHashForMessageNumber",
         [l1MessageNumber],
       );
     });
 
-    it("Should revert if l1RollingHash does not exist on L1", async () => {
-      const l1MessageNumber = 1n;
-      const l1RollingHash = generateRandomBytes(32);
+    it("Should return the zero hash without a lookup if l1 message number == 0", async () => {
+      // Even when something is (unexpectedly) stored for message number 0 it must not be read.
+      await validium.setRollingHash(0n, generateRandomBytes(32));
 
-      await expectRevertWithCustomError(
-        validium,
-        validium.validateL2ComputedRollingHash(l1MessageNumber, l1RollingHash, 0n),
-        "L1RollingHashDoesNotExistOnL1",
-        [l1MessageNumber, l1RollingHash],
-      );
+      expect(await validium.validateAndGetL1RollingHash(0n, 0n)).to.equal(HASH_ZERO);
     });
 
-    it("Should succeed if l1 message number == 0 and l1 rolling hash is empty", async () => {
-      const l1MessageNumber = 0;
-      const l1RollingHash = HASH_ZERO;
-      await expect(validium.validateL2ComputedRollingHash(l1MessageNumber, l1RollingHash, 0n)).to.not.be.reverted;
+    it("Should not apply the monotonicity check if l1 message number == 0", async () => {
+      expect(await validium.validateAndGetL1RollingHash(0n, 5n)).to.equal(HASH_ZERO);
     });
 
-    it("Should succeed if l1 message number != 0, l1 rolling hash is not empty and exists on L1", async () => {
+    it("Should return the stored rolling hash if l1 message number != 0", async () => {
       const l1MessageNumber = 1n;
       const messageHash = generateRandomBytes(32);
 
       await validium.addRollingHash(l1MessageNumber, messageHash);
 
-      const l1RollingHash = calculateRollingHash(HASH_ZERO, messageHash);
-
-      await expect(validium.validateL2ComputedRollingHash(l1MessageNumber, l1RollingHash, 0n)).to.not.be.reverted;
+      expect(await validium.validateAndGetL1RollingHash(l1MessageNumber, 0n)).to.equal(
+        calculateRollingHash(HASH_ZERO, messageHash),
+      );
     });
 
     it("Should revert if l1 message number is lower than the last finalized message number", async () => {
@@ -614,14 +602,22 @@ describe("Validium contract", () => {
 
       await validium.addRollingHash(l1MessageNumber, messageHash);
 
-      const l1RollingHash = calculateRollingHash(HASH_ZERO, messageHash);
-
       const lastFinalizedMessageNumber = l1MessageNumber + 1n;
       await expectRevertWithCustomError(
         validium,
-        validium.validateL2ComputedRollingHash(l1MessageNumber, l1RollingHash, lastFinalizedMessageNumber),
+        validium.validateAndGetL1RollingHash(l1MessageNumber, lastFinalizedMessageNumber),
         "L1RollingHashMessageNumberDecreasing",
         [l1MessageNumber, lastFinalizedMessageNumber],
+      );
+    });
+
+    it("Should check monotonicity before the rolling hash lookup", async () => {
+      // Nothing is stored for message number 5: the decreasing error must win over the missing rolling hash error.
+      await expectRevertWithCustomError(
+        validium,
+        validium.validateAndGetL1RollingHash(5n, 6n),
+        "L1RollingHashMessageNumberDecreasing",
+        [5n, 6n],
       );
     });
 
@@ -633,10 +629,180 @@ describe("Validium contract", () => {
 
       const l1RollingHash = calculateRollingHash(HASH_ZERO, messageHash);
 
-      await expect(validium.validateL2ComputedRollingHash(l1MessageNumber, l1RollingHash, l1MessageNumber)).to.not.be
+      expect(await validium.validateAndGetL1RollingHash(l1MessageNumber, l1MessageNumber)).to.equal(l1RollingHash);
+      expect(await validium.validateAndGetL1RollingHash(l1MessageNumber, l1MessageNumber - 1n)).to.equal(l1RollingHash);
+    });
+  });
+
+  describe("Validate last finalized state", () => {
+    const messageNumber = 5n;
+    const messageRollingHash = generateRandomBytes(32);
+    const forcedTransactionNumber = 3n;
+    const forcedTransactionRollingHash = generateRandomBytes(32);
+
+    it("Should accept the packed genesis state", async () => {
+      await expect(validium.validateLastFinalizedState(DEFAULT_LAST_FINALIZED_TIMESTAMP, 0n, 0n)).to.not.be.reverted;
+    });
+
+    it("Should accept a packed state", async () => {
+      await validium.setLastFinalizedState(123456789n, messageNumber, forcedTransactionNumber);
+      await expectFinalizedState(validium, 123456789n, messageNumber, forcedTransactionNumber);
+
+      await expect(validium.validateLastFinalizedState(123456789n, messageNumber, forcedTransactionNumber)).to.not.be
         .reverted;
-      await expect(validium.validateL2ComputedRollingHash(l1MessageNumber, l1RollingHash, l1MessageNumber - 1n)).to.not
-        .be.reverted;
+    });
+
+    it("Should accept the maximum uint64 values in a packed state", async () => {
+      await validium.setLastFinalizedState(MAX_UINT64, MAX_UINT64, MAX_UINT64);
+
+      await expectFinalizedState(validium, MAX_UINT64, MAX_UINT64, MAX_UINT64);
+      expect(await validium.getRawFinalizedStateSlot()).to.equal(ethers.toBeHex((1n << 192n) - 1n, 32));
+      await expect(validium.validateLastFinalizedState(MAX_UINT64, MAX_UINT64, MAX_UINT64)).to.not.be.reverted;
+    });
+
+    it("Should revert with the exact supplied values if a packed state field does not match", async () => {
+      await validium.setLastFinalizedState(123456789n, messageNumber, forcedTransactionNumber);
+
+      for (const [timestamp, message, forced] of [
+        [123456790n, messageNumber, forcedTransactionNumber],
+        [123456789n, messageNumber + 1n, forcedTransactionNumber],
+        [123456789n, messageNumber, forcedTransactionNumber + 1n],
+      ]) {
+        await expectRevertWithCustomError(
+          validium,
+          validium.validateLastFinalizedState(timestamp, message, forced),
+          "FinalizationStateIncorrect",
+          [timestamp, message, forced],
+        );
+      }
+    });
+
+    it("Should accept a legacy hash state through the migration fallback using the stored rolling hashes", async () => {
+      await validium.setRollingHash(messageNumber, messageRollingHash);
+      await validium.setForcedTransactionRollingHash(forcedTransactionNumber, forcedTransactionRollingHash);
+      await validium.setLegacyLastFinalizedState(
+        messageNumber,
+        messageRollingHash,
+        forcedTransactionNumber,
+        forcedTransactionRollingHash,
+        123456789n,
+      );
+
+      await expect(validium.validateLastFinalizedState(123456789n, messageNumber, forcedTransactionNumber)).to.not.be
+        .reverted;
+    });
+
+    it("Should accept a legacy hash state with a zero forced transaction number and a non-zero message number", async () => {
+      await validium.setRollingHash(messageNumber, messageRollingHash);
+      await validium.setLegacyLastFinalizedState(messageNumber, messageRollingHash, 0n, HASH_ZERO, 123456789n);
+
+      await expect(validium.validateLastFinalizedState(123456789n, messageNumber, 0n)).to.not.be.reverted;
+    });
+
+    it("Should accept a legacy hash state with zero numbers (no stored rolling hashes)", async () => {
+      await validium.setLegacyLastFinalizedState(0n, HASH_ZERO, 0n, HASH_ZERO, DEFAULT_LAST_FINALIZED_TIMESTAMP);
+
+      await expect(validium.validateLastFinalizedState(DEFAULT_LAST_FINALIZED_TIMESTAMP, 0n, 0n)).to.not.be.reverted;
+    });
+
+    it("Should revert if the legacy state was built with message rolling hashes that differ from the stored ones", async () => {
+      await validium.setRollingHash(messageNumber, messageRollingHash);
+      await validium.setForcedTransactionRollingHash(forcedTransactionNumber, forcedTransactionRollingHash);
+      await validium.setLegacyLastFinalizedState(
+        messageNumber,
+        generateRandomBytes(32),
+        forcedTransactionNumber,
+        forcedTransactionRollingHash,
+        123456789n,
+      );
+
+      await expectRevertWithCustomError(
+        validium,
+        validium.validateLastFinalizedState(123456789n, messageNumber, forcedTransactionNumber),
+        "FinalizationStateIncorrect",
+        [123456789n, messageNumber, forcedTransactionNumber],
+      );
+    });
+
+    it("Should revert if the legacy state was built with forced transaction rolling hashes that differ from the stored ones", async () => {
+      await validium.setRollingHash(messageNumber, messageRollingHash);
+      await validium.setForcedTransactionRollingHash(forcedTransactionNumber, forcedTransactionRollingHash);
+      await validium.setLegacyLastFinalizedState(
+        messageNumber,
+        messageRollingHash,
+        forcedTransactionNumber,
+        generateRandomBytes(32),
+        123456789n,
+      );
+
+      await expectRevertWithCustomError(
+        validium,
+        validium.validateLastFinalizedState(123456789n, messageNumber, forcedTransactionNumber),
+        "FinalizationStateIncorrect",
+        [123456789n, messageNumber, forcedTransactionNumber],
+      );
+    });
+
+    it("Should revert on a legacy hash state if the timestamp does not match", async () => {
+      await validium.setRollingHash(messageNumber, messageRollingHash);
+      await validium.setForcedTransactionRollingHash(forcedTransactionNumber, forcedTransactionRollingHash);
+      await validium.setLegacyLastFinalizedState(
+        messageNumber,
+        messageRollingHash,
+        forcedTransactionNumber,
+        forcedTransactionRollingHash,
+        123456789n,
+      );
+
+      await expectRevertWithCustomError(
+        validium,
+        validium.validateLastFinalizedState(123456788n, messageNumber, forcedTransactionNumber),
+        "FinalizationStateIncorrect",
+        [123456788n, messageNumber, forcedTransactionNumber],
+      );
+    });
+
+    it("Should reject the three getter fragments of a legacy hash state", async () => {
+      await validium.setRollingHash(messageNumber, messageRollingHash);
+      await validium.setForcedTransactionRollingHash(forcedTransactionNumber, forcedTransactionRollingHash);
+      await validium.setLegacyLastFinalizedState(
+        messageNumber,
+        messageRollingHash,
+        forcedTransactionNumber,
+        forcedTransactionRollingHash,
+        123456789n,
+      );
+      expect(BigInt(await validium.getRawFinalizedStateSlot()) >> 192n).to.not.equal(0n);
+      const [timestamp, message, forced] = await readFinalizedStateFragments(validium);
+
+      await expectRevertWithCustomError(
+        validium,
+        validium.validateLastFinalizedState(timestamp, message, forced),
+        "FinalizationStateIncorrect",
+        [timestamp, message, forced],
+      );
+    });
+
+    it("Should not fall back to the legacy hash once the state is packed", async () => {
+      await validium.setRollingHash(messageNumber, messageRollingHash);
+      await validium.setForcedTransactionRollingHash(forcedTransactionNumber, forcedTransactionRollingHash);
+      await validium.setLastFinalizedState(123456790n, messageNumber + 1n, forcedTransactionNumber + 1n);
+
+      await expectRevertWithCustomError(
+        validium,
+        validium.validateLastFinalizedState(123456789n, messageNumber, forcedTransactionNumber),
+        "FinalizationStateIncorrect",
+        [123456789n, messageNumber, forcedTransactionNumber],
+      );
+    });
+  });
+
+  describe("Finalized state storage", () => {
+    it("Should store the genesis finalized state at initialisation: timestamp in bits 0-63 and zero numbers", async () => {
+      await expectFinalizedState(validium, DEFAULT_LAST_FINALIZED_TIMESTAMP, 0n, 0n);
+      expect(await validium.getRawFinalizedStateSlot()).to.equal(
+        "0x" + "0".repeat(48) + DEFAULT_LAST_FINALIZED_TIMESTAMP.toString(16).padStart(16, "0"),
+      );
     });
   });
 });

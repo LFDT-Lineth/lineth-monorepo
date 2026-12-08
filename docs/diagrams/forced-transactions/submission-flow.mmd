@@ -14,10 +14,6 @@ sequenceDiagram
     Note over User,L1: Step 1: Gather Required Data
     User->>L1: Query FinalizedStateUpdated events
     L1-->>User: blockNumber, timestamp, messageNumber, forcedTxNumber
-    User->>L1: Query rollingHashes[messageNumber]
-    L1-->>User: messageRollingHash
-    User->>L1: Query forcedTransactionRollingHashes[forcedTxNumber]
-    L1-->>User: forcedTxRollingHash
     
     Note over User,Gateway: Step 2: Prepare & Submit Transaction
     User->>User: Construct LastFinalizedState struct
@@ -26,10 +22,10 @@ sequenceDiagram
     
     Note over Gateway,Filter: Step 3: Validation
     Gateway->>Gateway: Validate gas limits, fees, signature params
-    Gateway->>Rollup: getRequiredForcedTransactionFields()
-    Rollup-->>Gateway: currentState, prevRollingHash, blockNumber, feeAmount
+    Gateway->>Rollup: getRequiredForcedTransactionFields(timestamp, messageNumber, forcedTxNumber)
+    Rollup->>Rollup: Validate state (reverts FinalizationStateIncorrect)<br/>(temporary: or legacy 5-field hash, rebuilt from rollup rolling hashes)
+    Rollup-->>Gateway: prevRollingHash, prevDeadline, blockNumber, feeAmount
     Gateway->>Gateway: Verify msg.value == feeAmount
-    Gateway->>Gateway: Verify lastFinalizedState hash matches currentState
     Gateway->>Gateway: Recover signer from signature (ecrecover)
     Gateway->>Filter: addressIsFiltered(signer)?
     Filter-->>Gateway: false

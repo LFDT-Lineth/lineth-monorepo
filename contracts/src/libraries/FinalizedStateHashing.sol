@@ -9,7 +9,10 @@ pragma solidity ^0.8.33;
 
 library FinalizedStateHashing {
   /**
-   * @notice Internal function to compute and save the finalization state.
+   * @notice LEGACY, THROWAWAY: computes the hash-based finalization state used before the three-variable representation.
+   * @dev Retained only for the zero-downtime migration fallback, where the slot shared by the `currentFinalized*`
+   *   variables may still hold the legacy hash until the first finalization on the new version. Delete (with the
+   *   whole library) once all networks have finalized once on the new version.
    * @dev Using assembly this way is cheaper gas wise.
    * @param _messageNumber Is the last L2 computed L1 message number in the finalization.
    * @param _messageRollingHash Is the last L2 computed L1 rolling hash in the finalization.

@@ -112,7 +112,12 @@ export const getForcedTransactionRollingHash = async (
   from: string,
   chainId: bigint,
 ): Promise<string> => {
-  const { previousForcedTransactionRollingHash } = await linethRollup.getRequiredForcedTransactionFields();
+  // The rollup authenticates the supplied last finalized state, so pass the current (packed) one.
+  const { previousForcedTransactionRollingHash } = await linethRollup.getRequiredForcedTransactionFields(
+    await linethRollup.currentFinalizedTimestamp(),
+    await linethRollup.currentFinalizedL1RollingHashMessageNumber(),
+    await linethRollup.currentFinalizedForcedTransactionNumber(),
+  );
 
   const signedTransactionHash = hashSignedEip1559LikeSolidity(eip1559Tx, chainId);
 

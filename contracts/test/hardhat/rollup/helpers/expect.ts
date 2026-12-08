@@ -1,18 +1,193 @@
 import { expect } from "chai";
-import { BaseContract, Transaction } from "ethers";
+import { BaseContract, Transaction, keccak256, solidityPacked, toBeHex, ZeroHash } from "ethers";
 import { ethers } from "hardhat";
 
 import { getWalletForIndex } from "./";
+import { deployPublicInputCapturingVerifier, getCapturedPublicInput } from "./deploy";
 import { FailedFinalizeParams, SucceedFinalizeParams, SucceedFinalizeParamsCallForwardingProxy } from "./type";
 import { TEST_PUBLIC_VERIFIER_INDEX } from "../../common/constants";
 import {
-  calculateLastFinalizedState,
   expectEvent,
   expectEventDirectFromReceiptData,
   expectRevertWithCustomError,
   generateFinalizationData,
+  packedFinalizedStateSlot,
   proofDataToFinalizationParams,
 } from "../../common/helpers";
+import { getAccountsFixture } from "../../common/helpers/before";
+import { FinalizationData } from "../../common/types";
+
+type RollingHashSeeder = {
+  setRollingHash(messageNumber: bigint | number, rollingHash: string): Promise<unknown>;
+  setForcedTransactionRollingHash(forcedTransactionNumber: bigint | number, rollingHash: string): Promise<unknown>;
+};
+
+/**
+ * Seeds the on-chain mappings the contract now reads instead of taking hashes in calldata:
+ * `rollingHashes[l1RollingHashMessageNumber]` and the forced transaction rolling hashes of the proof's
+ * parent and final forced transaction numbers (a zero number has no mapping entry).
+ */
+async function seedRollingHashes(
+  contract: RollingHashSeeder,
+  proofData: {
+    l1RollingHashMessageNumber: number;
+    l1RollingHash: string;
+    parentAggregationFtxNumber: number;
+    parentAggregationFtxRollingHash: string;
+    finalFtxNumber: number;
+    finalFtxRollingHash: string;
+  },
+) {
+  if (proofData.l1RollingHashMessageNumber !== 0) {
+    await contract.setRollingHash(proofData.l1RollingHashMessageNumber, proofData.l1RollingHash);
+  }
+  if (proofData.parentAggregationFtxNumber !== 0) {
+    await contract.setForcedTransactionRollingHash(
+      proofData.parentAggregationFtxNumber,
+      proofData.parentAggregationFtxRollingHash,
+    );
+  }
+  if (proofData.finalFtxNumber !== 0) {
+    await contract.setForcedTransactionRollingHash(proofData.finalFtxNumber, proofData.finalFtxRollingHash);
+  }
+}
+
+type FinalizedStateReader = {
+  currentFinalizedTimestamp(): Promise<bigint>;
+  currentFinalizedL1RollingHashMessageNumber(): Promise<bigint>;
+  currentFinalizedForcedTransactionNumber(): Promise<bigint>;
+  getRawFinalizedStateSlot(): Promise<string>;
+};
+
+/** The three finalized state values expected after finalizing `finalizationData` (message number carries forward on 0). */
+export function expectedFinalizedStateValues(finalizationData: FinalizationData): [bigint, bigint, bigint] {
+  return [
+    finalizationData.finalTimestamp,
+    expectedStoredMessageNumber(finalizationData),
+    finalizationData.finalForcedTransactionNumber,
+  ];
+}
+
+/** Asserts the three public getters AND the raw shared storage word (pinning the bit layout). */
+export async function expectFinalizedState(
+  contract: FinalizedStateReader,
+  timestamp: bigint | number,
+  messageNumber: bigint | number,
+  forcedTransactionNumber: bigint | number,
+) {
+  expect(await contract.currentFinalizedTimestamp()).to.equal(BigInt(timestamp));
+  expect(await contract.currentFinalizedL1RollingHashMessageNumber()).to.equal(BigInt(messageNumber));
+  expect(await contract.currentFinalizedForcedTransactionNumber()).to.equal(BigInt(forcedTransactionNumber));
+  expect(await contract.getRawFinalizedStateSlot()).to.equal(
+    packedFinalizedStateSlot(timestamp, messageNumber, forcedTransactionNumber),
+  );
+}
+
+/** Asserts the finalized state equals what finalizing `finalizationData` must have stored. */
+export async function expectFinalizedStateAfter(contract: FinalizedStateReader, finalizationData: FinalizationData) {
+  await expectFinalizedState(contract, ...expectedFinalizedStateValues(finalizationData));
+}
+
+/**
+ * Reads the three getters. On a legacy hash state these are raw fragments of the hash, so tests use them to
+ * build the "fragment attack" inputs.
+ */
+export async function readFinalizedStateFragments(contract: FinalizedStateReader): Promise<[bigint, bigint, bigint]> {
+  return [
+    await contract.currentFinalizedTimestamp(),
+    await contract.currentFinalizedL1RollingHashMessageNumber(),
+    await contract.currentFinalizedForcedTransactionNumber(),
+  ];
+}
+
+/** The message number stored/emitted on finalization (carries forward the last finalized one when the new one is 0). */
+export function expectedStoredMessageNumber(finalizationData: FinalizationData): bigint {
+  return finalizationData.l1RollingHashMessageNumber === 0n
+    ? finalizationData.lastFinalizedL1RollingHashMessageNumber
+    : finalizationData.l1RollingHashMessageNumber;
+}
+
+const MODULO_R = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
+
+/**
+ * Off-chain mirror of `LinethRollupBase._computePublicInput` (20 words, keccak mod R).
+ * `chainConfiguration` is the verifier's `getChainConfiguration()` (zero for the capturing/true/reverting mocks).
+ */
+export function computeExpectedPublicInput(
+  finalizationData: FinalizationData,
+  l1RollingHash: string,
+  lastFinalizedForcedTransactionRollingHash: string,
+  finalForcedTransactionRollingHash: string,
+  chainConfiguration: string = ZeroHash,
+): bigint {
+  const word = (value: bigint | number) => toBeHex(value, 32);
+  const words = [
+    finalizationData.parentBlockHash,
+    finalizationData.finalBlockHash,
+    word(finalizationData.finalTimestamp),
+    word(finalizationData.endBlockNumber),
+    l1RollingHash,
+    word(finalizationData.l1RollingHashMessageNumber),
+    lastFinalizedForcedTransactionRollingHash,
+    finalForcedTransactionRollingHash,
+    word(finalizationData.lastFinalizedForcedTransactionNumber),
+    word(finalizationData.finalForcedTransactionNumber),
+    word(finalizationData.l2MerkleTreesDepth),
+    finalizationData.parentDataRollingHash,
+    finalizationData.endDataRollingHash,
+    word(finalizationData.parentDataTailTakeBytes),
+    word(finalizationData.finalDataTailDiscardBytes),
+    keccak256(solidityPacked(["bytes32[]"], [finalizationData.l2MerkleRoots])),
+    chainConfiguration,
+    keccak256(solidityPacked(["address[]"], [finalizationData.filteredAddresses])),
+    keccak256(solidityPacked(["bytes32[]"], [finalizationData.programKeys])),
+    keccak256(finalizationData.l2MessagingBlocksOffsets),
+  ];
+  return (
+    BigInt(
+      keccak256(
+        solidityPacked(
+          words.map(() => "bytes32"),
+          words,
+        ),
+      ),
+    ) % MODULO_R
+  );
+}
+
+type VerifierSetter = {
+  connect(runner: unknown): { setVerifierAddress(verifier: string, proofType: number): Promise<unknown> };
+};
+
+/**
+ * The pre-generated proof fixtures were produced for an older public input layout, so the real PLONK verifier
+ * can no longer accept them. Swap in a verifier mock that accepts any proof and records the public input, so the
+ * rollup-computed public input can be asserted against `computeExpectedPublicInput`.
+ */
+export async function installCapturingVerifier(contract: VerifierSetter): Promise<string> {
+  // Not `loadFixture(getAccountsFixture)`: that would revert the chain to the fixture snapshot mid-test.
+  const { securityCouncil } = await getAccountsFixture();
+  const verifier = await deployPublicInputCapturingVerifier();
+  await contract.connect(securityCouncil).setVerifierAddress(verifier, TEST_PUBLIC_VERIFIER_INDEX);
+  return verifier;
+}
+
+/** Expected public input for a proof fixture finalized with `finalizationData` (hashes come from the fixture). */
+export function computeExpectedPublicInputFromProofData(
+  finalizationData: FinalizationData,
+  proofData: {
+    l1RollingHash: string;
+    parentAggregationFtxRollingHash: string;
+    finalFtxRollingHash: string;
+  },
+): bigint {
+  return computeExpectedPublicInput(
+    finalizationData,
+    finalizationData.l1RollingHashMessageNumber === 0n ? ZeroHash : proofData.l1RollingHash,
+    finalizationData.lastFinalizedForcedTransactionNumber === 0n ? ZeroHash : proofData.parentAggregationFtxRollingHash,
+    finalizationData.finalForcedTransactionNumber === 0n ? ZeroHash : proofData.finalFtxRollingHash,
+  );
+}
 
 export async function expectSuccessfulFinalize(params: SucceedFinalizeParams) {
   const { context, proofConfig, overrides = {} } = params;
@@ -24,7 +199,8 @@ export async function expectSuccessfulFinalize(params: SucceedFinalizeParams) {
     ...overrides,
   });
 
-  await linethRollup.setRollingHash(proofData.l1RollingHashMessageNumber, proofData.l1RollingHash);
+  await seedRollingHashes(linethRollup, proofData);
+  const capturingVerifier = await installCapturingVerifier(linethRollup);
 
   const finalizeCompressedCall = linethRollup
     .connect(operator)
@@ -33,7 +209,7 @@ export async function expectSuccessfulFinalize(params: SucceedFinalizeParams) {
   await expectEvent(linethRollup, finalizeCompressedCall, "FinalizedStateUpdated", [
     finalizationData.endBlockNumber,
     finalizationData.finalTimestamp,
-    finalizationData.l1RollingHashMessageNumber,
+    expectedStoredMessageNumber(finalizationData),
     finalizationData.finalForcedTransactionNumber,
   ]);
 
@@ -46,22 +222,16 @@ export async function expectSuccessfulFinalize(params: SucceedFinalizeParams) {
     finalizationData.finalBlockHash,
   ]);
 
-  const [expectedFinalBlockHash, lastFinalizedBlockNumber, lastFinalizedState] = await Promise.all([
+  const [expectedFinalBlockHash, lastFinalizedBlockNumber] = await Promise.all([
     linethRollup.blockHashes(finalizationData.endBlockNumber),
     linethRollup.currentL2BlockNumber(),
-    linethRollup.currentFinalizedState(),
   ]);
 
   expect(expectedFinalBlockHash).to.equal(finalizationData.finalBlockHash);
   expect(lastFinalizedBlockNumber).to.equal(finalizationData.endBlockNumber);
-  expect(lastFinalizedState).to.equal(
-    calculateLastFinalizedState(
-      finalizationData.l1RollingHashMessageNumber,
-      finalizationData.l1RollingHash,
-      BigInt(proofData.finalFtxNumber),
-      proofData.finalFtxRollingHash,
-      finalizationData.finalTimestamp,
-    ),
+  await expectFinalizedStateAfter(linethRollup, finalizationData);
+  expect(await getCapturedPublicInput(capturingVerifier)).to.equal(
+    computeExpectedPublicInputFromProofData(finalizationData, proofData),
   );
 }
 
@@ -75,7 +245,7 @@ export async function expectFailedCustomErrorFinalize(params: FailedFinalizePara
     ...overrides,
   });
 
-  await linethRollup.setRollingHash(proofData.l1RollingHashMessageNumber, proofData.l1RollingHash);
+  await seedRollingHashes(linethRollup, proofData);
 
   const finalizeCompressedCall = linethRollup
     .connect(operator)
@@ -94,7 +264,8 @@ export async function expectSuccessfulFinalizeViaCallForwarder(params: SucceedFi
     ...overrides,
   });
 
-  await upgradedContract.setRollingHash(proofData.l1RollingHashMessageNumber, proofData.l1RollingHash);
+  await seedRollingHashes(upgradedContract, proofData);
+  const capturingVerifier = await installCapturingVerifier(upgradedContract as unknown as VerifierSetter);
 
   const dataRollingHashExists = await upgradedContract.dataRollingHashExists(finalizationData.endDataRollingHash);
   expect(dataRollingHashExists).to.equal(1n);
@@ -107,14 +278,11 @@ export async function expectSuccessfulFinalizeViaCallForwarder(params: SucceedFi
       BigInt(finalizationData.endBlockNumber),
       finalizationData.lastFinalizedTimestamp,
       finalizationData.finalTimestamp,
-      finalizationData.lastFinalizedL1RollingHash,
-      finalizationData.l1RollingHash,
       finalizationData.lastFinalizedL1RollingHashMessageNumber,
       finalizationData.l1RollingHashMessageNumber,
       finalizationData.l2MerkleTreesDepth,
       finalizationData.lastFinalizedForcedTransactionNumber,
       finalizationData.finalForcedTransactionNumber,
-      finalizationData.lastFinalizedForcedTransactionRollingHash,
       finalizationData.finalBlockHash,
       finalizationData.parentDataRollingHash,
       finalizationData.endDataRollingHash,
@@ -167,7 +335,7 @@ export async function expectSuccessfulFinalizeViaCallForwarder(params: SucceedFi
     [
       finalizationData.endBlockNumber,
       finalizationData.finalTimestamp,
-      finalizationData.l1RollingHashMessageNumber,
+      expectedStoredMessageNumber(finalizationData),
       finalizationData.finalForcedTransactionNumber,
     ],
     finalizedStateUpdatedLogIndex,
@@ -188,21 +356,15 @@ export async function expectSuccessfulFinalizeViaCallForwarder(params: SucceedFi
     dataFinalizedLogIndex,
   );
 
-  const [expectedFinalBlockHash, lastFinalizedBlockNumber, lastFinalizedState] = await Promise.all([
+  const [expectedFinalBlockHash, lastFinalizedBlockNumber] = await Promise.all([
     upgradedContract.blockHashes(finalizationData.endBlockNumber),
     upgradedContract.currentL2BlockNumber(),
-    upgradedContract.currentFinalizedState(),
   ]);
 
   expect(expectedFinalBlockHash).to.equal(finalizationData.finalBlockHash);
   expect(lastFinalizedBlockNumber).to.equal(finalizationData.endBlockNumber);
-  expect(lastFinalizedState).to.equal(
-    calculateLastFinalizedState(
-      finalizationData.l1RollingHashMessageNumber,
-      finalizationData.l1RollingHash,
-      finalizationData.finalForcedTransactionNumber,
-      proofData.finalFtxRollingHash,
-      finalizationData.finalTimestamp,
-    ),
+  await expectFinalizedStateAfter(upgradedContract, finalizationData);
+  expect(await getCapturedPublicInput(capturingVerifier)).to.equal(
+    computeExpectedPublicInputFromProofData(finalizationData, proofData),
   );
 }

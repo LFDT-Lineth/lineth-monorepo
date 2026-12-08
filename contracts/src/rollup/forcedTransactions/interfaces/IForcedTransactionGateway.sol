@@ -11,16 +11,12 @@ interface IForcedTransactionGateway {
    * @notice Supporting data for the last finalized rollup state.
    * @param timestamp The last finalized timestamp.
    * @param messageNumber The L2 computed L1 message number.
-   * @param messageRollingHash The L2 computed L1 message rolling hash.
-   * @param forcedTransactionNumber The last finalized forced transaction processed on L2.
-   * @param forcedTransactionRollingHash The last finalized forced transaction's rolling hash processed on L2.
+   * @param forcedTransactionNumber The last finalized forced transaction number processed on L2.
    */
   struct LastFinalizedState {
-    uint256 timestamp;
-    uint256 messageNumber;
-    bytes32 messageRollingHash;
-    uint256 forcedTransactionNumber;
-    bytes32 forcedTransactionRollingHash;
+    uint64 timestamp;
+    uint64 messageNumber;
+    uint64 forcedTransactionNumber;
   }
 
   /**
@@ -95,11 +91,6 @@ interface IForcedTransactionGateway {
    * @dev Thrown when the yParity is not 0 or 1.
    */
   error YParityGreaterThanOne(uint256 yParity);
-
-  /**
-   * @dev Thrown when finalization state does not match.
-   */
-  error FinalizationStateIncorrect(bytes32 expected, bytes32 value);
 
   /**
    * @dev Thrown when the toggle status requested is already set.

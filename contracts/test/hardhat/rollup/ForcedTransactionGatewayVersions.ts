@@ -21,6 +21,7 @@ import { artifacts, ethers } from "hardhat";
 import {
   ArtifactContract,
   GENESIS_FINALIZED_STATE,
+  LEGACY_GENESIS_FINALIZED_STATE,
   LEGACY_GATEWAY_MIN_GAS_LIMIT,
   LOCAL_STACK_GATEWAY_CONFIG,
   decodeForcedTransactionAdded,
@@ -62,7 +63,14 @@ describe("ForcedTransactionGateway version conformance (deployed artifacts)", ()
   }
 
   async function forcedTransactionFee(rollup: ArtifactContract): Promise<bigint> {
-    return (await rollup.getRequiredForcedTransactionFields())[4];
+    // V8 returns 5 values from a zero-argument call (finalized state hash first); V9 authenticates the supplied last
+    // finalized state and returns 4 values.
+    const inputs = rollup.interface.getFunction("getRequiredForcedTransactionFields")!.inputs;
+    if (inputs.length === 0) {
+      return (await rollup.getRequiredForcedTransactionFields())[4];
+    }
+    const { timestamp, messageNumber, forcedTransactionNumber } = GENESIS_FINALIZED_STATE;
+    return (await rollup.getRequiredForcedTransactionFields(timestamp, messageNumber, forcedTransactionNumber))[3];
   }
 
   async function deployV8Fixture() {
@@ -121,7 +129,7 @@ describe("ForcedTransactionGateway version conformance (deployed artifacts)", ()
       const { rollup, gateway } = await loadFixture(deployV8Fixture);
       const data = await signForcedTransactionData(l2Wallet, { gasLimit: LEGACY_GATEWAY_MIN_GAS_LIMIT });
 
-      const tx = await gateway.submitForcedTransaction(buildEip1559Transaction(data), GENESIS_FINALIZED_STATE, {
+      const tx = await gateway.submitForcedTransaction(buildEip1559Transaction(data), LEGACY_GENESIS_FINALIZED_STATE, {
         value: await forcedTransactionFee(rollup),
       });
 
@@ -137,7 +145,7 @@ describe("ForcedTransactionGateway version conformance (deployed artifacts)", ()
 
       await expectRevertWithCustomError(
         gateway,
-        gateway.submitForcedTransaction(buildEip1559Transaction(data), GENESIS_FINALIZED_STATE, {
+        gateway.submitForcedTransaction(buildEip1559Transaction(data), LEGACY_GENESIS_FINALIZED_STATE, {
           value: await forcedTransactionFee(rollup),
         }),
         "GasLimitTooLow",
@@ -213,7 +221,7 @@ describe("ForcedTransactionGateway version conformance (deployed artifacts)", ()
           to: await gateway.getAddress(),
           data: legacyGatewayInterface.encodeFunctionData("submitForcedTransaction", [
             buildEip1559Transaction(data),
-            GENESIS_FINALIZED_STATE,
+            LEGACY_GENESIS_FINALIZED_STATE,
           ]),
           value: await forcedTransactionFee(rollup),
         }),

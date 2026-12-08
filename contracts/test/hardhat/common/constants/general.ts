@@ -1,6 +1,7 @@
 import { ethers } from "hardhat";
 
 export const MAX_UINT32 = BigInt(2 ** 32 - 1);
+export const MAX_UINT64 = (1n << 64n) - 1n;
 export const MAX_UINT33 = BigInt(2 ** 33 - 1);
 export const HASH_ZERO = ethers.ZeroHash;
 export const ADDRESS_ZERO = ethers.ZeroAddress;

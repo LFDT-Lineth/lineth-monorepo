@@ -59,9 +59,9 @@ Validium
 | Variable | Type | Description |
 |----------|------|-------------|
 | `blockHashes` | `mapping(uint256 => bytes32)` | Authoritative L2 block hash per finalized block number |
-| `stateRootHashes` | `mapping(uint256 => bytes32)` | Legacy continuity (migration path only when `blockHashes[last]` is empty) |
+| `stateRootHashes` | `mapping(uint256 => bytes32)` | **DEPRECATED** in favor of `blockHashes`. No longer written; holds state roots only for blocks finalized before the block-hash anchoring upgrade. Consumers must migrate to `blockHashes` |
 | `currentFinalizedShnarf` | `bytes32` | Latest finalized shnarf hash |
-| `currentFinalizedState` | `bytes32` | Composite of last message number, rolling hash, forced-tx fields, timestamp |
+| `currentFinalizedTimestamp` / `currentFinalizedL1RollingHashMessageNumber` / `currentFinalizedForcedTransactionNumber` | `uint64` x3 | Three consecutive public variables auto-packed into one slot (bits 0-63 / 64-127 / 128-191), the slot that formerly held the `currentFinalizedState` hash; rolling hashes are not stored. Getters are meaningless until the first finalization after an in-place upgrade (the slot still holds the legacy hash) |
 | `verifierKeys` | `mapping(bytes32 => bool)` | Allowed guest-program verifier keys |
 | `livenessRecoveryOperator` | `address` | Emergency recovery operator address |
 
@@ -173,11 +173,12 @@ sequenceDiagram
     else blockhash path
         L1->>L1: Soft parentBlockHash continuity check
     end
-    L1->>L1: Validate rolling hash (L1→L2 message integrity)
+    L1->>L1: Look up L1 rolling hash by message number (L1→L2 message integrity)
+    L1->>L1: Authenticate previous finalized state (compare with the three stored variables, temporary legacy-hash branch)
     L1->>L1: Anchor L2→L1 Merkle roots
     L1->>Verifier: _verifyProof(publicInput, proof)
     Verifier-->>L1: proof valid
-    L1->>L1: Update blockHashes, currentFinalizedShnarf, currentFinalizedState
+    L1->>L1: Update blockHashes, currentFinalizedShnarf, currentFinalizedTimestamp/MessageNumber/ForcedTransactionNumber
     L1->>L1: Emit DataFinalizedV4
 ```
 
@@ -191,30 +192,28 @@ function finalizeBlocks(
 ) external whenTypeAndGeneralNotPaused(PauseType.FINALIZATION) onlyRole(OPERATOR_ROLE);
 
 struct FinalizationDataV5 {
-    bytes32 parentStateRootHash;       // migration path only
-    bytes32 parentBlockHash;           // soft continuity on new path
+    bytes32 parentBlockHash;
     uint256 endBlockNumber;
-    ShnarfData shnarfData;             // V5 uses parentShnarf; other fields are padding
-    uint256 lastFinalizedTimestamp;
-    uint256 finalTimestamp;
-    bytes32 lastFinalizedL1RollingHash;
-    bytes32 l1RollingHash;
-    uint256 lastFinalizedL1RollingHashMessageNumber;
-    uint256 l1RollingHashMessageNumber;
+    uint64 lastFinalizedTimestamp;
+    uint64 finalTimestamp;
+    uint64 lastFinalizedL1RollingHashMessageNumber;
+    uint64 l1RollingHashMessageNumber;      // 0 = no L1 rolling hash transition
     uint256 l2MerkleTreesDepth;
-    uint256 lastFinalizedForcedTransactionNumber;
-    uint256 finalForcedTransactionNumber;
-    bytes32 lastFinalizedForcedTransactionRollingHash;
+    uint64 lastFinalizedForcedTransactionNumber;
+    uint64 finalForcedTransactionNumber;
     bytes32 finalBlockHash;
-    bytes32 finalBlobHash;
+    bytes32 parentDataRollingHash;
+    bytes32 endDataRollingHash;
+    uint256 parentDataTailTakeBytes;
+    uint256 finalDataTailDiscardBytes;
     bytes32[] l2MerkleRoots;
     address[] filteredAddresses;
-    bytes32[] verifierKeys;
+    bytes32[] programKeys;
     bytes l2MessagingBlocksOffsets;
 }
 ```
 
-Final shnarf at finalize: `keccak256(shnarfData.parentShnarf, finalBlockHash, finalBlobHash)`. Must already exist via prior submission.
+The L1 rolling hash, the last finalized forced transaction rolling hash and the final forced transaction rolling hash are not supplied: the contract looks them up from `rollingHashes[l1RollingHashMessageNumber]` and `forcedTransactionRollingHashes[n]` (message number `0` marks no transition and skips the lookup; forced transaction number `0` is read like any other and yields the zero hash). Only the previous `timestamp`, message number and forced transaction number are supplied; they are compared with the three stored `currentFinalized*` variables. If the shared slot's upper 64 bits are non-zero it still holds the legacy hash (before the first finalization after an in-place upgrade); then the legacy 5-field keccak, rebuilt from the supplied numbers and the stored rolling hashes, is compared with the raw slot instead. The upper-bits test stops fragments of a legacy hash, read via the getters, from being accepted as a state. This temporary branch is removed once all networks have finalized once on this version.
 
 ### Public Input Computation
 
@@ -222,24 +221,29 @@ The verifier receives a single `uint256` public input derived from `_computePubl
 
 ```
 keccak256(
-    lastFinalizedShnarf, finalShnarf,
+    parentBlockHash, finalBlockHash,
     finalTimestamp, endBlockNumber,
-    lastFinalizedL1RollingHash, l1RollingHash,
-    lastFinalizedL1RollingHashMessageNumber, l1RollingHashMessageNumber,
+    l1RollingHash, l1RollingHashMessageNumber,
     lastFinalizedForcedTransactionRollingHash, finalForcedTransactionRollingHash,
     lastFinalizedForcedTransactionNumber, finalForcedTransactionNumber,
-    l2MerkleTreesDepth, keccak256(l2MerkleRoots),
+    l2MerkleTreesDepth,
+    parentDataRollingHash, endDataRollingHash,
+    parentDataTailTakeBytes, finalDataTailDiscardBytes,
+    keccak256(l2MerkleRoots),
     verifierChainConfiguration,
     keccak256(filteredAddresses),
-    keccak256(verifierKeys)
+    keccak256(programKeys),
+    keccak256(l2MessagingBlocksOffsets)
 ) mod MODULO_R
 ```
 
-`MODULO_R` is the BN254 scalar field order. `verifierChainConfiguration` comes from `IPlonkVerifier.getChainConfiguration()`. Guest-program `verifierKeys` used in the batch must be present in the on-chain allowlist.
+20 words. The previous L1→L2 messaging values (`lastFinalizedL1RollingHash` and its message number) are not part of the public input; the previous forced transaction number and rolling hash are. `l1RollingHash`, `lastFinalizedForcedTransactionRollingHash` and `finalForcedTransactionRollingHash` are the looked-up values.
+
+`MODULO_R` is the BN254 scalar field order. `verifierChainConfiguration` comes from `IPlonkVerifier.getChainConfiguration()`. Guest-program `programKeys` used in the batch must be present in the on-chain allowlist.
 
 ### Rolling Hash Validation
 
-Finalization verifies that the L1→L2 rolling hash stored on L2 matches the expected value on L1, guaranteeing no censored or fabricated messages and preserved ordering.
+Finalization looks up the L1 rolling hash on L1 by `l1RollingHashMessageNumber` (reverting with `MissingRollingHashForMessageNumber` if none is stored, or `L1RollingHashMessageNumberDecreasing` if the number goes backwards) and binds it into the public input, so the proof only verifies if the value computed on L2 matches. This guarantees no censored or fabricated messages and preserved ordering.
 
 ### Proof System
 
@@ -254,7 +258,7 @@ The aggregation proof recursively verifies N execution proofs and M compression 
 | Error | Condition |
 |-------|-----------|
 | `FinalShnarfNotSubmitted` | Finalization references a shnarf not yet submitted |
-| `FinalizationStateIncorrect` | Parent state does not match current finalized state |
+| `FinalizationStateIncorrect(timestamp, messageNumber, forcedTransactionNumber)` | Supplied previous state does not match the stored finalized state (or the legacy hash during migration); args are the supplied values |
 | `FinalizationInTheFuture` | Final timestamp exceeds current block timestamp |
 | `InvalidProof` | Proof verification failed |
 | `StartingRootHashDoesNotMatch` | Migration path: parent state root mismatch |
@@ -266,7 +270,7 @@ The aggregation proof recursively verifies N execution proofs and M compression 
 
 ## Liveness Recovery
 
-If no finalization occurs for `SIX_MONTHS_IN_SECONDS` (182 days, due to Solidity integer division `365 / 2`), any caller can invoke `setLivenessRecoveryOperator()` to grant `OPERATOR_ROLE` to the pre-configured recovery operator. This prevents permanent lock-up of bridged funds.
+If no finalization occurs for `SIX_MONTHS_IN_SECONDS` (182 days, due to Solidity integer division `365 / 2`), any caller can invoke `setLivenessRecoveryOperator(uint64 timestamp, uint64 messageNumber, uint64 forcedTransactionNumber)` (the last finalized state, authenticated like finalization) to grant `OPERATOR_ROLE` to the pre-configured recovery operator. This prevents permanent lock-up of bridged funds.
 
 ## Events
 

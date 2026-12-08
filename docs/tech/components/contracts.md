@@ -185,6 +185,12 @@ function finalizeBlocks(
     uint256 _proofType,
     FinalizationDataV5 calldata _finalizationData
 ) public whenTypeAndGeneralNotPaused(PauseType.FINALIZATION) onlyRole(OPERATOR_ROLE);
+// - The finalized state is three uint64 public variables (currentFinalizedTimestamp, currentFinalizedL1RollingHashMessageNumber,
+//   currentFinalizedForcedTransactionNumber) auto-packed into one slot; meaningless until the first finalization after an upgrade.
+// - FinalizationDataV5 carries only the previous timestamp, message number and forced transaction number;
+//   the L1 / forced transaction rolling hashes are looked up from storage by number (message number 0 = no transition, no lookup).
+// - Temporary migration branch: while the slot's upper 64 bits are non-zero it holds the legacy 5-field keccak state,
+//   which is then checked instead (until the first finalization on this version); removed afterwards.
 
 // Send message to L2
 function sendMessage(

@@ -34,17 +34,14 @@ export type FinalizationData = {
   parentBlockHash: string;
   lastFinalizedTimestamp: bigint;
   finalTimestamp: bigint;
-  l1RollingHash: string;
   l1RollingHashMessageNumber: bigint;
   l2MerkleRoots: string[];
   filteredAddresses: string[];
   l2MerkleTreesDepth: bigint;
   l2MessagingBlocksOffsets: string;
-  lastFinalizedL1RollingHash: string;
   lastFinalizedL1RollingHashMessageNumber: bigint;
   lastFinalizedForcedTransactionNumber: bigint;
   finalForcedTransactionNumber: bigint;
-  lastFinalizedForcedTransactionRollingHash: string;
   finalBlockHash: string;
   parentDataRollingHash: string;
   endDataRollingHash: string;
@@ -88,9 +85,7 @@ export type AccessListEntryInput = {
 export type LastFinalizedState = {
   timestamp: bigint;
   messageNumber: bigint;
-  messageRollingHash: string;
   forcedTransactionNumber: bigint;
-  forcedTransactionRollingHash: string;
 };
 
 export type RoleAddress = {
