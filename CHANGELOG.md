@@ -64,6 +64,7 @@
 - *(coordinator)* Wire the RISC-V rollup stage into ConflationAppV2 (#4530)
 - *(rollup-spec, coordinator, prover-ray)* Replace publicInputs with guestOutput in the l2-execution and rollup proof API (#4624)
 - *(coordinator)* Add the RISC-V rollup aggregation config (#4727)
+- *(coordinator)* Generalize the aggregation calculator over its units (#4726)
 
 ### 🐛 Bug Fixes
 
@@ -134,6 +135,7 @@
 - *(coordinator)* Read the RISC-V start data rolling hash at the finalization tag, and switch test follow-ups (#4700)
 - *(coordinator)* End RISC-V rollups at hard forks (#4724)
 - *(coordinator)* Store the aggregation's first block timestamp (#4725)
+- *(postman)* Claim recovery, L1 fee cap, blocked claims (#4583)
 
 ### 🚜 Refactor
 
