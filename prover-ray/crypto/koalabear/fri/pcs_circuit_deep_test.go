@@ -1,6 +1,7 @@
 package fri
 
 import (
+	"fmt"
 	"math/rand/v2"
 	"testing"
 
@@ -24,6 +25,15 @@ import (
 // with base columns opened at two shifts each, so that one column feeds two
 // groups. The native verifier must accept it before any circuit runs.
 func newDeepGroupingFixture(t *testing.T) pcsOpenVerifyFixture {
+	t.Helper()
+	fx, _ := newDeepGroupingFixtureWithWitnesses(t)
+	return fx
+}
+
+// newDeepGroupingFixtureWithWitnesses is [newDeepGroupingFixture] that also
+// returns the committed witnesses, for tests that recompute claims at another
+// point.
+func newDeepGroupingFixtureWithWitnesses(t *testing.T) (pcsOpenVerifyFixture, []Batch) {
 	t.Helper()
 
 	params, err := NewParams(4, 3, pcsCircuitNumQueries)
@@ -103,7 +113,7 @@ func newDeepGroupingFixture(t *testing.T) pcsOpenVerifyFixture {
 		proof: proof,
 	}
 	require.NoError(t, fx.pcs.Verify(fx.input, fx.proof), "native verifier must accept the fixture")
-	return fx
+	return fx, witnesses
 }
 
 // TestPCSVerifyGnarkDeepGroupingMatchesNative is the honest path on the
@@ -220,4 +230,68 @@ func cloneClaimedValues(c []BatchClaimedValues) []BatchClaimedValues {
 		}
 	}
 	return res
+}
+
+// requireBothReject checks that the native verifier and the circuit both
+// reject input against the fixture's proof.
+func requireBothReject(t *testing.T, fx pcsOpenVerifyFixture, input VerifyInputs, what string) {
+	t.Helper()
+	require.Error(t, fx.pcs.Verify(input, fx.proof), "native verifier must reject %s", what)
+	tampered := fx
+	tampered.input = input
+	template, assignment := circuitFor(tampered, fx.proof)
+	require.Error(t, solvePCSCircuit(t, template, assignment), "circuit must reject %s", what)
+}
+
+// TestPCSVerifyGnarkDeepGroupingRejectsZetaInDomain moves zeta into the
+// codeword domain, with claims recomputed honestly at the new point so that
+// only the position of zeta is wrong. The native verifier must fail on the
+// domain check itself, and the circuit must reject.
+//
+// zeta = 1 also makes a group's claim point (shift 0) equal to a queried
+// domain point: position 0 is 1 in every domain, and query position 3 reaches
+// level position 0 by round 2. That is the only way to get x == z, since every
+// query point lies in the codeword domain; the circuit's DEEP division is the
+// second line of defence behind the domain check there.
+func TestPCSVerifyGnarkDeepGroupingRejectsZetaInDomain(t *testing.T) {
+	fx, witnesses := newDeepGroupingFixtureWithWitnesses(t)
+	largest := fx.pcs.Encoders[len(fx.pcs.Encoders)-1].Domain.Generator
+
+	for name, zeta := range map[string]field.Ext{
+		"one (collides with a query point)": field.Lift(field.One()),
+		"largest domain generator":          field.Lift(largest),
+	} {
+		t.Run(name, func(t *testing.T) {
+			input := fx.input
+			input.Zeta = zeta
+			input.ClaimedValues = make([]BatchClaimedValues, len(witnesses))
+			for b := range witnesses {
+				input.ClaimedValues[b] = claimedValuesForTest(t, fx.pcs, witnesses[b], input.Shifts[b], zeta)
+			}
+			require.ErrorContains(t, fx.pcs.Verify(input, fx.proof), "claim point on domain",
+				"native verifier must reject zeta %s on the domain check", name)
+			requireBothReject(t, fx, input, "zeta "+name)
+		})
+	}
+}
+
+// TestPCSVerifyGnarkDeepGroupingRejectsTamperedChallenges changes zeta and
+// each fold alpha (alpha_DEEP of a level is the square of its fold alpha) with
+// the claims left as they are: the group points and the cached weights must be
+// bound to the challenges, not only to the claims.
+func TestPCSVerifyGnarkDeepGroupingRejectsTamperedChallenges(t *testing.T) {
+	fx := newDeepGroupingFixture(t)
+	delta := field.UintsToExt(0, 0, 1, 0, 0, 0)
+
+	input := fx.input
+	input.Zeta.Add(&input.Zeta, &delta)
+	requireBothReject(t, fx, input, "a tampered zeta")
+
+	for j := range fx.input.Challenges.FoldAlphas {
+		input := fx.input
+		input.Challenges.FoldAlphas = append([]field.Ext(nil), fx.input.Challenges.FoldAlphas...)
+		input.Challenges.FoldAlphas[j].Add(&input.Challenges.FoldAlphas[j], &delta)
+		requireBothReject(t, fx, input, fmt.Sprintf("a tampered fold alpha %d", j))
+	}
+	require.NoError(t, fx.pcs.Verify(fx.input, fx.proof), "tampering must not mutate the original challenges")
 }
