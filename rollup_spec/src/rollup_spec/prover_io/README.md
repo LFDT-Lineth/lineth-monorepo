@@ -1,6 +1,6 @@
 # Prover I/O Drafts — Type-1 RISC-V Rollup
 
-This directory documents the prover request/response I/O for the new RISC-V proving stack and holds example fixtures under `testdata/`. Schemas define the JSON contract; the execution PI carries `txFromsHash` without a sender list, the rollup PI carries `programVks`, and the final aggregation PI carries `programIds`.
+This directory documents the prover request/response I/O for the new RISC-V proving stack and holds example fixtures under `testdata/`. Schemas define the JSON contract; the execution PI carries `txFromsHash` without a sender list, and the rollup PI and the final aggregation PI each carry `programVks`.
 
 The JSON Schemas under `schemas/` are the versioned wire contract; `../proof_io_v1.py` is the codec that converts schema-valid JSON to/from the guest dataclasses (the logical model), and the `testdata/` fixtures are the language-neutral golden vectors that validate against those schemas (see `schemas/README.md`). **Guest output vs prover output:** a guest emits its public-input tuple; the `proof` bytes are attached by the zkVM/prover layer, not the guest, and are placeholders (`0x`) in the fixtures. The next proving step (or L1) consumes the prover output (guest output + `proof`). The l2-execution and rollup responses carry the guest output as `guestOutput` (`keccak256(frame) || frame`), and the proofs embedded in the next request carry it unchanged; the aggregation response carries its public inputs as JSON for L1.
 
@@ -33,7 +33,8 @@ A single rollup proof can fold `T ≥ 1` mixed blob or calldata chunks. `chunks[
 
 ## Common conventions
 
-- `guestProgramId` — opaque 32-byte ELF-derived guest identifier in each request envelope. The host selects the guest using this field; nested proofs and proof responses retain proving-system-specific `programVk` values. The fixture guest IDs are synthetic placeholders; the guest-ID-to-VK correspondence remains WIP.
+- `guestProgramId` — the guest Program ID, `keccak256` of the guest ELF, in each request envelope. It does not depend on the proving system. The host selects the guest ELF with this field and it is used nowhere else: no proof and no L1 check refers to it. The fixture guest IDs are synthetic placeholders.
+- `programVk` — the program VK, the 32-byte key the proving system derives from a guest ELF. A proof is verified against it, so it is the identity of a guest wherever a proof is checked: on every proof response (the VK of the guest that produced the proof), on nested proofs, in the `programVks` public-input sets, and on L1 (spec §2.6).
 - `provingSystem` — request-only non-empty string selecting the arithmetization/prover-ray combination.
 - `proverVersion` — same string the existing prover responds with (e.g. `"4.0.0-riscv"`); carried on each response and forwarded to L1.
 - `chainConfig` — the static chain configuration supplied at the l2-execution range layer. See the rollup spec §2.1 for the `dynamicChainConfigHash` preimage and which `systemContracts` it covers. `baseFee` is not a `chainConfig` field: it is read from the first `NewPayloadRequest.executionPayload.baseFeePerGas` and asserted equal across the range. The range-level `chainID` intentionally duplicates the chain id decoded from each vanilla `StatelessInput`; the guest rejects the proof if any inner value differs. Rollup and rollup-aggregation proofs do not carry `chainConfig` — they inherit the hash from inner-proof PIs.

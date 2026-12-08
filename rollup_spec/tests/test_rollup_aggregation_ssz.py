@@ -118,10 +118,10 @@ def _aggregation_output_from_response(resp: dict) -> FinalizationSubmission:
     rollup_pi = _decode_rollup_public_input({**inputs, "programVks": [], "l2L1Messages": []}, "publicInputs.")
     pi = FinalizationPublicInput(
         **{name: getattr(rollup_pi, name) for name in FinalizationPublicInput.__dataclass_fields__
-           if name not in ("program_ids", "l2_l1_roots", "l2_l1_tree_depth")},
+           if name not in ("program_vks", "l2_l1_roots", "l2_l1_tree_depth")},
         l2_l1_roots=[Hash32(_hexbytes(value)) for value in inputs["l2L1Roots"]],
         l2_l1_tree_depth=inputs["l2L1TreeDepth"],
-        program_ids=[Hash32(_hexbytes(value)) for value in inputs["programIds"]],
+        program_vks=[Hash32(_hexbytes(value)) for value in inputs["programVks"]],
     )
     return FinalizationSubmission(
         public_inputs=pi,
@@ -166,8 +166,7 @@ def test_aggregation_output_frames_public_inputs_directly() -> None:
     assert encoded[:32] == compute_public_input(submission.public_inputs)
     assert encoded[32:34] == ROLLUP_AGGREGATION_OUTPUT_SCHEMA_ID.to_bytes(2, "big")
     assert body[:8] == int(submission.public_inputs.end_block_number).to_bytes(8, "little")
-    assert [bytes(program_id) for program_id in view.program_ids] == submission.public_inputs.program_ids
-    assert [bytes(program_id) for program_id in view.program_ids] != [bytes([0xaa]) * 32, bytes([0xbb]) * 32]
+    assert [bytes(program_vk) for program_vk in view.program_vks] == submission.public_inputs.program_vks
 
 
 def test_aggregation_output_commits_roots_and_rejects_tampering() -> None:
