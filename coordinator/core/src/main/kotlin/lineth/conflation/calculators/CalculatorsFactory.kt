@@ -68,6 +68,7 @@ object CalculatorsFactory {
     aggregationDeadlineCheckInterval: Duration? = null,
     aggregationDeadlineNoL2ActivityTimeout: Duration? = null,
     extraSyncCalculators: List<ConflationTriggerCalculator> = emptyList(),
+    lastBlockTimestampExclusive: Instant? = null,
     timerFactory: TimerFactory,
     safeBlockProvider: SafeBlockProvider,
     clock: Clock,
@@ -114,6 +115,7 @@ object CalculatorsFactory {
       syncCalculators = syncCalculators + extraSyncCalculators,
       deferredTriggerConflationCalculators = listOfNotNull(conflationDeadlineCalculator),
       emptyTracesCounters = tracesCountersLimit.emptyTracesCounters,
+      lastBlockTimestampExclusive = lastBlockTimestampExclusive,
       log = log,
     )
 

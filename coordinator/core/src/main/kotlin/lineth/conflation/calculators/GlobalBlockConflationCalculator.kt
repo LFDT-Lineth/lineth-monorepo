@@ -8,6 +8,7 @@ import net.consensys.linea.traces.TracesCounters
 import org.apache.logging.log4j.LogManager
 import org.apache.logging.log4j.Logger
 import tech.pegasys.teku.infrastructure.async.SafeFuture
+import kotlin.time.Instant
 
 internal val NOOP_CONSUMER: (ConflationCalculationResult) -> SafeFuture<*> =
   { _: ConflationCalculationResult ->
@@ -37,11 +38,17 @@ internal data class InflightConflation(
   }
 }
 
+/**
+ * @param lastBlockTimestampExclusive blocks at or after it (the RISC-V cutover) are not conflated: such a block only
+ *   seals the conflation in progress, with [ConflationTrigger.HARD_FORK], and is not appended to any calculator, so no
+ *   conflation is left in progress for the deadline or the blob compressor.
+ */
 class GlobalBlockConflationCalculator(
   override var lastBlockNumber: ULong,
   syncCalculators: List<ConflationTriggerCalculator>,
   deferredTriggerConflationCalculators: List<DeferredConflationTriggerCalculator>,
   private val emptyTracesCounters: TracesCounters,
+  private val lastBlockTimestampExclusive: Instant? = null,
   private val log: Logger = LogManager.getLogger(GlobalBlockConflationCalculator::class.java),
 ) : BlockConflationCalculator, ConflationTriggerConsumer {
   private var conflationConsumer: (ConflationCalculationResult) -> SafeFuture<*> = NOOP_CONSUMER
@@ -59,7 +66,28 @@ class GlobalBlockConflationCalculator(
   @Synchronized
   override fun newBlock(blockCounters: BlockCounters) {
     ensureBlockIsInOrder(blockCounters.blockNumber)
-    conflateBlock(blockCounters)
+    if (isAtOrAfterLastBlockTimestamp(blockCounters)) {
+      sealBeforeBlock(blockCounters)
+    } else {
+      conflateBlock(blockCounters)
+    }
+  }
+
+  /** Whether [blockCounters] is at or after [lastBlockTimestampExclusive], so it is not conflated. */
+  fun isAtOrAfterLastBlockTimestamp(blockCounters: BlockCounters): Boolean =
+    lastBlockTimestampExclusive != null && blockCounters.blockTimestamp >= lastBlockTimestampExclusive
+
+  private fun sealBeforeBlock(blockCounters: BlockCounters) {
+    log.info(
+      "block={} timestamp={} is at or after lastBlockTimestampExclusive={}: sealing the conflation in progress " +
+        "without conflating the block",
+      blockCounters.blockNumber,
+      blockCounters.blockTimestamp,
+      lastBlockTimestampExclusive,
+    )
+    if (!isCurrentConflationEmpty()) {
+      fireConflationAndResetState(lastBlockNumber, ConflationTrigger.HARD_FORK)
+    }
   }
 
   private fun isCurrentConflationEmpty(): Boolean {
