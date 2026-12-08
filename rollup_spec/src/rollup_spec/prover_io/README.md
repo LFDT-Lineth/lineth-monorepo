@@ -12,7 +12,7 @@ The JSON Schemas under `schemas/` are the versioned wire contract; `../proof_io_
 l2-execution proofs -> rollup proof -> rollup-aggregation proof + emulation
 ```
 
-The rollup-aggregation response is the final SNARK-wrapped proof verified by L1; the verifier is configured on L1.
+The rollup-aggregation response is the final SNARK-wrapped proof verified by L1. The verifier takes two public inputs: the public-input hash, and the response's `programVk`, the program VK of the aggregation guest (spec §2.6).
 
 These files are scoped to prover/guest inputs. L1 continuity anchors from the
 currently finalized rollup state are checked by the contract-facing logic in

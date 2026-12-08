@@ -65,6 +65,7 @@ def _fixture(name: str) -> Path:
 # `programVks` set.
 _EXEC_VK = Hash32(bytes([0xAA]) * 32)
 _ROLLUP_VK = Hash32(bytes([0xBB]) * 32)
+_AGGREGATION_VK = Hash32(bytes([0xCC]) * 32)
 
 
 def _load(path: Path) -> dict:
@@ -717,6 +718,7 @@ def test_encode_aggregation_response_matches_fixture_exactly() -> None:
     out = encode_aggregation_response(
         _sample_finalization_submission(),
         prover_version=_PROVER_VERSION,
+        program_vk=_AGGREGATION_VK,
         start_block_number=1000501,
     )
     assert out == _expected_aggregation_response()
@@ -726,6 +728,7 @@ def test_encode_aggregation_response_is_l1_sufficient() -> None:
     out = encode_aggregation_response(
         _sample_finalization_submission(),
         prover_version="4.0.0-riscv",
+        program_vk=_AGGREGATION_VK,
         start_block_number=1000501,
     )
 
@@ -738,10 +741,13 @@ def test_encode_aggregation_response_is_l1_sufficient() -> None:
     # it is sufficient for the L1 verification step.
     assert out["publicInputs"]["l2L1Roots"] == _expected_aggregation_response()["publicInputs"]["l2L1Roots"]
     assert out["publicInputs"]["filteredAddresses"] == ["0x" + ("01" * 20)]
+    # The aggregation guest's own VK is at the top level: it is the second public
+    # input on L1, not one of the identities the proof commits in publicInputs.
+    assert out["programVk"] == "0x" + ("cc" * 32)
     assert "programVks" not in out
     assert out["publicInputs"]["l2MessagingBlocksOffsets"] == []
     assert set(out.keys()) == {
-        "proverVersion", "proof", "startBlockNumber", "publicInputs",
+        "proverVersion", "programVk", "proof", "startBlockNumber", "publicInputs",
     }
 
     pi = out["publicInputs"]
@@ -765,5 +771,5 @@ def test_encode_aggregation_response_is_l1_sufficient() -> None:
 def test_encode_aggregation_response_empty_proof_bytes_encode_as_0x() -> None:
     submission = _sample_finalization_submission()
     submission.proof = b""
-    out = encode_aggregation_response(submission, prover_version="v", start_block_number=1)
+    out = encode_aggregation_response(submission, prover_version="v", program_vk=_AGGREGATION_VK, start_block_number=1)
     assert out["proof"] == "0x"
