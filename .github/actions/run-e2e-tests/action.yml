@@ -130,6 +130,15 @@ runs:
         E2E_STACK: ${{ inputs.stack }}
       run: make e2e-ci-pull-external-images
 
+    # The riscv stack builds the coordinator of this commit in e2e-ci-build-images.
+    - name: Setup Java and Gradle for the coordinator
+      if: ${{ inputs.stack == 'riscv' }}
+      uses: ./.github/actions/setup-java-and-gradle
+
+    - name: Setup Besu in maven local for the coordinator
+      if: ${{ inputs.stack == 'riscv' }}
+      uses: ./.github/actions/setup-besu-maven-local
+
     - name: Build local images
       shell: bash
       working-directory: ${{ inputs.working-directory }}
