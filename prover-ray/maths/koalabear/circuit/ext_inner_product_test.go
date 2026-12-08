@@ -53,6 +53,7 @@ func (c *TestInnerProductBaseExtCircuit) Define(api frontend.API) error {
 }
 
 func getInnerProductWitness(t *testing.T) *TestInnerProductBaseExtCircuit {
+	t.Helper()
 	var scale, result, scaled field.Ext
 	_, err := scale.SetRandom()
 	require.NoError(t, err, "random scale")
@@ -80,6 +81,7 @@ func getInnerProductWitness(t *testing.T) *TestInnerProductBaseExtCircuit {
 }
 
 func solveInnerProduct(t *testing.T, w *TestInnerProductBaseExtCircuit) error {
+	t.Helper()
 	var circuit TestInnerProductBaseExtCircuit
 	ccs, err := frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder, &circuit)
 	require.NoError(t, err, "compile inner-product circuit")
