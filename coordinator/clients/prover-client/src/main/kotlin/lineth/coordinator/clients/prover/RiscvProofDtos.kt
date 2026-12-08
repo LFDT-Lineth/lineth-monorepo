@@ -309,7 +309,7 @@ data class FinalizationPublicInputsDto(
 
 /**
  * Response of a rollup-aggregation proof: the final proof bytes plus the finalization PI tuple. [programVk] is the VK
- * of the aggregation guest that made the proof; it is not in [publicInputs].
+ * of the aggregation guest that made the proof.
  */
 data class RollupAggregationProofResponseDto(
   val proverVersion: String,

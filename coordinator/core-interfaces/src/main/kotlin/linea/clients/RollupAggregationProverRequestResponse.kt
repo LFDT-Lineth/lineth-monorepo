@@ -141,8 +141,7 @@ data class FinalizationPublicInputs(
  * into the DTO and maps onto this domain type. L2-to-L1 roots, filtered addresses and messaging-block offsets all live
  * in [publicInputs]. [endBlockNumber] must equal `publicInputs.endBlockNumber`.
  *
- * [programVk] is the VK of the aggregation guest that made the proof. It is not in [publicInputs]: L1 takes it with
- * the finalization as `aggregationProgramVk`, the second public input of the final proof (rollup_spec §2.6).
+ * [programVk] is the VK of the aggregation guest that made the proof.
  */
 data class RollupAggregationProofResponseV1(
   override val startBlockNumber: ULong,
