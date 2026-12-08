@@ -234,7 +234,7 @@ class StatelessChainConfig:
     payload of a fork other than its own.
     """
     chain_id: U64
-    active_fork: ProtocolFork = ProtocolFork.Amsterdam
+    active_fork: ProtocolFork
 
 
 @dataclass

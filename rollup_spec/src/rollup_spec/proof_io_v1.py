@@ -62,6 +62,7 @@ from .block import (
     LinethRollupExtension,
     SystemContracts,
 )
+from .fork import ProtocolFork
 from .stateless_input import InvalidSsz, encode_stateless_input_ssz
 from .l2_execution import (
     L2ExecutionProof,
@@ -347,9 +348,12 @@ def encode_response_json(
 
 
 def run_from_request_json(text: str | bytes, prover_version: str, *, program_vk: Hash32) -> dict:
-    """Full host flow: parse request JSON, run the guest, return response JSON dict."""
-    execution_input = decode_request_json(text)
-    proof = run_l2_execution_guest(execution_input)
+    """Full host flow: parse request JSON, run the guest of its fork, return response JSON dict."""
+    obj = json.loads(text)
+    execution_input = decode_request(obj)
+    # The prover runs the guest built for the request's fork (§2.6); `decode_request` validated it.
+    guest_fork = ProtocolFork(obj["proofRequest"]["chainConfig"]["forkName"])
+    proof = run_l2_execution_guest(execution_input, guest_fork=guest_fork)
     return encode_response(proof, prover_version, program_vk=program_vk)
 
 

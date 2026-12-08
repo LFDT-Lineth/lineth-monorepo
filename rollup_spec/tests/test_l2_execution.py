@@ -361,7 +361,7 @@ def test_run_l2_execution_guest_rejects_non_mainnet_fixed_system_contracts(field
     system_contracts = replace(ext.chain_config.system_contracts, **{field: Address(bytes([0xEE]) * 20)})
     ext = replace(ext, chain_config=replace(ext.chain_config, system_contracts=system_contracts))
     with pytest.raises(Exception, match=message):
-        run_l2_execution_guest(ext)
+        run_l2_execution_guest(ext, guest_fork=_GOLDEN_FORK)
 
 
 def test_hash_address_list_matches_abi_encode_packed() -> None:
