@@ -1,14 +1,18 @@
 """
-The single fork binding for the spec: this spec targets one fork, Amsterdam.
+The fork binding for the spec. An l2-execution guest binary executes one EVM
+fork, Osaka or Amsterdam, chosen when it is built: `SUPPORTED_FORKS` lists them
+and `DEFAULT_GUEST_FORK` is the fork of the default build.
 
-`fork.py` is the only module that names the fork — it re-exports the
-execution-specs Amsterdam package and defines the fork identity carried on the
-wire. Supporting another fork is a deliberate edit here.
+`fork.py` is the only module that names forks — it re-exports the
+execution-specs Amsterdam package for the types the spec reads, and defines the
+fork identity carried on the wire. Amsterdam's transaction types, sender
+recovery and blob-gas total are Osaka's, so they also serve Osaka blocks.
+Supporting another fork is a deliberate edit here.
 
 The SSZ stateless input encodes the fork as `PROTOCOL_FORKS.index(fork)`
 (execution-specs `stateless_ssz.py`). That value is *derived* from the
 `ProtocolFork` order — pinned by the execution-specs version in requirements.txt
-— not hardcoded; Amsterdam is 20 at the pinned commit.
+— not hardcoded; Osaka is 17 and Amsterdam 20 at the pinned commit.
 
 `ProtocolFork` is copied verbatim below because the pinned branch doesn't package
 `execution_engine` (so `ethereum.forks.amsterdam.stateless` can't be imported);
@@ -108,12 +112,11 @@ except ImportError:
 # the SSZ enum value is the index into this tuple.
 PROTOCOL_FORKS = tuple(ProtocolFork)
 
-# The one fork this spec supports.
-ACTIVE_FORK = ProtocolFork.Amsterdam
+# The forks an l2-execution guest can be built for; a binary executes one of them.
+SUPPORTED_FORKS = (ProtocolFork.Osaka, ProtocolFork.Amsterdam)
 
-# DERIVED from the pinned ProtocolFork order (not hardcoded). 20 at the pinned
-# commit; re-syncing the enum updates this automatically.
-ACTIVE_FORK_SSZ_INDEX = PROTOCOL_FORKS.index(ACTIVE_FORK)
+# The fork of the default l2-execution guest build.
+DEFAULT_GUEST_FORK = ProtocolFork.Osaka
 
 
 # Public surface: the fork identity plus the active-fork types re-exported for
@@ -121,10 +124,10 @@ ACTIVE_FORK_SSZ_INDEX = PROTOCOL_FORKS.index(ACTIVE_FORK)
 __all__ = [
     "ProtocolFork",
     "PROTOCOL_FORKS",
-    "ACTIVE_FORK",
-    "ACTIVE_FORK_SSZ_INDEX",
+    "SUPPORTED_FORKS",
+    "DEFAULT_GUEST_FORK",
     "UnsupportedForkError",
-    "require_active_fork",
+    "require_supported_fork",
     "vm",
     "Block",
     "Header",
@@ -154,25 +157,19 @@ __all__ = [
 
 
 class UnsupportedForkError(ValueError):
-    """A stateless input declared a fork other than the one this spec supports."""
+    """A stateless input declared a fork no l2-execution guest is built for."""
 
 
-def require_active_fork(index: int) -> ProtocolFork:
+def require_supported_fork(index: int) -> ProtocolFork:
     """
-    Validate a decoded SSZ `active_fork` index against the one fork this spec
-    supports (Amsterdam), returning it on success.
-
-    This spec is single-fork by design; supporting another fork is a deliberate
-    change here, not a runtime branch.
+    Resolve a decoded SSZ `active_fork` index to its fork, which must be one an
+    l2-execution guest can be built for (`SUPPORTED_FORKS`).
     """
-    if index != ACTIVE_FORK_SSZ_INDEX:
-        seen = (
-            PROTOCOL_FORKS[index].value
-            if 0 <= index < len(PROTOCOL_FORKS)
-            else f"<out-of-range:{index}>"
-        )
+    declared = PROTOCOL_FORKS[index] if 0 <= index < len(PROTOCOL_FORKS) else None
+    if declared not in SUPPORTED_FORKS:
+        seen = declared.value if declared is not None else f"<out-of-range:{index}>"
+        supported = ", ".join(f"{f.value} (index {PROTOCOL_FORKS.index(f)})" for f in SUPPORTED_FORKS)
         raise UnsupportedForkError(
-            f"stateless input declares fork index {index} ({seen}); "
-            f"this spec supports only {ACTIVE_FORK.value} (index {ACTIVE_FORK_SSZ_INDEX})"
+            f"stateless input declares fork index {index} ({seen}); this spec supports {supported}"
         )
-    return ACTIVE_FORK
+    return declared

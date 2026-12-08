@@ -20,7 +20,7 @@ from ethereum_types.numeric import U64
 
 from rollup_spec import l2_execution
 from rollup_spec.block import ChainConfig, LinethPayloadInput, SystemContracts
-from rollup_spec.fork import BEACON_ROOTS_ADDRESS, HISTORY_STORAGE_ADDRESS, Log
+from rollup_spec.fork import BEACON_ROOTS_ADDRESS, HISTORY_STORAGE_ADDRESS, Log, ProtocolFork
 from rollup_spec.l2_execution import (
     BRIDGE_L2L1_MESSAGE_SENT_TOPIC_0,
     BRIDGE_ROLLING_HASH_UPDATED_TOPIC_0,
@@ -66,6 +66,10 @@ def _golden_vanilla_stateless_input_ssz() -> bytes:
     """A real, valid vanilla stateless-input SSZ slice, from the golden JSON request."""
     request = _fixture("getZkL2ExecutionProofV1.request.json").read_text()
     return decode_request_json(request).payloads[0].stateless_input_ssz
+
+
+# The fork of the golden request's blocks, so the guest that executes them.
+_GOLDEN_FORK = ProtocolFork.Amsterdam
 
 
 def _zero_bridge_input(vanilla: bytes) -> L2ExecutionProofPrivateInput:
@@ -244,7 +248,7 @@ def test_run_l2_execution_guest_zero_address_suppresses_bridge_and_messages(monk
     monkeypatch.setattr(l2_execution, "execute_stateless_input", _fake_execute)
     monkeypatch.setattr(l2_execution, "parse_payload_transaction_rlps", lambda payload: [])
 
-    proof = run_l2_execution_guest(ext)
+    proof = run_l2_execution_guest(ext, guest_fork=_GOLDEN_FORK)
     pi = proof.public_inputs
 
     assert pi.end_l1_l2_bridge_rolling_hash == ZERO_HASH
@@ -272,7 +276,7 @@ def test_execution_emits_messages_offset_and_rolling_hash_pair_of_a_message_serv
     ))
     monkeypatch.setattr(l2_execution, "parse_payload_transaction_rlps", lambda _: [])
 
-    pi = run_l2_execution_guest(execution_input).public_inputs
+    pi = run_l2_execution_guest(execution_input, guest_fork=_GOLDEN_FORK).public_inputs
 
     assert pi.l2_l1_messages == [_hash(0xAB), _hash(0xCD)]
     assert pi.block_count == 1
@@ -308,7 +312,7 @@ def _input_probing_execution(monkeypatch, versioned_hashes=(), extra_transaction
 
 def test_payload_without_blob_transactions_reaches_execution(monkeypatch) -> None:
     with pytest.raises(_ReachedExecution):
-        run_l2_execution_guest(_input_probing_execution(monkeypatch))
+        run_l2_execution_guest(_input_probing_execution(monkeypatch), guest_fork=_GOLDEN_FORK)
 
 
 @pytest.mark.parametrize(
@@ -322,7 +326,7 @@ def test_payload_with_a_blob_transaction_is_rejected_before_execution(monkeypatc
     execution_input = _input_probing_execution(monkeypatch, versioned_hashes, extra_transactions)
 
     with pytest.raises(Exception, match="blob transactions are not supported"):
-        run_l2_execution_guest(execution_input)
+        run_l2_execution_guest(execution_input, guest_fork=_GOLDEN_FORK)
 
 
 # ── dynamicChainConfigHash and the system contracts ───────────────────────────
@@ -364,3 +368,9 @@ def test_hash_address_list_matches_abi_encode_packed() -> None:
     # keccak256(abi.encodePacked([0x0101..01, 0x0202..02])), checked against `cast`.
     addresses = [Address(b"\x01" * 20), Address(b"\x02" * 20)]
     assert hash_address_list(addresses).hex() == "4f7a234780a36156f0f234a09fb8a5710183e61947a2a2c9dea6f7a35e347cb9"
+
+
+def test_run_l2_execution_guest_rejects_a_payload_of_another_fork() -> None:
+    ext = _zero_bridge_input(_golden_vanilla_stateless_input_ssz())
+    with pytest.raises(Exception, match="stateless input fork is not the guest fork"):
+        run_l2_execution_guest(ext, guest_fork=ProtocolFork.Osaka)

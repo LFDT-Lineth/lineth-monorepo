@@ -241,9 +241,9 @@ def _convert_execution_witness(view: Any) -> ExecutionWitness:
 
 
 def _convert_chain_config(view: Any) -> StatelessChainConfig:
-    # `active_fork.fork` is the ProtocolFork index; reject any fork but the one
-    # this spec supports (see fork.py).
-    active_fork = fork.require_active_fork(int(view.active_fork.fork))
+    # `active_fork.fork` is the ProtocolFork index; reject a fork no guest is
+    # built for (see fork.py).
+    active_fork = fork.require_supported_fork(int(view.active_fork.fork))
     return StatelessChainConfig(
         chain_id=U64(int(view.chain_id)),
         active_fork=active_fork,
@@ -293,9 +293,9 @@ def _strip_stateless_input_framing(data: bytes) -> bytes:
 
 def decode_stateless_input_ssz(data: bytes) -> StatelessInput:
     """
-    Decode the Amsterdam stateless input consumed by the guest: a 0x0001 schema
-    id (optionally Ere-length-wrapped) followed by SSZ `SszStatelessInput`. The
-    `active_fork` index is validated to be Amsterdam (see `fork.py`).
+    Decode the stateless input consumed by the guest: a 0x0001 schema id
+    (optionally Ere-length-wrapped) followed by SSZ `SszStatelessInput`. The
+    `active_fork` index is validated to be a supported fork (see `fork.py`).
     """
     payload = _strip_stateless_input_framing(data)
     return _convert_stateless_input(_strict_decode(payload, SszStatelessInput))
@@ -379,7 +379,7 @@ def _ssz_chain_config_from_obj(obj: dict) -> SszChainConfig:
     # SSZ fork config. `forkName` picks the ProtocolFork (its index is the only
     # part the guest validates); activation/blob_schedule are SSZ-only, left empty.
     fork_index = fork.PROTOCOL_FORKS.index(fork.ProtocolFork(obj["forkName"]))
-    fork.require_active_fork(fork_index)
+    fork.require_supported_fork(fork_index)
     return SszChainConfig(
         chain_id=int(obj["chainId"]),
         active_fork=SszForkConfig(

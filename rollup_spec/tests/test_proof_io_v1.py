@@ -174,6 +174,20 @@ def test_decode_request_maps_all_fields_and_renames() -> None:
     assert bytes(ftxs[1].signed_tx_rlp) == b""
 
 
+def test_stateless_input_of_osaka_is_decoded() -> None:
+    req = _valid_request()
+    req["proofRequest"]["chainConfig"]["forkName"] = "Osaka"
+    si = decode_stateless_input_ssz(decode_request(req).payloads[0].stateless_input_ssz)
+    assert si.chain_config.active_fork.value == "Osaka"
+
+
+def test_stateless_input_of_a_fork_no_guest_is_built_for_is_rejected() -> None:
+    req = _valid_request()
+    req["proofRequest"]["chainConfig"]["forkName"] = "Prague"
+    with pytest.raises(ProofIoError, match=r"fork index \d+ \(Prague\)"):
+        decode_request(req)
+
+
 def test_unknown_payload_field_is_ignored() -> None:
     req = _valid_request()
     # The codec reads only the keys it needs, so an unknown payload field is
