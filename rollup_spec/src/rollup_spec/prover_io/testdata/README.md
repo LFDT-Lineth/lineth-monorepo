@@ -46,8 +46,9 @@ aggregation requests carry it unchanged. The JSON response
 also carries host metadata such as `startBlockNumber`. The aggregation response is a
 `FinalizationSubmission`: it carries `l2MessagingBlocksOffsets` in the
 public inputs, which L1 consumes directly for finalization. The aggregation
-proof is the final SNARK-wrapped proof, verified on L1; its own VK is configured
-by the L1 verifier and is not a recursively verified response `programVk`.
+proof is the final SNARK-wrapped proof, verified on L1. Its response `programVk`
+is the program VK of the aggregation guest: the Coordinator submits it to L1,
+which passes it to the verifier as the second public input.
 The Coordinator submits the root, filtered-address, and Program ID lists to L1, which
 hashes each list in its public-input calculation.
 

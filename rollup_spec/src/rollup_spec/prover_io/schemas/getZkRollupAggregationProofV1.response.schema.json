@@ -7,12 +7,17 @@
   "additionalProperties": false,
   "required": [
     "proverVersion",
+    "programVk",
     "proof",
     "startBlockNumber",
     "publicInputs"
   ],
   "properties": {
     "proverVersion": { "type": "string" },
+    "programVk": {
+      "description": "Program VK of the rollup-aggregation guest that produced this proof. It is not part of publicInputs: a guest cannot state its own key. L1 checks it against the approved aggregation program VKs and passes it to the verifier as the second public input.",
+      "$ref": "#/$defs/hash32"
+    },
     "proof": { "$ref": "#/$defs/hex" },
     "startBlockNumber": { "$ref": "#/$defs/uint" },
     "publicInputs": {
