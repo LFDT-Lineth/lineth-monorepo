@@ -72,11 +72,11 @@ export class ViemEthereumGasProvider implements IEthereumGasProvider {
   private updateCache(currentBlockNumber: bigint, baseFeePerGas: bigint[], maxPriorityFeePerGas: bigint) {
     this.cacheIsValidForBlockNumber = currentBlockNumber;
     const maxFeePerGas = baseFeePerGas[baseFeePerGas.length - 1] * 2n + maxPriorityFeePerGas;
-    // Same rule as ViemLineaGasProvider.applyFeeCap. Only maxFeePerGas is capped: a capped tip would be paid in full.
-    const capped = this.config.enforceMaxGasFee && maxFeePerGas > this.config.maxFeePerGasCap;
+    // Always capped, like ViemTransactionRetrier: an initial tx above the cap could never be bumped or cancelled.
+    // Only maxFeePerGas is capped: a capped tip would be paid in full.
     this.gasFeesCache = {
       maxPriorityFeePerGas,
-      maxFeePerGas: capped ? this.config.maxFeePerGasCap : maxFeePerGas,
+      maxFeePerGas: maxFeePerGas > this.config.maxFeePerGasCap ? this.config.maxFeePerGasCap : maxFeePerGas,
     };
   }
 

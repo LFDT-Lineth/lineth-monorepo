@@ -65,13 +65,10 @@ describe("ViemEthereumGasProvider", () => {
       });
     });
 
-    it.each([
-      // maxFee = 60gwei * 2 + 1gwei = 121gwei > cap(100gwei)
-      { enforceMaxGasFee: true, expectedMaxFee: 100_000_000_000n },
-      { enforceMaxGasFee: false, expectedMaxFee: 121_000_000_000n },
-    ])(
-      "caps maxFeePerGas only when enforceMaxGasFee=$enforceMaxGasFee",
-      async ({ enforceMaxGasFee, expectedMaxFee }) => {
+    // maxFee = 60gwei * 2 + 1gwei = 121gwei > cap(100gwei)
+    it.each([{ enforceMaxGasFee: true }, { enforceMaxGasFee: false }])(
+      "caps maxFeePerGas at maxFeePerGasCap when enforceMaxGasFee=$enforceMaxGasFee",
+      async ({ enforceMaxGasFee }) => {
         publicClient.getBlockNumber.mockResolvedValue(100n);
         publicClient.getFeeHistory.mockResolvedValue({
           baseFeePerGas: [60_000_000_000n, 60_000_000_000n],
@@ -83,7 +80,7 @@ describe("ViemEthereumGasProvider", () => {
         const provider = new ViemEthereumGasProvider(publicClient, { ...baseConfig, enforceMaxGasFee }, logger);
         const fees = await provider.getGasFees();
 
-        expect(fees.maxFeePerGas).toBe(expectedMaxFee);
+        expect(fees.maxFeePerGas).toBe(100_000_000_000n);
         expect(fees.maxPriorityFeePerGas).toBe(1_000_000_000n);
       },
     );

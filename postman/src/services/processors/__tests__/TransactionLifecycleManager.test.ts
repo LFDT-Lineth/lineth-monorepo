@@ -1,7 +1,7 @@
 import { describe, it, beforeEach, expect, jest } from "@jest/globals";
 import { mock } from "jest-mock-extended";
 
-import { ITransactionProvider } from "../../../core/clients/blockchain/IProvider";
+import { ITransactionCountProvider, ITransactionProvider } from "../../../core/clients/blockchain/IProvider";
 import { Message } from "../../../core/entities/Message";
 import { Direction, MessageStatus, OnChainMessageStatus } from "../../../core/enums";
 import { IMessageRepository } from "../../../core/persistence/IMessageRepository";
@@ -45,7 +45,9 @@ function makePendingMessage(overrides: Partial<ConstructorParameters<typeof Mess
 
 function createManager() {
   const messageServiceContract = mock<IMessageStatusReader>();
-  const provider = mock<ITransactionProvider>();
+  const provider = mock<ITransactionProvider & ITransactionCountProvider>();
+  // Default: the stuck nonce (42) is still pending, so cancels are sent.
+  provider.getTransactionCount.mockResolvedValue(42);
   const transactionRetrier = mock<ITransactionRetrier>();
   const receiptPoller = mock<IReceiptPoller>();
   const messageRepository = mock<IMessageRepository>();
@@ -57,7 +59,7 @@ function createManager() {
     transactionRetrier,
     receiptPoller,
     messageRepository,
-    { receiptPollingTimeout: 120_000, receiptPollingInterval: 0 },
+    { signerAddress: TEST_ADDRESS_1, receiptPollingTimeout: 120_000, receiptPollingInterval: 0 },
     logger,
   );
 
@@ -67,7 +69,7 @@ function createManager() {
 describe("TransactionLifecycleManager", () => {
   let manager: TransactionLifecycleManager;
   let messageServiceContract: ReturnType<typeof mock<IMessageStatusReader>>;
-  let provider: ReturnType<typeof mock<ITransactionProvider>>;
+  let provider: ReturnType<typeof mock<ITransactionProvider & ITransactionCountProvider>>;
   let transactionRetrier: ReturnType<typeof mock<ITransactionRetrier>>;
   let receiptPoller: ReturnType<typeof mock<IReceiptPoller>>;
   let messageRepository: ReturnType<typeof mock<IMessageRepository>>;
@@ -274,6 +276,23 @@ describe("TransactionLifecycleManager", () => {
       expect(receiptPoller.poll).not.toHaveBeenCalled();
       expect(message.status).toBe(MessageStatus.SENT);
       expect(messageRepository.updateMessage).toHaveBeenCalledTimes(1);
+      expect(result).toBeNull();
+    });
+
+    it("should reset without cancelling when the stuck nonce was already consumed", async () => {
+      const message = makePendingMessage();
+
+      messageServiceContract.getMessageStatus.mockResolvedValue(OnChainMessageStatus.UNKNOWN);
+      provider.getTransactionCount.mockResolvedValue(43);
+
+      const result = await manager.cancelAndResetMessage(message);
+
+      expect(provider.getTransactionCount).toHaveBeenCalledWith(TEST_ADDRESS_1, "latest");
+      expect(transactionRetrier.cancelTransaction).not.toHaveBeenCalled();
+      expect(receiptPoller.poll).not.toHaveBeenCalled();
+      expect(message.status).toBe(MessageStatus.SENT);
+      expect(message.claimTxNonce).toBeUndefined();
+      expect(message.claimCycleCount).toBe(2);
       expect(result).toBeNull();
     });
 

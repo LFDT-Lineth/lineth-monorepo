@@ -16,6 +16,7 @@ import { IReceiptPoller } from "../../../core/services/IReceiptPoller";
 import { ITransactionRetrier } from "../../../core/services/ITransactionRetrier";
 import { ITransactionValidationService } from "../../../core/services/ITransactionValidationService";
 import { IPoller } from "../../../core/services/pollers/IPoller";
+import { Address } from "../../../core/types";
 import { IntervalPoller, MessageSentEventPoller } from "../../../services/pollers";
 import {
   MessageAnchoringProcessor,
@@ -31,6 +32,7 @@ export type L2ToL1Deps = {
   l2Provider: IProvider;
   linethRollupClient: ILinethRollupClient;
   l1Provider: IProvider;
+  l1SignerAddress: Address;
   l1NonceManager: INonceManager;
   l1TransactionRetrier: ITransactionRetrier;
   l1ReceiptPoller: IReceiptPoller;
@@ -55,6 +57,7 @@ export class L2ToL1App {
       l2Provider,
       linethRollupClient,
       l1Provider,
+      l1SignerAddress,
       l1NonceManager,
       l1TransactionRetrier,
       l1ReceiptPoller,
@@ -163,6 +166,7 @@ export class L2ToL1App {
       l1ReceiptPoller,
       messageRepository,
       {
+        signerAddress: l1SignerAddress,
         receiptPollingTimeout: l1Config.claiming.messageSubmissionTimeout,
         receiptPollingInterval: l1Config.listener.receiptPollingInterval,
       },

@@ -2,7 +2,11 @@ import { describe, it, beforeEach } from "@jest/globals";
 import { mock } from "jest-mock-extended";
 
 import { ISponsorshipMetricsUpdater, ITransactionMetricsUpdater } from "../../../../src/core/metrics";
-import { ITransactionProvider, IBlockProvider } from "../../../core/clients/blockchain/IProvider";
+import {
+  ITransactionProvider,
+  IBlockProvider,
+  ITransactionCountProvider,
+} from "../../../core/clients/blockchain/IProvider";
 import { Message } from "../../../core/entities/Message";
 import { Direction, OnChainMessageStatus, MessageStatus } from "../../../core/enums";
 import { IMessageRepository } from "../../../core/persistence/IMessageRepository";
@@ -12,6 +16,7 @@ import { ITransactionRetrier } from "../../../core/services/ITransactionRetrier"
 import { IMessageClaimingPersister } from "../../../core/services/processors/IMessageClaimingPersister";
 import { TransactionReceipt, TransactionSubmission } from "../../../core/types";
 import {
+  TEST_ADDRESS_1,
   TEST_TRANSACTION_HASH,
   testL2NetworkConfig,
   testPendingMessage,
@@ -55,7 +60,7 @@ function createPersister(
   const messageServiceContract = mock<IMessageStatusReader & IRateLimitChecker>();
   const sponsorshipMetricsUpdater = mock<ISponsorshipMetricsUpdater>();
   const transactionMetricsUpdater = mock<ITransactionMetricsUpdater>();
-  const provider = mock<ITransactionProvider & IBlockProvider>();
+  const provider = mock<ITransactionProvider & IBlockProvider & ITransactionCountProvider>();
   const transactionRetrier = mock<ITransactionRetrier>();
   const receiptPoller = mock<IReceiptPoller>();
   const logger = new TestLogger(MessageClaimingPersister.name);
@@ -69,6 +74,7 @@ function createPersister(
     receiptPoller,
     databaseService,
     {
+      signerAddress: TEST_ADDRESS_1,
       receiptPollingTimeout: overrides.receiptPollingTimeout ?? 120_000,
       receiptPollingInterval: overrides.receiptPollingInterval ?? 0,
     },
