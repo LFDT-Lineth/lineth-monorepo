@@ -30,7 +30,6 @@ class ConflationParsingTest {
         Arguments.of("proofs-limit = 1025", "proofsLimit must be in 1..1024"),
         Arguments.of("blocks-limit = 0", "blocksLimit must be in 1..65535"),
         Arguments.of("blocks-limit = 65536", "blocksLimit must be in 1..65535"),
-        Arguments.of("data-limit = 0", "dataLimit must be > 0"),
         Arguments.of("deadline = \"PT0S\"", "deadline must be > 0"),
       )
 
@@ -296,7 +295,6 @@ class ConflationParsingTest {
       max-rollups-to-feed-per-tick = 50
       proofs-limit = 64
       blocks-limit = 30000
-      data-limit = 6291456
       deadline = "PT2H"
       wait-for-no-l2-activity-to-trigger-aggregation = true
       """.trimIndent()
@@ -309,7 +307,6 @@ class ConflationParsingTest {
         maxRollupsToFeedPerTick = 50u,
         proofsLimit = 64u,
         blocksLimit = 30_000u,
-        dataLimit = 6_291_456UL,
         deadline = 120.minutes,
         waitForNoL2ActivityToTriggerAggregation = true,
       ),
@@ -330,7 +327,6 @@ class ConflationParsingTest {
         maxRollupsToFeedPerTick = 100u,
         proofsLimit = 1024u,
         blocksLimit = 65_535u,
-        dataLimit = null,
         deadline = null,
         waitForNoL2ActivityToTriggerAggregation = false,
       ),
