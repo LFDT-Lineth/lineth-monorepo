@@ -9,7 +9,6 @@ import linea.domain.ExecutionPayload
 import linea.ethapi.ExecutionPayloadClient
 import linea.ethapi.ExecutionWitness
 import linea.ethapi.ExecutionWitnessClient
-import linea.ethapi.SystemContracts
 import linea.kotlin.encodeHex
 import linea.kotlin.minusCoercingUnderflow
 import lineth.coordination.FtxRollingInfoProvider
@@ -24,7 +23,7 @@ class L2ExecutionRequestBuilderImpl(
   private val forcedTransactionsDao: ForcedTransactionsDao,
   private val ftxRollingInfoProvider: FtxRollingInfoProvider = FtxRollingInfoProviderImpl(forcedTransactionsDao),
   private val chainId: ULong,
-  private val systemContracts: SystemContracts,
+  private val systemContractsProvider: SystemContractsProvider,
 ) : L2ExecutionRequestBuilder {
 
   override fun build(conflation: BlocksConflation): SafeFuture<L2ExecutionProofRequestV1> {
@@ -33,6 +32,10 @@ class L2ExecutionRequestBuilderImpl(
     )
     val parentBlockNumber = conflation.startBlockNumber.minusCoercingUnderflow(1uL)
     val ftxStateFuture = ftxRollingInfoProvider.getFtxRollingHashByBlockNumber(parentBlockNumber)
+    val systemContractsFuture = systemContractsProvider.systemContracts(
+      firstBlockTimestamp = conflation.blocks.first().timestamp,
+      lastBlockTimestamp = conflation.blocks.last().timestamp,
+    )
     val allExecutionsListFuture = SafeFuture.collectAll(
       conflation.blocks.map { block ->
         val witnessFuture = executionWitnessClient.getExecutionWitness(BlockParameter.fromHash(block.hash))
@@ -43,7 +46,7 @@ class L2ExecutionRequestBuilderImpl(
       }.stream(),
     )
 
-    return SafeFuture.allOf(allFtxsFuture, ftxStateFuture, allExecutionsListFuture)
+    return SafeFuture.allOf(allFtxsFuture, ftxStateFuture, systemContractsFuture, allExecutionsListFuture)
       .thenApply {
         val ftxsByBlock = allFtxsFuture.get()
           .groupBy { it.simulatedExecutionBlockNumber }
@@ -60,7 +63,7 @@ class L2ExecutionRequestBuilderImpl(
           },
           chainId = chainId,
           coinbase = conflation.blocks.first().miner.encodeHex(),
-          systemContracts = systemContracts,
+          systemContracts = systemContractsFuture.get(),
           parentFtxRollingHash = ftxState.ftxRollingHash,
           parentFtxNumber = ftxState.ftxNumber,
         )
