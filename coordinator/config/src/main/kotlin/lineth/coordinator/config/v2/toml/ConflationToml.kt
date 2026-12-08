@@ -111,6 +111,21 @@ data class ConflationToml(
     require(rollupAggregation == null || rollup != null) {
       "conflation.rollup-aggregation requires conflation.rollup"
     }
+    // A rollup spanning more blocks than the aggregation blocks-limit stops the aggregation stage, so the limit must
+    // fit the largest rollup the lower stages can cut.
+    if (rollupAggregation != null && blocksLimit != null) {
+      val conflationsLimit = rollup?.conflationsLimit
+      val maxRollupBlocks = blocksLimit.toULong() * (conflationsLimit ?: 1u).toULong()
+      require(rollupAggregation.blocksLimit.toULong() >= maxRollupBlocks) {
+        if (conflationsLimit != null) {
+          "conflation.rollup-aggregation.blocks-limit=${rollupAggregation.blocksLimit} must be >= " +
+            "conflation.blocks-limit × conflation.rollup.conflations-limit = $maxRollupBlocks"
+        } else {
+          "conflation.rollup-aggregation.blocks-limit=${rollupAggregation.blocksLimit} must be >= " +
+            "conflation.blocks-limit = $maxRollupBlocks"
+        }
+      }
+    }
   }
 
   data class BlobCompressionToml(
@@ -294,19 +309,15 @@ data class ConflationToml(
     @param:ConfigDoc(description = "Interval between rollup aggregation stage ticks.", default = "PT1S")
     val pollingInterval: Duration = 1.seconds,
     @param:ConfigDoc(
-      description = "Maximum number of persisted rollups fed into the aggregation calculator per tick.",
-      default = "100",
-    )
-    val maxRollupsToFeedPerTick: UInt = 100u,
-    @param:ConfigDoc(
-      description = "Maximum number of rollup proofs in an aggregation, at most 1024. Lower it to what the " +
+      description = "Maximum number of rollups in an aggregation, at most 1024. Lower it to what the " +
         "aggregation prover can recursively verify.",
       default = "1024",
     )
-    val proofsLimit: UInt = ConflationConfig.RollupAggregation.MAX_PROOFS_LIMIT,
+    val rollupsLimit: UInt = ConflationConfig.RollupAggregation.MAX_ROLLUPS_LIMIT,
     @param:ConfigDoc(
       description = "Maximum number of blocks an aggregation spans, at most 65535: its L2 messaging block offsets " +
-        "are 16-bit.",
+        "are 16-bit. Must be at least conflation.blocks-limit × conflation.rollup.conflations-limit (or " +
+        "conflation.blocks-limit without a conflations limit), so every rollup fits.",
       default = "65535",
     )
     val blocksLimit: UInt = ConflationConfig.RollupAggregation.MAX_BLOCKS_LIMIT,
@@ -327,8 +338,7 @@ data class ConflationToml(
     fun reified(): ConflationConfig.RollupAggregation =
       ConflationConfig.RollupAggregation(
         pollingInterval = pollingInterval,
-        maxRollupsToFeedPerTick = maxRollupsToFeedPerTick,
-        proofsLimit = proofsLimit,
+        rollupsLimit = rollupsLimit,
         blocksLimit = blocksLimit,
         deadline = deadline,
         waitForNoL2ActivityToTriggerAggregation = waitForNoL2ActivityToTriggerAggregation,

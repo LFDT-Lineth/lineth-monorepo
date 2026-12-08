@@ -118,7 +118,7 @@ class RollupAggregationProofGeneratingCoordinatorTest {
   private fun createCoordinator(
     resumePoint: RollupAggregationResumePoint = RollupAggregationResumePoint(0UL, timestampOf(0UL)),
     resumePointSupplier: () -> SafeFuture<RollupAggregationResumePoint> = { SafeFuture.completedFuture(resumePoint) },
-    proofsLimit: UInt = 1024u,
+    rollupsLimit: UInt = 1024u,
     blocksLimit: UInt = 65_535u,
     targetEndBlocks: Set<ULong> = emptySet(),
     hardForks: List<Instant> = emptyList(),
@@ -136,7 +136,7 @@ class RollupAggregationProofGeneratingCoordinatorTest {
         CalculatorsFactory.createForRiscvAggregation(
           lastAggregatedBlockNumber = known.lastAggregatedBlockNumber,
           lastAggregatedTimestamp = known.lastAggregatedBlockTimestamp,
-          proofsLimit = proofsLimit,
+          rollupsLimit = rollupsLimit,
           blocksLimit = blocksLimit,
           aggregationTargetEndBlockNumbers = targetEndBlocks,
           timestampBasedHardForks = hardForks,
@@ -160,7 +160,7 @@ class RollupAggregationProofGeneratingCoordinatorTest {
     persistRollups(2)
     val resumePoint = SafeFuture<RollupAggregationResumePoint>()
     var supplierCalls = 0
-    val coordinator = createCoordinator(proofsLimit = 2u, resumePointSupplier = {
+    val coordinator = createCoordinator(rollupsLimit = 2u, resumePointSupplier = {
       supplierCalls++
       resumePoint
     })
@@ -179,7 +179,7 @@ class RollupAggregationProofGeneratingCoordinatorTest {
   @Test
   fun `an aggregation request lists its rollups' proofs, and its proof is persisted with the aggregated batches`() {
     val (first, second) = persistRollups(2)
-    val coordinator = createCoordinator(proofsLimit = 2u)
+    val coordinator = createCoordinator(rollupsLimit = 2u)
 
     coordinator.action().get()
 
@@ -206,7 +206,7 @@ class RollupAggregationProofGeneratingCoordinatorTest {
     persistRollup(1UL, 10UL)
     persistRollup(11UL, 20UL)
     persistRollup(31UL, 40UL)
-    val coordinator = createCoordinator(proofsLimit = 2u)
+    val coordinator = createCoordinator(rollupsLimit = 2u)
 
     coordinator.action().get()
     assertThat(requestedRanges).containsExactly(1UL..20UL)
@@ -287,7 +287,7 @@ class RollupAggregationProofGeneratingCoordinatorTest {
     persistRollups(2)
     lateinit var coordinator: RollupAggregationProofGeneratingCoordinator
     coordinator = createCoordinator(
-      proofsLimit = 3u,
+      rollupsLimit = 3u,
       deadline = 10.minutes,
       // The deadline cuts an aggregation that does not end at a fed rollup.
       adjustCalculators = { calculators ->
@@ -321,7 +321,7 @@ class RollupAggregationProofGeneratingCoordinatorTest {
   fun `a failed resume point is requested again on the next tick`() {
     persistRollups(2)
     var supplierCalls = 0
-    val coordinator = createCoordinator(proofsLimit = 2u, resumePointSupplier = {
+    val coordinator = createCoordinator(rollupsLimit = 2u, resumePointSupplier = {
       supplierCalls++
       if (supplierCalls == 1) {
         SafeFuture.failedFuture(RuntimeException("resume point unavailable"))
@@ -361,7 +361,7 @@ class RollupAggregationProofGeneratingCoordinatorTest {
   fun `a failed rollups load still submits the aggregations already cut, and loads again on the next tick`() {
     persistRollups(2)
     proverClient.failures = 1
-    val coordinator = createCoordinator(proofsLimit = 2u)
+    val coordinator = createCoordinator(rollupsLimit = 2u)
     assertThatThrownBy { coordinator.action().get() }.hasMessageContaining("prover unavailable")
 
     rollupsDao.loadFailures = 1
@@ -378,7 +378,7 @@ class RollupAggregationProofGeneratingCoordinatorTest {
   fun `an aggregation whose proof already exists is not requested again`() {
     persistRollups(2)
     proverClient.delegate.responseProvider = ::dummyRollupAggregationProofResponse
-    val coordinator = createCoordinator(proofsLimit = 2u)
+    val coordinator = createCoordinator(rollupsLimit = 2u)
 
     coordinator.action().get()
     assertThat(requests).isEmpty()
@@ -392,7 +392,7 @@ class RollupAggregationProofGeneratingCoordinatorTest {
   fun `a failed request is retried on the next tick, before the aggregations after it`() {
     persistRollups(4)
     proverClient.failures = 1
-    val coordinator = createCoordinator(proofsLimit = 2u)
+    val coordinator = createCoordinator(rollupsLimit = 2u)
 
     assertThatThrownBy { coordinator.action().get() }.hasMessageContaining("prover unavailable")
     assertThat(requests).isEmpty()
@@ -418,14 +418,14 @@ class RollupAggregationProofGeneratingCoordinatorTest {
   @Test
   fun `a restart after a persisted aggregation rebuilds the next request identically`() {
     persistRollups(4)
-    val uninterrupted = createCoordinator(proofsLimit = 2u)
+    val uninterrupted = createCoordinator(rollupsLimit = 2u)
     uninterrupted.action().get()
     val expectedSecondRequest = requests[1]
     proverClient.delegate.requests.clear()
 
     val restarted = createCoordinator(
       resumePoint = RollupAggregationResumePoint(20UL, timestampOf(20UL)),
-      proofsLimit = 2u,
+      rollupsLimit = 2u,
     )
     restarted.action().get()
 

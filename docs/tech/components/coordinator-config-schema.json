@@ -467,7 +467,7 @@
         "section": false,
         "required": false,
         "default": "65535",
-        "description": "Maximum number of blocks an aggregation spans, at most 65535: its L2 messaging block offsets are 16-bit.",
+        "description": "Maximum number of blocks an aggregation spans, at most 65535: its L2 messaging block offsets are 16-bit. Must be at least conflation.blocks-limit × conflation.rollup.conflations-limit (or conflation.blocks-limit without a conflations limit), so every rollup fits.",
         "example": null,
         "deprecated": false,
         "replacement": null
@@ -482,16 +482,6 @@
         "deprecated": false,
         "replacement": null
       },
-      "conflation.rollup-aggregation.max-rollups-to-feed-per-tick": {
-        "type": "UInt",
-        "section": false,
-        "required": false,
-        "default": "100",
-        "description": "Maximum number of persisted rollups fed into the aggregation calculator per tick.",
-        "example": null,
-        "deprecated": false,
-        "replacement": null
-      },
       "conflation.rollup-aggregation.polling-interval": {
         "type": "Duration",
         "section": false,
@@ -502,12 +492,12 @@
         "deprecated": false,
         "replacement": null
       },
-      "conflation.rollup-aggregation.proofs-limit": {
+      "conflation.rollup-aggregation.rollups-limit": {
         "type": "UInt",
         "section": false,
         "required": false,
         "default": "1024",
-        "description": "Maximum number of rollup proofs in an aggregation, at most 1024. Lower it to what the aggregation prover can recursively verify.",
+        "description": "Maximum number of rollups in an aggregation, at most 1024. Lower it to what the aggregation prover can recursively verify.",
         "example": null,
         "deprecated": false,
         "replacement": null
