@@ -4,14 +4,16 @@ from typing import Dict, List, Set
 from ethereum.crypto.hash import Hash32, keccak256
 from ethereum.state import Address
 from ethereum_types.numeric import U64
+from py_ecc.optimized_bn128 import curve_order
 
 from .l2_execution import ZERO_HASH
 from .rollup import DataRollingHashWitness
 
 
-# Order of the BN254 scalar field. A public input of the final SNARK is an element of this field, so
-# a 32-byte value is read as a big-endian number and reduced modulo it.
-SNARK_SCALAR_FIELD = 21888242871839275222246405745257275088548364400416034343698204186575808495617
+# Order of the BN254 scalar field, defined in EIP-196 and EIP-197. The L1 verifier checks the final SNARK with the precompiles of EIP-196
+# and EIP-197. A public input of the final SNARK is an element of this field, so a 32-byte value is
+# read as a big-endian number and reduced modulo it.
+SNARK_SCALAR_FIELD = curve_order
 
 
 def _encode_carry_over_tail_bytes(carry_over_tail_bytes: int) -> bytes:
