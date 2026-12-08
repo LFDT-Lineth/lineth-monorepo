@@ -405,8 +405,9 @@ type gnarkDeepTerm struct {
 type gnarkDeepGroup struct {
 	Point         circuit.Ext
 	CombinedClaim circuit.Ext
-	Base          []gnarkDeepTerm
-	Ext           []gnarkDeepTerm
+	// Columns are split by field (deepEntry.IsExt) so base-field ones go through one cheap InnerProductBaseExt.
+	Base []gnarkDeepTerm
+	Ext  []gnarkDeepTerm
 }
 
 // deepGroupsGnark groups, for every level, its (entry, claim) pairs by claim
