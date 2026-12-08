@@ -82,6 +82,7 @@ class BlobSubmissionCoordinatorV2Test {
         AggregationV2(
           startBlockNumber = blocks.first,
           endBlockNumber = blocks.last,
+          startBlockTimestamp = genesisTimestamp.plus(blocks.first.toLong().seconds),
           batchCount = 1UL,
           aggregationProof = createRollupAggregationProofResponseV1(
             startBlockNumber = blocks.first,
