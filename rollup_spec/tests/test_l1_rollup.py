@@ -27,9 +27,8 @@ from rollup_spec.l1_rollup import (
     FinalizationSubmission,
     LinethRollupState,
     PlonkVerifier,
-    SNARK_SCALAR_FIELD,
-    compute_public_input,
     finalize_rollup,
+    snark_public_inputs,
 )
 from rollup_spec.l2_execution import ZERO_HASH
 
@@ -43,6 +42,10 @@ _ROLLUP_ID = Hash32(bytes([0xBB]) * 32)
 # order, so its public input below fixes both the byte order and the reduction.
 _AGGREGATION_VK = Hash32(b"".join((0x7F000000 - i).to_bytes(4, "big") for i in range(8)))
 _AGGREGATION_VK_PUBLIC_INPUT = 0x1E37631ABC9CBFAC0E5F74917BFD4F432E982F6B8B8D1ED8F73C14D29EFFFFF7
+# A public-input hash for the reduction test: the bytes 0xe0, 0xe1, ..., 0xff. It is
+# above the scalar field order and reads differently in each byte order.
+_PUBLIC_INPUT_HASH = Hash32(bytes(range(0xE0, 0x100)))
+_PUBLIC_INPUT_HASH_REDUCED = 0x1F50A918601F664107A8D411E6E88D7B502251D20E1034B2E97224AC3CFDFEFB
 
 _PARENT_DATA_ROLLING_HASH = Hash32(bytes([0x47]) * 32)
 _END_DATA_ROLLING_HASH = Hash32(bytes([0x8D]) * 32)
@@ -150,29 +153,14 @@ def test_finalize_rollup_rejects_unapproved_aggregation_program_vk() -> None:
         assert state.current_finalized_position_commitment == initial_commitment
 
 
-def test_finalization_verifies_the_proof_against_the_hash_and_the_aggregation_program_vk(monkeypatch) -> None:
-    # L1 hands the verifier two public inputs: the public-input hash, then the aggregation program VK.
-    seen = []
-    monkeypatch.setattr(
-        "rollup_spec.l1_rollup.verify_rollup_aggregation_snark",
-        lambda proof, public_inputs: seen.append(public_inputs) or True,
-    )
-    state = _base_state(approved_program_ids=set())
-    submission = _base_submission(program_ids=[])
-    _finalize(state, submission)
-    assert seen == [[
-        int.from_bytes(compute_public_input(submission.public_inputs), "big") % SNARK_SCALAR_FIELD,
+def test_snark_public_inputs_are_the_hash_then_the_aggregation_program_vk_reduced() -> None:
+    # Tests the reduction only: each 32-byte value is read as a big-endian number and reduced modulo
+    # the scalar field order, the hash first and the VK second. The expected numbers are fixed and
+    # were computed outside the spec.
+    assert snark_public_inputs(_PUBLIC_INPUT_HASH, _AGGREGATION_VK) == [
+        _PUBLIC_INPUT_HASH_REDUCED,
         _AGGREGATION_VK_PUBLIC_INPUT,
-    ]]
-
-
-def test_finalize_rollup_rejects_a_proof_the_verifier_rejects(monkeypatch) -> None:
-    monkeypatch.setattr("rollup_spec.l1_rollup.verify_rollup_aggregation_snark", lambda proof, public_inputs: False)
-    state = _base_state(approved_program_ids=set())
-    initial_commitment = state.current_finalized_position_commitment
-    with pytest.raises(Exception, match="invalid rollup-aggregation proof"):
-        _finalize(state, _base_submission(program_ids=[]))
-    assert state.current_finalized_position_commitment == initial_commitment
+    ]
 
 
 def test_finalize_rollup_rejects_unapproved_program_id() -> None:

@@ -167,7 +167,7 @@ def compute_public_input(pi: FinalizationPublicInput) -> Hash32:
     return keccak256(b"".join(bytes(w) for w in words))
 
 
-def snark_public_inputs(pi: FinalizationPublicInput, aggregation_program_vk: Hash32) -> List[int]:
+def snark_public_inputs(public_input_hash: Hash32, aggregation_program_vk: Hash32) -> List[int]:
     """The two public inputs L1 passes to the final SNARK verifier, each 32 bytes read as a
     big-endian number and reduced modulo the scalar field:
 
@@ -176,7 +176,7 @@ def snark_public_inputs(pi: FinalizationPublicInput, aggregation_program_vk: Has
 
     The proof binds both: it verifies only for the guest output and the program VK it was made with."""
     return [
-        int.from_bytes(compute_public_input(pi), "big") % SNARK_SCALAR_FIELD,
+        int.from_bytes(public_input_hash, "big") % SNARK_SCALAR_FIELD,
         int.from_bytes(aggregation_program_vk, "big") % SNARK_SCALAR_FIELD,
     ]
 
@@ -234,7 +234,7 @@ def finalize_rollup(
     for program_id in pi.program_ids:
         if program_id not in state.approved_program_ids:
             raise Exception("program ID is not approved")
-    if not verify_rollup_aggregation_snark(submission.proof, snark_public_inputs(pi, aggregation_program_vk)):
+    if not verify_rollup_aggregation_snark(submission.proof, snark_public_inputs(compute_public_input(pi), aggregation_program_vk)):
         raise Exception("invalid rollup-aggregation proof")
     if keccak256(parent_data_rolling_hash + _encode_carry_over_tail_bytes(parent_shared_blob_carry_over_tail_bytes)) != state.current_finalized_position_commitment:
         raise Exception("parentDataRollingHash/parentSharedBlobCarryOverTailBytes do not match the finalized position commitment")
