@@ -9,6 +9,10 @@
 - *(coordinator)* Read the RISC-V start data rolling hash at the finalization tag, and switch test follow-ups (#4700)
 - *(coordinator)* End RISC-V rollups at hard forks (#4724)
 - *(coordinator)* Store the aggregation's first block timestamp (#4725)
+
+### ⚙️ Miscellaneous Tasks
+
+- *(misc)* Use the LINETH prefix for env vars (#4722)
 ## [3.2.0] - 2026-12-03
 
 ### 🚀 Features

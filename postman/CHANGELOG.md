@@ -1,3 +1,12 @@
+## [unreleased]
+
+### 🚀 Features
+
+- *(docker,misc)* [**breaking**] Harden Dockerfiles — non-root users, digest pinning, re-enable KICS (#4471)
+
+### ⚙️ Miscellaneous Tasks
+
+- *(misc)* Use the LINETH prefix for env vars (#4722)
 ## [1.0.3] - 2026-11-12
 
 ### 🐛 Bug Fixes
