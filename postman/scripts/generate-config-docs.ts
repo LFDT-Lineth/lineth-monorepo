@@ -16,7 +16,18 @@
 import { mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
-import { ZodObject, ZodOptional, ZodLiteral, ZodUnion, ZodString, ZodNumber, ZodBigInt, ZodBoolean } from "zod";
+import {
+  ZodObject,
+  ZodOptional,
+  ZodDefault,
+  ZodPrefault,
+  ZodLiteral,
+  ZodUnion,
+  ZodString,
+  ZodNumber,
+  ZodBigInt,
+  ZodBoolean,
+} from "zod";
 
 import { postmanOptionsSchema } from "../src/application/postman/app/config/schema";
 
@@ -426,10 +437,15 @@ function sectionForPath(configPath: string): SectionId {
 
 // ─── Zod schema tree traversal ────────────────────────────────────────────────
 
+// Fields with a schema default are optional for the user, like `.optional()` ones.
+function isOptionalWrapper(schema: unknown): schema is ZodOptional | ZodDefault | ZodPrefault {
+  return schema instanceof ZodOptional || schema instanceof ZodDefault || schema instanceof ZodPrefault;
+}
+
 function getRequiredKeys(obj: ZodObject): Set<string> {
   const required = new Set<string>();
   for (const [key, val] of Object.entries(obj.shape)) {
-    if (!(val instanceof ZodOptional)) required.add(key);
+    if (!isOptionalWrapper(val)) required.add(key);
   }
   return required;
 }
@@ -515,6 +531,7 @@ function buildRow(
   isRequired: boolean,
   contextNote: string,
   descriptionFromOptional?: string,
+  defaultValue?: unknown,
 ): Row | undefined {
   const envVar = resolveEnvVar(currentPath);
   if (!envVar) return undefined;
@@ -535,7 +552,10 @@ function buildRow(
   // Defaults
   let defaultStr = "—";
   if (schema instanceof ZodBoolean) {
+    // The env loader reads booleans as `=== "true"`, so an unset var is false whatever the schema default.
     defaultStr = "`false`";
+  } else if (defaultValue !== undefined) {
+    defaultStr = `\`${String(defaultValue)}\``;
   } else if (envVar.endsWith("_SIGNER_TYPE")) {
     defaultStr = "`private-key`";
   } else if (envVar === "LOG_LEVEL") {
@@ -578,7 +598,7 @@ function collectRows(
   rows: Row[],
   descriptionFromOptional?: string,
 ): void {
-  if (schema instanceof ZodOptional) {
+  if (isOptionalWrapper(schema)) {
     const wrapperDesc = schema.description ?? descriptionFromOptional;
     collectRows(schema.unwrap(), currentPath, contextNote, rows, wrapperDesc);
     return;
@@ -674,11 +694,13 @@ function collectLeafOrRecurse(
   rows: Row[],
 ): void {
   let descriptionFromOptional: string | undefined;
+  let defaultValue: unknown;
   let inner = schema;
   let actualIsRequired = isRequired;
-  if (inner instanceof ZodOptional) {
+  if (isOptionalWrapper(inner)) {
     actualIsRequired = false;
     descriptionFromOptional = inner.description;
+    if (inner instanceof ZodDefault) defaultValue = inner.def.defaultValue;
     inner = inner.unwrap();
   }
 
@@ -697,7 +719,7 @@ function collectLeafOrRecurse(
     return;
   }
 
-  const row = buildRow(inner, currentPath, actualIsRequired, contextNote, descriptionFromOptional);
+  const row = buildRow(inner, currentPath, actualIsRequired, contextNote, descriptionFromOptional, defaultValue);
   if (row) rows.push(row);
 }
 

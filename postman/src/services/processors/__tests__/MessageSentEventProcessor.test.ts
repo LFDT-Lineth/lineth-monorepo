@@ -35,12 +35,8 @@ class TestMessageSentEventProcessor extends MessageSentEventProcessor {
     super(databaseService, logClient, provider, calldataDecoder, config, logger);
   }
 
-  public shouldProcessMessage(
-    message: MessageSent,
-    messageHash: string,
-    filters?: { criteriaExpression: string; calldataFunctionInterface: string },
-  ): boolean {
-    return super.shouldProcessMessage(message, messageHash, filters);
+  public shouldProcessMessage(message: MessageSent, messageHash: string): boolean {
+    return super.shouldProcessMessage(message, messageHash);
   }
 }
 
@@ -66,7 +62,7 @@ describe("TestMessageSentEventProcessor", () => {
       calldataDecoder,
       {
         direction: Direction.L1_TO_L2,
-        initialFromBlock: 200,
+        initialFromBlock: 50,
         originContractAddress: testL1NetworkConfig.messageServiceContractAddress,
         maxBlocksToFetchLogs: testL1NetworkConfig.listener.maxBlocksToFetchLogs,
         blockConfirmation: testL1NetworkConfig.listener.blockConfirmation,
@@ -346,6 +342,44 @@ describe("TestMessageSentEventProcessor", () => {
       expect(fromBlockOf(1)).toBe(105);
     });
 
+    it("Should log and retry the same range when fetching events fails", async () => {
+      const processor = newProcessor(100);
+      const loggerErrorSpy = jest.spyOn(logger, "error");
+      const rpcError = new Error("rpc down");
+      provider.getBlockNumber.mockResolvedValue(1000);
+      l1LogClientMock.getMessageSentEvents.mockRejectedValueOnce(rpcError).mockResolvedValue([]);
+
+      await processor.process();
+      await processor.process();
+
+      expect(loggerErrorSpy).toHaveBeenCalledWith("Unexpected error processing events.", { error: rpcError });
+      expect(fromBlockOf(0)).toBe(100);
+      expect(fromBlockOf(1)).toBe(100);
+    });
+
+    it("Should not fetch and keep the cursor when no new block is confirmed", async () => {
+      const processor = newProcessor(100);
+      l1LogClientMock.getMessageSentEvents.mockResolvedValue([testMessageSentEvent]);
+      provider.getBlockNumber.mockResolvedValueOnce(1000).mockResolvedValueOnce(104).mockResolvedValueOnce(1000);
+      const rejected = Object.assign(new Message({ ...testMessage, sentBlockNumber: 105 }), { logIndex: 7 });
+      databaseService.insertMessage.mockRejectedValueOnce(
+        new DatabaseAccessError(
+          DatabaseRepoName.MessageRepository,
+          DatabaseErrorType.Insert,
+          new Error("db"),
+          rejected,
+        ),
+      );
+
+      await processor.process(); // insert fails, cursor -> block 105, log index 7
+      await processor.process(); // head 104 < 105: no fetch
+      await processor.process();
+
+      expect(l1LogClientMock.getMessageSentEvents).toHaveBeenCalledTimes(2);
+      expect(fromBlockOf(1)).toBe(105);
+      expect(l1LogClientMock.getMessageSentEvents.mock.calls[1][0].fromBlockLogIndex).toBe(7);
+    });
+
     it("Should retry the initial block lookup on the next call when it fails", async () => {
       const processor = newProcessor(DEFAULT_INITIAL_FROM_BLOCK);
       const loggerErrorSpy = jest.spyOn(logger, "error");
@@ -363,6 +397,20 @@ describe("TestMessageSentEventProcessor", () => {
   });
 
   describe("shouldProcessMessage", () => {
+    const withCalldataFilter = (criteriaExpression: string) =>
+      new TestMessageSentEventProcessor(
+        databaseService,
+        l1LogClientMock,
+        provider,
+        calldataDecoder,
+        {
+          ...messageSentEventProcessor.config,
+          isCalldataEnabled: true,
+          eventFilters: { calldataFilter: { criteriaExpression, calldataFunctionInterface: funcFragment } },
+        },
+        logger,
+      );
+
     it("Should return true if calldata is empty and EOA is enabled", () => {
       const result = messageSentEventProcessor.shouldProcessMessage(
         testMessageSentEvent,
@@ -413,16 +461,14 @@ describe("TestMessageSentEventProcessor", () => {
         amount: 100000n,
       });
 
-      const result = messageSentEventProcessor.shouldProcessMessage(
+      const result = withCalldataFilter(
+        `calldata.funcSignature == 0x26dfbc20 and calldata.amount > 0`,
+      ).shouldProcessMessage(
         {
           ...testMessageSentEvent,
           calldata: encodedCalldata,
         },
         testMessageSentEvent.messageHash,
-        {
-          criteriaExpression: `calldata.funcSignature == 0x26dfbc20 and calldata.amount > 0`,
-          calldataFunctionInterface: funcFragment,
-        },
       );
       expect(result).toBeFalsy();
     });
@@ -434,16 +480,14 @@ describe("TestMessageSentEventProcessor", () => {
         amount: 100000n,
       });
 
-      const result = messageSentEventProcessor.shouldProcessMessage(
+      const result = withCalldataFilter(
+        `calldata.funcSignature == "0x26dfbc20" and calldata.amount == 0`,
+      ).shouldProcessMessage(
         {
           ...testMessageSentEvent,
           calldata: encodedCalldata,
         },
         testMessageSentEvent.messageHash,
-        {
-          criteriaExpression: `calldata.funcSignature == "0x26dfbc20" and calldata.amount == 0`,
-          calldataFunctionInterface: funcFragment,
-        },
       );
       expect(result).toBeFalsy();
     });
@@ -455,16 +499,12 @@ describe("TestMessageSentEventProcessor", () => {
         amounts: [100000n, 200000n],
       });
 
-      const result = messageSentEventProcessor.shouldProcessMessage(
+      const result = withCalldataFilter(`calldata.funcSignature == "0x26dfbc20"`).shouldProcessMessage(
         {
           ...testMessageSentEvent,
           calldata: encodedCalldata,
         },
         testMessageSentEvent.messageHash,
-        {
-          criteriaExpression: `calldata.funcSignature == "0x26dfbc20"`,
-          calldataFunctionInterface: funcFragment,
-        },
       );
       expect(result).toBeTruthy();
     });
@@ -475,16 +515,14 @@ describe("TestMessageSentEventProcessor", () => {
       decoded.amount = 100000n;
       calldataDecoder.decode.mockReturnValue(decoded);
 
-      const result = messageSentEventProcessor.shouldProcessMessage(
+      const result = withCalldataFilter(
+        `calldata.funcSignature == "0x26dfbc20" and calldata.amount > 0`,
+      ).shouldProcessMessage(
         {
           ...testMessageSentEvent,
           calldata: encodedCalldata,
         },
         testMessageSentEvent.messageHash,
-        {
-          criteriaExpression: `calldata.funcSignature == "0x26dfbc20" and calldata.amount > 0`,
-          calldataFunctionInterface: funcFragment,
-        },
       );
       expect(result).toBeTruthy();
     });
@@ -496,16 +534,14 @@ describe("TestMessageSentEventProcessor", () => {
         amount: 100000n,
       });
 
-      const result = messageSentEventProcessor.shouldProcessMessage(
+      const result = withCalldataFilter(
+        `calldata.funcSignature == "0x26dfbc20" and calldata.amount > 0`,
+      ).shouldProcessMessage(
         {
           ...testMessageSentEvent,
           calldata: encodedCalldata,
         },
         testMessageSentEvent.messageHash,
-        {
-          criteriaExpression: `calldata.funcSignature == "0x26dfbc20" and calldata.amount > 0`,
-          calldataFunctionInterface: funcFragment,
-        },
       );
       expect(result).toBeTruthy();
     });

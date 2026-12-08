@@ -20,6 +20,7 @@ type Cursor = { fromBlock: number; fromBlockLogIndex: number };
 
 export class MessageSentEventProcessor implements IMessageSentEventProcessor {
   private readonly maxBlocksToFetchLogs: number;
+  private readonly compiledFilter?: (context: unknown) => unknown;
   private cursor: Cursor | null = null;
 
   /**
@@ -41,16 +42,16 @@ export class MessageSentEventProcessor implements IMessageSentEventProcessor {
     private readonly logger: ILogger,
   ) {
     this.maxBlocksToFetchLogs = Math.max(config.maxBlocksToFetchLogs, 0);
-  }
 
-  /**
-   * Calculates the starting block number for fetching events, ensuring it is within the valid range.
-   */
-  private calculateFromBlockNumber(fromBlockNumber: number, toBlockNumber: number): number {
-    if (fromBlockNumber > toBlockNumber) {
-      return toBlockNumber;
+    const criteriaExpression = config.eventFilters?.calldataFilter?.criteriaExpression;
+    if (criteriaExpression) {
+      try {
+        this.compiledFilter = compileExpression(criteriaExpression, { customProp: useDotAccessOperator });
+      } catch {
+        // getConfig rejects invalid expressions; if one gets here, no message matches.
+        this.compiledFilter = () => false;
+      }
     }
-    return Math.max(fromBlockNumber, 0);
   }
 
   /**
@@ -100,7 +101,10 @@ export class MessageSentEventProcessor implements IMessageSentEventProcessor {
     const latestBlockNumber = Math.max((await this.provider.getBlockNumber()) - this.config.blockConfirmation, 0);
     const toBlock = Math.min(latestBlockNumber, fromBlock + this.maxBlocksToFetchLogs);
 
-    fromBlock = this.calculateFromBlockNumber(fromBlock, toBlock);
+    if (fromBlock > toBlock) {
+      this.logger.debug("No new confirmed blocks.", { fromBlock, toBlock });
+      return { fromBlock, fromBlockLogIndex };
+    }
 
     this.logger.info("Fetching events.", { fromBlock, toBlock });
 
@@ -118,11 +122,7 @@ export class MessageSentEventProcessor implements IMessageSentEventProcessor {
     let excludedCount = 0;
 
     for (const event of events) {
-      const shouldBeProcessed = this.shouldProcessMessage(
-        event,
-        event.messageHash,
-        this.config.eventFilters?.calldataFilter,
-      );
+      const shouldBeProcessed = this.shouldProcessMessage(event, event.messageHash);
       const messageStatusToInsert = shouldBeProcessed ? MessageStatus.SENT : MessageStatus.EXCLUDED;
 
       const message = new Message({
@@ -162,14 +162,7 @@ export class MessageSentEventProcessor implements IMessageSentEventProcessor {
   /**
    * Determines whether a message should be processed based on its calldata and the configuration.
    */
-  protected shouldProcessMessage(
-    event: MessageSent,
-    messageHash: string,
-    filters?: {
-      criteriaExpression: string;
-      calldataFunctionInterface: string;
-    },
-  ): boolean {
+  protected shouldProcessMessage(event: MessageSent, messageHash: string): boolean {
     const hasEmptyCalldata = isEmptyBytes(event.calldata);
     let basicProcess = false;
 
@@ -186,17 +179,15 @@ export class MessageSentEventProcessor implements IMessageSentEventProcessor {
       return false;
     }
 
-    if (!hasEmptyCalldata && this.config.isCalldataEnabled && !this.isMessageMatchingCriteria(event, filters)) {
+    if (!hasEmptyCalldata && this.config.isCalldataEnabled && !this.isMessageMatchingCriteria(event)) {
       return false;
     }
 
     return true;
   }
 
-  private isMessageMatchingCriteria(
-    event: MessageSent,
-    filters?: { criteriaExpression: string; calldataFunctionInterface: string },
-  ) {
+  private isMessageMatchingCriteria(event: MessageSent) {
+    const filters = this.config.eventFilters?.calldataFilter;
     if (!filters) {
       return true;
     }
@@ -209,7 +200,7 @@ export class MessageSentEventProcessor implements IMessageSentEventProcessor {
       },
     };
 
-    const passesFilter = this.evaluateExpression(filters.criteriaExpression, context);
+    const passesFilter = this.evaluateFilter(context);
 
     if (!passesFilter) {
       this.logger.debug("Message has been excluded because it does not match the criteria.", {
@@ -223,14 +214,9 @@ export class MessageSentEventProcessor implements IMessageSentEventProcessor {
     return true;
   }
 
-  private evaluateExpression(expression: string, context: unknown): boolean {
-    try {
-      const compiledFilter = compileExpression(expression, { customProp: useDotAccessOperator });
-      const passesFilter = compiledFilter(context);
-      return passesFilter === true;
-    } catch {
-      return false;
-    }
+  // filtrex returns runtime errors (e.g. UnknownPropertyError) instead of throwing them; those count as no match.
+  private evaluateFilter(context: unknown): boolean {
+    return this.compiledFilter?.(context) === true;
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

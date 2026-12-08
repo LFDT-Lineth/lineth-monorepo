@@ -36,8 +36,8 @@ import {
   TEST_RPC_URL,
 } from "../../../../../utils/testing/constants";
 import { PostmanOptions } from "../config";
-import { postmanOptionsSchema } from "../schema";
-import { getConfig, isFunctionInterfaceValid, isValidFiltrexExpression, validateEventsFiltersConfig } from "../utils";
+import { isFunctionInterfaceValid, isValidFiltrexExpression } from "../schema";
+import { getConfig } from "../utils";
 
 const VALID_ETH_ADDRESS = "0xc59d8de7f984AbC4913f0177bfb7BBdaFaC41fA6" as const;
 const VALID_FUNCTION_INTERFACE = "function receiveFromOtherLayer(address recipient, uint256 amount)";
@@ -46,18 +46,16 @@ const VALID_CRITERIA_EXPRESSION = `calldata.funcSignature == "0x26dfbc20" and ca
 function buildDefaultClaimingConfig(privateKey: `0x${string}`) {
   return {
     signer: { type: "private-key" as const, privateKey },
-    claimViaAddress: undefined,
-    feeRecipientAddress: undefined,
     gasEstimationPercentile: DEFAULT_GAS_ESTIMATION_PERCENTILE,
     isMaxGasFeeEnforced: DEFAULT_ENFORCE_MAX_GAS_FEE,
     maxClaimGasLimit: DEFAULT_MAX_CLAIM_GAS_LIMIT,
     maxFeePerGasCap: DEFAULT_MAX_FEE_PER_GAS_CAP,
     maxNonceDiff: DEFAULT_MAX_NONCE_DIFF,
-    maxNumberOfRetries: DEFAULT_MAX_NUMBER_OF_RETRIES,
     maxBumpsPerCycle: DEFAULT_MAX_BUMPS_PER_CYCLE,
     maxRetryCycles: DEFAULT_MAX_RETRY_CYCLES,
     messageSubmissionTimeout: DEFAULT_MESSAGE_SUBMISSION_TIMEOUT,
     profitMargin: DEFAULT_PROFIT_MARGIN,
+    maxNumberOfRetries: DEFAULT_MAX_NUMBER_OF_RETRIES,
     retryDelayInSeconds: DEFAULT_RETRY_DELAY_IN_SECONDS,
     isPostmanSponsorshipEnabled: DEFAULT_ENABLE_POSTMAN_SPONSORING,
     maxPostmanSponsorGasLimit: DEFAULT_MAX_POSTMAN_SPONSOR_GAS_LIMIT,
@@ -203,62 +201,56 @@ describe("Config utils", () => {
     });
   });
 
-  describe("validateEventsFiltersConfig", () => {
-    it("should throw an error when the from address event filter is not valid", () => {
-      expect(() => validateEventsFiltersConfig({ fromAddressFilter: "0x123" })).toThrow(
-        "Invalid fromAddressFilter: 0x123",
+  describe("event filter validation", () => {
+    const withL1Filters = (eventFilters: NonNullable<PostmanOptions["l1Options"]["listener"]["eventFilters"]>) => {
+      const options = buildMinimalOptions();
+      return { ...options, l1Options: { ...options.l1Options, listener: { eventFilters } } };
+    };
+    const validCalldataFilter = {
+      criteriaExpression: VALID_CRITERIA_EXPRESSION,
+      calldataFunctionInterface: VALID_FUNCTION_INTERFACE,
+    };
+
+    it("should reject a from address filter that is not an address", () => {
+      expect(() => getConfig(withL1Filters({ fromAddressFilter: "0x123" }))).toThrow(
+        "l1Options.listener.eventFilters.fromAddressFilter: Must be a valid Ethereum address",
       );
     });
 
-    it("should throw an error when the to address event filter is not valid", () => {
-      expect(() => validateEventsFiltersConfig({ toAddressFilter: "0x123" })).toThrow("Invalid toAddressFilter: 0x123");
+    it("should reject a to address filter with a bad checksum", () => {
+      expect(() => getConfig(withL1Filters({ toAddressFilter: "0xC59d8de7f984AbC4913f0177bfb7BBdaFaC41fA6" }))).toThrow(
+        "l1Options.listener.eventFilters.toAddressFilter: Invalid address checksum",
+      );
     });
 
-    it("should not throw an error when filters are valid", () => {
+    it("should accept valid filters", () => {
       expect(() =>
-        validateEventsFiltersConfig({
-          fromAddressFilter: VALID_ETH_ADDRESS,
-          toAddressFilter: VALID_ETH_ADDRESS,
-          calldataFilter: {
-            criteriaExpression: VALID_CRITERIA_EXPRESSION,
-            calldataFunctionInterface: VALID_FUNCTION_INTERFACE,
-          },
-        }),
+        getConfig(
+          withL1Filters({
+            fromAddressFilter: VALID_ETH_ADDRESS,
+            toAddressFilter: VALID_ETH_ADDRESS,
+            calldataFilter: validCalldataFilter,
+          }),
+        ),
       ).not.toThrow();
     });
 
-    it("should throw an error when calldataFilter filter expression is invalid", () => {
-      const invalidExpression = `calldata.funcSignature == "0x26dfbc20" and calldata.amount = 0`;
+    it("should reject an invalid calldata filter expression", () => {
+      const criteriaExpression = `calldata.funcSignature == "0x26dfbc20" and calldata.amount = 0`;
 
       expect(() =>
-        validateEventsFiltersConfig({
-          fromAddressFilter: VALID_ETH_ADDRESS,
-          toAddressFilter: VALID_ETH_ADDRESS,
-          calldataFilter: {
-            criteriaExpression: invalidExpression,
-            calldataFunctionInterface: VALID_FUNCTION_INTERFACE,
-          },
-        }),
-      ).toThrow(`Invalid calldataFilter expression: ${invalidExpression}`);
+        getConfig(withL1Filters({ calldataFilter: { ...validCalldataFilter, criteriaExpression } })),
+      ).toThrow("l1Options.listener.eventFilters.calldataFilter.criteriaExpression: Invalid filtrex expression");
     });
 
-    it("should throw an error when calldataFunctionInterface is invalid", () => {
-      const invalidInterface = "function receiveFromOtherLayer(address recipient uint256 amount)";
+    it("should reject an invalid calldata function interface", () => {
+      const calldataFunctionInterface = "function receiveFromOtherLayer(address recipient uint256 amount)";
 
       expect(() =>
-        validateEventsFiltersConfig({
-          fromAddressFilter: VALID_ETH_ADDRESS,
-          toAddressFilter: VALID_ETH_ADDRESS,
-          calldataFilter: {
-            criteriaExpression: VALID_CRITERIA_EXPRESSION,
-            calldataFunctionInterface: invalidInterface,
-          },
-        }),
-      ).toThrow(`Invalid calldataFunctionInterface: ${invalidInterface}`);
-    });
-
-    it("should not throw when no event filters are provided", () => {
-      expect(() => validateEventsFiltersConfig(undefined)).not.toThrow();
+        getConfig(withL1Filters({ calldataFilter: { ...validCalldataFilter, calldataFunctionInterface } })),
+      ).toThrow(
+        "l1Options.listener.eventFilters.calldataFilter.calldataFunctionInterface: Invalid Solidity function interface",
+      );
     });
   });
 
@@ -308,18 +300,6 @@ describe("Config utils", () => {
         expect((e as Error).message).toContain("Invalid postman configuration:");
         expect((e as Error).message).toContain("  - ");
       }
-    });
-  });
-
-  describe("getConfig — non-ZodError rethrow", () => {
-    it("should rethrow non-ZodError errors from schema.parse", () => {
-      const parseSpy = jest.spyOn(postmanOptionsSchema, "parse").mockImplementation(() => {
-        throw new TypeError("unexpected failure");
-      });
-
-      expect(() => getConfig(buildMinimalOptions())).toThrow(TypeError);
-
-      parseSpy.mockRestore();
     });
   });
 
