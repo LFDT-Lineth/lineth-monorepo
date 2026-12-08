@@ -418,9 +418,16 @@ func (pcs *PCS) deepGroupsGnark(
 	api *circuit.KoalaBearAPI, layout layout, claimed []GnarkBatchClaimedValues, zeta circuit.Ext,
 	levelPowers [][]circuit.Ext,
 ) [][]gnarkDeepGroup {
+	// A claim point is z = zeta·ω_n^shift, where ω_n generates the small
+	// domain of the column's own size n = 2^sizeLog2. The shift alone does
+	// not identify the point: the same shift is a different rotation for
+	// each size (ω_n^s ≠ ω_m^s for n ≠ m, since ω_m = ω_n^(n/m)), so columns
+	// of different sizes with equal shifts sit at different points and
+	// cannot share a denominator. Keying on (sizeLog2, shift) keeps them in
+	// separate groups.
 	type groupKey struct {
-		sizeLog2 uint8
-		shift    int
+		sizeLog2 uint8 // log2 of the domain whose generator the shift rotates by
+		shift    int   // exponent of that generator, i.e. a row offset in that domain
 	}
 	res := make([][]gnarkDeepGroup, len(layout))
 	for levelIdx, bundle := range layout {
