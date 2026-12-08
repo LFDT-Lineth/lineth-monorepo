@@ -1,4 +1,5 @@
 import {
+  TEST_ADDRESS_1,
   TEST_CONTRACT_ADDRESS_1,
   TEST_CONTRACT_ADDRESS_2,
   TEST_L1_SIGNER_PRIVATE_KEY,
@@ -153,6 +154,7 @@ export function buildL1ToL2Deps(overrides?: Partial<L1ToL2Deps>): L1ToL2Deps {
     l1Provider: mockProvider(),
     l2MessageServiceClient: mockL2MessageServiceClient(),
     l2Provider: mockLineaProvider(),
+    l2SignerAddress: TEST_ADDRESS_1,
     l2NonceManager: mockNonceManager(),
     l2TransactionRetrier: mockTransactionRetrier(),
     l2ReceiptPoller: mockReceiptPoller(),
@@ -176,6 +178,7 @@ export function buildL2ToL1Deps(overrides?: Partial<L2ToL1Deps>): L2ToL1Deps {
     l2Provider: mockProvider(),
     linethRollupClient: mockLinethRollupClient(),
     l1Provider: mockProvider(),
+    l1SignerAddress: TEST_ADDRESS_1,
     l1NonceManager: mockNonceManager(),
     l1TransactionRetrier: mockTransactionRetrier(),
     l1ReceiptPoller: mockReceiptPoller(),
