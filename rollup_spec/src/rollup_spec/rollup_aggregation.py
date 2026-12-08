@@ -123,7 +123,8 @@ def verify_rollup_proof(program_vk: Hash32, proof: RollupProof) -> None:
         Same primitive as `verify_l2_execution_proof` (§rollup.py) — the zkVM's
         in-circuit recursive verifier. `program_vk` is the explicit verify-key
         parameter it checks against (§ProgramVK anchoring); the aggregation guest
-        passes the same `program_vk` it bubbles up into `program_vks`, so the anchored VK is provably the key the verification
+        passes the same `program_vk` it bubbles up into
+        `program_vks`, so the anchored VK is provably the key the verification
          ran against. `RollupProof.proof` stands in for the recursive STARK bytes
          the guest would actually check. The verifier binds the complete PI,
          including its ordered message list.

@@ -93,7 +93,7 @@ class LinethRollupState:
 class FinalizationPublicInput:
     """Final aggregation PI. `program_vks` are the VKs of the inner guest programs verified beneath
     the proof (l2-execution and rollup); L1 checks them against `approved_program_vks`. The
-    aggregation guest's own VK is not in this tuple (§2.6)."""
+    aggregation guest's own VK is the second public input of the final SNARK."""
     end_block_number: U64
     end_block_timestamp: U64
     end_l1_l2_bridge_rolling_hash: Hash32

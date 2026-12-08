@@ -33,7 +33,7 @@ A single rollup proof can fold `T ≥ 1` mixed blob or calldata chunks. `chunks[
 
 ## Common conventions
 
-- `guestProgramId` — the guest Program ID, `keccak256` of the guest ELF, in each request envelope. It does not depend on the proving system. The host selects the guest ELF with this field and it is used nowhere else: no proof and no L1 check refers to it. The fixture guest IDs are synthetic placeholders.
+- `guestProgramId` — the guest Program ID, `keccak256` of the guest ELF, in each request envelope. The host selects the guest ELF with this field.
 - `programVk` — the program VK, the 32-byte key the proving system derives from a guest ELF. A proof is verified against it, so it is the identity of a guest wherever a proof is checked: on every proof response (the VK of the guest that produced the proof), on nested proofs, in the `programVks` public-input sets, and on L1 (spec §2.6).
 - `provingSystem` — request-only non-empty string selecting the arithmetization/prover-ray combination.
 - `proverVersion` — same string the existing prover responds with (e.g. `"4.0.0-riscv"`); carried on each response and forwarded to L1.

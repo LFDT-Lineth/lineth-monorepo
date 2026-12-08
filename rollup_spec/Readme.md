@@ -393,7 +393,6 @@ A guest program has two identifiers. They are not interchangeable:
 | What it is for | Selecting the guest: the Coordinator names the guest to run, the prover finds its ELF | Identifying the guest wherever a proof is checked |
 
 A proof is verified against a program VK, so the VK is the only guest identity a proof can bind.
-The Program ID is never part of a proof statement and is not used on L1.
 
 **Inner guests.** Each recursively verified proof supplies a `programVk` to its verifying guest.
 The rollup guest emits its verified execution VKs as `programVks` (§2.2); the aggregation guest
