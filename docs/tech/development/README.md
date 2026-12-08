@@ -199,7 +199,7 @@ docker buildx build \
   --tag consensys/linea-coordinator:local .
 
 # Use local image
-LINEA_COORDINATOR_TAG=local make start-env-with-tracing-v2
+LINETH_COORDINATOR_TAG=local make start-env-with-tracing-v2
 ```
 
 ### Pulling Pre-built Images
@@ -298,11 +298,11 @@ Key environment variables for stack customization:
 
 ```bash
 # Container image versions
-export LINEA_BESU_PACKAGE_TAG=latest
+export LINETH_BESU_PACKAGE_TAG=latest
 export MARU_TAG=latest
-export LINEA_COORDINATOR_TAG=latest
-export LINEA_PROVER_TAG=latest
-export LINEA_POSTMAN_TAG=latest
+export LINETH_COORDINATOR_TAG=latest
+export LINETH_PROVER_TAG=latest
+export LINETH_POSTMAN_TAG=latest
 
 # Coordinator settings
 export LINETH_COORDINATOR_SIGNER_TYPE=web3j  # or web3signer

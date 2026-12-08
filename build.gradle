@@ -16,7 +16,7 @@ tasks.register("compileAll") {
 
 // to allow to have unused vars/imports,etc for faster debugging/prototyping
 // instead of deleting and re-adding code all the time
-def allowCompilationWarnings = System.getenv('LINEA_DEV_ALLOW_WARNINGS') != null
+def allowCompilationWarnings = System.getenv('LINETH_DEV_ALLOW_WARNINGS') != null
 
 spotless {
   predeclareDeps()

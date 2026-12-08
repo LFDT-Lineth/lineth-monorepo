@@ -57,7 +57,7 @@ jobs:
     outputs:
       changelog: ${{ steps.prepend-milestone-header.outputs.changelog }}
     env:
-      LINEA_TAG_PATTERN: 'releases/linea/v[0-9]+\.[0-9]+\.[0-9]+$'
+      LINETH_TAG_PATTERN: 'releases/linea/v[0-9]+\.[0-9]+\.[0-9]+$'
       TMP_CHANGELOG: CHANGELOG.linea-milestone.tmp.md
     steps:
       # Mint a short-lived token either for the release bot GitHub App to commit the changelog changes
@@ -122,7 +122,7 @@ jobs:
           POSTMAN_VERSION: ${{ inputs.postman_release_version }}
           PROVER_VERSION: ${{ inputs.prover_release_version }}
           TX_EXCLUSION_API_VERSION: ${{ inputs.tx_exclusion_api_release_version }}
-          LINEA_BESU_VERSION: ${{ inputs.linea_besu_release_version }}
+          LINETH_BESU_VERSION: ${{ inputs.linea_besu_release_version }}
           MARU_VERSION: ${{ inputs.maru_release_version }}
         run: |
           set -euo pipefail
@@ -142,7 +142,7 @@ jobs:
           TEMPLATE="cliff.template.toml"
           COMPONENT_MAKEFILE=".github/actions/run-git-cliff-commands/Makefile"
           tags=(coordinator maru postman prover tx-exclusion-api linea-besu-package)
-          versions=("${COORDINATOR_VERSION}" "${MARU_VERSION}" "${POSTMAN_VERSION}" "${PROVER_VERSION}" "${TX_EXCLUSION_API_VERSION}" "${LINEA_BESU_VERSION}")
+          versions=("${COORDINATOR_VERSION}" "${MARU_VERSION}" "${POSTMAN_VERSION}" "${PROVER_VERSION}" "${TX_EXCLUSION_API_VERSION}" "${LINETH_BESU_VERSION}")
           components=()
           for i in "${!tags[@]}"; do
             tag="${tags[i]}"
@@ -166,7 +166,7 @@ jobs:
             rendered="${RUNNER_TEMP:-/tmp}/cliff.${tag}.toml"
             sed "s#@@SCOPES@@#${scopes}#g" "$TEMPLATE" > "$rendered"
 
-            args=(--config "$rendered" --unreleased --tag "$tag" --tag-pattern "$LINEA_TAG_PATTERN" --prepend "${TMP_CHANGELOG}")
+            args=(--config "$rendered" --unreleased --tag "$tag" --tag-pattern "$LINETH_TAG_PATTERN" --prepend "${TMP_CHANGELOG}")
             for p in "${paths[@]}"; do
               args+=(--include-path "$p")
             done
