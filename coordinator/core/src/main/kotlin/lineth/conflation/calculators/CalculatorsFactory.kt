@@ -3,6 +3,7 @@ package lineth.conflation.calculators
 import linea.DisabledService
 import linea.LongRunningService
 import linea.blob.BlobCompressor
+import linea.domain.BlobCounters
 import linea.timer.TimerFactory
 import lineth.conflation.ConflationSafeBlockNumberProvider
 import lineth.conflation.ConflationService
@@ -20,12 +21,12 @@ import kotlin.time.Instant
 
 data class ConflationCalculators(
   val blockConflationCalculator: BlockConflationCalculator,
-  val aggregationCalculator: AggregationCalculator,
+  val aggregationCalculator: AggregationCalculator<BlobCounters>,
   val service: LongRunningService,
 )
 
 data class AggregationCalculators(
-  val aggregationCalculator: AggregationCalculator,
+  val aggregationCalculator: AggregationCalculator<BlobCounters>,
   val service: LongRunningService,
 )
 

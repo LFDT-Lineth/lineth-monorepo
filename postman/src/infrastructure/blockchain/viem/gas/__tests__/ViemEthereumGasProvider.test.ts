@@ -65,32 +65,36 @@ describe("ViemEthereumGasProvider", () => {
       });
     });
 
-    it("caps maxFeePerGas at maxFeePerGasCap when it would exceed it", async () => {
+    // maxFee = 60gwei * 2 + 1gwei = 121gwei > cap(100gwei)
+    it.each([{ enforceMaxGasFee: true }, { enforceMaxGasFee: false }])(
+      "caps maxFeePerGas at maxFeePerGasCap when enforceMaxGasFee=$enforceMaxGasFee",
+      async ({ enforceMaxGasFee }) => {
+        publicClient.getBlockNumber.mockResolvedValue(100n);
+        publicClient.getFeeHistory.mockResolvedValue({
+          baseFeePerGas: [60_000_000_000n, 60_000_000_000n],
+          reward: [[1_000_000_000n], [1_000_000_000n], [1_000_000_000n], [1_000_000_000n]],
+          gasUsedRatio: [],
+          oldestBlock: 99n,
+        } as never);
+
+        const provider = new ViemEthereumGasProvider(publicClient, { ...baseConfig, enforceMaxGasFee }, logger);
+        const fees = await provider.getGasFees();
+
+        expect(fees.maxFeePerGas).toBe(100_000_000_000n);
+        expect(fees.maxPriorityFeePerGas).toBe(1_000_000_000n);
+      },
+    );
+
+    it("still estimates the tip when enforceMaxGasFee is true", async () => {
       publicClient.getBlockNumber.mockResolvedValue(100n);
-      publicClient.getFeeHistory.mockResolvedValue({
-        baseFeePerGas: [60_000_000_000n, 60_000_000_000n],
-        reward: [[1_000_000_000n], [1_000_000_000n], [1_000_000_000n], [1_000_000_000n]],
-        gasUsedRatio: [],
-        oldestBlock: 99n,
-      } as never);
+      publicClient.getFeeHistory.mockResolvedValue(defaultFeeHistory as never);
 
-      const provider = new ViemEthereumGasProvider(publicClient, baseConfig, logger);
-      const fees = await provider.getGasFees();
-
-      // maxFee = 60gwei * 2 + 1gwei = 121gwei > cap(100gwei)
-      expect(fees.maxFeePerGas).toBe(100_000_000_000n);
-      expect(fees.maxPriorityFeePerGas).toBe(1_000_000_000n);
-    });
-
-    it("returns maxFeePerGasCap for both fees when enforceMaxGasFee is true", async () => {
       const capConfig: DefaultGasProviderConfig = { ...baseConfig, enforceMaxGasFee: true };
       const provider = new ViemEthereumGasProvider(publicClient, capConfig, logger);
       const fees = await provider.getGasFees();
 
-      expect(fees.maxFeePerGas).toBe(100_000_000_000n);
-      expect(fees.maxPriorityFeePerGas).toBe(100_000_000_000n);
-      expect(publicClient.getBlockNumber).not.toHaveBeenCalled();
-      expect(publicClient.getFeeHistory).not.toHaveBeenCalled();
+      expect(fees.maxPriorityFeePerGas).toBe(1_500_000_000n);
+      expect(fees.maxFeePerGas).toBe(21_500_000_000n);
     });
 
     it("throws when estimated priority fee exceeds maxFeePerGasCap", async () => {
@@ -141,10 +145,10 @@ describe("ViemEthereumGasProvider", () => {
       await expect(provider.getGasFees()).rejects.toThrow();
     });
 
-    it("falls back to maxFeePerGasCap for both fees when computed fees are zero", async () => {
+    it("keeps a zero tip instead of paying the cap as tip", async () => {
       publicClient.getBlockNumber.mockResolvedValue(100n);
       publicClient.getFeeHistory.mockResolvedValue({
-        baseFeePerGas: [0n, 0n],
+        baseFeePerGas: [10_000_000_000n, 10_000_000_000n],
         reward: [[0n], [0n], [0n], [0n]],
         gasUsedRatio: [],
         oldestBlock: 99n,
@@ -153,8 +157,8 @@ describe("ViemEthereumGasProvider", () => {
       const provider = new ViemEthereumGasProvider(publicClient, baseConfig, logger);
       const fees = await provider.getGasFees();
 
-      expect(fees.maxFeePerGas).toBe(100_000_000_000n);
-      expect(fees.maxPriorityFeePerGas).toBe(100_000_000_000n);
+      expect(fees.maxFeePerGas).toBe(20_000_000_000n);
+      expect(fees.maxPriorityFeePerGas).toBe(0n);
     });
   });
 

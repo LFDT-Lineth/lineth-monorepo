@@ -96,7 +96,7 @@ services:
   l1-el-node:
     container_name: l1-el-node
     hostname: l1-el-node
-    image: consensys/linea-besu-package:${LINEA_BESU_PACKAGE_TAG}
+    image: consensys/linea-besu-package:${LINETH_BESU_PACKAGE_TAG}
     profiles: ["local-l1"]
     depends_on:
       l1-node-genesis-generator:
@@ -193,7 +193,7 @@ services:
       L1_DEPLOYER_KEYSTORE_PATH: ${L1_DEPLOYER_KEYSTORE_PATH:-}
       L1_DEPLOYER_KEYSTORE_PASSWORD: ${L1_DEPLOYER_KEYSTORE_PASSWORD:-}
       L1_DEPLOYER_KEYSTORE_PASSWORD_FILE: ${L1_DEPLOYER_KEYSTORE_PASSWORD_FILE:-}
-      LINEA_COORDINATOR_DATA_AVAILABILITY: ${LINEA_COORDINATOR_DATA_AVAILABILITY:-ROLLUP}
+      LINETH_COORDINATOR_DATA_AVAILABILITY: ${LINETH_COORDINATOR_DATA_AVAILABILITY:-ROLLUP}
       L1_DEPLOYER_MIN_BALANCE_WEI: ${L1_DEPLOYER_MIN_BALANCE_WEI:-2000000000000000000}
       L1_DEPLOY_GAS_PRICE_WEI: ${L1_DEPLOY_GAS_PRICE_WEI:-5000000000}
       L1_ROLE_MIN_BALANCE_WEI: ${L1_ROLE_MIN_BALANCE_WEI:-400000000000000000}
@@ -301,7 +301,7 @@ services:
       L1_BLOB_MAX_PRIORITY_FEE_PER_GAS_CAP_WEI: ${L1_BLOB_MAX_PRIORITY_FEE_PER_GAS_CAP_WEI:-20000000000}
       L1_FINALIZATION_MAX_FEE_PER_GAS_CAP_WEI: ${L1_FINALIZATION_MAX_FEE_PER_GAS_CAP_WEI:-200000000000}
       L1_FINALIZATION_MAX_PRIORITY_FEE_PER_GAS_CAP_WEI: ${L1_FINALIZATION_MAX_PRIORITY_FEE_PER_GAS_CAP_WEI:-40000000000}
-      LINEA_COORDINATOR_DATA_AVAILABILITY: ${LINEA_COORDINATOR_DATA_AVAILABILITY:-ROLLUP}
+      LINETH_COORDINATOR_DATA_AVAILABILITY: ${LINETH_COORDINATOR_DATA_AVAILABILITY:-ROLLUP}
     entrypoint: ["sh", "/scripts/phases/03-render-service-configs.sh"]
     volumes:
       - ./scripts/phases:/scripts/phases:ro
@@ -315,7 +315,7 @@ services:
       - ./artifacts/config:/rendered:rw
 
   sequencer:
-    image: consensys/linea-besu-package:${LINEA_BESU_PACKAGE_TAG}
+    image: consensys/linea-besu-package:${LINETH_BESU_PACKAGE_TAG}
     container_name: sequencer
     hostname: sequencer
     profiles: *default-profiles
@@ -390,7 +390,7 @@ services:
     networks: [lineth]
 
   l2-node-besu:
-    image: consensys/linea-besu-package:${LINEA_BESU_PACKAGE_TAG}
+    image: consensys/linea-besu-package:${LINETH_BESU_PACKAGE_TAG}
     container_name: l2-node-besu
     hostname: l2-node-besu
     profiles: *default-profiles
@@ -442,7 +442,7 @@ services:
     networks: [lineth]
 
   shomei:
-    image: consensys/linea-shomei:${LINEA_SHOMEI_TAG}
+    image: consensys/linea-shomei:${LINETH_SHOMEI_TAG}
     container_name: shomei
     hostname: shomei
     profiles: *default-profiles
@@ -614,7 +614,7 @@ services:
       L2_RPC_URL: http://l2-node-besu:8545
       L2_CHAIN_ID: ${L2_CHAIN_ID:-1337}
       ADDRESSES_OUTPUT_PATH: /deployments/addresses.json
-      LINEA_COORDINATOR_DATA_AVAILABILITY: ${LINEA_COORDINATOR_DATA_AVAILABILITY:-ROLLUP}
+      LINETH_COORDINATOR_DATA_AVAILABILITY: ${LINETH_COORDINATOR_DATA_AVAILABILITY:-ROLLUP}
       L1_DEPLOY_GAS_PRICE_WEI: ${L1_DEPLOY_GAS_PRICE_WEI:-5000000000}
       L1_DEPLOYER_MIN_BALANCE_WEI: ${L1_DEPLOYER_MIN_BALANCE_WEI:-2000000000000000000}
       L1_ROLE_MIN_BALANCE_WEI: ${L1_ROLE_MIN_BALANCE_WEI:-400000000000000000}
@@ -713,7 +713,7 @@ services:
   # ============================================================================
 
   coordinator:
-    image: consensys/linea-coordinator:${LINEA_COORDINATOR_TAG}
+    image: consensys/linea-coordinator:${LINETH_COORDINATOR_TAG}
     container_name: coordinator
     hostname: coordinator
     profiles: *default-profiles
@@ -747,7 +747,7 @@ services:
       config__override__l1_submission__blob__signer__type: web3signer
       config__override__l1_submission__aggregation__signer__type: web3signer
       config__override__message_anchoring__signer__type: web3signer
-      config__override__l1_submission__data_availability: ${LINEA_COORDINATOR_DATA_AVAILABILITY:-ROLLUP}
+      config__override__l1_submission__data_availability: ${LINETH_COORDINATOR_DATA_AVAILABILITY:-ROLLUP}
     entrypoint: ["sh", "/scripts/init/coordinator-entrypoint.sh"]
     volumes:
       - ./scripts/init:/scripts/init:ro
@@ -764,7 +764,7 @@ services:
     networks: [lineth]
 
   postman:
-    image: consensys/linea-postman:${LINEA_POSTMAN_TAG}
+    image: consensys/linea-postman:${LINETH_POSTMAN_TAG}
     container_name: postman
     hostname: postman
     profiles: *default-profiles
@@ -791,7 +791,7 @@ services:
     networks: [lineth]
 
   prover:
-    image: consensys/linea-prover:${LINEA_PROVER_TAG}
+    image: consensys/linea-prover:${LINETH_PROVER_TAG}
     container_name: prover
     hostname: prover
     platform: linux/amd64
