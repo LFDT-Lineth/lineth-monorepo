@@ -20,6 +20,7 @@
 - *(riscv-guest)* Zesu update with some small breaking change (#4586)
 - *(riscv-guest)* Hash address lists as abi.encodePacked(address[]) (#4615)
 - *(riscv-guest)* Generate the devmode system before staging the release ELF (#4669)
+- *(riscv-guest)* Aligning the public input computation to the L1 contract (#4748)
 
 ### 🚜 Refactor
 

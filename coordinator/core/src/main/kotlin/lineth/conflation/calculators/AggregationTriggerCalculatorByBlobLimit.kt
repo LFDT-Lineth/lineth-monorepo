@@ -1,13 +1,13 @@
 package lineth.conflation.calculators
 
-import linea.domain.BlobCounters
-import linea.domain.BlobsToAggregate
+import linea.domain.AggregationInterval
+import linea.domain.AggregationUnit
 
 class AggregationTriggerCalculatorByBlobLimit(private val maxBlobsPerAggregation: UInt) :
-  SyncAggregationTriggerCalculator {
+  SyncAggregationTriggerCalculator<AggregationUnit> {
   data class InFlightAggregation(
     val blobsCount: UInt,
-    val blobsToAggregate: BlobsToAggregate,
+    val aggregation: AggregationInterval,
   )
 
   private var inFlightAggregation: InFlightAggregation? = null
@@ -18,15 +18,15 @@ class AggregationTriggerCalculatorByBlobLimit(private val maxBlobsPerAggregation
   }
 
   @Synchronized
-  override fun checkAggregationTrigger(blobCounters: BlobCounters): AggregationTrigger? {
+  override fun checkAggregationTrigger(unit: AggregationUnit): AggregationTrigger? {
     return if (willReachBlobLimitWithOneMoreBlob()) {
       AggregationTrigger(
         aggregationTriggerType = AggregationTriggerType.BLOB_LIMIT,
         aggregation =
-        BlobsToAggregate(
-          inFlightAggregation?.blobsToAggregate?.startBlockNumber
-            ?: blobCounters.startBlockNumber,
-          blobCounters.endBlockNumber,
+        AggregationInterval(
+          inFlightAggregation?.aggregation?.startBlockNumber
+            ?: unit.startBlockNumber,
+          unit.endBlockNumber,
         ),
       )
     } else {
@@ -35,23 +35,23 @@ class AggregationTriggerCalculatorByBlobLimit(private val maxBlobsPerAggregation
   }
 
   @Synchronized
-  override fun newBlob(blobCounters: BlobCounters) {
+  override fun newUnit(unit: AggregationUnit) {
     val blobCount = (inFlightAggregation?.blobsCount ?: 0u) + 1u
     if (willReachBlobLimitWithOneMoreBlob()) {
       throw IllegalArgumentException(
         "Aggregation blob limit overflow: maxBlobsPerAggregation=$maxBlobsPerAggregation " +
           "blobsCount=$blobCount " +
-          "blob=${blobCounters.intervalString()}",
+          "blob=${unit.intervalString()}",
       )
     }
     inFlightAggregation =
       InFlightAggregation(
         blobsCount = blobCount,
-        blobsToAggregate =
-        BlobsToAggregate(
-          inFlightAggregation?.blobsToAggregate?.startBlockNumber
-            ?: blobCounters.startBlockNumber,
-          blobCounters.endBlockNumber,
+        aggregation =
+        AggregationInterval(
+          inFlightAggregation?.aggregation?.startBlockNumber
+            ?: unit.startBlockNumber,
+          unit.endBlockNumber,
         ),
       )
   }

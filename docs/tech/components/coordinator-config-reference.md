@@ -59,7 +59,6 @@ Block conflation, blob compression, and proof aggregation settings.
 | `conflation.proof-aggregation.wait-target-block-l1-finalization` | Whether to wait for the target block to be finalized on L1 before aggregating. | `Boolean` | no | `false` | active |
 | `conflation.riscv-starting-block-timestamp-inclusive` | RISC-V starting block timestamp (inclusive). Example: `2027-01-01T00:00:00Z`. | `Instant?` | no | - | active |
 | `conflation.rollup-aggregation.blocks-limit` | Maximum number of blocks an aggregation spans, at most 65535: its L2 messaging block offsets are 16-bit. | `UInt` | no | `65535` | active |
-| `conflation.rollup-aggregation.data-limit` | Maximum bytes of the blobs the rollups of an aggregation cover; a blob shared by adjacent rollups counts towards both. Omit for no limit. Example: `6291456`. | `ULong?` | no | - | active |
 | `conflation.rollup-aggregation.deadline` | Maximum time, from the first block's timestamp, an aggregation stays open before it is ended. Rollups reach the aggregation stage only once their proof is persisted, so set it well above the rollup proving time, or every aggregation holds a single rollup. Omit to disable. Example: `PT2H`. | `Duration?` | no | - | active |
 | `conflation.rollup-aggregation.max-rollups-to-feed-per-tick` | Maximum number of persisted rollups fed into the aggregation calculator per tick. | `UInt` | no | `100` | active |
 | `conflation.rollup-aggregation.polling-interval` | Interval between rollup aggregation stage ticks. | `Duration` | no | `PT1S` | active |

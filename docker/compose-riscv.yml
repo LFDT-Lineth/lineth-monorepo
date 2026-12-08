@@ -42,13 +42,13 @@ services:
   prover-ray:
     container_name: prover-ray
     hostname: prover-ray
-    image: consensys/lineth-prover-ray:${LINEA_PROVER_RAY_TAG:-1.2.0-20261204-6fb0c30}
+    image: consensys/lineth-prover-ray:${LINETH_PROVER_RAY_TAG:-1.2.0-20261204-6fb0c30}
     profiles: ["riscv"]
     environment:
       CONFIG_FILE: /opt/lineth/prover-ray/config/config.toml
       WORKER_ID: prover-ray-0
     volumes:
-      - ./config/prover/riscv/prover-ray-config.${RISCV_PROVER_MODE:-dev-zkvm}.toml:/opt/lineth/prover-ray/config/config.toml:ro
+      - ./config/prover/riscv/prover-ray-config.${LINETH_RISCV_PROVER_MODE:-dev-zkvm}.toml:/opt/lineth/prover-ray/config/config.toml:ro
       - ../tmp/local/prover/riscv:/data/prover/riscv
       # Guest ELFs by Program ID; dev-zkvm stages them (see start-env-with-riscv).
       - ../tmp/local/prover-ray/guests:/opt/lineth/prover-ray/guests:ro
@@ -57,7 +57,7 @@ services:
 
   coordinator:
     # First release that reads guestOutput from the l2-execution and rollup proof responses.
-    image: ${LINEA_COORDINATOR_IMAGE_NAME:-consensys/linea-coordinator}:${LINEA_COORDINATOR_TAG:-3.2.0-20261203-ed60916}
+    image: ${LINETH_COORDINATOR_IMAGE_NAME:-consensys/linea-coordinator}:${LINETH_COORDINATOR_TAG:-3.2.0-20261203-ed60916}
     # Started by start-env-with-riscv once the L1 contract is deployed.
     profiles: !override ["riscv"]
     depends_on: !override
@@ -74,6 +74,8 @@ services:
       config__override__prover__l2_execution__program_id: *riscv-execution-program-id
       # Set by start-env-with-riscv in dev-zkvm, where the rollup guest needs real blobs.
       config__override__prover__rollup__program_id: ${R5_ROLLUP_PROGRAM_ID:-0x0000000000000000000000000000000000000000000000000000000000000000}
+      # Set by start-env-with-riscv in dev-zkvm.
+      config__override__prover__rollup_aggregation__program_id: ${R5_ROLLUP_AGGREGATION_PROGRAM_ID:-0x0000000000000000000000000000000000000000000000000000000000000000}
       config__override__conflation__rollup__da_codec: ${R5_ROLLUP_DA_CODEC:-fake-v1}
     volumes:
       - ./config/coordinator/coordinator-config-riscv.toml:/opt/lineth/coordinator/config/coordinator-config-riscv.toml:ro

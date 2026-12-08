@@ -123,7 +123,7 @@ export const claimingOptionsSchema = z.object({
   isMaxGasFeeEnforced: z
     .boolean()
     .optional()
-    .describe("When true, reject claims whose estimated fee exceeds maxFeePerGasCap"),
+    .describe("When true, the L2 gas provider caps estimated maxFeePerGas at maxFeePerGasCap (L1 always caps)"),
   profitMargin: z
     .number()
     .nonnegative()
