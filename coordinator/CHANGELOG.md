@@ -1,3 +1,8 @@
+## [unreleased]
+
+### 🚀 Features
+
+- *(coordinator)* Generalize the aggregation calculator over its units (#4726)
 ## [3.3.0] - 2026-12-08
 
 ### 🚀 Features
