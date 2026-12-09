@@ -176,7 +176,7 @@ class AggregationFinalizationCoordinatorV2(
         endOffset = pi.finalSharedBlobCarryOverTailBytes.toULong(),
         l2MerkleRoots = pi.l2L1Roots,
         filteredAddresses = pi.filteredAddresses,
-        verifierKeys = pi.programIds,
+        verifierKeys = pi.programVks,
         l2MessagingBlocksOffsets = encodeL2MessagingBlocksOffsets(pi.l2MessagingBlocksOffsets),
       )
     }
