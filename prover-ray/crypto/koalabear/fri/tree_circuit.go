@@ -120,7 +120,7 @@ func authenticateToCapGnark(
 		panic(fmt.Sprintf("fri: authenticateToCapGnark: got %d index bits, need %d", len(idxBits), n+depth))
 	}
 
-	if hash == MerkleHashBNPacked { // EXPERIMENT #4678 item 6
+	if hash == MerkleHashBNPacked { // cheaper path on packed BN254 nodes, see bn_native_circuit.go
 		bnAuthenticateToCap(api, branch, idxBits, frontier)
 		return
 	}
