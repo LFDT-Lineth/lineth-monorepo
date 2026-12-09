@@ -77,11 +77,40 @@ describe("IntervalPoller", () => {
     it("Should return and log as info if it stopped successfully", async () => {
       const loggerInfoSpy = jest.spyOn(logger, "info");
 
-      poller.stop();
+      await poller.stop();
 
       expect(loggerInfoSpy).toHaveBeenCalledTimes(2);
       expect(loggerInfoSpy).toHaveBeenNthCalledWith(1, "Stopping poller.");
       expect(loggerInfoSpy).toHaveBeenNthCalledWith(2, "Poller stopped.");
+    });
+
+    it("Should resolve only after the in-flight process() has finished", async () => {
+      let finishProcess!: () => void;
+      jest
+        .spyOn(processorMock, "process")
+        .mockImplementationOnce(() => new Promise<void>((resolve) => (finishProcess = resolve)));
+      poller.start();
+
+      let stopped = false;
+      const stopping = poller.stop().then(() => (stopped = true));
+      await wait(20);
+      expect(stopped).toBe(false);
+
+      finishProcess();
+      await stopping;
+      expect(stopped).toBe(true);
+      expect(processorMock.process).toHaveBeenCalledTimes(1);
+    });
+
+    it("Should not wait for the rest of the polling interval", async () => {
+      const slowPoller = new IntervalPoller(processorMock, { pollingInterval: 60_000 }, logger);
+      slowPoller.start();
+      await wait(10); // first process() done, now sleeping
+
+      const startedAt = Date.now();
+      await slowPoller.stop();
+
+      expect(Date.now() - startedAt).toBeLessThan(1_000);
     });
   });
 });

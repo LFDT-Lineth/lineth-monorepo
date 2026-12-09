@@ -16,7 +16,10 @@ import { PostmanMetricsService } from "../../../infrastructure/metrics/PostmanMe
 import { SponsorshipMetricsUpdater } from "../../../infrastructure/metrics/SponsorshipMetricsUpdater";
 import { TransactionMetricsUpdater } from "../../../infrastructure/metrics/TransactionMetricsUpdater";
 import { DB } from "../../../infrastructure/persistence/dataSource";
-import { MessageStatusSubscriber } from "../../../infrastructure/persistence/subscribers/MessageStatusSubscriber";
+import { IntervalPoller } from "../../../services/pollers";
+
+// The message gauges are derived from the table, so they lag the database by up to this interval.
+const MESSAGE_METRICS_REFRESH_INTERVAL_MS = 15_000;
 
 export class PostmanApp {
   private readonly config: PostmanConfig;
@@ -26,6 +29,7 @@ export class PostmanApp {
   private readonly messageMetricsUpdater: IMessageMetricsUpdater;
   private readonly sponsorshipMetricsUpdater: ISponsorshipMetricsUpdater;
   private readonly transactionMetricsUpdater: ITransactionMetricsUpdater;
+  private readonly messageMetricsPoller: IntervalPoller;
   private api?: IApplication;
   private services?: PostmanServices;
 
@@ -38,6 +42,11 @@ export class PostmanApp {
     this.messageMetricsUpdater = new MessageMetricsUpdater(this.db.manager, this.postmanMetricsService);
     this.sponsorshipMetricsUpdater = new SponsorshipMetricsUpdater(this.postmanMetricsService);
     this.transactionMetricsUpdater = new TransactionMetricsUpdater(this.postmanMetricsService);
+    this.messageMetricsPoller = new IntervalPoller(
+      { process: () => this.messageMetricsUpdater.refresh() },
+      { pollingInterval: MESSAGE_METRICS_REFRESH_INTERVAL_MS },
+      new WinstonLogger("MessageMetricsPoller", this.config.loggerOptions),
+    );
   }
 
   public async start(): Promise<void> {
@@ -52,13 +61,6 @@ export class PostmanApp {
       this.logger,
     );
 
-    await this.messageMetricsUpdater.initialize();
-    this.db.subscribers.push(
-      new MessageStatusSubscriber(
-        this.messageMetricsUpdater,
-        new WinstonLogger(MessageStatusSubscriber.name, this.config.loggerOptions),
-      ),
-    );
     this.api = createPostmanApi(
       this.config.apiConfig.port,
       this.postmanMetricsService,
@@ -68,14 +70,19 @@ export class PostmanApp {
     this.services.l1ToL2App?.start();
     this.services.l2ToL1App?.start();
     this.services.databaseCleaningPoller?.start();
+    this.messageMetricsPoller.start();
     this.api.start();
     this.logger.info("All services started.");
   }
 
   public async stop(): Promise<void> {
-    this.services?.l1ToL2App?.stop();
-    this.services?.l2ToL1App?.stop();
-    this.services?.databaseCleaningPoller?.stop();
+    // Wait for in-flight work (e.g. a claim being persisted) before closing the database under it.
+    await Promise.all([
+      this.services?.l1ToL2App?.stop(),
+      this.services?.l2ToL1App?.stop(),
+      this.services?.databaseCleaningPoller?.stop(),
+      this.messageMetricsPoller.stop(),
+    ]);
     this.api?.stop();
     await this.db.destroy();
     this.logger.info("All services stopped.");
