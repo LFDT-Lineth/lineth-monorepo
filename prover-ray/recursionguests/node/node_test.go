@@ -272,15 +272,11 @@ func TestNew_Rejects(t *testing.T) {
 		var inv field.Ext
 		inv.Inverse(&bus)
 		b.Pub[6] = field.ElemFromExt(inv)
-		proof, pub, err := tr.leaf.ProveChildren(field.Octuplet{}, a, b)
+		proof, leafPub, err := tr.leaf.ProveChildren(field.Octuplet{}, a, b)
 		require.NoError(t, err)
-		_, pub, err = tr.root.ProveChildren(key, node.Child{Proof: proof, Pub: pub, Leaf: true})
+		_, pub, err := tr.root.ProveChildren(key, node.Child{Proof: proof, Pub: leafPub, Leaf: true})
 		require.NoError(t, err)
-		product := pub[6].AsExt()
-		require.True(t, product.IsOne(), "the root should expose a balanced bus")
-		got, err := node.KeyBoxOf(pub)
-		require.NoError(t, err)
-		require.Equal(t, tr.internal.KeyBox(), got, "the root should expose the internal program's box")
+		requirePubEqual(t, leafPub[:len(l.Statement())], pub, "the root should expose the statement only")
 	})
 }
 
@@ -440,7 +436,7 @@ func TestNew_InvalidArguments(t *testing.T) {
 		{name: "no child", program: tr.leaf, children: nil, wantErr: "0 children, want 1 to 3"},
 		{name: "too many shards", program: tr.leaf, children: shards(r, l, node.LeafArity+1), wantErr: "4 children, want 1 to 3"},
 		{name: "too many nodes", program: tr.internal, children: make([]node.Child, node.Arity+1), wantErr: "7 children, want 1 to 6"},
-		{name: "too many root nodes", program: tr.root, children: make([]node.Child, node.RootArity+1), wantErr: "2 children, want 1 to 1"},
+		{name: "too many root children", program: tr.root, children: make([]node.Child, node.RootArity+1), wantErr: "2 children, want 1 to 1"},
 		{name: "wrong length", program: tr.leaf, children: []node.Child{{Pub: short}}, wantErr: "3 public inputs, want 7"},
 		{name: "shard as a node child", program: tr.internal, children: shards(r, l, 1), wantErr: "7 public inputs, want 15"},
 	}

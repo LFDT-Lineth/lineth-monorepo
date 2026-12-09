@@ -1,5 +1,5 @@
 import { Message } from "../../entities/Message";
-import { TransactionReceipt } from "../../types";
+import { Address, TransactionReceipt } from "../../types";
 
 export interface ITransactionLifecycleManager {
   retryWithBump(message: Message): Promise<TransactionReceipt | null>;
@@ -7,6 +7,7 @@ export interface ITransactionLifecycleManager {
 }
 
 export type TransactionLifecycleConfig = {
+  signerAddress: Address;
   receiptPollingTimeout: number;
   receiptPollingInterval: number;
 };

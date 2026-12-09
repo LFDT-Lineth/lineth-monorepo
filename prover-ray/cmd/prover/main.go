@@ -71,7 +71,6 @@ func loadConfig(configPath string) (*config.Config, string, error) {
 type pipeline struct {
 	mode            backend.ProverMode
 	requestsRootDir string
-	nativeRunnerBin string
 	shardSize       uint64
 	shardWorkers    int
 	gogen           bool
@@ -94,7 +93,6 @@ func pipelineFor(cfg *config.Config, t backend.ProofType) (p pipeline, ok bool) 
 		return pipeline{
 			mode:            backend.ProverMode(cfg.Execution.ProverMode),
 			requestsRootDir: cfg.Execution.RequestsRootDir,
-			nativeRunnerBin: cfg.Execution.NativeRunnerBin,
 			shardSize:       cfg.ShardSize,
 			shardWorkers:    cfg.ShardWorkers,
 			gogen:           cfg.GoGen,
@@ -140,11 +138,7 @@ func buildRunner(version string, p pipeline) (*jobadapter.Runner, *backend.Core,
 	if err != nil {
 		return nil, nil, fmt.Errorf("building prover core: %w", err)
 	}
-	opts := []jobadapter.RunnerOption{jobadapter.WithMode(p.mode)}
-	if p.nativeRunnerBin != "" {
-		opts = append(opts, jobadapter.WithNativeRunnerBin(p.nativeRunnerBin))
-	}
-	runner, err := jobadapter.NewRunner(core, version, opts...)
+	runner, err := jobadapter.NewRunner(core, version, jobadapter.WithMode(p.mode))
 	return runner, core, err
 }
 

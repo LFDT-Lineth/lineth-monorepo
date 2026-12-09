@@ -1,9 +1,8 @@
 package fri
 
-// #4678 item 6: in BN-packed mode, Merkle paths
-// are folded on the packed encoding of each node (one native BN254 variable)
-// rather than on octuplets: no re-pack of the ancestor at every level, no
-// canonical check on siblings, native selects. The frontier node it lands on
+// In BN-packed mode, Merkle paths are folded on the packed encoding of each
+// node (one native BN254 variable) rather than on octuplets: no re-pack of the
+// ancestor at every level, no canonical check on siblings, native selects. The frontier node it lands on
 // is packed with the digest check, so equality of the packed values is
 // equality of the octuplets.
 

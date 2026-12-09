@@ -132,7 +132,7 @@ export function loadPostmanOptionsFromEnv(): PostmanOptions {
       listener: buildListenerOptions("L2"),
       claiming: buildClaimingOptions("L2"),
       l2MessageTreeDepth: optionalInt(process.env.L2_MESSAGE_TREE_DEPTH),
-      enableLineaEstimateGas: process.env.ENABLE_LINEA_ESTIMATE_GAS === "true",
+      enableLineaEstimateGas: process.env.LINETH_ENABLE_LINEA_ESTIMATE_GAS === "true",
     },
     l1L2AutoClaimEnabled: process.env.L1_L2_AUTO_CLAIM_ENABLED === "true",
     l2L1AutoClaimEnabled: process.env.L2_L1_AUTO_CLAIM_ENABLED === "true",

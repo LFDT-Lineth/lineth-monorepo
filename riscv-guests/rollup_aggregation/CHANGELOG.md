@@ -8,7 +8,6 @@
 - *(riscv-guest)* RiscV guests release workflow (#4102)
 - *(riscv-guest)* Setting up the release workflow (#4119)
 - *(riscv-guest)* Refactoring to enable further Rollup GP development (#4342)
-- *(docker,misc)* [**breaking**] Harden Dockerfiles — non-root users, digest pinning, re-enable KICS (#4471)
 - *(riscv-guest)* Refactoring for the Aggregation guest program (#4630)
 - *(riscv-guest)* Zkvm accel refactoring (#4670)
 - *(riscv-guest)* Upgrade Zig to 0.17.1 (#4675)
@@ -21,6 +20,7 @@
 - *(riscv-guest)* Zesu update with some small breaking change (#4586)
 - *(riscv-guest)* Hash address lists as abi.encodePacked(address[]) (#4615)
 - *(riscv-guest)* Generate the devmode system before staging the release ELF (#4669)
+- *(riscv-guest)* Aligning the public input computation to the L1 contract (#4748)
 
 ### 🚜 Refactor
 

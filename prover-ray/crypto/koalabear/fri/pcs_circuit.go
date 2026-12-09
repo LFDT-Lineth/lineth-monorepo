@@ -399,28 +399,36 @@ type gnarkDeepTerm struct {
 // point z = zeta·ω^shift. Their DEEP quotients share the denominator x − z,
 // so they are summed before a single division:
 //
-//	( Σ_i a^{p_i}·f_i(x) − V ) / (x − z),   V = Σ_i a^{p_i}·v_{i,z}.
+//	( Σ_i a^{p_i}·f_i(x) − CombinedClaim ) / (x − z),   CombinedClaim = Σ_i a^{p_i}·v_{i,z}.
 //
-// Point, V and the weights do not depend on the query.
+// Point, CombinedClaim and the weights do not depend on the query.
 type gnarkDeepGroup struct {
-	Point circuit.Ext
-	V     circuit.Ext
-	Base  []gnarkDeepTerm
-	Ext   []gnarkDeepTerm
+	Point         circuit.Ext
+	CombinedClaim circuit.Ext
+	// Columns are split by field (deepEntry.IsExt) so base-field ones go through one cheap InnerProductBaseExt.
+	Base []gnarkDeepTerm
+	Ext  []gnarkDeepTerm
 }
 
 // deepGroupsGnark groups, for every level, its (entry, claim) pairs by claim
-// point, keyed by (SizeLog2, shift), and computes each group's point, V and
-// reduced weights once for all queries. Claim points are zeta scaled by a
-// constant root of unity. Groups are ordered by first appearance, which keeps
-// the circuit deterministic.
+// point, keyed by (SizeLog2, shift), and computes each group's point,
+// CombinedClaim and reduced weights once for all queries. Claim points are
+// zeta scaled by a constant root of unity. Groups are ordered by first
+// appearance, which keeps the circuit deterministic.
 func (pcs *PCS) deepGroupsGnark(
 	api *circuit.KoalaBearAPI, layout layout, claimed []GnarkBatchClaimedValues, zeta circuit.Ext,
 	levelPowers [][]circuit.Ext,
 ) [][]gnarkDeepGroup {
+	// A claim point is z = zeta·ω_n^shift, where ω_n generates the small
+	// domain of the column's own size n = 2^sizeLog2. The shift alone does
+	// not identify the point: the same shift is a different rotation for
+	// each size (ω_n^s ≠ ω_m^s for n ≠ m, since ω_m = ω_n^(n/m)), so columns
+	// of different sizes with equal shifts sit at different points and
+	// cannot share a denominator. Keying on (sizeLog2, shift) keeps them in
+	// separate groups.
 	type groupKey struct {
-		sizeLog2 uint8
-		shift    int
+		sizeLog2 uint8 // log2 of the domain whose generator the shift rotates by
+		shift    int   // exponent of that generator, i.e. a row offset in that domain
 	}
 	res := make([][]gnarkDeepGroup, len(layout))
 	for levelIdx, bundle := range layout {
@@ -464,7 +472,7 @@ func (pcs *PCS) deepGroupsGnark(
 			}
 		}
 		for g := range groups {
-			groups[g].V = api.ModReduceExt(api.SumExt(vTerms[g]...))
+			groups[g].CombinedClaim = api.ModReduceExt(api.SumExt(vTerms[g]...))
 		}
 		res[levelIdx] = groups
 	}
@@ -691,7 +699,7 @@ func levelPairsGnark(source gnarkInputQuerySource, bundle sizeBundle, levelSize 
 //
 // regrouped by claim point (see [gnarkDeepGroup]):
 //
-//	a^R·running + Σ_z ( Σ_{i ∋ z} a^{p_i}·f_i(x) − V_z ) / (x − z).
+//	a^R·running + Σ_z ( Σ_{i ∋ z} a^{p_i}·f_i(x) − CombinedClaim_z ) / (x − z).
 //
 // Each group costs one inner product over its base columns (one Eval per
 // coordinate, [circuit.KoalaBearAPI.InnerProductBaseExt]), one MulExt per
@@ -731,7 +739,7 @@ func reconstructQueryValueAtGnark(
 			entry := bundle.Entries[t.Entry]
 			numTerms = append(numTerms, api.MulExt(t.Weight, row(entry).Ext[entry.RowIdx]))
 		}
-		numerator := api.SubExt(api.SumExt(numTerms...), g.V)
+		numerator := api.SubExt(api.SumExt(numTerms...), g.CombinedClaim)
 		denominator := api.SubExt(x, g.Point)
 		terms = append(terms, api.DivExt(numerator, denominator))
 	}
@@ -1010,7 +1018,7 @@ func authenticateInputToCapGnark(
 	api *circuit.KoalaBearAPI, hash MerkleHash, branch GnarkInputTreeOpening, idxBits []frontend.Variable,
 	frontier []circuit.Octuplet, depth int, levelGroups [][]GroupShape,
 ) {
-	if hash == MerkleHashBNPacked { // EXPERIMENT #4678 item 6
+	if hash == MerkleHashBNPacked { // cheaper path on packed BN254 nodes, see bn_native_circuit.go
 		bnAuthenticateInputToCap(api, branch, idxBits, frontier, depth, levelGroups)
 		return
 	}

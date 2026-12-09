@@ -16,6 +16,7 @@ on:
       # - 'arithmetization/src/test/main.go'
       # - 'arithmetization/src/main/riscv/main.zkc'
       - '.github/workflows/verifier-ray.yml'
+      - 'riscv-guests/.zigversion'
   push:
     branches:
       - main
@@ -30,6 +31,7 @@ on:
       # - 'arithmetization/src/test/main.go'
       # - 'arithmetization/src/main/riscv/main.zkc'
       - '.github/workflows/verifier-ray.yml'
+      - 'riscv-guests/.zigversion'
   workflow_call:
   workflow_dispatch:
 
@@ -39,7 +41,6 @@ permissions:
 
 env:
   GO_VERSION: '1.27.4'
-  ZIG_VERSION: '0.17.1'
 
 concurrency:
   group: verifier-ray-${{ github.workflow }}-${{ github.ref }}
@@ -66,7 +67,6 @@ jobs:
       - name: Install Zig
         uses: ./.github/actions/setup-zig
         with:
-          version: ${{ env.ZIG_VERSION }}
           dependency-hash-paths: verifier-ray/**/build.zig.zon
           cache-save: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
 

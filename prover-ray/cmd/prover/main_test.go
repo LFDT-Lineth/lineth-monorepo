@@ -111,11 +111,8 @@ func TestRunProve_DevMock(t *testing.T) {
 
 	resp := readJSON(t, outPath)
 	assert.Equal(t, "t-dev-mock", resp["proverVersion"])
-	pi, ok := resp["publicInputs"].(map[string]any)
-	require.True(t, ok)
-	assert.Len(t, pi, 16, "all public-input fields present (placeholder zeros)")
-	assert.Equal(t, resp["startBlockNumber"], pi["endBlockNumber"],
-		"single-block request: endBlockNumber must match the request, not stay zero")
+	assert.Equal(t, "0x", resp["guestOutput"], "dev-mock runs no guest")
+	assert.NotContains(t, resp, "publicInputs")
 }
 
 // TestRunProve_RemovesGoGenBinaries checks that a prove run with gogen leaves
@@ -368,8 +365,7 @@ func TestPipelineFor_Shards(t *testing.T) {
 func TestRunProve_DevZkVMRequiresGuestsDir(t *testing.T) {
 	dir := t.TempDir()
 	cfg := filepath.Join(dir, "config.toml")
-	require.NoError(t, os.WriteFile(cfg, []byte("version = \"t\"\n[execution]\nprover_mode = \"dev-zkvm\"\n"+
-		"native_runner_bin = \""+writeRunner(t, 0o700)+"\"\n"), 0o600))
+	require.NoError(t, os.WriteFile(cfg, []byte("version = \"t\"\n[execution]\nprover_mode = \"dev-zkvm\"\n"), 0o600))
 	in := filepath.Join(dir, "1-1-getZkL2ExecutionProofV1.json")
 	reqData, err := os.ReadFile(filepath.Join(fixtureDir, "request_single_block.json"))
 	require.NoError(t, err)

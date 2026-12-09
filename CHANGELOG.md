@@ -63,6 +63,8 @@
 - *(deps)* Upgrade teku lib version to 26.11.1 (#4649)
 - *(coordinator)* Wire the RISC-V rollup stage into ConflationAppV2 (#4530)
 - *(rollup-spec, coordinator, prover-ray)* Replace publicInputs with guestOutput in the l2-execution and rollup proof API (#4624)
+- *(coordinator)* Add the RISC-V rollup aggregation config (#4727)
+- *(coordinator)* Generalize the aggregation calculator over its units (#4726)
 
 ### 🐛 Bug Fixes
 
@@ -130,6 +132,10 @@
 - *(coordinator)* Resolve L1 gas fees asynchronously to avoid blocking the event loop (#4423) (#4432)
 - *(coordinator)* Submit each RISC-V blob once when adjacent rollups share a blob (#4605)
 - *(coordinator)* RISC-V switch test through the orchestrator, and read the V9 data rolling hash (#4693)
+- *(coordinator)* Read the RISC-V start data rolling hash at the finalization tag, and switch test follow-ups (#4700)
+- *(coordinator)* End RISC-V rollups at hard forks (#4724)
+- *(coordinator)* Store the aggregation's first block timestamp (#4725)
+- *(postman)* Claim recovery, L1 fee cap, blocked claims (#4583)
 
 ### 🚜 Refactor
 
@@ -246,3 +252,4 @@
 - *(misc)* Apply a shared Vert.x options file to all test JVMs (#4604)
 - *(linea-besu)* Update docker base image version digest for cve fix (#4617)
 - *(misc)* Ci jvm test config fix (#4638)
+- *(misc)* Use the LINETH prefix for env vars (#4722)

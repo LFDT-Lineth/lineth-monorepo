@@ -13,12 +13,10 @@ import net.consensys.linea.async.toSafeFuture
 import org.apache.logging.log4j.Level
 import org.apache.logging.log4j.LogManager
 import tech.pegasys.teku.infrastructure.async.SafeFuture
-import kotlin.time.Clock
 import kotlin.time.Instant
 
 abstract class PostgresAggregationsDaoG<T>(
   connection: SqlClient,
-  private val clock: Clock,
 ) : AggregationsDaoG<T> {
 
   protected val log = LogManager.getLogger(this.javaClass.name)
@@ -122,7 +120,7 @@ abstract class PostgresAggregationsDaoG<T>(
         startBlockNumber,
         endBlockNumber,
         status,
-        clock.now().toEpochMilliseconds(),
+        aggregation.startBlockTimestamp.toEpochMilliseconds(),
         batchCount,
         aggregationProof,
       )
