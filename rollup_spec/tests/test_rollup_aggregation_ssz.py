@@ -25,7 +25,7 @@ import pytest
 
 import rollup_spec
 
-from rollup_spec.l1_rollup import FinalizationPublicInput, FinalizationSubmission
+from rollup_spec.l1_rollup import FinalizationPublicInput, FinalizationSubmission, compute_public_input
 from ethereum.crypto.hash import Hash32, keccak256
 from ethereum.state import Address
 from ethereum_types.numeric import U64
@@ -162,6 +162,7 @@ def test_aggregation_output_frames_public_inputs_directly() -> None:
     encoded = encode_aggregation_output(submission)
     body = encoded[34:]
     view = SszFinalizationPublicInput.decode_bytes(body)
+    assert encoded[:32] == compute_public_input(submission.public_inputs)
     assert encoded[32:34] == ROLLUP_AGGREGATION_OUTPUT_SCHEMA_ID.to_bytes(2, "big")
     assert body[:8] == int(submission.public_inputs.end_block_number).to_bytes(8, "little")
     assert [bytes(program_id) for program_id in view.program_ids] == submission.public_inputs.program_ids
@@ -179,13 +180,20 @@ def test_aggregation_output_commits_roots_and_rejects_tampering() -> None:
         decode_aggregation_output_ssz(original[:32] + modified[32:])
 
 
-def test_aggregation_output_rejects_rehashed_wrong_schema_id() -> None:
+def test_aggregation_output_rejects_wrong_schema_id() -> None:
     encoded = encode_aggregation_output(_aggregation_output_from_response(
         _load_json("getZkRollupAggregationProofV1.response.json")
     ))
-    wrong_preimage = b"\xff\xfc" + encoded[34:]
     with pytest.raises(InvalidSsz, match="schema id"):
-        decode_aggregation_output_ssz(keccak256(wrong_preimage) + wrong_preimage)
+        decode_aggregation_output_ssz(encoded[:32] + b"\xff\xfc" + encoded[34:])
+
+
+def test_aggregation_output_rejects_the_hash_of_the_frame() -> None:
+    encoded = encode_aggregation_output(_aggregation_output_from_response(
+        _load_json("getZkRollupAggregationProofV1.response.json")
+    ))
+    with pytest.raises(InvalidSsz, match="commitment"):
+        decode_aggregation_output_ssz(keccak256(encoded[32:]) + encoded[32:])
 
 
 def test_aggregation_output_preserves_messaging_block_offsets() -> None:

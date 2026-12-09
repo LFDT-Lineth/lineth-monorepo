@@ -35,11 +35,11 @@ jobs:
   # Required job
   run-e2e-tests:
     env:
-      LINEA_BESU_PACKAGE_TAG: ${{ inputs.linea_besu_package_tag }}
-      LINEA_COORDINATOR_TAG: develop
-      LINEA_POSTMAN_TAG: develop
-      LINEA_PROVER_TAG: develop
-      LINEA_TRANSACTION_EXCLUSION_API_TAG: develop
+      LINETH_BESU_PACKAGE_TAG: ${{ inputs.linea_besu_package_tag }}
+      LINETH_COORDINATOR_TAG: develop
+      LINETH_POSTMAN_TAG: develop
+      LINETH_PROVER_TAG: develop
+      LINETH_TRANSACTION_EXCLUSION_API_TAG: develop
       MARU_TAG: develop
     outputs:
       tests_outcome: ${{ steps.run_e2e_tests.outcome }}

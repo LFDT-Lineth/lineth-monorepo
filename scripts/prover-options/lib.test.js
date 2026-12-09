@@ -136,13 +136,13 @@ test("check validates fresh temporary output without committed artifacts", () =>
   }
 });
 
-test("explicit --monorepo path wins over LINEA_MONOREPO_PATH", () => {
+test("explicit --monorepo path wins over LINETH_MONOREPO_PATH", () => {
   const result = spawnSync("node", ["check.js", "--monorepo", MONOREPO_ROOT], {
     cwd: TOOL_ROOT,
     encoding: "utf8",
     env: {
       ...process.env,
-      LINEA_MONOREPO_PATH: path.join(TOOL_ROOT, "missing-env-monorepo"),
+      LINETH_MONOREPO_PATH: path.join(TOOL_ROOT, "missing-env-monorepo"),
     },
   });
 
@@ -150,21 +150,21 @@ test("explicit --monorepo path wins over LINEA_MONOREPO_PATH", () => {
 });
 
 test("monorepo root resolution uses environment override before default fallback", () => {
-  const previous = process.env.LINEA_MONOREPO_PATH;
+  const previous = process.env.LINETH_MONOREPO_PATH;
   const environmentRoot = path.join(TOOL_ROOT, "environment-monorepo");
   const defaultRoot = path.join(TOOL_ROOT, "default-monorepo");
 
   try {
-    process.env.LINEA_MONOREPO_PATH = environmentRoot;
+    process.env.LINETH_MONOREPO_PATH = environmentRoot;
     assert.equal(resolveMonorepoRoot({ monorepoRoot: defaultRoot }), path.resolve(environmentRoot));
 
-    delete process.env.LINEA_MONOREPO_PATH;
+    delete process.env.LINETH_MONOREPO_PATH;
     assert.equal(resolveMonorepoRoot({ monorepoRoot: defaultRoot }), path.resolve(defaultRoot));
   } finally {
     if (previous === undefined) {
-      delete process.env.LINEA_MONOREPO_PATH;
+      delete process.env.LINETH_MONOREPO_PATH;
     } else {
-      process.env.LINEA_MONOREPO_PATH = previous;
+      process.env.LINETH_MONOREPO_PATH = previous;
     }
   }
 });
