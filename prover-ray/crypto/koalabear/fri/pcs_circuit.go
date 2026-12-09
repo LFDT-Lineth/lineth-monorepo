@@ -704,7 +704,9 @@ func levelPairsGnark(source gnarkInputQuerySource, bundle sizeBundle, levelSize 
 // Each group costs one inner product over its base columns (one Eval per
 // coordinate, [circuit.KoalaBearAPI.InnerProductBaseExt]), one MulExt per
 // extension column and one division. A claim point equal to the query point
-// makes the division unsatisfiable, matching the native rejection.
+// cannot happen: [PCS.assertClaimPointsOutOfDomainGnark] keeps every claim
+// point out of the domain of the query points. The division doesn't reject it
+// on its own: with honest claims the numerator is then zero too.
 func reconstructQueryValueAtGnark(
 	api *circuit.KoalaBearAPI,
 	bundle sizeBundle,
