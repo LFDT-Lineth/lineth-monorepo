@@ -8,6 +8,10 @@
 
 - *(postman)* Claim recovery, L1 fee cap, blocked claims (#4583)
 
+### 🚜 Refactor
+
+- *(postman)* Pollers, shutdown, metrics, RPC load (#4751)
+
 ### ⚙️ Miscellaneous Tasks
 
 - *(misc)* Use the LINETH prefix for env vars (#4722)
