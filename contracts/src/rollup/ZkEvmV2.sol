@@ -21,14 +21,10 @@ abstract contract ZkEvmV2 is AccessControlUpgradeable, L1MessageServiceBase, IZk
   uint256 public currentL2BlockNumber;
 
   /**
-   * @notice DEPRECATED in favor of `blockHashes`. The L2 state root hash mapped by block number, for blocks
-   *   finalized before the block-hash anchoring upgrade only.
-   * @dev CONSUMER NOTICE: this mapping is no longer written. Finalizations from the block-hash anchoring upgrade
-   *   onwards store the final L2 block hash in `blockHashes[endBlockNumber]` and leave this mapping at EMPTY_HASH
-   *   for the finalized block number. Integrations reading `stateRootHashes(blockNumber)` to track finalization
-   *   must migrate to `blockHashes(blockNumber)` (or the `DataFinalizedV4` event's `finalBlockHash`).
-   * @dev Retained in its original storage slot, with its public getter, so historical values remain readable.
-   *   The getter may be removed in a future version. Do not use for new logic.
+   * @notice DEPRECATED in favor of `blockHashes`. L2 state root hashes for blocks finalized before the block-hash
+   *   anchoring upgrade; no longer written.
+   * @dev Integrations must migrate to `blockHashes` or `DataFinalizedV4.finalBlockHash`. The getter is kept for
+   *   historical values and may be removed in a future version.
    */
   mapping(uint256 blockNumber => bytes32 stateRootHash) public stateRootHashes;
 

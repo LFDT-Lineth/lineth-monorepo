@@ -129,8 +129,7 @@ contract ForcedTransactionGateway is AccessControl, IForcedTransactionGateway {
 
     require(block.number > lastSubmissionBlock, ForcedTransactionAlreadySubmittedInBlock(block.number));
 
-    /// @dev The last finalized state check happens inside this view call (reverts with `FinalizationStateIncorrect`),
-    ///   so it now runs before the fee check below.
+    /// @dev Reverts with `FinalizationStateIncorrect` if `_lastFinalizedState` is not current.
     (
       bytes32 previousForcedTransactionRollingHash,
       uint256 previousForcedTransactionBlockDeadline,

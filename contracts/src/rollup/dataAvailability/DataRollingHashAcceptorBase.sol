@@ -12,13 +12,8 @@ import { LinethRollupBase } from "../LinethRollupBase.sol";
 abstract contract DataRollingHashAcceptorBase is LinethRollupBase, IDataRollingHashAcceptorBase {
   /**
    * @notice Accepts and anchors that a dataRollingHash exists.
-   * @dev Anchoring only stores the final dataRollingHash of a submission; intermediate chunk
-   *   folds are not persisted. A stream is continued across submissions by chaining from any
-   *   previously-anchored parent dataRollingHash.
-   * @dev Every valid parent is anchored directly in `_dataRollingHashExists`: the deterministic
-   *   genesis hash seeded at `__LinethRollup_init` for fresh networks, or the migrated legacy
-   *   shnarf seeded at `reinitializeLineaRollupV10` for in-place upgrades. No special-case
-   *   fallback is needed.
+   * @dev Only the final dataRollingHash of a submission is anchored; any anchored hash can be a parent. The first
+   *   parent is EMPTY_HASH (fresh networks) or the migrated legacy shnarf (in-place upgrades).
    * @param _parentDataRollingHash The parent dataRollingHash.
    * @param _storedDataRollingHash The dataRollingHash to anchor.
    */

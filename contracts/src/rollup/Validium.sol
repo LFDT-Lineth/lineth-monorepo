@@ -42,20 +42,11 @@ contract Validium is
 
   /**
    * @notice Reinitializer for v3: migrates the legacy shnarf into the blob-spanning dataRollingHash model.
-   * @dev For in-place upgrades of already deployed Validium (2.0) proxies, which were initialized with `initializer`
-   *   (version 1). Should be called using an upgradeAndCall transaction to the ProxyAdmin.
-   * @dev `reinitializer(3)` guarantees this runs exactly once per proxy, and a proxy created with `initialize`
-   *   (which also consumes version 3) can never call it.
-   * @dev Sets `currentDataRollingHash` to the still-live legacy finalized shnarf and anchors it so the first
-   *   post-upgrade submission and finalization chain directly from it. `currentDataTailBytes` stays 0 (legacy
-   *   finalizations always ended on a chunk boundary). The deprecated slot is then wiped.
-   * @dev Trusts the on-chain `currentFinalizedShnarf_DEPRECATED` value directly: it was itself the proven output of
-   *   the prior contract version's `finalizeBlocks` (or its genesis seed).
-   * @dev On any real in-place upgrade the legacy shnarf is never EMPTY_HASH (prior versions seed a genesis shnarf at
-   *   initialization). The zero check guards against running the migration on a proxy that never held a legacy
-   *   shnarf, which would otherwise anchor EMPTY_HASH as a valid parent.
-   * @dev The migration is deliberately inlined here rather than shared via the base contract: it is one-time
-   *   upgrade code for this deployment only, and fresh deployments or other top-level contracts must not carry it.
+   * @dev For in-place upgrades of Validium 2.0 proxies; call via upgradeAndCall on the ProxyAdmin. `reinitializer(3)`
+   *   is also consumed by `initialize`, so this runs at most once and never on a freshly initialized proxy.
+   * @dev Sets and anchors the legacy finalized shnarf (a proven value) as `currentDataRollingHash`, then wipes the
+   *   deprecated slot. `currentDataTailBytes` stays 0, as legacy finalizations ended on chunk boundaries.
+   * @dev The zero check prevents anchoring EMPTY_HASH as a valid parent; legacy shnarfs are never zero.
    */
   function reinitializeValidiumV3() external reinitializer(3) {
     bytes32 migratedDataRollingHash = currentFinalizedShnarf_DEPRECATED;
