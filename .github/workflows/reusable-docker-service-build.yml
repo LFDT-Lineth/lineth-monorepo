@@ -94,16 +94,21 @@ jobs:
       # context, build args and contexts) for local `make docker-build-<component>`. Change both together.
       #
       # Fields:
-      #   runner          runner size suffix (med | large)
-      #   slug            Docker Hub environment is dockerhub-<slug> (-approval off main), the OIDC
-      #                   connection variable is DOCKERHUB_OIDC_CONNECTIONID_<SLUG upper-snake>
-      #   image_name      default image name
-      #   gradle_project  Gradle project whose `:app:installDist` must run first ("" = no JVM build)
-      #   node            true when the image needs NODE_VERSION (from .nvmrc) as a build arg
-      #   docker_context, dockerfile_path, build_args, build_contexts, push_platforms   docker-build-publish inputs
-      #   qemu            set up QEMU when pushing (needed for multi-arch builds)
-      #   save_artifact   keep the image as a workflow artifact on non-push builds (e2e consumes it)
-      #   artifact_name   name of that artifact
+      #   runner           runner size suffix (med | large)
+      #   slug             Docker Hub environment is dockerhub-<slug> (-approval off main), the OIDC
+      #                    connection variable is DOCKERHUB_OIDC_CONNECTIONID_<SLUG upper-snake>
+      #   image_name       default image name
+      #   gradle_project   Gradle project whose `:app:installDist` must run first ("" = no JVM build)
+      #   node             true when the image needs NODE_VERSION (from .nvmrc) as a build arg
+      #   docker_context   docker-build-publish input
+      #   dockerfile_path  docker-build-publish input
+      #   build_args       docker-build-publish input, one array item per argument
+      #   build_contexts   docker-build-publish input, one array item per context
+      #   push_platforms   platforms to build when pushing
+      #   qemu             set up QEMU when pushing (needed for multi-arch builds)
+      #   save_artifact    keep the image as a workflow artifact on non-push builds (e2e consumes it)
+      #   artifact_name    name of that artifact
+      # The jq filter joins the three arrays into the strings docker-build-publish takes.
       - name: Resolve component configuration
         id: cfg
         shell: bash
@@ -112,72 +117,137 @@ jobs:
         run: |
           cfg=$(jq -ce --arg c "$COMPONENT" '
             (.[$c] // error("unknown component: " + $c))
-            | . + {oidc_var: ("DOCKERHUB_OIDC_CONNECTIONID_" + (.slug | ascii_upcase | gsub("-"; "_")))}
+            | . + {
+                oidc_var: ("DOCKERHUB_OIDC_CONNECTIONID_" + (.slug | ascii_upcase | gsub("-"; "_"))),
+                build_args: (.build_args | join("\n")),
+                build_contexts: (.build_contexts | join("\n")),
+                push_platforms: (.push_platforms | join(","))
+              }
           ' <<'JSON'
           {
             "coordinator": {
-              "runner": "large", "slug": "linea-coordinator", "image_name": "consensys/linea-coordinator",
-              "gradle_project": "coordinator", "node": false,
-              "docker_context": ".", "dockerfile_path": "./coordinator/Dockerfile", "build_args": "",
-              "build_contexts": "libs=./coordinator/app/build/install/coordinator/lib",
-              "push_platforms": "linux/amd64,linux/arm64", "qemu": true,
-              "save_artifact": true, "artifact_name": "linea-coordinator"
+              "runner":          "large",
+              "slug":            "linea-coordinator",
+              "image_name":      "consensys/linea-coordinator",
+              "gradle_project":  "coordinator",
+              "node":            false,
+              "docker_context":  ".",
+              "dockerfile_path": "./coordinator/Dockerfile",
+              "build_args":      [],
+              "build_contexts":  ["libs=./coordinator/app/build/install/coordinator/lib"],
+              "push_platforms":  ["linux/amd64", "linux/arm64"],
+              "qemu":            true,
+              "save_artifact":   true,
+              "artifact_name":   "linea-coordinator"
             },
             "maru": {
-              "runner": "large", "slug": "maru", "image_name": "consensys/maru",
-              "gradle_project": "maru", "node": false,
-              "docker_context": "maru/app", "dockerfile_path": "maru/app/Dockerfile", "build_args": "",
-              "build_contexts": "libs=./maru/app/build/install/app/lib/\nmaru=./maru/app/build/libs/\nlicenses=.",
-              "push_platforms": "linux/amd64,linux/arm64", "qemu": true,
-              "save_artifact": true, "artifact_name": "linea-maru"
+              "runner":          "large",
+              "slug":            "maru",
+              "image_name":      "consensys/maru",
+              "gradle_project":  "maru",
+              "node":            false,
+              "docker_context":  "maru/app",
+              "dockerfile_path": "maru/app/Dockerfile",
+              "build_args":      [],
+              "build_contexts":  [
+                "libs=./maru/app/build/install/app/lib/",
+                "maru=./maru/app/build/libs/",
+                "licenses=."
+              ],
+              "push_platforms":  ["linux/amd64", "linux/arm64"],
+              "qemu":            true,
+              "save_artifact":   true,
+              "artifact_name":   "linea-maru"
             },
             "transaction-exclusion-api": {
-              "runner": "med", "slug": "linea-transaction-exclusion-api", "image_name": "consensys/linea-transaction-exclusion-api",
-              "gradle_project": "transaction-exclusion-api", "node": false,
-              "docker_context": ".", "dockerfile_path": "./transaction-exclusion-api/Dockerfile", "build_args": "",
-              "build_contexts": "libs=./transaction-exclusion-api/app/build/install/transaction-exclusion-api/lib",
-              "push_platforms": "linux/amd64,linux/arm64", "qemu": true,
-              "save_artifact": true, "artifact_name": "linea-transaction-exclusion-api"
+              "runner":          "med",
+              "slug":            "linea-transaction-exclusion-api",
+              "image_name":      "consensys/linea-transaction-exclusion-api",
+              "gradle_project":  "transaction-exclusion-api",
+              "node":            false,
+              "docker_context":  ".",
+              "dockerfile_path": "./transaction-exclusion-api/Dockerfile",
+              "build_args":      [],
+              "build_contexts":  ["libs=./transaction-exclusion-api/app/build/install/transaction-exclusion-api/lib"],
+              "push_platforms":  ["linux/amd64", "linux/arm64"],
+              "qemu":            true,
+              "save_artifact":   true,
+              "artifact_name":   "linea-transaction-exclusion-api"
             },
             "postman": {
-              "runner": "med", "slug": "linea-postman", "image_name": "consensys/linea-postman",
-              "gradle_project": "", "node": true,
-              "docker_context": ".", "dockerfile_path": "./postman/Dockerfile", "build_args": "NATIVE_LIBS_RELEASE_TAG=blob-libs-v3.0.1",
-              "build_contexts": "",
-              "push_platforms": "linux/amd64,linux/arm64", "qemu": true,
-              "save_artifact": true, "artifact_name": "linea-postman"
+              "runner":          "med",
+              "slug":            "linea-postman",
+              "image_name":      "consensys/linea-postman",
+              "gradle_project":  "",
+              "node":            true,
+              "docker_context":  ".",
+              "dockerfile_path": "./postman/Dockerfile",
+              "build_args":      ["NATIVE_LIBS_RELEASE_TAG=blob-libs-v3.0.1"],
+              "build_contexts":  [],
+              "push_platforms":  ["linux/amd64", "linux/arm64"],
+              "qemu":            true,
+              "save_artifact":   true,
+              "artifact_name":   "linea-postman"
             },
             "prover": {
-              "runner": "med", "slug": "linea-prover", "image_name": "consensys/linea-prover",
-              "gradle_project": "", "node": false,
-              "docker_context": ".", "dockerfile_path": "./prover/Dockerfile", "build_args": "",
-              "build_contexts": "prover=prover/",
-              "push_platforms": "linux/amd64", "qemu": false,
-              "save_artifact": true, "artifact_name": "linea-prover"
+              "runner":          "med",
+              "slug":            "linea-prover",
+              "image_name":      "consensys/linea-prover",
+              "gradle_project":  "",
+              "node":            false,
+              "docker_context":  ".",
+              "dockerfile_path": "./prover/Dockerfile",
+              "build_args":      [],
+              "build_contexts":  ["prover=prover/"],
+              "push_platforms":  ["linux/amd64"],
+              "qemu":            false,
+              "save_artifact":   true,
+              "artifact_name":   "linea-prover"
             },
             "prover-ray": {
-              "runner": "med", "slug": "lineth-prover-ray", "image_name": "consensys/lineth-prover-ray",
-              "gradle_project": "", "node": false,
-              "docker_context": "prover-ray", "dockerfile_path": "./prover-ray/Dockerfile", "build_args": "",
-              "build_contexts": "licenses=.",
-              "push_platforms": "linux/amd64,linux/arm64", "qemu": true,
-              "save_artifact": false, "artifact_name": ""
+              "runner":          "med",
+              "slug":            "lineth-prover-ray",
+              "image_name":      "consensys/lineth-prover-ray",
+              "gradle_project":  "",
+              "node":            false,
+              "docker_context":  "prover-ray",
+              "dockerfile_path": "./prover-ray/Dockerfile",
+              "build_args":      [],
+              "build_contexts":  ["licenses=."],
+              "push_platforms":  ["linux/amd64", "linux/arm64"],
+              "qemu":            true,
+              "save_artifact":   false,
+              "artifact_name":   ""
             },
             "lido-governance-monitor": {
-              "runner": "med", "slug": "linea-lido-governance-monitor", "image_name": "consensys/linea-lido-governance-monitor",
-              "gradle_project": "", "node": true,
-              "docker_context": ".", "dockerfile_path": "./operations/native-yield/lido-governance-monitor/Dockerfile", "build_args": "",
-              "build_contexts": "",
-              "push_platforms": "linux/amd64", "qemu": true,
-              "save_artifact": false, "artifact_name": "linea-lido-governance-monitor"
+              "runner":          "med",
+              "slug":            "linea-lido-governance-monitor",
+              "image_name":      "consensys/linea-lido-governance-monitor",
+              "gradle_project":  "",
+              "node":            true,
+              "docker_context":  ".",
+              "dockerfile_path": "./operations/native-yield/lido-governance-monitor/Dockerfile",
+              "build_args":      [],
+              "build_contexts":  [],
+              "push_platforms":  ["linux/amd64"],
+              "qemu":            true,
+              "save_artifact":   false,
+              "artifact_name":   "linea-lido-governance-monitor"
             },
             "native-yield-automation-service": {
-              "runner": "med", "slug": "linea-native-yield-automation-service", "image_name": "consensys/linea-native-yield-automation-service",
-              "gradle_project": "", "node": true,
-              "docker_context": ".", "dockerfile_path": "./operations/native-yield/automation-service/Dockerfile", "build_args": "",
-              "build_contexts": "",
-              "push_platforms": "linux/amd64", "qemu": true,
-              "save_artifact": true, "artifact_name": "linea-native-yield-automation-service"
+              "runner":          "med",
+              "slug":            "linea-native-yield-automation-service",
+              "image_name":      "consensys/linea-native-yield-automation-service",
+              "gradle_project":  "",
+              "node":            true,
+              "docker_context":  ".",
+              "dockerfile_path": "./operations/native-yield/automation-service/Dockerfile",
+              "build_args":      [],
+              "build_contexts":  [],
+              "push_platforms":  ["linux/amd64"],
+              "qemu":            true,
+              "save_artifact":   true,
+              "artifact_name":   "linea-native-yield-automation-service"
             }
           }
           JSON
