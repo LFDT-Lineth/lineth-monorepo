@@ -27,10 +27,6 @@ jobs:
   run-validium-e2e-tests:
     runs-on: gha-lfdt-lineth-ss-ubuntu-24-amd64-xl
     steps:
-      - name: Setup upterm session
-        if: ${{ inputs.e2e-tests-with-ssh }}
-        uses: lhotari/action-upterm@b0357f23233f5ea6d58947c0c402e0631bab7334 # v1
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

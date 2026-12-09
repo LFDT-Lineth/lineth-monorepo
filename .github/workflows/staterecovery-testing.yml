@@ -54,9 +54,6 @@ jobs:
         with:
           flag: staterecovery
           token: ${{ secrets.CODECOV_TOKEN }}
-#      - name: Setup upterm session
-#        if: ${{ inputs.e2e-tests-with-ssh }}
-#        uses: lhotari/action-upterm@b0357f23233f5ea6d58947c0c402e0631bab7334 # v1
 #      Stack fails to start in CI - Disable for now
 #      - name: Run E2E tests
 #        timeout-minutes: 15

@@ -303,13 +303,17 @@ data class FinalizationPublicInputsDto(
   val l2L1TreeDepth: Long,
   val filteredAddresses: List<String>,
   /** Distinct, sorted ascending by byte value. */
-  val programIds: List<String>,
+  val programVks: List<String>,
   val l2MessagingBlocksOffsets: List<Long>,
 )
 
-/** Response of a rollup-aggregation proof: the final proof bytes plus the finalization PI tuple. */
+/**
+ * Response of a rollup-aggregation proof: the final proof bytes plus the finalization PI tuple. [programVk] is the VK
+ * of the aggregation guest that made the proof.
+ */
 data class RollupAggregationProofResponseDto(
   val proverVersion: String,
+  val programVk: String,
   val proof: String,
   val startBlockNumber: Long,
   val publicInputs: FinalizationPublicInputsDto,
@@ -401,7 +405,7 @@ fun FinalizationPublicInputsDto.toDomainObject(): FinalizationPublicInputs {
     l2L1Roots = l2L1Roots.map { it.decodeHex() },
     l2L1TreeDepth = l2L1TreeDepth.toULong(),
     filteredAddresses = filteredAddresses.map { it.decodeHex() },
-    programIds = programIds.map { it.decodeHex() },
+    programVks = programVks.map { it.decodeHex() },
     l2MessagingBlocksOffsets = l2MessagingBlocksOffsets.map { it.toULong() },
   )
 }

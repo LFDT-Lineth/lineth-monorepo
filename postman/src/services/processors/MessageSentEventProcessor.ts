@@ -3,8 +3,10 @@ import { compileExpression, useDotAccessOperator } from "filtrex";
 
 import { IMessageSentEventLogClient } from "../../core/clients/blockchain/ILogClient";
 import { IBlockProvider } from "../../core/clients/blockchain/IProvider";
+import { DEFAULT_INITIAL_FROM_BLOCK } from "../../core/constants";
 import { Message } from "../../core/entities/Message";
 import { MessageStatus } from "../../core/enums";
+import { DatabaseAccessError } from "../../core/errors/DatabaseErrors";
 import { IMessageRepository } from "../../core/persistence/IMessageRepository";
 import { ICalldataDecoder } from "../../core/services/ICalldataDecoder";
 import {
@@ -14,8 +16,12 @@ import {
 import { MessageSent } from "../../core/types";
 import { isEmptyBytes } from "../../core/utils/shared";
 
+type Cursor = { fromBlock: number; fromBlockLogIndex: number };
+
 export class MessageSentEventProcessor implements IMessageSentEventProcessor {
   private readonly maxBlocksToFetchLogs: number;
+  private readonly compiledFilter?: (context: unknown) => unknown;
+  private cursor: Cursor | null = null;
 
   /**
    * Initializes a new instance of the `MessageSentEventProcessor`.
@@ -36,29 +42,73 @@ export class MessageSentEventProcessor implements IMessageSentEventProcessor {
     private readonly logger: ILogger,
   ) {
     this.maxBlocksToFetchLogs = Math.max(config.maxBlocksToFetchLogs, 0);
-  }
 
-  /**
-   * Calculates the starting block number for fetching events, ensuring it is within the valid range.
-   */
-  private calculateFromBlockNumber(fromBlockNumber: number, toBlockNumber: number): number {
-    if (fromBlockNumber > toBlockNumber) {
-      return toBlockNumber;
+    const criteriaExpression = config.eventFilters?.calldataFilter?.criteriaExpression;
+    if (criteriaExpression) {
+      try {
+        this.compiledFilter = compileExpression(criteriaExpression, { customProp: useDotAccessOperator });
+      } catch (error) {
+        // getConfig rejects invalid expressions; if one gets here, no message matches.
+        this.logger.error("Invalid calldata filter expression, all calldata messages will be excluded.", {
+          criteriaExpression,
+          error,
+        });
+        this.compiledFilter = () => false;
+      }
     }
-    return Math.max(fromBlockNumber, 0);
   }
 
   /**
-   * Fetches `MessageSent` events from the blockchain within a specified block range and stores them in the database.
+   * Fetches the next range of `MessageSent` events and stores them, advancing the in-memory cursor.
+   * The cursor starts from the latest stored message (or `initialFromBlock`) on the first call.
    */
-  public async process(
-    fromBlock: number,
-    fromBlockLogIndex: number,
-  ): Promise<{ nextFromBlock: number; nextFromBlockLogIndex: number }> {
+  public async process(): Promise<void> {
+    if (!this.cursor) {
+      try {
+        this.cursor = await this.getInitialCursor();
+      } catch (e) {
+        this.logger.error("Failed to get initial block number.", { error: e });
+        return;
+      }
+    }
+
+    try {
+      this.cursor = await this.fetchAndStoreEvents(this.cursor.fromBlock, this.cursor.fromBlockLogIndex);
+    } catch (e) {
+      if (e instanceof DatabaseAccessError) {
+        const rejected = e.rejectedEntity as Message & { logIndex: number };
+        this.cursor = { fromBlock: rejected.sentBlockNumber, fromBlockLogIndex: rejected.logIndex };
+        this.logger.warn("Something went wrong with database access. Restarting.", {
+          fromBlockNum: this.cursor.fromBlock,
+          fromLogIndex: this.cursor.fromBlockLogIndex,
+          errorMessage: e.message,
+        });
+      } else {
+        this.logger.error("Unexpected error processing events.", { error: e });
+      }
+    }
+  }
+
+  private async getInitialCursor(): Promise<Cursor> {
+    if (this.config.initialFromBlock > DEFAULT_INITIAL_FROM_BLOCK) {
+      return { fromBlock: this.config.initialFromBlock, fromBlockLogIndex: 0 };
+    }
+    const lastMessageSent = await this.messageRepository.getLatestMessageSent(
+      this.config.direction,
+      this.config.originContractAddress,
+    );
+    const fromBlock = lastMessageSent?.sentBlockNumber || (await this.provider.getBlockNumber());
+    return { fromBlock, fromBlockLogIndex: 0 };
+  }
+
+  private async fetchAndStoreEvents(fromBlock: number, fromBlockLogIndex: number): Promise<Cursor> {
     const latestBlockNumber = Math.max((await this.provider.getBlockNumber()) - this.config.blockConfirmation, 0);
     const toBlock = Math.min(latestBlockNumber, fromBlock + this.maxBlocksToFetchLogs);
 
-    fromBlock = this.calculateFromBlockNumber(fromBlock, toBlock);
+    if (fromBlock > toBlock) {
+      this.logger.debug("No new confirmed blocks.", { fromBlock, toBlock });
+      return { fromBlock, fromBlockLogIndex };
+    }
 
     this.logger.info("Fetching events.", { fromBlock, toBlock });
 
@@ -76,11 +126,7 @@ export class MessageSentEventProcessor implements IMessageSentEventProcessor {
     let excludedCount = 0;
 
     for (const event of events) {
-      const shouldBeProcessed = this.shouldProcessMessage(
-        event,
-        event.messageHash,
-        this.config.eventFilters?.calldataFilter,
-      );
+      const shouldBeProcessed = this.shouldProcessMessage(event, event.messageHash);
       const messageStatusToInsert = shouldBeProcessed ? MessageStatus.SENT : MessageStatus.EXCLUDED;
 
       const message = new Message({
@@ -114,20 +160,13 @@ export class MessageSentEventProcessor implements IMessageSentEventProcessor {
       excludedCount,
     });
 
-    return { nextFromBlock: toBlock + 1, nextFromBlockLogIndex: 0 };
+    return { fromBlock: toBlock + 1, fromBlockLogIndex: 0 };
   }
 
   /**
    * Determines whether a message should be processed based on its calldata and the configuration.
    */
-  protected shouldProcessMessage(
-    event: MessageSent,
-    messageHash: string,
-    filters?: {
-      criteriaExpression: string;
-      calldataFunctionInterface: string;
-    },
-  ): boolean {
+  protected shouldProcessMessage(event: MessageSent, messageHash: string): boolean {
     const hasEmptyCalldata = isEmptyBytes(event.calldata);
     let basicProcess = false;
 
@@ -144,17 +183,15 @@ export class MessageSentEventProcessor implements IMessageSentEventProcessor {
       return false;
     }
 
-    if (!hasEmptyCalldata && this.config.isCalldataEnabled && !this.isMessageMatchingCriteria(event, filters)) {
+    if (!hasEmptyCalldata && this.config.isCalldataEnabled && !this.isMessageMatchingCriteria(event)) {
       return false;
     }
 
     return true;
   }
 
-  private isMessageMatchingCriteria(
-    event: MessageSent,
-    filters?: { criteriaExpression: string; calldataFunctionInterface: string },
-  ) {
+  private isMessageMatchingCriteria(event: MessageSent) {
+    const filters = this.config.eventFilters?.calldataFilter;
     if (!filters) {
       return true;
     }
@@ -167,7 +204,7 @@ export class MessageSentEventProcessor implements IMessageSentEventProcessor {
       },
     };
 
-    const passesFilter = this.evaluateExpression(filters.criteriaExpression, context);
+    const passesFilter = this.evaluateFilter(context);
 
     if (!passesFilter) {
       this.logger.debug("Message has been excluded because it does not match the criteria.", {
@@ -181,14 +218,9 @@ export class MessageSentEventProcessor implements IMessageSentEventProcessor {
     return true;
   }
 
-  private evaluateExpression(expression: string, context: unknown): boolean {
-    try {
-      const compiledFilter = compileExpression(expression, { customProp: useDotAccessOperator });
-      const passesFilter = compiledFilter(context);
-      return passesFilter === true;
-    } catch {
-      return false;
-    }
+  // filtrex returns runtime errors (e.g. UnknownPropertyError) instead of throwing them; those count as no match.
+  private evaluateFilter(context: unknown): boolean {
+    return this.compiledFilter?.(context) === true;
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

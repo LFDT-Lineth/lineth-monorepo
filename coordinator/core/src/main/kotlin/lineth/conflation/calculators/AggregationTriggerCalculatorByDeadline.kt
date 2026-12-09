@@ -58,14 +58,9 @@ class AggregationTriggerCalculatorByDeadline(
       return SafeFuture.completedFuture(true)
     }
 
-    // we need to check for NO L2 activity
-    return latestBlockProvider.getLatestSafeBlockHeader().whenException { th ->
-      log.warn(
-        "SafeBlock request failed. Will retry aggregation deadline on next tick errorMessage={}",
-        th.message,
-        th,
-      )
-    }.thenApply {
+    // we need to check for NO L2 activity. A failed safe block request only means "not reached yet": the next check
+    // retries it, and a failed check then only comes from handling the trigger.
+    return latestBlockProvider.getLatestSafeBlockHeader().thenApply {
       val noActivityOnL2 = clock.now().minus(config.noL2ActivityTimeout) > it.timestamp
       log.debug(
         "Aggregation deadline checking trigger criteria lastBlockNumber={} latestL2SafeBlock={} noActivityOnL2={}",
@@ -78,6 +73,13 @@ class AggregationTriggerCalculatorByDeadline(
       } else {
         false
       }
+    }.exceptionally { th ->
+      log.warn(
+        "SafeBlock request failed. Will retry aggregation deadline on next tick errorMessage={}",
+        th.message,
+        th,
+      )
+      false
     }
   }
 

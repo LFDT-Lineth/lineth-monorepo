@@ -65,6 +65,9 @@
 - *(rollup-spec, coordinator, prover-ray)* Replace publicInputs with guestOutput in the l2-execution and rollup proof API (#4624)
 - *(coordinator)* Add the RISC-V rollup aggregation config (#4727)
 - *(coordinator)* Generalize the aggregation calculator over its units (#4726)
+- *(coordinator)* Add the RISC-V rollup aggregation proof stage (#4733)
+- *(coordinator)* Wire the RISC-V rollup aggregation stage (#4764)
+- *(coordinator)* Read the aggregation program VK and the program VKs (#4767)
 
 ### 🐛 Bug Fixes
 
@@ -136,6 +139,7 @@
 - *(coordinator)* End RISC-V rollups at hard forks (#4724)
 - *(coordinator)* Store the aggregation's first block timestamp (#4725)
 - *(postman)* Claim recovery, L1 fee cap, blocked claims (#4583)
+- *(postman)* Dead code, config defaults, linea estimate gas default (#4762)
 
 ### 🚜 Refactor
 
@@ -152,6 +156,7 @@
 - *(coordinator)* Remove TracingModuleV2 and TracingModuleV4 support (#4180)
 - *(coordinator, prover-ray, riscv-guest)* Rename the DA carry-over fields to match DaStreamPosition (#4556)
 - *(coordinator)* Rename the per-blob prevDataRollingHash to parentDataRollingHash (#4602)
+- *(postman)* Pollers, shutdown, metrics, RPC load (#4751)
 
 ### ⚡ Performance
 
