@@ -2,40 +2,24 @@ import { describe, it, beforeEach, expect, jest } from "@jest/globals";
 import { mock } from "jest-mock-extended";
 
 import { ITransactionCountProvider, ITransactionProvider } from "../../../core/clients/blockchain/IProvider";
-import { Message } from "../../../core/entities/Message";
-import { Direction, MessageStatus, OnChainMessageStatus } from "../../../core/enums";
+import { Message, MessageProps } from "../../../core/entities/Message";
+import { MessageStatus, OnChainMessageStatus } from "../../../core/enums";
 import { IMessageRepository } from "../../../core/persistence/IMessageRepository";
 import { IMessageStatusReader } from "../../../core/services/contracts/IMessageServiceContract";
 import { IReceiptPoller } from "../../../core/services/IReceiptPoller";
 import { ITransactionRetrier } from "../../../core/services/ITransactionRetrier";
-import {
-  TEST_MESSAGE_HASH,
-  TEST_TRANSACTION_HASH,
-  TEST_ADDRESS_1,
-  TEST_CONTRACT_ADDRESS_1,
-} from "../../../utils/testing/constants";
+import { TEST_ADDRESS_1, TEST_TRANSACTION_HASH, testPendingMessage } from "../../../utils/testing/constants";
 import { TestLogger, generateReceipt, generateSubmission } from "../../../utils/testing/helpers";
 import { TransactionLifecycleManager } from "../TransactionLifecycleManager";
 
 const CANCEL_TX_HASH = "0xcacecacecacecacecacecacecacecacecacecacecacecacecacecacecacecace" as const;
 const BUMP_TX_HASH = "0xbumpbumpbumpbumpbumpbumpbumpbumpbumpbumpbumpbumpbumpbumpbumpbump" as const;
 
-function makePendingMessage(overrides: Partial<ConstructorParameters<typeof Message>[0]> = {}): Message {
-  return new Message({
-    messageSender: TEST_ADDRESS_1,
-    destination: TEST_CONTRACT_ADDRESS_1,
-    fee: 100_000_000_000n,
-    value: 0n,
-    messageNonce: 10n,
-    calldata: "0x",
-    messageHash: TEST_MESSAGE_HASH,
-    contractAddress: TEST_CONTRACT_ADDRESS_1,
-    sentBlockNumber: 10,
-    direction: Direction.L1_TO_L2,
-    status: MessageStatus.PENDING,
+function makePendingMessage(overrides: Partial<MessageProps> = {}): Message {
+  return testPendingMessage({
+    updatedAt: undefined,
     claimNumberOfRetry: 2,
     claimCycleCount: 1,
-    claimTxHash: TEST_TRANSACTION_HASH,
     claimTxNonce: 42,
     claimTxMaxFeePerGas: 100_000_000_000n,
     claimTxMaxPriorityFeePerGas: 1_000_000_000n,

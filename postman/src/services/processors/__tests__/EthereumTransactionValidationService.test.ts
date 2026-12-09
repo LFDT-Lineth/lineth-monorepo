@@ -52,8 +52,7 @@ describe("EthereumTransactionValidationService", () => {
       jest.spyOn(linethRollupClient, "estimateClaimGas").mockResolvedValueOnce(estimatedGasLimit);
       jest.spyOn(linethRollupClient, "isRateLimitExceeded").mockResolvedValueOnce(false);
 
-      testMessage.fee = 0n;
-      const criteria = await lineaTransactionValidationService.evaluateTransaction(testMessage);
+      const criteria = await lineaTransactionValidationService.evaluateTransaction(testMessage({ fee: 0n }));
 
       expect(criteria).toStrictEqual({
         estimatedGasLimit: estimatedGasLimit,
@@ -72,8 +71,7 @@ describe("EthereumTransactionValidationService", () => {
       jest.spyOn(linethRollupClient, "estimateClaimGas").mockResolvedValueOnce(estimatedGasLimit);
       jest.spyOn(linethRollupClient, "isRateLimitExceeded").mockResolvedValueOnce(false);
 
-      testMessage.fee = 1n;
-      const criteria = await lineaTransactionValidationService.evaluateTransaction(testMessage);
+      const criteria = await lineaTransactionValidationService.evaluateTransaction(testMessage({ fee: 1n }));
 
       expect(criteria).toStrictEqual({
         estimatedGasLimit: estimatedGasLimit,
@@ -92,7 +90,7 @@ describe("EthereumTransactionValidationService", () => {
       jest.spyOn(linethRollupClient, "estimateClaimGas").mockResolvedValueOnce(estimatedGasLimit);
       jest.spyOn(linethRollupClient, "isRateLimitExceeded").mockResolvedValueOnce(false);
 
-      const criteria = await lineaTransactionValidationService.evaluateTransaction(testMessage);
+      const criteria = await lineaTransactionValidationService.evaluateTransaction(testMessage({ fee: 1n }));
 
       expect(criteria).toStrictEqual({
         estimatedGasLimit: null,
@@ -111,7 +109,7 @@ describe("EthereumTransactionValidationService", () => {
       jest.spyOn(linethRollupClient, "estimateClaimGas").mockResolvedValueOnce(estimatedGasLimit);
       jest.spyOn(linethRollupClient, "isRateLimitExceeded").mockResolvedValueOnce(true);
 
-      const criteria = await lineaTransactionValidationService.evaluateTransaction(testMessage);
+      const criteria = await lineaTransactionValidationService.evaluateTransaction(testMessage({ fee: 1n }));
 
       expect(criteria).toStrictEqual({
         estimatedGasLimit: null,
@@ -130,8 +128,9 @@ describe("EthereumTransactionValidationService", () => {
       jest.spyOn(linethRollupClient, "estimateClaimGas").mockResolvedValueOnce(estimatedGasLimit);
       jest.spyOn(linethRollupClient, "isRateLimitExceeded").mockResolvedValueOnce(false);
 
-      testMessage.fee = 100000000000000000000n;
-      const criteria = await lineaTransactionValidationService.evaluateTransaction(testMessage);
+      const criteria = await lineaTransactionValidationService.evaluateTransaction(
+        testMessage({ fee: 100000000000000000000n }),
+      );
 
       expect(criteria).toStrictEqual({
         estimatedGasLimit: estimatedGasLimit,
@@ -149,9 +148,8 @@ describe("EthereumTransactionValidationService", () => {
       const estimatedGasLimit = 50_000n;
       jest.spyOn(linethRollupClient, "estimateClaimGas").mockResolvedValueOnce(estimatedGasLimit);
       jest.spyOn(linethRollupClient, "isRateLimitExceeded").mockResolvedValueOnce(false);
-      testMessage.fee = 0n;
 
-      const criteria = await lineaTransactionValidationService.evaluateTransaction(testMessage);
+      const criteria = await lineaTransactionValidationService.evaluateTransaction(testMessage({ fee: 0n }));
 
       expect(criteria.isForSponsorship).toBe(false);
     });
@@ -179,9 +177,8 @@ describe("EthereumTransactionValidationService", () => {
         const estimatedGasLimit = DEFAULT_MAX_POSTMAN_SPONSOR_GAS_LIMIT - 1n;
         jest.spyOn(linethRollupClient, "estimateClaimGas").mockResolvedValueOnce(estimatedGasLimit);
         jest.spyOn(linethRollupClient, "isRateLimitExceeded").mockResolvedValueOnce(false);
-        testMessage.fee = 0n;
 
-        const criteria = await lineaTransactionValidationService.evaluateTransaction(testMessage);
+        const criteria = await lineaTransactionValidationService.evaluateTransaction(testMessage({ fee: 0n }));
 
         expect(criteria.isForSponsorship).toBe(true);
       });
@@ -191,8 +188,7 @@ describe("EthereumTransactionValidationService", () => {
         jest.spyOn(linethRollupClient, "estimateClaimGas").mockResolvedValueOnce(estimatedGasLimit);
         jest.spyOn(linethRollupClient, "isRateLimitExceeded").mockResolvedValueOnce(false);
 
-        testMessage.fee = 0n;
-        const criteria = await lineaTransactionValidationService.evaluateTransaction(testMessage);
+        const criteria = await lineaTransactionValidationService.evaluateTransaction(testMessage({ fee: 0n }));
 
         expect(criteria.isForSponsorship).toBe(false);
       });

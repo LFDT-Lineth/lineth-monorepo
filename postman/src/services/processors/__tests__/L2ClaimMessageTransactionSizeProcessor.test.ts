@@ -56,7 +56,9 @@ describe("L2ClaimMessageTransactionSizeProcessor", () => {
       const testGasLimit = 50_000n;
 
       const loggerErrorSpy = jest.spyOn(logger, "error");
-      jest.spyOn(databaseService, "getNFirstMessagesByStatus").mockResolvedValue([testMessage]);
+      jest
+        .spyOn(databaseService, "getNFirstMessagesByStatus")
+        .mockResolvedValue([testMessage({ status: MessageStatus.ANCHORED })]);
       jest.spyOn(l2ContractClientMock, "estimateClaimGasFees").mockResolvedValue({
         gasLimit: testGasLimit,
         maxPriorityFeePerGas: DEFAULT_MAX_FEE_PER_GAS,
@@ -72,13 +74,15 @@ describe("L2ClaimMessageTransactionSizeProcessor", () => {
       expect(loggerErrorSpy).toHaveBeenCalledWith("Non-retryable error computing transaction size.", {
         error: new Error("calculation failed."),
         retryable: false,
-        messageHash: testMessage.messageHash,
+        messageHash: testMessage().messageHash,
       });
     });
 
     it("Should log as error when estimateClaimGasFees failed", async () => {
       const loggerErrorSpy = jest.spyOn(logger, "error");
-      jest.spyOn(databaseService, "getNFirstMessagesByStatus").mockResolvedValue([testMessage]);
+      jest
+        .spyOn(databaseService, "getNFirstMessagesByStatus")
+        .mockResolvedValue([testMessage({ status: MessageStatus.ANCHORED })]);
       const error = new Error("could not coalesce error");
       jest.spyOn(l2ContractClientMock, "estimateClaimGasFees").mockRejectedValue(error);
 
@@ -88,7 +92,7 @@ describe("L2ClaimMessageTransactionSizeProcessor", () => {
       expect(loggerErrorSpy).toHaveBeenCalledWith("Non-retryable error computing transaction size.", {
         error,
         retryable: false,
-        messageHash: testMessage.messageHash,
+        messageHash: testMessage().messageHash,
       });
     });
 
@@ -96,14 +100,16 @@ describe("L2ClaimMessageTransactionSizeProcessor", () => {
       errorParser.parse.mockReturnValue({ retryable: true, message: "rate limited" });
       const loggerErrorSpy = jest.spyOn(logger, "error");
       const error = new Error("rate limit hit");
-      jest.spyOn(databaseService, "getNFirstMessagesByStatus").mockResolvedValue([testMessage]);
+      jest
+        .spyOn(databaseService, "getNFirstMessagesByStatus")
+        .mockResolvedValue([testMessage({ status: MessageStatus.ANCHORED })]);
       jest.spyOn(l2ContractClientMock, "estimateClaimGasFees").mockRejectedValue(error);
 
       await transactionSizeProcessor.process();
 
       expect(loggerErrorSpy).toHaveBeenCalledTimes(1);
       expect(loggerErrorSpy).toHaveBeenCalledWith("Error computing transaction size.", {
-        messageHash: testMessage.messageHash,
+        messageHash: testMessage().messageHash,
         error,
         retryable: true,
       });
@@ -185,7 +191,8 @@ describe("L2ClaimMessageTransactionSizeProcessor", () => {
       const testTransactionSize = 100;
 
       const loggerInfoSpy = jest.spyOn(logger, "info");
-      jest.spyOn(databaseService, "getNFirstMessagesByStatus").mockResolvedValue([testMessage]);
+      const anchoredMessage = testMessage({ status: MessageStatus.ANCHORED });
+      jest.spyOn(databaseService, "getNFirstMessagesByStatus").mockResolvedValue([anchoredMessage]);
       jest.spyOn(databaseService, "updateMessage").mockImplementationOnce(jest.fn());
       jest.spyOn(l2ContractClientMock, "estimateClaimGasFees").mockResolvedValue({
         gasLimit: testGasLimit,
@@ -194,14 +201,14 @@ describe("L2ClaimMessageTransactionSizeProcessor", () => {
       });
       jest.spyOn(transactionSizeCalculator, "calculateTransactionSize").mockResolvedValue(testTransactionSize);
 
-      const testMessageEditSpy = jest.spyOn(testMessage, "edit");
+      const testMessageEditSpy = jest.spyOn(anchoredMessage, "edit");
       const databaseServiceMockUpdateSpy = jest.spyOn(databaseService, "updateMessage");
 
       await transactionSizeProcessor.process();
 
       expect(loggerInfoSpy).toHaveBeenCalledTimes(1);
       expect(loggerInfoSpy).toHaveBeenCalledWith("Message transaction size and gas limit have been computed.", {
-        messageHash: testMessage.messageHash,
+        messageHash: testMessage().messageHash,
         transactionSize: testTransactionSize,
         gasLimit: testGasLimit.toString(),
       });
@@ -212,7 +219,7 @@ describe("L2ClaimMessageTransactionSizeProcessor", () => {
         status: MessageStatus.TRANSACTION_SIZE_COMPUTED,
       });
       expect(databaseServiceMockUpdateSpy).toHaveBeenCalledTimes(1);
-      expect(databaseServiceMockUpdateSpy).toHaveBeenCalledWith(testMessage);
+      expect(databaseServiceMockUpdateSpy).toHaveBeenCalledWith(anchoredMessage);
     });
   });
 });

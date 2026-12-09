@@ -1,5 +1,4 @@
-import { Direction } from "../enums";
-import { MessageStatus } from "../enums";
+import { Direction, MESSAGE_STATUS_TRANSITIONS, MessageStatus } from "../enums";
 
 import type { Address, Hash, Hex } from "../types/primitives";
 
@@ -117,7 +116,12 @@ export class Message {
   }
 
   public edit(newMessage: Partial<EditableMessageProps>) {
-    if (newMessage.status !== undefined) this.status = newMessage.status;
+    if (newMessage.status !== undefined) {
+      if (!MESSAGE_STATUS_TRANSITIONS[this.status].includes(newMessage.status)) {
+        throw new Error(`Invalid message status transition: ${this.status} -> ${newMessage.status}`);
+      }
+      this.status = newMessage.status;
+    }
     if (newMessage.claimTxCreationDate !== undefined) this.claimTxCreationDate = newMessage.claimTxCreationDate;
     if (newMessage.claimTxGasLimit !== undefined) this.claimTxGasLimit = newMessage.claimTxGasLimit;
     if (newMessage.claimTxMaxFeePerGas !== undefined) this.claimTxMaxFeePerGas = newMessage.claimTxMaxFeePerGas;
