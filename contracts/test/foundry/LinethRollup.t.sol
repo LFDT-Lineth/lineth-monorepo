@@ -125,7 +125,7 @@ contract LinethRollupTest is Test {
   bytes32 DEFAULT_ADMIN_ROLE;
 
   bytes32 constant INITIAL_BLOCK_HASH = keccak256("initial-block-hash");
-  bytes32 GENESIS_DATA_ROLLING_HASH;
+  bytes32 constant GENESIS_DATA_ROLLING_HASH = bytes32(0);
 
   function setUp() public {
     operator = address(0x1);
@@ -177,8 +177,6 @@ contract LinethRollupTest is Test {
     OPERATOR_ROLE = linethRollup.OPERATOR_ROLE();
     DEFAULT_ADMIN_ROLE = linethRollup.DEFAULT_ADMIN_ROLE();
 
-    GENESIS_DATA_ROLLING_HASH = linethRollup.computeDataRollingHash(bytes32(0), INITIAL_BLOCK_HASH);
-
     assertEq(linethRollup.hasRole(DEFAULT_ADMIN_ROLE, defaultAdmin), true, "Default admin not set");
     assertEq(linethRollup.hasRole(OPERATOR_ROLE, operator), true, "Operator not set");
   }
@@ -191,7 +189,7 @@ contract LinethRollupTest is Test {
   function testSubmitDataAsCalldata() public {
     bytes memory compressedData = hex"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
 
-    // Genesis DA stream position: parent dataRollingHash is the deterministic genesis anchor.
+    // Genesis DA stream position: parent dataRollingHash is the genesis anchor.
     bytes32 parentDataRollingHash = GENESIS_DATA_ROLLING_HASH;
     bytes32 chunkHash = keccak256(compressedData);
     bytes32 storedDataRollingHash = linethRollup.computeDataRollingHash(parentDataRollingHash, chunkHash);
@@ -207,7 +205,7 @@ contract LinethRollupTest is Test {
     bytes memory compressedData = hex"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
     bytes32 finalBlockHash = keccak256("final-block-hash");
 
-    // Genesis position: parent dataRollingHash = deterministic genesis anchor, offset = 0.
+    // Genesis position: parent dataRollingHash = genesis anchor, offset = 0.
     bytes32 parentDataRollingHash = GENESIS_DATA_ROLLING_HASH;
 
     bytes32 chunkHash = keccak256(compressedData);

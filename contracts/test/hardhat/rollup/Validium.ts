@@ -44,7 +44,7 @@ import {
   expectRevertWithCustomError,
   expectRevertWithReason,
   expectRevertWhenPaused,
-  computeDataRollingHash,
+  GENESIS_DATA_ROLLING_HASH,
 } from "../common/helpers";
 
 describe("Validium contract", () => {
@@ -61,8 +61,7 @@ describe("Validium contract", () => {
   let addressFilterAddress: string;
 
   const { parentStateRootHash } = firstCompressedDataContent;
-  // Genesis accumulator is the deterministic anchor keccak256(EMPTY_HASH || initialBlockHash).
-  const prevShnarf = () => computeDataRollingHash(HASH_ZERO, parentStateRootHash);
+  const prevShnarf = () => GENESIS_DATA_ROLLING_HASH;
   const expectedShnarf = generateRandomBytes(32);
   const secondExpectedShnarf = generateRandomBytes(32);
 

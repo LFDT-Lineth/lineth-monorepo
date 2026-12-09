@@ -53,7 +53,6 @@ import {
   generateBlobParentDataRollingHash,
   expectNoEvent,
   expectEventDirectFromReceiptData,
-  computeDataRollingHash,
 } from "../common/helpers";
 import { LinethRollupInitializationData, PauseTypeRole } from "../common/types";
 
@@ -262,7 +261,7 @@ describe("Lineth Rollup contract", () => {
 
       expect(await linethRollup.blockHashes(INITIAL_MIGRATION_BLOCK)).to.be.equal(parentStateRootHash);
 
-      const expectedGenesisDataRollingHash = computeDataRollingHash(HASH_ZERO, initializationData.initialBlockHash);
+      const expectedGenesisDataRollingHash = HASH_ZERO;
       expect(await linethRollup.currentDataRollingHash()).to.equal(expectedGenesisDataRollingHash);
       expect(await linethRollup.dataRollingHashExists(expectedGenesisDataRollingHash)).to.equal(1n);
     });

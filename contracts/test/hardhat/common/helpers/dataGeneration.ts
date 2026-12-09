@@ -2,7 +2,6 @@ import { time as networkTime } from "@nomicfoundation/hardhat-network-helpers";
 import { ethers } from "ethers";
 import * as fs from "fs";
 
-import firstCompressedDataContent from "../../_testData/compressedData/blocks-1-46.json";
 import {
   HASH_ZERO,
   COMPRESSED_SUBMISSION_DATA,
@@ -81,15 +80,8 @@ export function computeDataRollingHash(parentDataRollingHash: string, chunkHash:
   return ethers.keccak256(ethers.concat([parentDataRollingHash, chunkHash]));
 }
 
-/**
- * Deterministic genesis dataRollingHash anchor: `keccak256(EMPTY_HASH || initialBlockHash)`, matching
- * production `__LinethRollup_init`'s `EfficientLeftRightKeccak._efficientKeccak(EMPTY_HASH, initialBlockHash)`.
- * `initialBlockHash` for every `LinethRollup`-family Hardhat fixture is `firstCompressedDataContent.parentStateRootHash`.
- */
-export const GENESIS_DATA_ROLLING_HASH = computeDataRollingHash(
-  HASH_ZERO,
-  firstCompressedDataContent.parentStateRootHash,
-);
+/** Genesis dataRollingHash anchored by `__LinethRollup_init` (`EMPTY_HASH`). */
+export const GENESIS_DATA_ROLLING_HASH = HASH_ZERO;
 
 /**
  * EIP-4844 versioned blob hash from a KZG commitment: 0x01 || sha256(commitment)[1:].

@@ -10,7 +10,6 @@ import { IProvideDataRollingHash } from "./dataAvailability/interfaces/IProvideD
 import { PermissionsManager } from "../security/access/PermissionsManager.sol";
 import { IPlonkVerifier } from "../verifiers/interfaces/IPlonkVerifier.sol";
 import { FinalizedStateHashing } from "../libraries/FinalizedStateHashing.sol";
-import { EfficientLeftRightKeccak } from "../libraries/EfficientLeftRightKeccak.sol";
 import { IAcceptForcedTransactions } from "./forcedTransactions/interfaces/IAcceptForcedTransactions.sol";
 import { IGenericErrors } from "../interfaces/IGenericErrors.sol";
 import { IAddressFilter } from "./forcedTransactions/interfaces/IAddressFilter.sol";
@@ -190,9 +189,9 @@ abstract contract LinethRollupBase is
 
   /**
    * @notice Initializes LinethRollup and underlying service dependencies - used for new networks only.
-   * @dev `currentDataRollingHash` is deterministically seeded from `initialBlockHash` and anchored into
-   *   `_dataRollingHashExists`. `currentDataTailBytes`/`currentFinalizedShnarf_DEPRECATED` are
-   *   left at zero — fresh networks have no legacy shnarf to migrate from.
+   * @dev `currentDataRollingHash` is left at zero, which is `EMPTY_HASH`, and that value is anchored in
+   *   `_dataRollingHashExists` so the first data submission has a parent. `currentDataTailBytes` and
+   *   `currentFinalizedShnarf_DEPRECATED` stay zero — a fresh network has no legacy shnarf to migrate from.
    * @param _initializationData The initial data used for contract initialization.
    */
   function __LinethRollup_init(BaseInitializationData calldata _initializationData) internal virtual onlyInitializing {
@@ -219,12 +218,8 @@ abstract contract LinethRollupBase is
     currentL2BlockNumber = _initializationData.initialL2BlockNumber;
     blockHashes[_initializationData.initialL2BlockNumber] = _initializationData.initialBlockHash;
 
-    bytes32 genesisDataRollingHash = EfficientLeftRightKeccak._efficientKeccak(
-      EMPTY_HASH,
-      _initializationData.initialBlockHash
-    );
-    currentDataRollingHash = genesisDataRollingHash;
-    _dataRollingHashExists[genesisDataRollingHash] = DATA_ROLLING_HASH_EXISTS_DEFAULT_VALUE;
+    // Seed the initial dataRollingHash with EMPTY_HASH.
+    _dataRollingHashExists[EMPTY_HASH] = DATA_ROLLING_HASH_EXISTS_DEFAULT_VALUE;
 
     currentFinalizedTimestamp = SafeCastUpgradeable.toUint64(_initializationData.genesisTimestamp);
     nextForcedTransactionNumber = 1;
