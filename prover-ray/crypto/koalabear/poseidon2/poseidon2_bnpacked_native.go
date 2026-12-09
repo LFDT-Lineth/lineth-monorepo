@@ -1,8 +1,8 @@
 package poseidon2
 
-// #4678 item 6: BN-packed Merkle paths carried as
-// one native BN254 variable per node, the packed octuplet encoding of the
-// digest, instead of an octuplet that each parent packs again.
+// BN-packed Merkle paths carried as one native BN254 variable per node, the
+// packed octuplet encoding of the digest, instead of an octuplet that each
+// parent packs again.
 
 import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/circuit"

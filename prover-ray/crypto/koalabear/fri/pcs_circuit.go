@@ -1020,7 +1020,7 @@ func authenticateInputToCapGnark(
 	api *circuit.KoalaBearAPI, hash MerkleHash, branch GnarkInputTreeOpening, idxBits []frontend.Variable,
 	frontier []circuit.Octuplet, depth int, levelGroups [][]GroupShape,
 ) {
-	if hash == MerkleHashBNPacked { // EXPERIMENT #4678 item 6
+	if hash == MerkleHashBNPacked { // cheaper path on packed BN254 nodes, see bn_native_circuit.go
 		bnAuthenticateInputToCap(api, branch, idxBits, frontier, depth, levelGroups)
 		return
 	}
