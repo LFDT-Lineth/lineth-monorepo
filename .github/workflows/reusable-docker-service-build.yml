@@ -90,6 +90,9 @@ jobs:
     outputs:
       cfg: ${{ steps.cfg.outputs.cfg }}
     steps:
+      # scripts/docker/images.mk repeats this table's build settings (pre-build step, Dockerfile,
+      # context, build args and contexts) for local `make docker-build-<component>`. Change both together.
+      #
       # Fields:
       #   runner          runner size suffix (med | large)
       #   slug            Docker Hub environment is dockerhub-<slug> (-approval off main), the OIDC
