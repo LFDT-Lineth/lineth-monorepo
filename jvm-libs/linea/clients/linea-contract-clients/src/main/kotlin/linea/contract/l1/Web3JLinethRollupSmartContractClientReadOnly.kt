@@ -159,20 +159,14 @@ open class Web3JLinethRollupSmartContractClientReadOnly(
     }
   }
 
+  /**
+   * `currentL2BlockNumber()` has the same signature from V6 to V9, so the V8 wrapper's call works on every version.
+   */
   override fun finalizedL2BlockNumber(blockParameter: BlockParameter): SafeFuture<ULong> {
-    return getVersion()
-      .thenCompose { version ->
-        when (version) {
-          LinethRollupContractVersion.V6,
-          LinethRollupContractVersion.V7,
-          LinethRollupContractVersion.V8,
-          -> contractClientV8AtBlock(blockParameter).currentL2BlockNumber()
-          LinethRollupContractVersion.V9 -> contractClientV9AtBlock(blockParameter).currentL2BlockNumber()
-        }
-          .sendAsync()
-          .thenApply { it.toULong() }
-          .toSafeFuture()
-      }
+    return contractClientV8AtBlock(blockParameter)
+      .currentL2BlockNumber().sendAsync()
+      .thenApply { it.toULong() }
+      .toSafeFuture()
   }
 
   override fun getMessageRollingHash(blockParameter: BlockParameter, messageNumber: Long): SafeFuture<ByteArray> {
