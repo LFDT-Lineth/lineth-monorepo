@@ -295,6 +295,36 @@ jobs:
       e2e-tests-logs-dump: true
     secrets: inherit
 
+  # Not a required check. Runs the zkEVM stack switching to RISC-V (prover-ray in dev-mock built from this commit),
+  # which both stacks' changes can break.
+  run-riscv-transition-e2e-tests:
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    needs:
+      [
+        plan,
+        docker-build,
+      ]
+    if: >
+      !cancelled() &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.plan.result == 'success' &&
+      needs.docker-build.result != 'failure' &&
+      (needs.plan.outputs.has-changes-requiring-e2e-testing == 'true' ||
+        needs.plan.outputs.has-changes-requiring-riscv-e2e-testing == 'true')
+    concurrency:
+      group: run-riscv-transition-e2e-tests-${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: false
+    uses: ./.github/workflows/reusable-run-e2e-tests.yml
+    with:
+      image_tag: ${{ needs.plan.outputs.commit_tag }}
+      stack: riscv-transition
+      linea_besu_package_tag: ${{ needs.docker-build.outputs.linea_besu_package_tag }}
+      e2e-tests-logs-dump: true
+    secrets: inherit
+
   publish-linea-besu-after-run-tests-success:
     needs: [plan, run-e2e-tests]
     # Only run for same-repo PRs: do not checkout and run PR head from forks (avoids untrusted code with contents/packages write).
@@ -364,6 +394,7 @@ jobs:
         docker-build,
         run-e2e-tests,
         run-riscv-e2e-tests,
+        run-riscv-transition-e2e-tests,
         cleanup-deployments,
       ]
     if: ${{ always() && github.ref == 'refs/heads/main' && contains(needs.*.result, 'failure') }}

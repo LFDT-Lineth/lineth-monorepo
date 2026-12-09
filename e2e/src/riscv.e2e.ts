@@ -1,9 +1,14 @@
 import { describe, expect, it } from "@jest/globals";
-import { execFile } from "node:child_process";
-import { posix } from "node:path";
-import { promisify } from "node:util";
 import { bytesToHex, encodeFunctionData, hexToBytes, keccak256, stringToHex, zeroHash } from "viem";
 
+import {
+  BATCH_STATUS_PROVEN,
+  queryCoordinatorDb,
+  readProverFile,
+  readdirIfExists,
+  retryUnlessProverFailed,
+  throwOnProverFailure,
+} from "./common/riscv";
 import { awaitUntil, estimateLineaGas, sendTransactionWithRetry } from "./common/utils";
 import { L2RpcEndpoint } from "./config/clients/l2-client";
 import { createTestContext } from "./config/setup";
@@ -13,21 +18,11 @@ import type { Hex, TransactionReceipt } from "viem";
 const context = createTestContext();
 // Transactions go through the RPC node, as users send them.
 const client = context.l2PublicClient({ type: L2RpcEndpoint.BesuNode });
-// prover-ray (root) writes owner-only files, so read them inside its container; the host user can't.
-const PROVER_CONTAINER = "prover-ray";
-const PIPELINE_DIRS = {
-  execution: "/data/prover/riscv/execution",
-  rollup: "/data/prover/riscv/rollup",
-} as const;
-type Pipeline = keyof typeof PIPELINE_DIRS;
-const execFileAsync = promisify(execFile);
-
 // Must match the prover-ray config mounted by `make start-env-with-riscv`.
 const proverMode = process.env.LINETH_RISCV_PROVER_MODE ?? "dev-zkvm";
 const proofTimeoutMs = proverMode === "dev-zkvm" ? 20 * 60_000 : 2 * 60_000;
 // conflation.rollup.deadline in coordinator-config-riscv.toml, plus proving.
 const rollupTimeoutMs = proofTimeoutMs + 5 * 60_000;
-const BATCH_STATUS_PROVEN = 2;
 
 // Together these execute every EVM opcode and precompile.
 const OPCODE_TESTER_FUNCTIONS = [
@@ -102,19 +97,6 @@ function guestOutputFields(guestOutput: Hex, schemaId: number, at: typeof L2_EXE
 type Batch = { startBlockNumber: number; endBlockNumber: number; status: number };
 type Rollup = { startBlockNumber: number; endBlockNumber: number };
 
-async function queryCoordinatorDb(sql: string): Promise<number[][]> {
-  const { stdout } = await execFileAsync(
-    "docker",
-    ["exec", "postgres", "psql", "-U", "postgres", "-d", "linea_coordinator", "-tAF,", "-c", sql],
-    { timeout: 10_000 },
-  );
-  return stdout
-    .trim()
-    .split("\n")
-    .filter((line) => line.length > 0)
-    .map((line) => line.split(",").map(Number));
-}
-
 async function queryBatches(): Promise<Batch[]> {
   const rows = await queryCoordinatorDb(
     "SELECT start_block_number, end_block_number, status FROM batches ORDER BY start_block_number",
@@ -129,48 +111,6 @@ async function queryProvenRollups(): Promise<Rollup[]> {
   return rows.map(([startBlockNumber, endBlockNumber]) => ({ startBlockNumber, endBlockNumber }));
 }
 
-const FAILURE_SUFFIX = /\.failure\.\d+$/;
-
-class ProverFailureError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "ProverFailureError";
-  }
-}
-
-const retryUnlessProverFailed = (error: unknown) => !(error instanceof ProverFailureError);
-
-async function proverExec(script: string, path: string): Promise<string> {
-  const { stdout } = await execFileAsync("docker", ["exec", PROVER_CONTAINER, "sh", "-c", script, "sh", path], {
-    timeout: 10_000,
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  return stdout;
-}
-
-async function readdirIfExists(pipeline: Pipeline, subdir: string): Promise<string[]> {
-  const stdout = await proverExec('if [ -d "$1" ]; then ls -1A "$1"; fi', posix.join(PIPELINE_DIRS[pipeline], subdir));
-  return stdout.split("\n").filter((name) => name.length > 0);
-}
-
-async function readProverFile(pipeline: Pipeline, subdir: string, name: string): Promise<string> {
-  return proverExec('cat "$1"', posix.join(PIPELINE_DIRS[pipeline], subdir, name));
-}
-
-async function throwOnProverFailure(): Promise<void> {
-  for (const pipeline of Object.keys(PIPELINE_DIRS) as Pipeline[]) {
-    const failed = (await readdirIfExists(pipeline, "requests-done")).filter((name) => FAILURE_SUFFIX.test(name));
-    if (failed.length === 0) continue;
-
-    const responseName = failed[0].replace(FAILURE_SUFFIX, "");
-    const response = await readProverFile(pipeline, "responses", responseName).catch(() => "<no response body>");
-    throw new ProverFailureError(
-      `prover-ray failed ${failed.length} ${pipeline} request(s), first ${failed[0]}: ${response.slice(0, 2_000)}`,
-    );
-  }
-}
-
-// prover-ray moves answered requests to requests-done/ with a .success or .failure.<n> suffix.
 async function awaitArchivedRequest(blockNumber: bigint): Promise<string> {
   const archived = await awaitUntil(
     async () => {

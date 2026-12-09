@@ -6,7 +6,7 @@ description: >
 
 inputs:
   stack:
-    description: 'Local stack and test suite (zkevm or riscv)'
+    description: 'Local stack and test suite (zkevm, riscv or riscv-transition)'
     required: false
     default: 'zkevm'
   image_tag:
@@ -263,7 +263,7 @@ runs:
         echo "E2E_TESTS_RESULT: ${{ steps.run_e2e_tests.outcome }}"
 
     - name: Dump logs
-      if: ${{ (failure() || (cancelled() && inputs.stack == 'riscv')) && inputs.e2e-tests-logs-dump == 'true' }}
+      if: ${{ (failure() || (cancelled() && inputs.stack != 'zkevm')) && inputs.e2e-tests-logs-dump == 'true' }}
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       run: |
@@ -288,9 +288,9 @@ runs:
 
     - name: Archive debug logs
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-      if: ${{ (failure() || (cancelled() && inputs.stack == 'riscv')) && inputs.e2e-tests-logs-dump == 'true' }}
+      if: ${{ (failure() || (cancelled() && inputs.stack != 'zkevm')) && inputs.e2e-tests-logs-dump == 'true' }}
       with:
-        name: end-2-end-debug-logs${{ inputs.stack == 'riscv' && '-riscv' || '' }}
+        name: end-2-end-debug-logs${{ inputs.stack != 'zkevm' && format('-{0}', inputs.stack) || '' }}
         if-no-files-found: error
         path: |
           ${{ inputs.working-directory }}/docker_logs/**/*

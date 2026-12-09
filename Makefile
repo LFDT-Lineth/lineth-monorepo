@@ -96,7 +96,7 @@ start-env-with-riscv-transition:
 
 ##
 ## CI e2e entry points, used by .github/actions/run-e2e-tests.
-## E2E_STACK selects the stack and suite: zkevm (default) or riscv.
+## E2E_STACK selects the stack and suite: zkevm (default), riscv or riscv-transition.
 ##
 .PHONY: e2e-ci-detect-changes e2e-ci-load-images e2e-ci-pull-external-images e2e-ci-build-images \
 	e2e-ci-build-l2-execution-guest e2e-ci-build-rollup-guest e2e-ci-build-rollup-aggregation-guest \
@@ -122,13 +122,23 @@ e2e_guest_artifacts = tmp/e2e-$(1)-guest-artifacts
 export LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS := $(CURDIR)/$(call e2e_guest_artifacts,l2-execution)
 export LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS := $(CURDIR)/$(call e2e_guest_artifacts,rollup)
 export LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS := $(CURDIR)/$(call e2e_guest_artifacts,rollup-aggregation)
+else ifeq ($(E2E_STACK),riscv-transition)
+E2E_START_TARGET := start-env-with-riscv-transition
+E2E_TEST_SCRIPT := test:riscv-transition:local
+E2E_TEST_TIMEOUT := 35m
+# The zkEVM images and the coordinator, as for zkevm; prover-ray built from this commit (dev-mock: no guests).
+E2E_FALLBACK_IMAGE_TAG := develop
+export LINETH_PROVER_RAY_TAG := $(E2E_IMAGE_TAG)
+# CI starts slower than a laptop: a later cutover keeps the L2 contract deployments before it. Each start attempt
+# computes its own cutover.
+export LINETH_RISCV_CUTOVER_DELAY_SECONDS := 300
 else ifeq ($(E2E_STACK),zkevm)
 E2E_START_TARGET := $(if $(OVERRIDE_COMPOSE_FILE),start-env-with-tracing-v2-ci-override OVERRIDE_COMPOSE_FILE=$(abspath $(OVERRIDE_COMPOSE_FILE)),start-env-with-tracing-v2-ci)
 E2E_TEST_SCRIPT := test:local
 E2E_TEST_TIMEOUT := 6m
 E2E_FALLBACK_IMAGE_TAG := develop
 else
-$(error Unsupported E2E_STACK=$(E2E_STACK) (expected zkevm or riscv))
+$(error Unsupported E2E_STACK=$(E2E_STACK) (expected zkevm, riscv or riscv-transition))
 endif
 
 e2e-ci-detect-changes:
@@ -140,7 +150,7 @@ e2e-ci-load-images:
 # Skipped when besu-package is provided: its services carry the external-to-monorepo profile,
 # so the pull would fetch an unpublished CI tag or overwrite the loaded artifact.
 e2e-ci-pull-external-images:
-ifeq ($(E2E_STACK)-$(E2E_BESU_PACKAGE_PROVIDED),zkevm-false)
+ifeq ($(filter riscv,$(E2E_STACK))$(E2E_BESU_PACKAGE_PROVIDED),false)
 	$(MAKE) retry TARGET=docker-pull-images-external-to-monorepo \
 		RETRY_LIMIT=10 RETRY_TIMEOUT=10m RETRY_BACKOFF=30s
 else
@@ -148,7 +158,7 @@ else
 endif
 
 e2e-ci-build-images:
-ifeq ($(E2E_STACK),riscv)
+ifneq ($(filter riscv riscv-transition,$(E2E_STACK)),)
 	$(MAKE) -C prover-ray docker-build IMAGE_TAG="$(E2E_IMAGE_TAG)"
 else
 	@echo "No local images to build for E2E_STACK=$(E2E_STACK)"
