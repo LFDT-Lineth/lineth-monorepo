@@ -213,26 +213,6 @@ jobs:
           GRADLE_PROJECT: ${{ fromJSON(needs.config.outputs.cfg).gradle_project }}
         run: ./gradlew "${GRADLE_PROJECT}:app:installDist"
 
-      # For published coordinator images (releases and develop): verify the config is documented and
-      # regenerate the reference docs so they can be attached to the image as an artifact.
-      - name: Generate coordinator config docs
-        if: ${{ inputs.component == 'coordinator' && inputs.push_image }}
-        run: |
-          ./gradlew -V :coordinator:config:checkConfigDocs :coordinator:config:generateConfigDocs
-          # Stage flat so the files sit at the artifact root (not under docs/tech/components/).
-          mkdir -p "${{ runner.temp }}/coordinator-config-docs"
-          cp docs/tech/components/coordinator-config-reference.md \
-             docs/tech/components/coordinator-config-schema.json \
-             "${{ runner.temp }}/coordinator-config-docs/"
-
-      - name: Upload coordinator config docs
-        if: ${{ inputs.component == 'coordinator' && inputs.push_image }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: coordinator-config-docs-${{ inputs.image_tag_with_suffix != '' && inputs.image_tag_with_suffix || inputs.image_tag }}
-          path: ${{ runner.temp }}/coordinator-config-docs
-          if-no-files-found: error
-
       - name: Get Node.js version
         id: get-node-version
         if: ${{ fromJSON(needs.config.outputs.cfg).node }}

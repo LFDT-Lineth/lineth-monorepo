@@ -243,12 +243,15 @@ jobs:
             fi
           fi
 
-      - name: Download Coordinator config docs artifact
+      # The committed files are what the generator produces for this commit: coordinator-config-docs.yml
+      # and coordinator-testing.yml fail any change that leaves them out of date.
+      - name: Stage Coordinator config docs
         if: inputs.component-name == 'coordinator' && !inputs.dry_run_release
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: coordinator-config-docs-${{ needs.release-push-tag-changelog.outputs.docker_tag_with_suffix }}
-          path: release/config-docs
+        run: |
+          mkdir -p release/config-docs
+          cp docs/tech/components/coordinator-config-reference.md \
+             docs/tech/components/coordinator-config-schema.json \
+             release/config-docs/
 
       - name: Append Coordinator config reference to release note
         if: inputs.component-name == 'coordinator' && !inputs.dry_run_release
@@ -279,7 +282,7 @@ jobs:
           name: ${{ env.COMPONENT_CAP }} v${{ needs.release-push-tag-changelog.outputs.release_version }}
           tag_name: ${{ needs.release-push-tag-changelog.outputs.release_tag }}
           body_path: release/output.md
-          # Attach the coordinator config docs (downloaded above) as release assets.
+          # Attach the coordinator config docs (staged above) as release assets.
           files: ${{ (inputs.component-name == 'coordinator' && !inputs.dry_run_release) && 'release/config-docs/*' || '' }}
           draft: ${{ inputs.draft_release }}
           prerelease: ${{ inputs.pre_release }}
