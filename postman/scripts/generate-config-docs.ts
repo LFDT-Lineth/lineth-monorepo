@@ -551,11 +551,11 @@ function buildRow(
 
   // Defaults
   let defaultStr = "—";
-  if (schema instanceof ZodBoolean) {
-    // The env loader reads booleans as `=== "true"`, so an unset var is false whatever the schema default.
-    defaultStr = "`false`";
-  } else if (defaultValue !== undefined) {
+  if (defaultValue !== undefined) {
     defaultStr = `\`${String(defaultValue)}\``;
+  } else if (schema instanceof ZodBoolean) {
+    // Booleans without a schema default are read as `=== "true"`, so unset means false.
+    defaultStr = "`false`";
   } else if (envVar.endsWith("_SIGNER_TYPE")) {
     defaultStr = "`private-key`";
   } else if (envVar === "LOG_LEVEL") {
