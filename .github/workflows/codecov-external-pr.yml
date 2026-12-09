@@ -54,6 +54,37 @@ jobs:
   # Hence we cannot provide the correct set of 'before' and 'after' commits for dorny/paths-filter@v3 to accurately assess PR file changes
   # So instead we unconditionally use 'continue-on-error: true' and try to download every possible test coverage report that we want to upload to Codecov
 
+  upload-codecov-coordinator:
+    needs: [ get-commit-tag ]
+    runs-on: gha-lfdt-lineth-ss-ubuntu-24-amd64-small
+    name: upload-codecov-coordinator
+    permissions:
+      actions: read    # download artifacts from another workflow run
+      contents: read   # codecov commit correlation
+    steps:
+      - name: Download Jacoco test coverage report (from coordinator-testing.yml)
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        id: coordinator-report-download
+        with:
+          name: jacocoRootReport-${{ needs.get-commit-tag.outputs.commit-tag }}.xml
+          path: |
+            ${{ github.workspace }}/ci-coordinator-coverage
+          # Required to download artifacts from another workflow run
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          # Gets run id of the precedeing workflow that triggered this workflow_run
+          run-id: ${{ github.event.workflow_run.id }}
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        if: ${{ steps.coordinator-report-download.outcome == 'success' }}
+        with:
+          fail_ci_if_error: true
+          files: ${{ github.workspace }}/ci-coordinator-coverage/**/jacocoRootReport.xml
+          flags: kotlin
+          os: linux
+          name: codecov-coordinator
+          verbose: true
+          token: ${{ secrets.CODECOV_TOKEN }}
+
   upload-codecov:
     needs: [ get-commit-tag ]
     runs-on: gha-lfdt-lineth-ss-ubuntu-24-amd64-small
@@ -69,14 +100,6 @@ jobs:
         # Upload N sends <dir>/**/<files_N>. A lenient_N upload is skipped when that file is absent;
         # a strict one fails the job (the artifact downloaded but the expected report is missing).
         include:
-          - component: coordinator
-            artifact_prefix: jacocoRootReport-
-            artifact_suffix: .xml
-            tag_output: commit-tag
-            dir: ci-coordinator-coverage
-            files_1: jacocoRootReport.xml
-            flags_1: kotlin
-            name_1: codecov-coordinator
           - component: smart-contracts
             artifact_prefix: smart-contract-coverage-
             artifact_suffix: .json
