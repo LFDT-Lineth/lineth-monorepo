@@ -251,8 +251,8 @@ func requireBothReject(t *testing.T, fx pcsOpenVerifyFixture, input VerifyInputs
 // zeta = 1 also makes a group's claim point (shift 0) equal to a queried
 // domain point: position 0 is 1 in every domain, and query position 3 reaches
 // level position 0 by round 2. That is the only way to get x == z, since every
-// query point lies in the codeword domain; the circuit's DEEP division is the
-// second line of defence behind the domain check there.
+// query point lies in the codeword domain. Only the domain check rejects it:
+// the DEEP division would accept, as 0·quot == 0.
 func TestPCSVerifyGnarkDeepGroupingRejectsZetaInDomain(t *testing.T) {
 	fx, witnesses := newDeepGroupingFixtureWithWitnesses(t)
 	largest := fx.pcs.Encoders[len(fx.pcs.Encoders)-1].Domain.Generator
