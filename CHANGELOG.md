@@ -137,6 +137,7 @@
 - *(coordinator)* End RISC-V rollups at hard forks (#4724)
 - *(coordinator)* Store the aggregation's first block timestamp (#4725)
 - *(postman)* Claim recovery, L1 fee cap, blocked claims (#4583)
+- *(postman)* Dead code, config defaults, linea estimate gas default (#4762)
 
 ### 🚜 Refactor
 
