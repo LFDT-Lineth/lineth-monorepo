@@ -7,7 +7,7 @@ codecov:
 comment:
   behavior: default
   hide_project_coverage: false
-  layout: "diff, flags, files"
+  layout: "diff, flags, components, files"
   require_base: false
   require_changes: false
   require_head: true
@@ -33,6 +33,8 @@ flags:
   # upload outside its flag's paths, so a job's report counts only for its own component and for
   # jvm-libs/, which every job builds and tests. Code of another component that a job builds, such as
   # the coordinator modules the state recovery tests use, counts under that component's flag only.
+  # A flag's numbers therefore mix the component with jvm-libs/; the components below report each
+  # directory on its own.
   coordinator:
     paths:
       - coordinator/
@@ -95,6 +97,31 @@ flags:
     paths:
       - tracer/
     carryforward: true
+
+# Components group the merged coverage of all uploads by directory, without changing what is uploaded or
+# carried forward. Flags say which test job a coverage came from, components where the code lives: the JVM
+# flags overlap on jvm-libs/, the components do not. No component statuses, so no new commit checks.
+component_management:
+  individual_components:
+    - component_id: coordinator
+      paths:
+        - coordinator/**
+    - component_id: linea-sequencer
+      paths:
+        - linea-besu/plugins/linea-sequencer/**
+        - linea-besu/plugins/sequencer-interfaces/**
+    - component_id: maru
+      paths:
+        - maru/**
+    - component_id: staterecovery
+      paths:
+        - linea-besu/plugins/state-recovery/**
+    - component_id: transaction-exclusion-api
+      paths:
+        - transaction-exclusion-api/**
+    - component_id: jvm-libs
+      paths:
+        - jvm-libs/**
 
 github_checks:
   annotations: false
