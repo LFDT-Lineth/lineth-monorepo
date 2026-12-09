@@ -16,6 +16,8 @@ import (
 	"github.com/consensys/gnark/std/selector"
 )
 
+// bnLeafPacked returns the packed digest of a leaf: the domain tag, the row
+// widths, then elems, hashed with the BN-packed hasher.
 func bnLeafPacked(api *circuit.KoalaBearAPI, baseWidth, extWidth int, elems []circuit.Element) frontend.Variable {
 	h := poseidon2.NewBNPackedGnarkHasher(api.Frontend())
 	var tag field.Element
@@ -25,11 +27,14 @@ func bnLeafPacked(api *circuit.KoalaBearAPI, baseWidth, extWidth int, elems []ci
 	return h.SumPackedGnark()
 }
 
+// bnRowPacked returns the packed leaf digest of one opened row.
 func bnRowPacked(api *circuit.KoalaBearAPI, row GnarkRowOpening) frontend.Variable {
 	return bnLeafPacked(api, len(row.Base), len(row.Ext), rowOpeningElementsGnark(row))
 }
 
-// bnAuxPairGroupsPacked mirrors [hashAuxPairGroupsGnark].
+// bnAuxPairGroupsPacked mirrors [hashAuxPairGroupsGnark]: one packed leaf
+// digest per group of the row pair, each over the group's self and sibling
+// rows in left-right order (swapped when isOdd).
 func bnAuxPairGroupsPacked(
 	api *circuit.KoalaBearAPI, pair GnarkRowPair, groups []GroupShape, isOdd frontend.Variable,
 ) []frontend.Variable {
@@ -52,7 +57,9 @@ func bnAuxPairGroupsPacked(
 	return res
 }
 
-// bnFoldPacked mirrors [foldOneLevelGnark] for digest children.
+// bnFoldPacked mirrors [foldOneLevelGnark] for digest children: it compresses
+// the packed ancestor with its sibling (the ancestor is the right child when
+// isOdd), then folds in the aux pair's group digests, if any.
 func bnFoldPacked(
 	api *circuit.KoalaBearAPI, ancestor, sibling frontend.Variable, aux *GnarkRowPair, groups []GroupShape,
 	isOdd frontend.Variable,
@@ -69,7 +76,9 @@ func bnFoldPacked(
 	return res
 }
 
-// bnAssertFrontier constrains the packed ancestor to equal frontier[idx].
+// bnAssertFrontier constrains the packed ancestor to equal frontier[idx], with
+// idx given by selBits. The frontier nodes are packed with the digest check,
+// so equal packed values mean equal octuplets.
 func bnAssertFrontier(
 	api *circuit.KoalaBearAPI, ancestor frontend.Variable, frontier []circuit.Octuplet, selBits []frontend.Variable,
 ) {
@@ -85,7 +94,9 @@ func bnAssertFrontier(
 	f.AssertIsEqual(ancestor, selector.Mux(f, f.FromBinary(selBits...), packed...))
 }
 
-// bnAuthenticateInputToCap mirrors [authenticateInputToCapGnark].
+// bnAuthenticateInputToCap mirrors [authenticateInputToCapGnark] on packed
+// nodes: it hashes the bottom row pair, folds the path up to depth, then checks
+// the frontier node the index lands on.
 func bnAuthenticateInputToCap(
 	api *circuit.KoalaBearAPI, branch GnarkInputTreeOpening, idxBits []frontend.Variable,
 	frontier []circuit.Octuplet, depth int, levelGroups [][]GroupShape,
