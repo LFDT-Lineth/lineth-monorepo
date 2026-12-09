@@ -14,6 +14,9 @@ concurrency:
 jobs:
   run-linea-sequencer-plugins-tests:
     name: "Sequencer Plugin Unit + Acceptance Tests"
+    env:
+      # Instrument the tests with JaCoCo (-PjacocoCoverage=true) for the coverage upload at the end
+      ORG_GRADLE_PROJECT_jacocoCoverage: 'true'
     runs-on: gha-lfdt-lineth-ss-ubuntu-24-amd64-large
     steps:
       - name: Checkout repository

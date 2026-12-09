@@ -18,6 +18,14 @@ tasks.register("compileAll") {
 // instead of deleting and re-adding code all the time
 def allowCompilationWarnings = System.getenv('LINETH_DEV_ALLOW_WARNINGS') != null
 
+// Test coverage is opt-in: the JaCoCo agent instruments the test JVMs only with -PjacocoCoverage=true, as it slows
+// every one of them. The CI test jobs that upload coverage set ORG_GRADLE_PROJECT_jacocoCoverage=true.
+def jacocoCoverageProperty = providers.gradleProperty('jacocoCoverage').getOrElse('false')
+if (!(jacocoCoverageProperty in ['true', 'false'])) {
+  throw new GradleException("jacocoCoverage must be 'true' or 'false', not '${jacocoCoverageProperty}'")
+}
+def jacocoCoverage = jacocoCoverageProperty == 'true'
+
 spotless {
   predeclareDeps()
 }
@@ -123,7 +131,8 @@ allprojects {
   }
 
   jacoco {
-    // The jacoco plugin already instruments every Test task (integrationTest, acceptanceTest, ...).
+    // The jacoco plugin instruments every Test task (integrationTest, acceptanceTest, ...); outside of tracer, only
+    // with -PjacocoCoverage=true (see below).
     toolVersion = libs.versions.jacoco.get()
   }
 
@@ -169,6 +178,8 @@ allprojects {
   if (!isTracerProject) {
     tasks.withType(Test).configureEach {
       jacoco {
+        // Without -PjacocoCoverage=true the agent is not attached at all, and no execution data is written.
+        enabled = jacocoCoverage
         includes = [
           'lineth.*',
           'maru.*',

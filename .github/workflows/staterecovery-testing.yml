@@ -20,6 +20,8 @@ jobs:
   run-tests:
     env:
       COMMIT_TAG: ${{ inputs.commit_tag }}
+      # Instrument the tests with JaCoCo (-PjacocoCoverage=true) for the coverage upload at the end
+      ORG_GRADLE_PROJECT_jacocoCoverage: 'true'
     # ~2.5 mins saved vs large
     runs-on: gha-lfdt-lineth-ss-ubuntu-24-amd64-large
     environment: dockerhub-pull

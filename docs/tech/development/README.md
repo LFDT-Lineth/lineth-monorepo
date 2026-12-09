@@ -148,6 +148,9 @@ pnpm run test
 # Integration tests
 ./gradlew integrationTest
 
+# Coverage: JaCoCo instruments the tests only with -PjacocoCoverage=true (off by default)
+./gradlew -PjacocoCoverage=true :coordinator:app:jacocoTestReport
+
 # Compile only (faster)
 ./gradlew compileAll
 ```

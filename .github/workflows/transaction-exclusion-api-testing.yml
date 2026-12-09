@@ -15,6 +15,9 @@ concurrency:
 
 jobs:
   run-tests:
+    env:
+      # Instrument the tests with JaCoCo (-PjacocoCoverage=true) for the coverage upload at the end
+      ORG_GRADLE_PROJECT_jacocoCoverage: 'true'
     # ~1.5 mins saved vs small
     runs-on: gha-lfdt-lineth-ss-ubuntu-24-amd64-med
     environment: dockerhub-pull

@@ -1,6 +1,8 @@
 name: 'Upload JVM test coverage'
 description: >
-  Run after the tests of a JVM test job. Builds the job's JaCoCo XML report with jacocoBuiltClassesReport
+  Run after the tests of a JVM test job, which must run them with JaCoCo: set
+  ORG_GRADLE_PROJECT_jacocoCoverage: 'true' in the job's env (Gradle's -PjacocoCoverage=true; off by default).
+  Builds the job's JaCoCo XML report with jacocoBuiltClassesReport
   (the execution data of the tests that ran, mapped onto the classes the job built) and uploads it to
   Codecov under the job's flag. The report is also uploaded as the workflow artifact `jacoco-report-<flag>`:
   pull requests from forks run without the Codecov token, and codecov-external-pr.yml uploads that
@@ -25,7 +27,7 @@ runs:
         report="${GITHUB_WORKSPACE}/build/reports/jacoco/jacocoBuiltClassesReport/jacocoBuiltClassesReport.xml"
         # JacocoReport skips itself when no execution data exists.
         if [ ! -f "${report}" ]; then
-          echo "::error::upload-jvm-coverage: no Jacoco report was generated; the tests left no build/jacoco/*.exec files"
+          echo "::error::upload-jvm-coverage: no Jacoco report was generated; the tests left no build/jacoco/*.exec files. Does the job set ORG_GRADLE_PROJECT_jacocoCoverage: 'true'?"
           exit 1
         fi
         echo "path=${report}" >> "$GITHUB_OUTPUT"
