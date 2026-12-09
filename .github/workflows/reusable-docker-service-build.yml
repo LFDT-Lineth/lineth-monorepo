@@ -94,7 +94,7 @@ jobs:
       # context, build args and contexts) for local `make docker-build-<component>`. Change both together.
       #
       # Fields:
-      #   runner           runner size suffix (med | large)
+      #   runner           runs-on label of the build job
       #   slug             Docker Hub environment is dockerhub-<slug> (-approval off main), the OIDC
       #                    connection variable is DOCKERHUB_OIDC_CONNECTIONID_<SLUG upper-snake>
       #   image_name       default image name
@@ -126,7 +126,7 @@ jobs:
           ' <<'JSON'
           {
             "coordinator": {
-              "runner":          "large",
+              "runner":          "gha-lfdt-lineth-ss-ubuntu-24-amd64-large",
               "slug":            "linea-coordinator",
               "image_name":      "consensys/linea-coordinator",
               "gradle_project":  "coordinator",
@@ -141,7 +141,7 @@ jobs:
               "artifact_name":   "linea-coordinator"
             },
             "maru": {
-              "runner":          "large",
+              "runner":          "gha-lfdt-lineth-ss-ubuntu-24-amd64-large",
               "slug":            "maru",
               "image_name":      "consensys/maru",
               "gradle_project":  "maru",
@@ -160,7 +160,7 @@ jobs:
               "artifact_name":   "linea-maru"
             },
             "transaction-exclusion-api": {
-              "runner":          "med",
+              "runner":          "gha-lfdt-lineth-ss-ubuntu-24-amd64-med",
               "slug":            "linea-transaction-exclusion-api",
               "image_name":      "consensys/linea-transaction-exclusion-api",
               "gradle_project":  "transaction-exclusion-api",
@@ -175,7 +175,7 @@ jobs:
               "artifact_name":   "linea-transaction-exclusion-api"
             },
             "postman": {
-              "runner":          "med",
+              "runner":          "gha-lfdt-lineth-ss-ubuntu-24-amd64-med",
               "slug":            "linea-postman",
               "image_name":      "consensys/linea-postman",
               "gradle_project":  "",
@@ -190,7 +190,7 @@ jobs:
               "artifact_name":   "linea-postman"
             },
             "prover": {
-              "runner":          "med",
+              "runner":          "gha-lfdt-lineth-ss-ubuntu-24-amd64-med",
               "slug":            "linea-prover",
               "image_name":      "consensys/linea-prover",
               "gradle_project":  "",
@@ -205,7 +205,7 @@ jobs:
               "artifact_name":   "linea-prover"
             },
             "prover-ray": {
-              "runner":          "med",
+              "runner":          "gha-lfdt-lineth-ss-ubuntu-24-amd64-med",
               "slug":            "lineth-prover-ray",
               "image_name":      "consensys/lineth-prover-ray",
               "gradle_project":  "",
@@ -220,7 +220,7 @@ jobs:
               "artifact_name":   ""
             },
             "lido-governance-monitor": {
-              "runner":          "med",
+              "runner":          "gha-lfdt-lineth-ss-ubuntu-24-amd64-med",
               "slug":            "linea-lido-governance-monitor",
               "image_name":      "consensys/linea-lido-governance-monitor",
               "gradle_project":  "",
@@ -235,7 +235,7 @@ jobs:
               "artifact_name":   "linea-lido-governance-monitor"
             },
             "native-yield-automation-service": {
-              "runner":          "med",
+              "runner":          "gha-lfdt-lineth-ss-ubuntu-24-amd64-med",
               "slug":            "linea-native-yield-automation-service",
               "image_name":      "consensys/linea-native-yield-automation-service",
               "gradle_project":  "",
@@ -257,7 +257,7 @@ jobs:
   build-and-publish:
     needs: config
     name: ${{ inputs.component }} build
-    runs-on: gha-lfdt-lineth-ss-ubuntu-24-amd64-${{ fromJSON(needs.config.outputs.cfg).runner }}
+    runs-on: ${{ fromJSON(needs.config.outputs.cfg).runner }}
     environment: ${{ !inputs.push_image && 'dockerhub-pull' || github.ref == 'refs/heads/main' && format('dockerhub-{0}', fromJSON(needs.config.outputs.cfg).slug) || format('dockerhub-{0}-approval', fromJSON(needs.config.outputs.cfg).slug) }}
     env:
       IMAGE_NAME: ${{ inputs.image_name || fromJSON(needs.config.outputs.cfg).image_name }}
