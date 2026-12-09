@@ -66,6 +66,7 @@
 - *(coordinator)* Add the RISC-V rollup aggregation config (#4727)
 - *(coordinator)* Generalize the aggregation calculator over its units (#4726)
 - *(coordinator)* Add the RISC-V rollup aggregation proof stage (#4733)
+- *(coordinator)* Wire the RISC-V rollup aggregation stage (#4764)
 
 ### 🐛 Bug Fixes
 
