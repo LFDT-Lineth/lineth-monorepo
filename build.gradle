@@ -265,7 +265,7 @@ allprojects {
   }
 }
 
-// The projects the root JaCoCo reports cover: all subprojects excluding 'tracer' (TODO: fix to include tracer)
+// The projects the root JaCoCo reports cover: all subprojects excluding 'tracer'
 def jacocoReportProjects = {
   subprojects.findAll { subproject ->
     // Get the path of the subproject relative to the root dir (e.g., "tracer/lib-a")
@@ -277,7 +277,6 @@ def jacocoReportProjects = {
 
 // Sources, execution data and XML output, shared by the root JaCoCo reports
 def configureRootJacocoReport = { JacocoReport report, Collection<Project> reportProjects ->
-  report.additionalSourceDirs.from files(reportProjects.sourceSets.main.allSource.srcDirs)
   report.sourceDirectories.from files(reportProjects.sourceSets.main.allSource.srcDirs)
 
   // Only look into each report project's build/jacoco dir: scanning the whole repo tree (node_modules included)
@@ -300,7 +299,7 @@ tasks.register("jacocoRootReport", JacocoReport) {
 
 // Same report, but over the classes this checkout has already built, and it builds nothing: each JVM test job in CI
 // runs it after its tests (.github/actions/upload-jvm-coverage). jacocoRootReport would first compile every report
-// project, including the ones the job does not test, some of which need the tracer toolchain to build.
+// project, including the ones the job does not test.
 tasks.register("jacocoBuiltClassesReport", JacocoReport) {
   def reportProjects = jacocoReportProjects()
   configureRootJacocoReport(it, reportProjects)
@@ -308,6 +307,8 @@ tasks.register("jacocoBuiltClassesReport", JacocoReport) {
   classDirectories.from(reportProjects.collect { fileTree(it.layout.buildDirectory.dir('classes')).include('*/main/**') })
   // When the compile tasks are part of the same build, run after them, without pulling them into the task graph.
   mustRunAfter(reportProjects.collect { it.sourceSets.main.output })
+  // CI uploads only the XML
+  reports.html.required = false
 }
 
 dockerCompose {
