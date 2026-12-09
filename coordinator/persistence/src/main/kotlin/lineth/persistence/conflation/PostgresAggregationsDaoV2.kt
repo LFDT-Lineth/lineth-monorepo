@@ -32,7 +32,7 @@ class PostgresAggregationsDaoV2(
     fromBlockNumber: Long,
     finalEndBlockCreatedBefore: Instant,
     maximumNumberOfProofs: Int,
-  ): SafeFuture<List<AggregationV2>> {
+  ): SafeFuture<List<AggregationG<RollupAggregationProofResponseV1>>> {
     return getAggregationsToFinalize(fromBlockNumber, finalEndBlockCreatedBefore, maximumNumberOfProofs) { row, proof ->
       AggregationV2(
         startBlockNumber = row.getLong("start_block_number").toULong(),

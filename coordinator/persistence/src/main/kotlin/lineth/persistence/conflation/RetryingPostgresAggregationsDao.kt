@@ -2,7 +2,6 @@ package lineth.persistence.conflation
 
 import linea.clients.RollupAggregationProofResponseV1
 import linea.domain.AggregationG
-import linea.domain.AggregationV2
 import linea.domain.BlobAndBatchCounters
 import linea.domain.ProofToFinalize
 import linea.persistence.db.PersistenceRetryer
@@ -81,7 +80,7 @@ class RetryingPostgresAggregationsDaoV2(
     fromBlockNumber: Long,
     finalEndBlockCreatedBefore: Instant,
     maximumNumberOfProofs: Int,
-  ): SafeFuture<List<AggregationV2>> {
+  ): SafeFuture<List<AggregationG<RollupAggregationProofResponseV1>>> {
     return persistenceRetryer.retryQuery(
       { delegate.getAggregationsToFinalize(fromBlockNumber, finalEndBlockCreatedBefore, maximumNumberOfProofs) },
     )
