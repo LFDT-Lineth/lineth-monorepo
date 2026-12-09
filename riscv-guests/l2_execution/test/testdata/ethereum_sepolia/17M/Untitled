@@ -1,0 +1,23 @@
+// important since, if it doesn't need splitting, then it doesn't need to be
+// broken up.
+// A subtraction requires splitting:
+//   - when a source register must be split, because it maps to more than one limb;
+//   - for a constant-subtraction (CSUB), when the immediate exceeds the register
+//     width (the minuend is split into register-width limbs), or when the target
+//     is wider than the bandwidth and so cannot be held in a single limb;
+//   - for a plain subtraction, when the constant exceeds the register width and
+//     the target is narrower than the bandwidth.
+func requiresSplitting[W word.Word[W]](mapping LimbsMap[W], insn *bytecode.Arith[W]) bool {
+	var bitwidth = descriptor.BitwidthOf(mapping, insn.Target...).Unwrap()
+	//
+	for _, source := range insn.Source {
+		if len(mapping.LimbIds(source)) > 1 {
+			return true
+		}
+	}
+	// A CSUB immediate is the minuend, so it is split into register-width limbs
+	// whenever it does not fit.
+	if insn.Op == bytecode.OP_CSUB {
+		return !insn.Constant.FitsWithin(mapping.RegisterWidth()) || bitwidth > mapping.BandWidth()
+	}
+	//
