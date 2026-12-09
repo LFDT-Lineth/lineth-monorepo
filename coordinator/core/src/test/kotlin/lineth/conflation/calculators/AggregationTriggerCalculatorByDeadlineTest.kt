@@ -167,6 +167,48 @@ class AggregationTriggerCalculatorByDeadlineTest {
   }
 
   @Test
+  fun `a failed safe block request does not trigger and is retried on the next check`() {
+    val clock = FakeFixedClock(Instant.fromEpochMilliseconds(1_000))
+    val safeBlockProvider = mock<SafeBlockProvider>()
+    whenever(safeBlockProvider.getLatestSafeBlockHeader())
+      .thenReturn(SafeFuture.failedFuture(RuntimeException("safe block unavailable")))
+      .thenReturn(
+        SafeFuture.completedFuture(
+          BlockHeaderSummary(
+            number = 16UL,
+            hash = ByteArrayExt.random32(),
+            timestamp = Instant.fromEpochMilliseconds(490),
+          ),
+        ),
+      )
+    val triggers = mutableListOf<AggregationTrigger>()
+    val aggregationTriggerByDeadline =
+      AggregationTriggerCalculatorByDeadline(
+        AggregationTriggerCalculatorByDeadline.Config(200.milliseconds, 100.milliseconds, true),
+        clock,
+        safeBlockProvider,
+      ).apply { onAggregationTrigger { triggers.add(it) } }
+    aggregationTriggerByDeadline.newUnit(
+      BlobCounters(
+        numberOfBatches = 3u,
+        startBlockNumber = 10UL,
+        endBlockNumber = 16UL,
+        startBlockTimestamp = Instant.fromEpochMilliseconds(350),
+        endBlockTimestamp = Instant.fromEpochMilliseconds(490),
+        expectedShnarf = Random.nextBytes(32),
+      ),
+    )
+
+    aggregationTriggerByDeadline.checkAggregation().get()
+    assertThat(triggers).isEmpty()
+
+    aggregationTriggerByDeadline.checkAggregation().get()
+    assertThat(triggers).containsExactly(
+      AggregationTrigger(AggregationTriggerType.TIME_LIMIT, AggregationInterval(10UL, 16UL)),
+    )
+  }
+
+  @Test
   fun when_reset_verify_deadline_state_is_reset() {
     val mockClock = mock<Clock>()
     val mockLatestSafeBlockProvider = mock<SafeBlockProvider>()

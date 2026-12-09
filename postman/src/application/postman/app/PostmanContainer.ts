@@ -148,6 +148,8 @@ function buildL1ToL2Deps(
   const l2ReceiptPoller = new ViemReceiptPoller(l2Provider, new WinstonLogger("L2ReceiptPoller", loggerOptions));
   const transactionSigner = new ViemTransactionSigner(l2.signer, l2.chainId);
 
+  const l2LineaProvider = new ViemLineaProvider(l2.publicClient, new WinstonLogger("L2LineaProvider", loggerOptions));
+
   const transactionValidationService = new LineaTransactionValidationService(
     {
       profitMargin: l2Config.claiming.profitMargin,
@@ -155,7 +157,7 @@ function buildL1ToL2Deps(
       isPostmanSponsorshipEnabled: l2Config.claiming.isPostmanSponsorshipEnabled,
       maxPostmanSponsorGasLimit: l2Config.claiming.maxPostmanSponsorGasLimit,
     },
-    new ViemLineaProvider(l2.publicClient, new WinstonLogger("L2LineaProvider", loggerOptions)),
+    l2LineaProvider,
     l2MessageServiceClient,
     new WinstonLogger("LineaTransactionValidationService", loggerOptions),
   );
@@ -166,7 +168,7 @@ function buildL1ToL2Deps(
     l1LogClient: new ViemLinethRollupLogClient(l1.publicClient, l1Config.messageServiceContractAddress),
     l1Provider,
     l2MessageServiceClient,
-    l2Provider: new ViemLineaProvider(l2.publicClient, new WinstonLogger("L2LineaProvider", loggerOptions)),
+    l2Provider: l2LineaProvider,
     l2SignerAddress,
     l2NonceManager,
     l2TransactionRetrier,
