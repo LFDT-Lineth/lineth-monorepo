@@ -260,7 +260,7 @@ object CalculatorsFactory {
 
   /**
    * The aggregation calculator of the RISC-V rollup aggregation stage, resuming after [lastAggregatedBlockNumber]. It
-   * aggregates [RollupToAggregate]s and cuts aggregations by the proofs and blocks limits, at the target end blocks
+   * aggregates [RollupToAggregate]s and cuts aggregations by the rollups and blocks limits, at the target end blocks
    * and timestamp-based hard forks, and at the deadline when one is set.
    *
    * TODO: a coinbase change also changes the dynamic chain configuration that every rollup of an aggregation must
@@ -274,7 +274,7 @@ object CalculatorsFactory {
   fun createForRiscvAggregation(
     lastAggregatedBlockNumber: ULong,
     lastAggregatedTimestamp: Instant,
-    proofsLimit: UInt,
+    rollupsLimit: UInt,
     blocksLimit: UInt,
     aggregationTargetEndBlockNumbers: Set<ULong>,
     timestampBasedHardForks: List<Instant>,
@@ -285,7 +285,7 @@ object CalculatorsFactory {
     metricsFacade: MetricsFacade,
   ): RiscvAggregationCalculators {
     val syncTriggers = buildList<SyncAggregationTriggerCalculator<RollupToAggregate>> {
-      add(AggregationTriggerCalculatorByProofLimit(maxProofsPerAggregation = proofsLimit))
+      add(AggregationTriggerCalculatorByProofLimit(maxProofsPerAggregation = rollupsLimit))
       add(AggregationTriggerCalculatorByBlocksLimit(maxBlocksPerAggregation = blocksLimit))
       add(AggregationTriggerCalculatorByTargetBlockNumbers(targetEndBlockNumbers = aggregationTargetEndBlockNumbers))
       if (timestampBasedHardForks.isNotEmpty()) {

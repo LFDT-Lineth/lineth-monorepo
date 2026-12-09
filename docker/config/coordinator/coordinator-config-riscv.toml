@@ -12,6 +12,12 @@ blob-deadline = "PT2M"
 conflations-limit = 5
 deadline = "PT5M"
 
+# RISC-V rollup aggregation stage. It starts once L1 finalizes the last pre-RISC-V block. The deadline counts from block
+# timestamps and must stay well above the rollup proving time.
+[conflation.rollup-aggregation]
+rollups-limit = 2
+deadline = "PT10M"
+
 # Execution program-id is set through Compose.
 [prover]
 type = "riscv"
