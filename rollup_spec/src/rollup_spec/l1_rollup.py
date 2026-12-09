@@ -82,16 +82,18 @@ class LinethRollupState:
     # is no per-dataRollingHash lastBlockHash to track anymore — just membership.
     anchored_data_rolling_hashes: Set[Hash32] = field(default_factory=set)
     l2_merkle_roots_depths: Dict[Hash32, int] = field(default_factory=dict)
-    # Security-council-managed identities of the guest programs approved for finalization.
-    approved_program_ids: Set[Hash32] = field(default_factory=set)
+    # Security-council-managed program VKs approved for finalization, one set per role (§2.6).
+    # Inner guests (l2-execution and rollup): the proof commits their VKs in `program_vks`.
+    approved_program_vks: Set[Hash32] = field(default_factory=set)
     # The rollup-aggregation guest: its VK is the second public input of the final SNARK.
     approved_aggregation_program_vks: Set[Hash32] = field(default_factory=set)
 
 
 @dataclass
 class FinalizationPublicInput:
-    """Final aggregation PI. Program IDs identify approved guest programs on L1. The aggregation
-    guest's own VK is not in this tuple (§2.6)."""
+    """Final aggregation PI. `program_vks` are the VKs of the inner guest programs verified beneath
+    the proof (l2-execution and rollup); L1 checks them against `approved_program_vks`. The
+    aggregation guest's own VK is the second public input of the final SNARK."""
     end_block_number: U64
     end_block_timestamp: U64
     end_l1_l2_bridge_rolling_hash: Hash32
@@ -110,7 +112,7 @@ class FinalizationPublicInput:
     l2_l1_tree_depth: int
     l2_l1_roots: List[Hash32] = field(default_factory=list)
     filtered_addresses: List[Address] = field(default_factory=list)
-    program_ids: List[Hash32] = field(default_factory=list)
+    program_vks: List[Hash32] = field(default_factory=list)
     l2_messaging_blocks_offsets: List[int] = field(default_factory=list)
 
 
@@ -127,8 +129,8 @@ class FinalizationSubmission:
     this reference (see `run_rollup_aggregation_guest`).
     `public_inputs.l2_messaging_blocks_offsets` is bound inside the PI and emitted by L1.
 
-    The combined program-ID list lives inside `public_inputs.program_ids`, binding
-    its order to the proof. L1 checks every ID against `approved_program_ids`.
+    The combined program-VK list lives inside `public_inputs.program_vks`, binding
+    its order to the proof. L1 checks every VK against `approved_program_vks`.
     """
     public_inputs: FinalizationPublicInput
     proof: bytes
@@ -161,7 +163,7 @@ def compute_public_input(pi: FinalizationPublicInput) -> Hash32:
         keccak256(b"".join(pi.l2_l1_roots)),
         pi.dynamic_chain_config_hash,
         keccak256(b"".join(bytes(12) + bytes(address) for address in pi.filtered_addresses)),
-        keccak256(b"".join(pi.program_ids)),
+        keccak256(b"".join(pi.program_vks)),
         keccak256(b"".join(offset.to_bytes(2, "big") for offset in pi.l2_messaging_blocks_offsets)),
     ]
     return keccak256(b"".join(bytes(w) for w in words))
@@ -231,9 +233,9 @@ def finalize_rollup(
         previous_messaging_offset = offset
     if aggregation_program_vk not in state.approved_aggregation_program_vks:
         raise Exception("aggregation program VK is not approved")
-    for program_id in pi.program_ids:
-        if program_id not in state.approved_program_ids:
-            raise Exception("program ID is not approved")
+    for program_vk in pi.program_vks:
+        if program_vk not in state.approved_program_vks:
+            raise Exception("program VK is not approved")
     if not verify_rollup_aggregation_snark(submission.proof, snark_public_inputs(compute_public_input(pi), aggregation_program_vk)):
         raise Exception("invalid rollup-aggregation proof")
     if keccak256(parent_data_rolling_hash + _encode_carry_over_tail_bytes(parent_shared_blob_carry_over_tail_bytes)) != state.current_finalized_position_commitment:

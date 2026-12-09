@@ -667,7 +667,7 @@ def encode_aggregation_response(
             **_encode_finalization_shared_inputs(submission.public_inputs),
             "l2L1Roots": [_hx(r) for r in submission.public_inputs.l2_l1_roots],
             "l2L1TreeDepth": submission.public_inputs.l2_l1_tree_depth,
-            "programIds": [_hx(program_id) for program_id in submission.public_inputs.program_ids],
+            "programVks": [_hx(program_vk) for program_vk in submission.public_inputs.program_vks],
         },
     }
 
