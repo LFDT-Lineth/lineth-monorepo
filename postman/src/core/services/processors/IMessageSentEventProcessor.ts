@@ -1,15 +1,14 @@
 import { Direction } from "../../enums";
 
 export interface IMessageSentEventProcessor {
-  process(
-    fromBlock: number,
-    fromBlockLogIndex: number,
-  ): Promise<{ nextFromBlock: number; nextFromBlockLogIndex: number }>;
+  process(): Promise<void>;
 }
 import type { Address } from "../../types/primitives";
 
 export type MessageSentEventProcessorConfig = {
   direction: Direction;
+  initialFromBlock: number;
+  originContractAddress: Address;
   maxBlocksToFetchLogs: number;
   blockConfirmation: number;
   isEOAEnabled: boolean;
