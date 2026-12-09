@@ -2,6 +2,7 @@ import { describe, it, expect } from "@jest/globals";
 
 import {
   DEFAULT_CALLDATA_ENABLED,
+  DEFAULT_ENABLE_LINEA_ESTIMATE_GAS,
   DEFAULT_DB_CLEANER_ENABLED,
   DEFAULT_DB_CLEANING_INTERVAL,
   DEFAULT_DB_DAYS_BEFORE_NOW_TO_DELETE,
@@ -117,7 +118,7 @@ function buildExpectedDefaultConfig() {
     l1L2AutoClaimEnabled: false,
     l2Config: {
       claiming: buildDefaultClaimingConfig(TEST_L2_SIGNER_PRIVATE_KEY),
-      enableLineaEstimateGas: true,
+      enableLineaEstimateGas: DEFAULT_ENABLE_LINEA_ESTIMATE_GAS,
       isCalldataEnabled: DEFAULT_CALLDATA_ENABLED,
       isEOAEnabled: DEFAULT_EOA_ENABLED,
       l2MessageTreeDepth: DEFAULT_L2_MESSAGE_TREE_DEPTH,

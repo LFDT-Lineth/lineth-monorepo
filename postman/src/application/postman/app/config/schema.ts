@@ -9,6 +9,7 @@ import {
   DEFAULT_DB_CLEANER_ENABLED,
   DEFAULT_DB_CLEANING_INTERVAL,
   DEFAULT_DB_DAYS_BEFORE_NOW_TO_DELETE,
+  DEFAULT_ENABLE_LINEA_ESTIMATE_GAS,
   DEFAULT_ENABLE_POSTMAN_SPONSORING,
   DEFAULT_ENFORCE_MAX_GAS_FEE,
   DEFAULT_EOA_ENABLED,
@@ -248,7 +249,7 @@ export const l2NetworkOptionsSchema = networkOptionsSchema.extend({
     .describe("Depth of the L2 message Merkle tree"),
   enableLineaEstimateGas: z
     .boolean()
-    .default(true)
+    .default(DEFAULT_ENABLE_LINEA_ESTIMATE_GAS)
     .describe("When true, use Linea's linea_estimateGas endpoint for L2 gas fee estimation"),
 });
 

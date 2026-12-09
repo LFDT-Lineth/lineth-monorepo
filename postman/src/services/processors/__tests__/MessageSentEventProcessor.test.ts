@@ -1,5 +1,6 @@
 import { describe, it, beforeEach } from "@jest/globals";
 import { ILogger } from "@lfdt-lineth/shared-utils";
+import * as filtrex from "filtrex";
 import { mock } from "jest-mock-extended";
 
 import { IMessageSentEventLogClient } from "../../../core/clients/blockchain/ILogClient";
@@ -490,6 +491,18 @@ describe("TestMessageSentEventProcessor", () => {
         testMessageSentEvent.messageHash,
       );
       expect(result).toBeFalsy();
+    });
+
+    it("Should compile the calldata filter once, not per message", () => {
+      const compileSpy = jest.spyOn(filtrex, "compileExpression");
+      calldataDecoder.decode.mockReturnValue({ amount: 100000n });
+      const processor = withCalldataFilter(`calldata.funcSignature == "0x26dfbc20"`);
+      const event = { ...testMessageSentEvent, calldata: encodedCalldata };
+
+      expect(processor.shouldProcessMessage(event, event.messageHash)).toBeTruthy();
+      expect(processor.shouldProcessMessage(event, event.messageHash)).toBeTruthy();
+      expect(compileSpy).toHaveBeenCalledTimes(1);
+      compileSpy.mockRestore();
     });
 
     it("Should handle array values in decoded calldata through convertBigInts", () => {
