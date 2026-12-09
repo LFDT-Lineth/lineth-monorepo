@@ -1,21 +1,18 @@
 package lineth.coordination.riscv.da
 
-import linea.da.CompressedConflation
-import linea.da.DaCodecVersion
-import linea.da.DaConstants.BLOB_BYTES
-import linea.da.DaConstants.BLOB_PAYLOAD_CAPACITY
-import linea.da.DaConstants.BLOB_PAYLOAD_TERMINAL
-import linea.da.DaConstants.KZG_POINT_BYTES
-import linea.da.DaConstants.SEGMENT_LENGTH_PREFIX_BYTES
-import linea.da.DaStream
-import linea.da.DaStreamErrorType
-import linea.da.DaStreamException
-import linea.da.DaStreamFactory
-import linea.da.DaStreamPosition
-import linea.da.SealedBlob
-import linea.da.SegmentEnd
-import linea.domain.DataRollingHashCalculator
-import lineth.coordination.riscv.rollup.Keccak256DataRollingHashCalculator
+import lineth.da.DaCodecVersion
+import lineth.da.DaConstants.BLOB_BYTES
+import lineth.da.DaConstants.BLOB_PAYLOAD_CAPACITY
+import lineth.da.DaConstants.BLOB_PAYLOAD_TERMINAL
+import lineth.da.DaConstants.KZG_POINT_BYTES
+import lineth.da.DaConstants.SEGMENT_LENGTH_PREFIX_BYTES
+import lineth.da.DaStream
+import lineth.da.DaStreamErrorType
+import lineth.da.DaStreamException
+import lineth.da.DaStreamFactory
+import lineth.da.DaStreamPosition
+import lineth.da.SealedBlob
+import lineth.da.SegmentEnd
 import org.apache.tuweni.bytes.Bytes
 import org.hyperledger.besu.datatypes.Hash
 import java.nio.ByteBuffer
@@ -50,7 +47,7 @@ class FakeDaStream(
   /** The blob being filled. [capacity] is smaller than [BLOB_PAYLOAD_CAPACITY] only for a short (flushed) shared blob. */
   private class OpenBlob(
     val capacity: Int,
-    val prevDataRollingHash: ByteArray,
+    val parentDataRollingHash: ByteArray,
     val reproduce: Reproduction? = null,
   ) {
     val payload = ByteArray(capacity)
@@ -76,13 +73,15 @@ class FakeDaStream(
     }
   }
 
-  override fun append(conflation: CompressedConflation): List<SealedBlob> {
+  override fun append(frame: ByteArray, conflationEndBlock: ULong): List<SealedBlob> {
     checkNotClosed()
-    val data = conflation.compressedData
-    if (data.isEmpty()) {
-      throw DaStreamException(DaStreamErrorType.INVALID_ARGUMENT, "the frame of ${conflation.blockInterval} is empty")
+    if (frame.isEmpty()) {
+      throw DaStreamException(
+        DaStreamErrorType.INVALID_ARGUMENT,
+        "the frame of the conflation ending at block $conflationEndBlock is empty",
+      )
     }
-    val segment = ByteBuffer.allocate(SEGMENT_LENGTH_PREFIX_BYTES + data.size).putInt(data.size).put(data).array()
+    val segment = ByteBuffer.allocate(SEGMENT_LENGTH_PREFIX_BYTES + frame.size).putInt(frame.size).put(frame).array()
     // Validate before mutating, so a failed append leaves the stream unchanged.
     open?.let { checkReproduces(it, segment) }
 
@@ -105,7 +104,7 @@ class FakeDaStream(
       blob.used += count
       written += count
     }
-    open!!.segmentEnds += conflation.blockInterval.endBlockNumber to open!!.used
+    open!!.segmentEnds += conflationEndBlock to open!!.used
     return sealed
   }
 
@@ -127,7 +126,7 @@ class FakeDaStream(
 
   private fun newBlob(): OpenBlob = OpenBlob(
     capacity = BLOB_PAYLOAD_CAPACITY,
-    prevDataRollingHash = dataRollingHash,
+    parentDataRollingHash = dataRollingHash,
   )
 
   private fun seal(blob: OpenBlob): SealedBlob {
@@ -135,7 +134,7 @@ class FakeDaStream(
     blob.payload.copyInto(blobBytes, endIndex = blob.used)
     blobBytes[blob.used] = BLOB_PAYLOAD_TERMINAL
     val chunkHash = chunkHasher(blobBytes)
-    val sealedDataRollingHash = dataRollingHashCalculator.fold(blob.prevDataRollingHash, chunkHash)
+    val sealedDataRollingHash = dataRollingHashCalculator.fold(blob.parentDataRollingHash, chunkHash)
     // Invariant: append checks every reproduced byte before writing it, so a re-sealed shared blob equals the original.
     blob.reproduce?.let { reproduction ->
       check(
@@ -150,7 +149,7 @@ class FakeDaStream(
       chunkHash = chunkHash,
       kzgCommitment = fakeKzgCommitment(blobBytes),
       kzgProof = fakeKzgProof(blobBytes),
-      prevDataRollingHash = blob.prevDataRollingHash,
+      parentDataRollingHash = blob.parentDataRollingHash,
       dataRollingHash = sealedDataRollingHash,
       payloadBytes = blob.used.toUInt(),
       segmentEnds = blob.segmentEnds.map { (endBlock, segmentEnd) ->
@@ -178,7 +177,7 @@ class FakeDaStream(
 
   private fun openInsideSharedBlob(position: DaStreamPosition): OpenBlob {
     val sharedBlob = position.sharedBlob!!
-    val prevDataRollingHash = position.parentBlobDataRollingHash
+    val parentDataRollingHash = position.parentBlobDataRollingHash
     val payloadBytes = sharedBlob.indexOfLast { it != 0.toByte() }
     if (payloadBytes < 0 || sharedBlob[payloadBytes] != BLOB_PAYLOAD_TERMINAL) {
       throw DaStreamException(DaStreamErrorType.INVALID_ARGUMENT, "shared blob has no payload terminal")
@@ -191,7 +190,7 @@ class FakeDaStream(
           "blob's payload of $payloadBytes bytes",
       )
     }
-    val sharedDataRollingHash = dataRollingHashCalculator.fold(prevDataRollingHash, chunkHasher(sharedBlob))
+    val sharedDataRollingHash = dataRollingHashCalculator.fold(parentDataRollingHash, chunkHasher(sharedBlob))
     if (!sharedDataRollingHash.contentEquals(position.dataRollingHash)) {
       throw DaStreamException(
         DaStreamErrorType.INVALID_ARGUMENT,
@@ -200,7 +199,7 @@ class FakeDaStream(
     }
     return OpenBlob(
       capacity = payloadBytes,
-      prevDataRollingHash = prevDataRollingHash,
+      parentDataRollingHash = parentDataRollingHash,
       reproduce = Reproduction(sharedBlob = sharedBlob, dataRollingHash = position.dataRollingHash),
     ).also { blob ->
       blob.used = payloadBytes - carryOver
@@ -210,6 +209,22 @@ class FakeDaStream(
 
   private fun checkNotClosed() {
     if (closed) throw DaStreamException(DaStreamErrorType.INVALID_ARGUMENT, "stream is closed")
+  }
+
+  /** Folds a chunk hash into the data rolling hash. */
+  fun interface DataRollingHashCalculator {
+    fun fold(parentDataRollingHash: ByteArray, chunkHash: ByteArray): ByteArray
+  }
+
+  /** DRH_n = keccak256(DRH_{n-1} || chunkHash_n) */
+  object Keccak256DataRollingHashCalculator : DataRollingHashCalculator {
+    override fun fold(parentDataRollingHash: ByteArray, chunkHash: ByteArray): ByteArray {
+      require(parentDataRollingHash.size == 32) {
+        "parentDataRollingHash must be 32 bytes, got ${parentDataRollingHash.size}"
+      }
+      require(chunkHash.size == 32) { "chunkHash must be 32 bytes, got ${chunkHash.size}" }
+      return Hash.hash(Bytes.wrap(Bytes.wrap(parentDataRollingHash), Bytes.wrap(chunkHash))).bytes.toArray()
+    }
   }
 
   companion object {

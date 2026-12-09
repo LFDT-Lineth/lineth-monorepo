@@ -11,7 +11,7 @@ These cover the two properties this codec is responsible for:
 There is no golden-vector byte-stability check here: nothing outside this
 package's own encoder consumes its exact byte output (the riscv-guests Zig
 guests define and test their own wire format independently — see
-`riscv-guests/rollup-aggregation/test/support.zig`), so pinning this
+`riscv-guests/rollup_aggregation/test/rollup_aggregation_ssz_test.zig`), so pinning this
 encoder's bytes against a checked-in fixture would only be checking it
 against itself.
 
@@ -25,13 +25,19 @@ import pytest
 
 import rollup_spec
 
-from rollup_spec.l1_rollup import FinalizationPublicInput, FinalizationSubmission
+from rollup_spec.l1_rollup import FinalizationPublicInput, FinalizationSubmission, compute_public_input
 from ethereum.crypto.hash import Hash32, keccak256
+from ethereum.state import Address
+from ethereum_types.numeric import U64
 from rollup_spec.proof_io_v1 import (
-    _decode_rollup_public_input,
+    _bytes_from_hex,
+    _require,
+    _require_list,
+    _u64,
     decode_aggregation_request,
     encode_aggregation_response,
 )
+from rollup_spec.rollup import RollupPublicInput
 from rollup_spec.rollup_aggregation_ssz import (
     ROLLUP_AGGREGATION_INPUT_SCHEMA_ID,
     ROLLUP_AGGREGATION_OUTPUT_SCHEMA_ID,
@@ -63,6 +69,48 @@ def _hexbytes(value: str) -> bytes:
     return bytes.fromhex(value[2:] if value[:2] in ("0x", "0X") else value)
 
 
+def _decode_rollup_public_input(obj: dict, ctx: str) -> RollupPublicInput:
+    def h(key: str) -> Hash32:
+        return Hash32(_bytes_from_hex(_require(obj, key, ctx), f"{ctx}{key}"))
+
+    def n(key: str) -> U64:
+        return _u64(_require(obj, key, ctx), f"{ctx}{key}")
+
+    program_vks = _require_list(obj, "programVks", ctx)
+    return RollupPublicInput(
+        end_block_number=n("endBlockNumber"),
+        end_block_timestamp=n("endBlockTimestamp"),
+        end_l1_l2_bridge_rolling_hash=h("endL1L2BridgeRollingHash"),
+        end_l1_l2_bridge_rolling_hash_message_number=n("endL1L2BridgeRollingHashMessageNumber"),
+        dynamic_chain_config_hash=h("dynamicChainConfigHash"),
+        parent_ftx_rolling_hash=h("parentFtxRollingHash"),
+        parent_ftx_number=n("parentFtxNumber"),
+        end_ftx_rolling_hash=h("endFtxRollingHash"),
+        end_processed_ftx_number=n("endProcessedFtxNumber"),
+        parent_data_rolling_hash=h("parentDataRollingHash"),
+        end_data_rolling_hash=h("endDataRollingHash"),
+        parent_block_hash=h("parentBlockHash"),
+        end_block_hash=h("endBlockHash"),
+        parent_shared_blob_carry_over_tail_bytes=int(n("parentSharedBlobCarryOverTailBytes")),
+        final_shared_blob_carry_over_tail_bytes=int(n("finalSharedBlobCarryOverTailBytes")),
+        l2_l1_messages=[Hash32(_bytes_from_hex(h, f"{ctx}l2L1Messages[{i}]"))
+                        for i, h in enumerate(_require_list(obj, "l2L1Messages", ctx))],
+        filtered_addresses=[
+            Address(_bytes_from_hex(a, f"{ctx}filteredAddresses[{i}]"))
+            for i, a in enumerate(_require_list(obj, "filteredAddresses", ctx))
+        ],
+        program_vks=[
+            Hash32(_bytes_from_hex(v, f"{ctx}programVks[{i}]"))
+            for i, v in enumerate(program_vks)
+        ],
+        block_count=int(n("blockCount")) if "blockCount" in obj else 0,
+        l2_messaging_blocks_offsets=[
+            int(_u64(offset, f"{ctx}l2MessagingBlocksOffsets[{i}]"))
+            for i, offset in enumerate(_require_list(obj, "l2MessagingBlocksOffsets", ctx))
+        ],
+    )
+
+
 def _aggregation_output_from_response(resp: dict) -> FinalizationSubmission:
     """The rollup-aggregation guest's own output implied by a response fixture:
     the same guest-emitted fields, with `proverVersion`/`proof` dropped."""
@@ -70,10 +118,10 @@ def _aggregation_output_from_response(resp: dict) -> FinalizationSubmission:
     rollup_pi = _decode_rollup_public_input({**inputs, "programVks": [], "l2L1Messages": []}, "publicInputs.")
     pi = FinalizationPublicInput(
         **{name: getattr(rollup_pi, name) for name in FinalizationPublicInput.__dataclass_fields__
-           if name not in ("program_ids", "l2_l1_roots", "l2_l1_tree_depth")},
+           if name not in ("program_vks", "l2_l1_roots", "l2_l1_tree_depth")},
         l2_l1_roots=[Hash32(_hexbytes(value)) for value in inputs["l2L1Roots"]],
         l2_l1_tree_depth=inputs["l2L1TreeDepth"],
-        program_ids=[Hash32(_hexbytes(value)) for value in inputs["programIds"]],
+        program_vks=[Hash32(_hexbytes(value)) for value in inputs["programVks"]],
     )
     return FinalizationSubmission(
         public_inputs=pi,
@@ -104,6 +152,7 @@ def test_aggregation_output_round_trips_through_ssz_and_back_to_json() -> None:
     rebuilt_response = encode_aggregation_response(
         recovered_output,
         prover_version=_PROVER_VERSION,
+        program_vk=Hash32(_hexbytes(response["programVk"])),
         start_block_number=response["startBlockNumber"],
     )
     assert rebuilt_response == {**response, "proof": "0x"}
@@ -114,10 +163,10 @@ def test_aggregation_output_frames_public_inputs_directly() -> None:
     encoded = encode_aggregation_output(submission)
     body = encoded[34:]
     view = SszFinalizationPublicInput.decode_bytes(body)
+    assert encoded[:32] == compute_public_input(submission.public_inputs)
     assert encoded[32:34] == ROLLUP_AGGREGATION_OUTPUT_SCHEMA_ID.to_bytes(2, "big")
     assert body[:8] == int(submission.public_inputs.end_block_number).to_bytes(8, "little")
-    assert [bytes(program_id) for program_id in view.program_ids] == submission.public_inputs.program_ids
-    assert [bytes(program_id) for program_id in view.program_ids] != [bytes([0xaa]) * 32, bytes([0xbb]) * 32]
+    assert [bytes(program_vk) for program_vk in view.program_vks] == submission.public_inputs.program_vks
 
 
 def test_aggregation_output_commits_roots_and_rejects_tampering() -> None:
@@ -131,13 +180,20 @@ def test_aggregation_output_commits_roots_and_rejects_tampering() -> None:
         decode_aggregation_output_ssz(original[:32] + modified[32:])
 
 
-def test_aggregation_output_rejects_rehashed_wrong_schema_id() -> None:
+def test_aggregation_output_rejects_wrong_schema_id() -> None:
     encoded = encode_aggregation_output(_aggregation_output_from_response(
         _load_json("getZkRollupAggregationProofV1.response.json")
     ))
-    wrong_preimage = b"\xff\xfc" + encoded[34:]
     with pytest.raises(InvalidSsz, match="schema id"):
-        decode_aggregation_output_ssz(keccak256(wrong_preimage) + wrong_preimage)
+        decode_aggregation_output_ssz(encoded[:32] + b"\xff\xfc" + encoded[34:])
+
+
+def test_aggregation_output_rejects_the_hash_of_the_frame() -> None:
+    encoded = encode_aggregation_output(_aggregation_output_from_response(
+        _load_json("getZkRollupAggregationProofV1.response.json")
+    ))
+    with pytest.raises(InvalidSsz, match="commitment"):
+        decode_aggregation_output_ssz(keccak256(encoded[32:]) + encoded[32:])
 
 
 def test_aggregation_output_preserves_messaging_block_offsets() -> None:
@@ -150,6 +206,7 @@ def test_aggregation_output_preserves_messaging_block_offsets() -> None:
     response = encode_aggregation_response(
         recovered,
         prover_version=_PROVER_VERSION,
+        program_vk=Hash32(bytes(32)),
         start_block_number=10,
     )
 

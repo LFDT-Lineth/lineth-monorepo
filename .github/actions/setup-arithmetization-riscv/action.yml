@@ -22,10 +22,6 @@ inputs:
 runs:
   using: 'composite'
   steps:
-      - name: Setup upterm session
-        if: ${{ inputs.enable-ssh == 'true' }}
-        uses: lhotari/action-upterm@b0357f23233f5ea6d58947c0c402e0631bab7334 # v1
-
       - name: Resolve cache policy
         id: cache-policy
         shell: bash
@@ -51,7 +47,6 @@ runs:
       - name: Install Zig
         uses: ./.github/actions/setup-zig
         with:
-          version: '0.16.0'
           dependency-hash-paths: arithmetization/src/test/zig/build.zig.zon
           cache-save: ${{ steps.cache-policy.outputs.save }}
 
@@ -72,7 +67,7 @@ runs:
 
       - name: Install Constantine build deps
         shell: bash
-        run: make -C riscv-guests install-constantine-deps
+        run: riscv-guests/scripts/install-deps.sh constantine
 
       - name: Install riscv64-unknown-elf toolchain
         # Install the riscv64-unknown-elf toolchain

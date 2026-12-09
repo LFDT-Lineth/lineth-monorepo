@@ -68,14 +68,6 @@ jobs:
           version: 'v3.18.3'
         id: install
 
-      # SSH debugging session - before tests (if explicitly requested)
-      - name: Setup upterm session (pre-test)
-        if: ${{ inputs.enable_ssh_debug }}
-        uses: lhotari/action-upterm@b0357f23233f5ea6d58947c0c402e0631bab7334 # v1
-        with:
-          ## If no one connects shut down ssh server after timeout.
-          wait-timeout-minutes: 20
-
       - name: Run chaos tests
         id: chaos-tests
         timeout-minutes: 30
@@ -137,12 +129,3 @@ jobs:
             maru/chaos-testing/tmp/pod-logs/
             maru/chaos-testing/tmp/pf/
             maru/chaos-testing/tmp/port-forward-*.txt
-
-      # SSH debugging session - on failure (if requested)
-      - name: Setup upterm session after failure
-        if: ${{ (failure() || steps.chaos-tests.outcome == 'failure') && inputs.ssh_debug_on_failure == true }}
-        uses: lhotari/action-upterm@b0357f23233f5ea6d58947c0c402e0631bab7334 # v1
-        with:
-          ## If no one connects shut down ssh server after timeout.
-          wait-timeout-minutes: 20
-

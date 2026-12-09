@@ -10,19 +10,22 @@
 # targets (e.g. l2-execution's EF spec-test, ZKC exec/debug) live in that guest's own Makefile and
 # run directly: `make -C <name> spec-test`.
 #
-# guest_common and lineth_da aren't guest programs themselves (no release ELF to link, just shared
-# Zig packages other guests consume as path dependencies — the same role lineth_accelerators plays)
-# but are listed here anyway so their own unit tests run as part of `make test`.
+# guest_common, lineth_da and lineth_recursion aren't guest programs themselves (no release ELF to
+# link, just shared Zig packages other guests consume as path dependencies — the same role
+# lineth_accelerators plays) but are listed here anyway so their own unit tests run as part of
+# `make test`.
 
-GUESTS ?= guest_common lineth_da l2_execution rollup
+GUESTS ?= guest_common lineth_da lineth_recursion l2_execution rollup rollup_aggregation
 ZIG    ?= zig
+# install-deps puts Zig and Nim here; exported for the scripts and sub-makes that recipes run.
+export PATH := $(HOME)/.local/bin:$(PATH)
 
 # Every directory holding a build.zig is a Zig package, so a new package is formatted without
 # touching this file.
 PACKAGES := $(patsubst %/build.zig,%,$(wildcard */build.zig))
 FMT_EXCLUDES := $(foreach p,$(PACKAGES),--exclude $(p)/zig-pkg --exclude $(p)/zig-out --exclude $(p)/.zig-cache)
 
-.PHONY: compile test fetch clean fmt fmt-check help install-constantine-deps release-check release-asset docker-artifacts
+.PHONY: compile test fetch clean fmt fmt-check help install-deps release-check release-asset
 
 # Each common target fans out to every guest's own Makefile.
 compile test fetch clean:
@@ -42,63 +45,12 @@ release-check:
 release-asset:
 	$(MAKE) -C $(GUEST_DIR) release-asset RELEASE_DIR="$(abspath $(RELEASE_DIR))" ZIG="$(ZIG)" RELEASE_VERSION="$(RELEASE_VERSION)"
 
-# release-asset in Docker (see Dockerfile), used by prover-ray CI and e2e.
-# sha256 of zig-x86_64-linux-<.zigversion>.tar.xz (minisign-verified); update with .zigversion.
-ZIG_LINUX_X64_SHA256 := 70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00
-DOCKER ?= docker
-OUT ?= $(RELEASE_DIR)
-docker-artifacts:
-	@test -n "$(GUEST)" || { echo "GUEST is required (e.g. GUEST=l2-execution)" >&2; exit 1; }
-	$(DOCKER) buildx build --platform linux/amd64 --target artifacts \
-		--build-arg ZIG_VERSION="$$(cat $(CURDIR)/.zigversion)" \
-		--build-arg ZIG_SHA256="$(ZIG_LINUX_X64_SHA256)" \
-		--build-arg GUEST="$(GUEST)" \
-		--build-arg RELEASE_VERSION="$(or $(RELEASE_VERSION),0.0.0-dev)" \
-		--output type=local,dest="$(abspath $(OUT))" \
-		$(CURDIR)
-
-NIM_VERSION := 2.2.10
-CHOOSENIM_VERSION := 0.8.16
-CHOOSENIM_LINUX_X64_SHA256 := 1034e03564b3e5b5321646f9ce290cc4d3cdff0cf0e9b523d43f0db8b9a45c74
-
-# Toolchain for the freestanding Constantine build: Nim, nimble, and LLVM clang.
-install-constantine-deps:
-	@set -eu; \
-	if [ "$$(uname -s)" = "Darwin" ]; then \
-		command -v brew >/dev/null 2>&1 || { echo "Homebrew not found: https://brew.sh"; exit 1; }; \
-		brew list nim >/dev/null 2>&1 || brew install nim; \
-		brew list llvm >/dev/null 2>&1 || brew install llvm; \
-		export PATH="$$(brew --prefix llvm)/bin:$$PATH"; \
-	else \
-		sudo=$$(command -v sudo >/dev/null 2>&1 && echo sudo || echo ""); \
-		$$sudo apt-get update -qq; \
-		$$sudo apt-get install -y --no-install-recommends build-essential ca-certificates clang curl git llvm xz-utils; \
-		case "$$(uname -m)" in \
-			x86_64|amd64) ;; \
-			*) echo "unsupported architecture for choosenim: $$(uname -m)" >&2; exit 1 ;; \
-		esac; \
-		mkdir -p "$$HOME/.local/bin"; \
-		tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
-		choosenim="choosenim-$(CHOOSENIM_VERSION)_linux_amd64"; \
-		curl --fail --location --silent --show-error \
-			"https://github.com/nim-lang/choosenim/releases/download/v$(CHOOSENIM_VERSION)/$$choosenim" \
-			-o "$$tmp/$$choosenim"; \
-		printf '%s  %s\n' "$(CHOOSENIM_LINUX_X64_SHA256)" "$$tmp/$$choosenim" | sha256sum --check --status; \
-		install -m 0755 "$$tmp/$$choosenim" "$$HOME/.local/bin/choosenim"; \
-		"$$HOME/.local/bin/choosenim" $(NIM_VERSION) -y \
-			--choosenimDir:"$$HOME/.choosenim" --nimbleDir:"$$HOME/.local"; \
-		export PATH="$$HOME/.local/bin:$$PATH"; \
-	fi; \
-	command -v nim >/dev/null; command -v nimble >/dev/null; command -v llvm-ar >/dev/null; \
-	nim_version=$$(nim --version | sed -n '1s/.*Version \([0-9][0-9.]*\).*/\1/p'); \
-	if [ "$$(uname -s)" = "Darwin" ]; then \
-		case "$$nim_version" in 2.2.*) ;; *) echo "Nim 2.2.x required, found $$nim_version" >&2; exit 1 ;; esac; \
-	elif [ "$$nim_version" != "$(NIM_VERSION)" ]; then \
-		echo "Nim $(NIM_VERSION) required, found $$nim_version" >&2; exit 1; \
-	fi
+# Installs what the native guest build is missing (see scripts/install-deps.sh).
+install-deps:
+	@$(CURDIR)/scripts/install-deps.sh
 
 # Formatting reads sources only: `zig fmt` covers every package (guests and the non-guest
-# build_common, lineth_accelerators, guest_crypto_ctt) without configuring any build. `fmt` rewrites
+# build_common, lineth_zkvm_abi, lineth_accelerators, guest_crypto_ctt) without configuring any build. `fmt` rewrites
 # in place; `fmt-check` only verifies — the same gate CI runs.
 fmt:
 	$(ZIG) fmt $(FMT_EXCLUDES) $(PACKAGES)
@@ -115,7 +67,5 @@ help:
 	@echo "  make clean       # remove each guest's zig-out/ and .zig-cache/"
 	@echo "  make fmt         # format every package's Zig sources in place (zig fmt)"
 	@echo "  make fmt-check   # verify formatting without writing (the CI gate)"
-	@echo "  make install-constantine-deps    # install nim/nimble/clang for the guest_crypto_ctt build"
-	@echo "  make docker-artifacts GUEST=l2-execution [RELEASE_VERSION=x] [OUT=dir]"
-	@echo "                   # build the guest ELF in Docker, named for prover-ray's guests folder"
+	@echo "  make install-deps                # install whatever the native guest build is missing"
 	@echo ""

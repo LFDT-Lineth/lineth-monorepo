@@ -3,9 +3,9 @@ package backend
 import (
 	"bytes"
 	"encoding/binary"
-	"os"
 	"testing"
 
+	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/embedded"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers"
@@ -23,7 +23,7 @@ func TestProgramVK(t *testing.T) {
 	dir := t.TempDir()
 	elf, _ := minimal_elf.AllInOneElfProgram()
 	id := writeGuest(t, dir, elf)
-	c, err := New(Config{CircuitBinPath: embeddedZKCBin(t), GuestsDir: dir})
+	c, err := New(Config{GuestsDir: dir})
 	require.NoError(t, err)
 
 	proof, pub, err := proveJob(c, Job{GuestProgramID: id})
@@ -57,10 +57,12 @@ func TestProgramVK(t *testing.T) {
 	})
 
 	t.Run("extension", func(t *testing.T) {
+		// The VK limbs are declared base-field cells: an extension-tagged limb
+		// is refused by the transcript replay, before the VK check runs.
 		_, pos := c.sys.LookupPublicInputByTag(risc5.ProgramVKPI, 0)
 		forged := append(wiop.PublicInput(nil), pub...)
 		forged[pos] = field.ElemFromExt(forged[pos].AsExt())
-		assert.ErrorIs(t, c.sys.Verify(proof, forged), risc5.ErrProgramVKMismatch)
+		assert.ErrorContains(t, c.sys.Verify(proof, forged), "does not carry its declared field tag")
 	})
 }
 
@@ -89,7 +91,9 @@ func TestProgramVKBytes(t *testing.T) {
 // TestProgramVKMisuse checks that the program VK registration and the
 // public-input check reject an ill-defined system.
 func TestProgramVKMisuse(t *testing.T) {
-	binBytes, err := os.ReadFile(embeddedZKCBin(t))
+	binF, err := embedded.CompiledBinaryFile()
+	require.NoError(t, err)
+	binBytes, err := binF.MarshalBinary()
 	require.NoError(t, err)
 
 	newSys := func(settings zkcdriver.Settings) *wiop.System {

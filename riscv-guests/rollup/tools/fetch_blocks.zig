@@ -12,7 +12,7 @@
 
 const std = @import("std");
 const lineth_da = @import("lineth_da");
-const zkvm_accelerators = @import("zkvm_accelerators");
+const zkvm_calls = @import("zkvm_calls");
 
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
@@ -101,7 +101,7 @@ const Node = struct {
     /// The `result` of `method`, allocated from `a`. A failed attempt is retried with exponential
     /// backoff, an empty result included.
     fn call(node: *Node, a: Allocator, method: []const u8, params: []const u8) !Value {
-        const body = try std.fmt.allocPrint(a, "{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"{s}\",\"params\":{s}}}", .{ method, params });
+        const body = try a.print("{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"{s}\",\"params\":{s}}}", .{ method, params });
         var attempt: u6 = 0;
         while (true) : (attempt += 1) {
             return node.once(a, method, params, body) catch |err| {
@@ -130,7 +130,7 @@ const Node = struct {
             },
             .response_writer = &response.writer,
         });
-        if (result.status != .ok) return fail("{s}{s}: HTTP status {d}", .{ method, params, @intFromEnum(result.status) });
+        if (result.status != .ok) return fail("{s}{s}: HTTP status {d}", .{ method, params, @backingInt(result.status) });
         const reply = try std.json.parseFromSliceLeaky(Value, a, response.written(), .{});
         if (reply != .object) return fail("{s}{s}: reply is not an object", .{ method, params });
         if (reply.object.get("error")) |rpc_error| {
@@ -147,7 +147,7 @@ const Node = struct {
     }
 
     fn blockByNumber(node: *Node, a: Allocator, number: u64, full: bool) !Value {
-        const params = try std.fmt.allocPrint(a, "[\"0x{x}\",{}]", .{ number, full });
+        const params = try a.print("[\"0x{x}\",{}]", .{ number, full });
         return node.call(a, "eth_getBlockByNumber", params);
     }
 };
@@ -199,12 +199,12 @@ fn integerOf(hex: []const u8) !u256 {
 
 /// The lowercase hex of the integer `hex`, left-padded with one 0 when its digit count is odd.
 fn quantity(a: Allocator, hex: []const u8) ![]u8 {
-    const digits = try std.fmt.allocPrint(a, "{x}", .{try integerOf(hex)});
-    return std.fmt.allocPrint(a, "0x{s}{s}", .{ if (digits.len % 2 == 1) "0" else "", digits });
+    const digits = try a.print("{x}", .{try integerOf(hex)});
+    return a.print("0x{s}{s}", .{ if (digits.len % 2 == 1) "0" else "", digits });
 }
 
 fn quantityNumber(a: Allocator, n: u64) ![]u8 {
-    return quantity(a, try std.fmt.allocPrint(a, "0x{x}", .{n}));
+    return quantity(a, try a.print("0x{x}", .{n}));
 }
 
 /// The RLP string of the bytes of the 0x-prefixed hex field `name` of `object`.
@@ -217,11 +217,11 @@ fn integerItem(a: Allocator, object: Value, name: []const u8) ![]u8 {
 }
 
 fn hashOf(data: []const u8) [32]u8 {
-    return zkvm_accelerators.keccak256Digest(data);
+    return zkvm_calls.keccak256Digest(data);
 }
 
 fn hexHash(a: Allocator, hash: [32]u8) ![]u8 {
-    return std.fmt.allocPrint(a, "0x{x}", .{&hash});
+    return a.print("0x{x}", .{&hash});
 }
 
 // -- re-encoding ---------------------------------------------------------------------------------
@@ -458,7 +458,7 @@ fn writeTransaction(a: Allocator, json: *std.json.Stringify, tx: Value, chain_id
 fn writeBlock(a: Allocator, json: *std.json.Stringify, block: Value, built: Rebuilt, chain_id: u64) !void {
     try json.beginObject();
     try json.objectField("rlp");
-    try json.write(try std.fmt.allocPrint(a, "0x{x}", .{built.rlp}));
+    try json.write(try a.print("0x{x}", .{built.rlp}));
     try json.objectField("blockHeader");
     try json.beginObject();
     try json.objectField("hash");

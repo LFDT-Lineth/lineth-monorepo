@@ -387,7 +387,7 @@
         "section": false,
         "required": false,
         "default": null,
-        "description": "L2 block numbers that must end an aggregation (e.g. hard-fork boundaries). Omit for none.",
+        "description": "L2 block numbers that must end an aggregation (e.g. hard-fork boundaries). Batches, and RISC-V rollups when conflation.rollup is set, end there too. Omit for none.",
         "example": "[]",
         "deprecated": false,
         "replacement": null
@@ -439,6 +439,176 @@
         "default": null,
         "description": "RISC-V starting block timestamp (inclusive).",
         "example": "2027-01-01T00:00:00Z",
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.rollup": {
+        "type": "RollupToml?",
+        "section": true,
+        "required": false,
+        "default": null,
+        "description": "RISC-V rollup stage: the DA stream, blob and rollup cut-offs, and rollup proof requests. Omit to disable it.",
+        "example": null,
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.rollup-aggregation": {
+        "type": "RollupAggregationToml?",
+        "section": true,
+        "required": false,
+        "default": null,
+        "description": "RISC-V rollup aggregation stage: groups consecutive proven rollups into aggregations and requests their proofs. Requires conflation.rollup. Aggregations also end at conflation.proof-aggregation.target-end-blocks and timestamp-based-hard-forks. Omit to disable it.",
+        "example": null,
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.rollup-aggregation.blocks-limit": {
+        "type": "UInt",
+        "section": false,
+        "required": false,
+        "default": "65535",
+        "description": "Maximum number of blocks an aggregation spans, at most 65535: its L2 messaging block offsets are 16-bit. Must be at least conflation.blocks-limit × conflation.rollup.conflations-limit (or conflation.blocks-limit without a conflations limit), so every rollup fits.",
+        "example": null,
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.rollup-aggregation.deadline": {
+        "type": "Duration?",
+        "section": false,
+        "required": false,
+        "default": null,
+        "description": "Maximum time, from the first block's timestamp, an aggregation stays open before it is ended. Rollups reach the aggregation stage only once their proof is persisted, so set it well above the rollup proving time, or every aggregation holds a single rollup. Omit to disable.",
+        "example": "PT2H",
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.rollup-aggregation.polling-interval": {
+        "type": "Duration",
+        "section": false,
+        "required": false,
+        "default": "PT1S",
+        "description": "Interval between rollup aggregation stage ticks.",
+        "example": null,
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.rollup-aggregation.rollups-limit": {
+        "type": "UInt",
+        "section": false,
+        "required": false,
+        "default": "1024",
+        "description": "Maximum number of rollups in an aggregation, at most 1024. Lower it to what the aggregation prover can recursively verify.",
+        "example": null,
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.rollup-aggregation.wait-for-no-l2-activity-to-trigger-aggregation": {
+        "type": "Boolean",
+        "section": false,
+        "required": false,
+        "default": "false",
+        "description": "Whether the deadline also waits for L2 to stop producing blocks, as conflation.proof-aggregation.wait-for-no-l2-activity-to-trigger-aggregation does.",
+        "example": null,
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.rollup.blob-deadline": {
+        "type": "Duration?",
+        "section": false,
+        "required": false,
+        "default": null,
+        "description": "Maximum time, from the first block's timestamp, a blob stays open before it is flushed. Batches reach the DA stream only once their execution proof is persisted, so set it well above the execution proving time, or every blob holds a single conflation. Omit to disable.",
+        "example": "PT10M",
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.rollup.blob-target-end-blocks": {
+        "type": "List<ULong>",
+        "section": false,
+        "required": false,
+        "default": null,
+        "description": "L2 block numbers that must end a blob. Omit for none.",
+        "example": "[]",
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.rollup.conflations-limit": {
+        "type": "UInt?",
+        "section": false,
+        "required": false,
+        "default": null,
+        "description": "Maximum number of conflations in a rollup. Omit for no limit.",
+        "example": "10",
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.rollup.da-codec": {
+        "type": "String",
+        "section": false,
+        "required": false,
+        "default": "v0.1.0",
+        "description": "DA stream codec version: `v0.1.0`, or `fake-v1` for the pure-Kotlin stand-in used in tests.",
+        "example": null,
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.rollup.data-limit": {
+        "type": "ULong?",
+        "section": false,
+        "required": false,
+        "default": null,
+        "description": "Maximum DA bytes in a rollup: the conflations' segments, length prefixes included. Omit for no limit.",
+        "example": "786432",
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.rollup.deadline": {
+        "type": "Duration?",
+        "section": false,
+        "required": false,
+        "default": null,
+        "description": "Maximum time, from the first block's timestamp, a rollup stays open before it is ended. Batches reach the DA stream only once their execution proof is persisted, so set it well above the execution proving time, or every rollup holds a single conflation. Omit to disable.",
+        "example": "PT30M",
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.rollup.gas-limit": {
+        "type": "ULong?",
+        "section": false,
+        "required": false,
+        "default": null,
+        "description": "Maximum gas used in a rollup. Omit for no limit.",
+        "example": "300000000",
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.rollup.max-conflations-to-feed-per-tick": {
+        "type": "UInt",
+        "section": false,
+        "required": false,
+        "default": "100",
+        "description": "Maximum number of persisted batches fed into the DA stream per tick.",
+        "example": null,
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.rollup.polling-interval": {
+        "type": "Duration",
+        "section": false,
+        "required": false,
+        "default": "PT1S",
+        "description": "Interval between rollup stage ticks.",
+        "example": null,
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.rollup.tx-count-limit": {
+        "type": "ULong?",
+        "section": false,
+        "required": false,
+        "default": null,
+        "description": "Maximum number of transactions in a rollup. Omit for no limit.",
+        "example": "10000",
         "deprecated": false,
         "replacement": null
       },

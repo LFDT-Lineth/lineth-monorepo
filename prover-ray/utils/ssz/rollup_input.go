@@ -1,7 +1,6 @@
 package ssz
 
 import (
-	"encoding/binary"
 	"fmt"
 	"slices"
 )
@@ -31,30 +30,10 @@ type ChunkWitness struct {
 	KZGProof      []byte
 }
 
-// L2ExecutionPublicInputs has the fields of backend.PublicInputs, in the same
-// order, so that one converts to the other.
-type L2ExecutionPublicInputs struct {
-	ParentBlockHash                       [32]byte
-	EndBlockHash                          [32]byte
-	EndBlockNumber                        uint64
-	EndBlockTimestamp                     uint64
-	EndL1L2BridgeRollingHash              [32]byte
-	EndL1L2BridgeRollingHashMessageNumber uint64
-	DynamicChainConfigHash                [32]byte
-	ParentFtxRollingHash                  [32]byte
-	ParentFtxNumber                       uint64
-	EndFtxRollingHash                     [32]byte
-	EndProcessedFtxNumber                 uint64
-	FilteredAddresses                     [][20]byte
-	TxFromsHash                           [32]byte
-	BlockCount                            uint64
-	L2MessagingBlocksOffsets              []uint16
-	L2L1Messages                          [][32]byte
-}
-
-// L2ExecutionProof is an l2-execution proof the rollup guest verifies under ProgramVk.
+// L2ExecutionProof is an l2-execution proof the rollup guest verifies under
+// ProgramVk. PublicInputsSSZ is the SSZ of its public inputs, encoded as is.
 type L2ExecutionProof struct {
-	PublicInputs     L2ExecutionPublicInputs
+	PublicInputsSSZ  []byte
 	StartBlockNumber uint64
 	Proof            []byte
 	ProgramVk        [32]byte
@@ -141,12 +120,8 @@ func encodeChunkWitness(c ChunkWitness) ([]byte, error) {
 }
 
 func encodeL2ExecutionProof(p L2ExecutionProof) ([]byte, error) {
-	publicInputs, err := encodeL2ExecutionPublicInputs(p.PublicInputs)
-	if err != nil {
-		return nil, err
-	}
 	proof, err := sszContainer(
-		variable(publicInputs),
+		variable(p.PublicInputsSSZ),
 		fixed(sszUint64(p.StartBlockNumber)),
 		variable(p.Proof),
 	)
@@ -154,38 +129,4 @@ func encodeL2ExecutionProof(p L2ExecutionProof) ([]byte, error) {
 		return nil, err
 	}
 	return sszContainer(variable(proof), fixed(p.ProgramVk[:]))
-}
-
-// encodeL2ExecutionPublicInputs uses the field order of the 0x0003 guest output.
-func encodeL2ExecutionPublicInputs(pi L2ExecutionPublicInputs) ([]byte, error) {
-	messages := make([][]byte, len(pi.L2L1Messages))
-	for i := range pi.L2L1Messages {
-		messages[i] = pi.L2L1Messages[i][:]
-	}
-	addresses := make([][]byte, len(pi.FilteredAddresses))
-	for i := range pi.FilteredAddresses {
-		addresses[i] = pi.FilteredAddresses[i][:]
-	}
-	offsets := make([][]byte, len(pi.L2MessagingBlocksOffsets))
-	for i, o := range pi.L2MessagingBlocksOffsets {
-		offsets[i] = binary.LittleEndian.AppendUint16(nil, o)
-	}
-	return sszContainer(
-		fixed(pi.ParentBlockHash[:]),
-		fixed(pi.EndBlockHash[:]),
-		fixed(sszUint64(pi.EndBlockNumber)),
-		fixed(sszUint64(pi.EndBlockTimestamp)),
-		variable(sszListFixed(messages)),
-		fixed(pi.EndL1L2BridgeRollingHash[:]),
-		fixed(sszUint64(pi.EndL1L2BridgeRollingHashMessageNumber)),
-		fixed(pi.DynamicChainConfigHash[:]),
-		fixed(pi.ParentFtxRollingHash[:]),
-		fixed(sszUint64(pi.ParentFtxNumber)),
-		fixed(pi.EndFtxRollingHash[:]),
-		fixed(sszUint64(pi.EndProcessedFtxNumber)),
-		variable(sszListFixed(addresses)),
-		fixed(pi.TxFromsHash[:]),
-		fixed(sszUint64(pi.BlockCount)),
-		variable(sszListFixed(offsets)),
-	)
 }

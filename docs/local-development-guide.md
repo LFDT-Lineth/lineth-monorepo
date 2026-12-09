@@ -68,7 +68,7 @@ The recommended way to run the coordinator is as part of the complete Lineth sta
 
 ```bash
 # Start the entire stack with tracing v2 using your local coordinator image
-LINEA_COORDINATOR_TAG=local make start-env-with-tracing-v2
+LINETH_COORDINATOR_TAG=local make start-env-with-tracing-v2
 ```
 
 This command:

@@ -1,14 +1,13 @@
 # dev-zkvm: the guest runs under ZkC Execute, without a trace, and the public
-# inputs come from the guest output. The native runner is optional: when set,
-# the guest output is also checked against it (temporary). The guests folder
-# is mounted read-only, like the legacy prover-assets; scripts/stage-guest.sh
-# stages a guest ELF into it.
+# inputs come from the guest output. The guests folder is mounted read-only,
+# like the legacy prover-assets; scripts/stage-guest.sh stages a guest ELF into
+# it.
 version = "0.0.0-riscv"
 log_level = 4
-guests_dir = "/opt/linea/prover-ray/guests"
+guests_dir = "/opt/lineth/prover-ray/guests"
 # Run the guests with gogen instead of the interpreter (needs Go on PATH). On by default.
 gogen = true
 
 [execution]
 prover_mode = "dev-zkvm"
-requests_root_dir = "/opt/linea/prover-ray/requests"
+requests_root_dir = "/opt/lineth/prover-ray/requests"

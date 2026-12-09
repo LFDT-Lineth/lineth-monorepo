@@ -30,35 +30,20 @@ pub fn build(b: *std.Build) void {
     const embedded_input = b.option(EmbeddedInputType, "embedded-input", "Embed the input file into the binary") orelse EmbeddedInputType.none;
     const test_filter = b.option([]const u8, "test-filter", "Skip tests that do not match this filter");
     const test_filters: []const []const u8 = if (test_filter) |f| &.{f} else &.{};
-    const riscv_system_path = b.option(
-        []const u8,
-        "riscv-system",
-        "Path to the generated RISC-V verifier system Zig source",
-    ) orelse @panic("'-Driscv-system=<path>' is required");
-    if (riscv_system_path.len == 0) @panic("'-Driscv-system=<path>' must not be empty");
-    const riscv_system_source: std.Build.LazyPath = if (std.fs.path.isAbsolute(riscv_system_path))
-        .{ .cwd_relative = riscv_system_path }
-    else
-        b.path(riscv_system_path);
     const input_path = b.option(
         []const u8,
         "input-path",
         "Path to the single proof image for the native smoke runner",
-    ) orelse "testdata/riscv_proof_image.bin";
+    ) orelse "testdata/devmode_proof_image.bin";
     const target = if (r5)
         common.standardGuestTarget(b)
     else
         b.standardTargetOptions(.{});
-    // TODO: consider adding a "release" option that sets optimize to ReleaseFast instead of ReleaseSmall.
-    // For R5 the ReleaseFast optimization causes 2x binary size increase but 1/3 reduction in execution time, so it may be worth having if the binary size is not a concern.
-    // For native execution we don't really care about the difference between ReleaseSmall and ReleaseFast, so we can just use ReleaseSmall for the optimized native build.
-    // The R5 optimize mode is a plain `-Doptimize` (default ReleaseSmall) so that a package that
-    // depends on this one can pass it through `b.dependency`.
     const optimize = if (r5)
-        b.option(std.builtin.OptimizeMode, "optimize", "Optimization mode (default: ReleaseSmall)") orelse .ReleaseSmall
+        common.standardGuestOptimize(b)
     else
         b.standardOptimizeOption(.{});
-    const strip = b.option(bool, "strip", "Omit debug symbols") orelse (r5 or optimize == .ReleaseSmall);
+    const strip = b.option(bool, "strip", "Omit debug symbols") orelse (r5 or optimize == .small);
 
     // Lineth zkVM accelerator - zkvm_exit and precompile accelerators etc.
     const lineth_mod = b.dependency("lineth_accelerators", .{ .target = target, .optimize = optimize }).module("lineth_accelerators");
@@ -94,17 +79,8 @@ pub fn build(b: *std.Build) void {
         },
     });
 
-    // The generated production system for the recursive single-proof
-    // verifier bootstrap (verifier-ray/codegen/generate-riscv-system), smoke-
-    // tested by test/riscv_system_test.zig.
-    const riscv_system_mod = b.addModule("riscv_system", .{
-        .root_source_file = riscv_system_source,
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{
-            .{ .name = "verifier_ray", .module = verifier_mod },
-        },
-    });
+    // The generated devmode system (cmd/devmode-proof): the
+    // system the smoke runner and the recursive verifier verify.
     const devmode_system_mod = b.addModule("devmode_system", .{
         .root_source_file = b.path("testdata/generated/devmode_system.zig"),
         .target = target,
@@ -140,7 +116,7 @@ pub fn build(b: *std.Build) void {
             .{ .name = "embedded_data", .module = embedded_data_mod },
             .{ .name = "embedded_data_config", .module = embedded_data_opts.createModule() },
             .{ .name = "main_config", .module = main_opts.createModule() },
-            .{ .name = "riscv_system", .module = riscv_system_mod },
+            .{ .name = "devmode_system", .module = devmode_system_mod },
         },
     });
 
@@ -156,7 +132,7 @@ pub fn build(b: *std.Build) void {
         b.installArtifact(exe);
 
         const run_exe = b.addRunArtifact(exe);
-        if (b.args) |args| run_exe.addArgs(args);
+        run_exe.addPassthruArgs();
 
         const run_step = b.step("run", "Run verifier-ray natively");
         run_step.dependOn(&run_exe.step);
@@ -166,13 +142,12 @@ pub fn build(b: *std.Build) void {
                 .root_source_file = b.path("test/all.zig"),
                 .target = target,
                 .optimize = optimize,
-                // riscv_proof_image_test.zig privately maps and rebases a
+                // proof_image_test.zig privately maps and rebases a
                 // Go-produced image, which needs mmap from libc.
                 .link_libc = true,
                 .imports = &.{
                     .{ .name = "verifier_ray", .module = verifier_mod },
                     .{ .name = "test_verify", .module = test_verify_mod },
-                    .{ .name = "riscv_system", .module = riscv_system_mod },
                     .{ .name = "devmode_system", .module = devmode_system_mod },
                 },
             }),

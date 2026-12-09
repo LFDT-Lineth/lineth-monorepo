@@ -7,7 +7,6 @@ import linea.clients.ForcedTransaction
 import linea.clients.L2ExecutionProofRequestV1
 import linea.clients.RollupAggregationProofRequestV1
 import linea.clients.RollupProofRequestV1
-import linea.da.DaConstants
 import linea.domain.BlockIntervalProofIndex
 import linea.domain.ExecutionPayload
 import linea.ethapi.ExecutionWitness
@@ -15,6 +14,7 @@ import linea.ethapi.SystemContracts
 import linea.forcedtx.ForcedTransactionInclusionResult
 import lineth.coordinator.clients.prover.serialization.JsonSerialization
 import lineth.coordinator.config.v2.FileBasedProverConfig
+import lineth.da.DaConstants
 import java.math.BigInteger
 import java.nio.file.Path
 import kotlin.time.Duration.Companion.milliseconds
@@ -33,6 +33,11 @@ object RiscvProverClientTestFixtures {
   const val L2_EXECUTION_PROGRAM_ID = "0x17d2e0660946012c80c5fe6bbecc2076a6f6f5aa58606efe66a14426d2ffe46f"
   const val ROLLUP_PROGRAM_ID = "0x31139b3eaece046f5675fe237c36246e7bb2a5acc4cf4b358aef65c6d3771f4d"
   const val ROLLUP_AGGREGATION_PROGRAM_ID = "0x8a5fdb137ddae03b9bad034500c0fcee76e1c61d70faca5f32bb7418d73392e1"
+
+  /** Program VKs come back on responses. A Program ID only selects the guest in a request. */
+  const val L2_EXECUTION_PROGRAM_VK = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  const val ROLLUP_PROGRAM_VK = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  const val ROLLUP_AGGREGATION_PROGRAM_VK = "0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
   const val L2_MESSAGE_SERVICE_ADDRESS = "0x508ca82df566dcd1b0019d2dedf7e3d6f7ad6dde"
   const val COINBASE = "0x0000000000000000000000000000000000000000"
   val SYSTEM_CONTRACTS = SystemContracts(
@@ -162,7 +167,7 @@ object RiscvProverClientTestFixtures {
     conflations: List<ConflationWitness> = emptyList(),
     parentDataRollingHash: ByteArray = ByteArray(32) { 0x19 },
     chunks: List<ChunkWitness> = listOf(blobChunkWitness()),
-    parentSharedBlobCarryOverTailBytes: Int = 0,
+    parentSharedBlobCarryOverTailBytes: UInt = 0u,
     l2Executions: List<BlockIntervalProofIndex> = listOf(blockIntervalProofIndex(1000501UL, 1000520UL)),
   ): RollupProofRequestV1 = RollupProofRequestV1(
     conflations = conflations,
@@ -178,71 +183,28 @@ object RiscvProverClientTestFixtures {
 
   // --- response DTO builders ---
 
-  fun l2ExecutionProofPublicInputsDto(endBlockNumber: Long): L2ExecutionProofPublicInputsDto =
-    L2ExecutionProofPublicInputsDto(
-      parentBlockHash = "0x0a",
-      endBlockHash = "0x0b",
-      endBlockNumber = endBlockNumber,
-      endBlockTimestamp = 1763000123,
-      l2L1Messages = listOf("0xaa"),
-      endL1L2BridgeRollingHash = "0x04",
-      endL1L2BridgeRollingHashMessageNumber = 5,
-      dynamicChainConfigHash = "0xc0ffee",
-      parentFtxRollingHash = "0x06",
-      parentFtxNumber = 7,
-      endFtxRollingHash = "0x07",
-      endProcessedFtxNumber = 8,
-      filteredAddresses = emptyList(),
-      txFromsHash = "0x0c",
-      blockCount = 1,
-      l2MessagingBlocksOffsets = emptyList(),
-    )
+  /** Guest outputs are opaque to the coordinator, so any bytes stand in for them. */
+  const val L2_EXECUTION_GUEST_OUTPUT = "0x0003aa"
+  const val ROLLUP_GUEST_OUTPUT = "0x0005bb"
 
   fun l2ExecutionProofResponseDto(
     startBlockNumber: Long,
-    endBlockNumber: Long,
   ): L2ExecutionProofResponseDto = L2ExecutionProofResponseDto(
     proverVersion = PROVER_VERSION,
     startBlockNumber = startBlockNumber,
     proof = "0xabcd",
-    publicInputs = l2ExecutionProofPublicInputsDto(endBlockNumber),
-    programVk = L2_EXECUTION_PROGRAM_ID,
-  )
-
-  fun rollupProofPublicInputsDto(
-    endBlockNumber: Long,
-  ): RollupProofPublicInputsDto = RollupProofPublicInputsDto(
-    endBlockNumber = endBlockNumber,
-    endBlockTimestamp = 1763000457,
-    endL1L2BridgeRollingHash = "0x13",
-    endL1L2BridgeRollingHashMessageNumber = 14,
-    dynamicChainConfigHash = "0xc0ffee",
-    parentFtxRollingHash = "0x15",
-    parentFtxNumber = 16,
-    endFtxRollingHash = "0x16",
-    endProcessedFtxNumber = 17,
-    parentDataRollingHash = "0x19",
-    endDataRollingHash = "0x1a",
-    parentBlockHash = "0x1b",
-    endBlockHash = "0x1c",
-    parentSharedBlobCarryOverTailBytes = 0,
-    finalSharedBlobCarryOverTailBytes = 1000,
-    l2L1Messages = listOf("0xaa"),
-    filteredAddresses = emptyList(),
-    programVks = listOf(L2_EXECUTION_PROGRAM_ID),
-    blockCount = 20,
-    l2MessagingBlocksOffsets = emptyList(),
+    guestOutput = L2_EXECUTION_GUEST_OUTPUT,
+    programVk = L2_EXECUTION_PROGRAM_VK,
   )
 
   fun rollupProofResponseDto(
     startBlockNumber: Long,
-    endBlockNumber: Long,
   ): RollupProofResponseDto = RollupProofResponseDto(
     proverVersion = PROVER_VERSION,
-    programVk = ROLLUP_PROGRAM_ID,
+    programVk = ROLLUP_PROGRAM_VK,
     proof = "0xabcd",
     startBlockNumber = startBlockNumber,
-    publicInputs = rollupProofPublicInputsDto(endBlockNumber),
+    guestOutput = ROLLUP_GUEST_OUTPUT,
   )
 
   fun finalizationPublicInputsDto(
@@ -266,7 +228,7 @@ object RiscvProverClientTestFixtures {
     l2L1Roots = listOf("0xaa"),
     l2L1TreeDepth = 5,
     filteredAddresses = listOf("0xbb"),
-    programIds = listOf(L2_EXECUTION_PROGRAM_ID, ROLLUP_PROGRAM_ID),
+    programVks = listOf(L2_EXECUTION_PROGRAM_VK, ROLLUP_PROGRAM_VK),
     l2MessagingBlocksOffsets = listOf(1, 20, 100),
   )
 
@@ -275,6 +237,7 @@ object RiscvProverClientTestFixtures {
     endBlockNumber: Long,
   ): RollupAggregationProofResponseDto = RollupAggregationProofResponseDto(
     proverVersion = PROVER_VERSION,
+    programVk = ROLLUP_AGGREGATION_PROGRAM_VK,
     proof = "0xabcd",
     startBlockNumber = startBlockNumber,
     publicInputs = finalizationPublicInputsDto(endBlockNumber),

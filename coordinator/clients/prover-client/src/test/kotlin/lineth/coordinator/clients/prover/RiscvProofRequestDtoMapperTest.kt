@@ -148,7 +148,7 @@ class RiscvProofRequestDtoMapperTest {
       l2Executions = l2Executions,
       chunks = chunks,
       parentDataRollingHash = ByteArray(32) { 0x1c },
-      parentSharedBlobCarryOverTailBytes = 0,
+      parentSharedBlobCarryOverTailBytes = 0u,
     )
     val l2ExecutionProofTransport = FakeL2ExecutionProofTransport()
 
@@ -175,7 +175,7 @@ class RiscvProofRequestDtoMapperTest {
             L2ExecutionProofResponseDto(
               proof = resolved.proof,
               startBlockNumber = resolved.startBlockNumber,
-              publicInputs = resolved.publicInputs,
+              guestOutput = resolved.guestOutput,
               programVk = resolved.programVk,
             )
           },
@@ -209,7 +209,7 @@ class RiscvProofRequestDtoMapperTest {
       l2Executions = listOf(proofIndex),
       chunks = listOf(RiscvProverClientTestFixtures.blobChunkWitness()),
       parentDataRollingHash = ByteArray(32),
-      parentSharedBlobCarryOverTailBytes = 0,
+      parentSharedBlobCarryOverTailBytes = 0u,
     )
     val transport = FakeL2ExecutionProofTransport(responseProvider = { null })
 
@@ -250,7 +250,7 @@ class RiscvProofRequestDtoMapperTest {
             RollupProofResponseDto(
               proof = resolved.proof,
               startBlockNumber = resolved.startBlockNumber,
-              publicInputs = resolved.publicInputs,
+              guestOutput = resolved.guestOutput,
               programVk = resolved.programVk,
             )
           },

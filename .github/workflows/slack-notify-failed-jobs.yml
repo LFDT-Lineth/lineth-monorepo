@@ -31,10 +31,10 @@ on:
         type: string
         default: "end-2-end-debug-logs"
       channel:
-        description: "Alert channel: 'engineering' (default) or 'arithmetization'. The Slack bot token, channel ids and Anthropic key are read from the caller's secrets, so call this workflow with `secrets: inherit`."
+        description: "Slack channel id to post to. Defaults to the SLACK_ALERTS_CHANNEL_ID repository variable when empty. To use another channel, pass a repository variable (vars context) or a literal id; the secrets context is not available in the caller's with: block."
         required: false
         type: string
-        default: "engineering"
+        default: ""
 
 jobs:
   ai-analysis:
@@ -88,7 +88,7 @@ jobs:
 
       - name: Run Claude AI analysis
         id: claude
-        uses: anthropics/claude-code-base-action@1ba86a1578bc4350db6af753284bc09734ca18bf # main@2026-04-28 (sync from claude-code-action base-action@11a9dad)
+        uses: anthropics/claude-code-base-action@eb46baa7165a843aa3eb40530663aedd331228c7 # main@2026-04-28 (sync from claude-code-action base-action@11a9dad)
         env:
           ANTHROPIC_BASE_URL: ${{ vars.LITELLM_BASE_URL }}
         with:
@@ -464,34 +464,14 @@ jobs:
             echo "link_block=" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Resolve Slack channel
-        id: channel
-        if: ${{ steps.extract_jobs.outputs.has_results == 'true' }}
-        shell: bash
-        env:
-          CHANNEL: ${{ inputs.channel }}
-          ENGINEERING_CHANNEL_ID: ${{ secrets.SLACK_ENGINEERING_ALERTS_CHANNEL_ID }}
-          ARITHMETIZATION_CHANNEL_ID: ${{ secrets.SLACK_ARITHMETIZATION_ALERTS_CHANNEL_ID }}
-        run: |
-          case "${CHANNEL}" in
-            engineering) id="${ENGINEERING_CHANNEL_ID}" ;;
-            arithmetization) id="${ARITHMETIZATION_CHANNEL_ID}" ;;
-            *) echo "::error::Unknown channel '${CHANNEL}' (expected engineering or arithmetization)"; exit 1 ;;
-          esac
-          if [ -z "${id}" ]; then
-            echo "::error::The Slack channel id secret for '${CHANNEL}' is not set"
-            exit 1
-          fi
-          echo "id=${id}" >> "$GITHUB_OUTPUT"
-
       - name: Send Slack Notification
         if: ${{ steps.extract_jobs.outputs.has_results == 'true' }}
-        uses: slackapi/slack-github-action@dcb1066f776dd043e64d0e8ba94ca15cc7e1875d # v4.0.0
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
           method: chat.postMessage
           token: ${{ secrets.SLACK_GITHUB_ACTIONS_ALERTS_BOT_TOKEN }}
           payload: |
-            channel: ${{ steps.channel.outputs.id }}
+            channel: ${{ inputs.channel || vars.SLACK_ALERTS_CHANNEL_ID }}
             text: ":x: GitHub CI for *${{ steps.ctx.outputs.repo }}* — *${{ inputs.title }}*"
             blocks:
               - type: header

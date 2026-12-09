@@ -2,7 +2,7 @@
     .name = .build_common,
     .version = "0.0.0",
     .fingerprint = 0x727e71aee0797ff4,
-    .minimum_zig_version = "0.16.0",
+    .minimum_zig_version = "0.17.1",
     .dependencies = .{},
     .paths = .{
         "build.zig",
@@ -10,8 +10,11 @@
         // Shared statically-linked-ELF link inputs, @embedFile-d by build.zig (installGuestElf).
         "start.s",
         "linker_script.ld",
+        "mem.s",
         "program_id.zig",
         // The host module that runs a guest ELF under zkc.
         "zkc.zig",
+        // The host tool that compares a guest's output under zkc with the native one.
+        "zkc_smoke.zig",
     },
 }

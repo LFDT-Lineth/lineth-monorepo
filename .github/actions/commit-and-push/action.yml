@@ -1,9 +1,10 @@
 name: 'Commit and push with rebase retry'
 description: >
-  Commits changes to the given paths (if any) and pushes them to the current branch. Before each push
-  it rebases onto the remote branch, which absorbs commits that landed concurrently (for example a
-  component-changelog-update push), and retries a few times if the push is rejected. A rebase conflict
-  fails the action. Requires a checkout whose git identity and push credentials are already configured.
+  Commits changes to the given paths (if any) and pushes them to the current branch. By default, before
+  each push it rebases onto the remote branch, which absorbs commits that landed concurrently (for example
+  a component-changelog-update push), and retries a few times if the push is rejected. A rebase conflict
+  fails the action. With rebase 'false' it pushes once, fast-forward only, and fails if the branch moved.
+  Requires a checkout whose git identity and push credentials are already configured.
 inputs:
   paths:
     description: 'Newline-separated git pathspecs; only changes to these are committed (e.g. CHANGELOG.md)'
@@ -16,9 +17,18 @@ inputs:
     required: false
     default: ${{ github.ref_name }}
   attempts:
-    description: 'How many rebase-and-push attempts to make'
+    description: 'How many rebase-and-push attempts to make; ignored when rebase is false'
     required: false
     default: '3'
+  rebase:
+    description: >
+      'true' (default) to rebase onto the remote branch before each push. 'false' to push once,
+      fast-forward only: if the branch moved since checkout, the push is rejected and the action fails.
+      Pass 'false' wherever the checkout is pinned to an approved commit. A rebase puts the branch's newer
+      commits into the working tree, and every local action that runs later in the job is loaded from
+      that tree, so with rebase they could run code that was never approved.
+    required: false
+    default: 'true'
 runs:
   using: 'composite'
   steps:
@@ -29,8 +39,16 @@ runs:
         MESSAGE: ${{ inputs.message }}
         BRANCH: ${{ inputs.branch }}
         ATTEMPTS: ${{ inputs.attempts }}
+        REBASE: ${{ inputs.rebase }}
       run: |
         set -euo pipefail
+        case "${REBASE}" in
+          true|false) ;;
+          *)
+            echo "::error::commit-and-push: rebase must be 'true' or 'false'"
+            exit 1
+            ;;
+        esac
         mapfile -t pathspecs < <(printf '%s\n' "${PATHS}" | sed '/^[[:space:]]*$/d')
         if [ "${#pathspecs[@]}" -eq 0 ]; then
           echo "::error::commit-and-push needs at least one path"
@@ -43,6 +61,16 @@ runs:
         fi
         git add -- "${pathspecs[@]}"
         git commit -m "${MESSAGE}"
+
+        if [ "${REBASE}" = false ]; then
+          # Fast-forward only. Remote commits never enter the working tree; the server rejects
+          # the push if the branch no longer points at an ancestor of HEAD.
+          if ! git push origin "HEAD:${BRANCH}"; then
+            echo "::error::Push to ${BRANCH} was rejected. With rebase disabled this means the branch moved after the run started; nothing was pushed. Re-run from the new tip."
+            exit 1
+          fi
+          exit 0
+        fi
 
         # Rebase on top of any commits that landed on the branch between checkout and now,
         # then push. Retry in case of repeated races.

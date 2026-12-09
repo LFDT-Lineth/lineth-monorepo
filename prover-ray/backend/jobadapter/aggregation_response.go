@@ -2,12 +2,14 @@ package jobadapter
 
 import "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend"
 
-// aggregationResponse is the getZkRollupAggregationProofV1 success body. Unlike
-// the rollup response it has no top-level programVk (the combined programIds set
-// lives in publicInputs). Public inputs and proof are placeholders until the
-// guest lands.
+// aggregationResponse is the getZkRollupAggregationProofV1 success body.
+// programVk is the VK of the aggregation guest, from the result: the L1
+// verifier takes it as its second public input, after the public-input hash.
+// It is not one of publicInputs.programVks, the VKs of the proofs verified
+// beneath this one.
 type aggregationResponse struct {
 	ProverVersion    string                          `json:"proverVersion"`
+	ProgramVk        string                          `json:"programVk"`
 	ProofHex         string                          `json:"proof"`
 	StartBlockNumber uint64                          `json:"startBlockNumber"`
 	PublicInputs     aggregationResponsePublicInputs `json:"publicInputs"`
@@ -33,7 +35,7 @@ type aggregationResponsePublicInputs struct {
 	L2L1TreeDepth                         uint64   `json:"l2L1TreeDepth"`
 	L2L1Roots                             []string `json:"l2L1Roots"`
 	FilteredAddresses                     []string `json:"filteredAddresses"`
-	ProgramIDs                            []string `json:"programIds"`
+	ProgramVKs                            []string `json:"programVks"`
 	L2MessagingBlocksOffsets              []uint16 `json:"l2MessagingBlocksOffsets"`
 }
 
@@ -42,28 +44,35 @@ func newAggregationResponse(
 ) aggregationResponse {
 	return aggregationResponse{
 		ProverVersion:    proverVersion,
+		ProgramVk:        hexHash(result.ProgramVK),
 		ProofHex:         hexBytes(result.ProofBytes),
 		StartBlockNumber: startBlockNumber,
-		PublicInputs:     placeholderAggregationPublicInputs(),
+		PublicInputs:     aggregationPublicInputs(result.AggregationPublicInputs),
 	}
 }
 
-// placeholderAggregationPublicInputs is a zero-valued but schema-valid
-// aggregation PI. Populated from backend.Result once extraction exists.
-func placeholderAggregationPublicInputs() aggregationResponsePublicInputs {
-	zero := hexHash([32]byte{})
+func aggregationPublicInputs(pi backend.AggregationPublicInputs) aggregationResponsePublicInputs {
 	return aggregationResponsePublicInputs{
-		EndL1L2BridgeRollingHash: zero,
-		DynamicChainConfigHash:   zero,
-		ParentFtxRollingHash:     zero,
-		EndFtxRollingHash:        zero,
-		ParentDataRollingHash:    zero,
-		EndDataRollingHash:       zero,
-		ParentBlockHash:          zero,
-		EndBlockHash:             zero,
-		L2L1Roots:                []string{},
-		FilteredAddresses:        []string{},
-		ProgramIDs:               []string{},
-		L2MessagingBlocksOffsets: []uint16{},
+		EndBlockNumber:                        pi.EndBlockNumber,
+		EndBlockTimestamp:                     pi.EndBlockTimestamp,
+		EndL1L2BridgeRollingHash:              hexHash(pi.EndL1L2BridgeRollingHash),
+		EndL1L2BridgeRollingHashMessageNumber: pi.EndL1L2BridgeRollingHashMessageNumber,
+		DynamicChainConfigHash:                hexHash(pi.DynamicChainConfigHash),
+		ParentFtxRollingHash:                  hexHash(pi.ParentFtxRollingHash),
+		ParentFtxNumber:                       pi.ParentFtxNumber,
+		EndFtxRollingHash:                     hexHash(pi.EndFtxRollingHash),
+		EndProcessedFtxNumber:                 pi.EndProcessedFtxNumber,
+		ParentDataRollingHash:                 hexHash(pi.ParentDataRollingHash),
+		EndDataRollingHash:                    hexHash(pi.EndDataRollingHash),
+		ParentBlockHash:                       hexHash(pi.ParentBlockHash),
+		EndBlockHash:                          hexHash(pi.EndBlockHash),
+		ParentSharedBlobCarryOverTailBytes:    pi.ParentSharedBlobCarryOverTailBytes,
+		FinalSharedBlobCarryOverTailBytes:     pi.FinalSharedBlobCarryOverTailBytes,
+		L2L1TreeDepth:                         pi.L2L1TreeDepth,
+		L2L1Roots:                             hexHashList(pi.L2L1Roots),
+		FilteredAddresses:                     hexAddressList(pi.FilteredAddresses),
+		ProgramVKs:                            hexHashList(pi.ProgramVKs),
+		// non-nil so an empty list marshals to [] not null.
+		L2MessagingBlocksOffsets: append([]uint16{}, pi.L2MessagingBlocksOffsets...),
 	}
 }

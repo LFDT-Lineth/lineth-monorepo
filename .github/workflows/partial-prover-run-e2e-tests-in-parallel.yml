@@ -87,9 +87,9 @@ jobs:
           retry_wait_seconds: 30
           timeout_minutes: 10
           command: |
-            LINEA_BESU_PACKAGE_TAG=${{ inputs.linea_besu_package_image_tag || 'local' }} \
-            LINEA_PROVER_TAG=${{ inputs.prover_image_tag || 'local' }} \
-            LINEA_SHOMEI_TAG=${{ inputs.shomei_image_tag }} \
+            LINETH_BESU_PACKAGE_TAG=${{ inputs.linea_besu_package_image_tag || 'local' }} \
+            LINETH_PROVER_TAG=${{ inputs.prover_image_tag || 'local' }} \
+            LINETH_SHOMEI_TAG=${{ inputs.shomei_image_tag }} \
             make start-env-with-tracing-v2-partialprover CLEAN_PREVIOUS_ENV=false
           on_retry_command: |
             make clean-environment

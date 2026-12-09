@@ -1,17 +1,5 @@
 package lineth.conflation.calculators
 
-import linea.da.CompressedConflation
-import linea.da.DaCodecVersion
-import linea.da.DaConstants.BLOB_BYTES
-import linea.da.DaConstants.BLOB_PAYLOAD_CAPACITY
-import linea.da.DaConstants.KZG_POINT_BYTES
-import linea.da.DaConstants.SEGMENT_LENGTH_PREFIX_BYTES
-import linea.da.DaStream
-import linea.da.DaStreamErrorType
-import linea.da.DaStreamException
-import linea.da.DaStreamPosition
-import linea.da.SealedBlob
-import linea.da.SegmentEnd
 import linea.domain.BlocksConflation
 import lineth.conflation.calculators.DaTestConflations.baseTime
 import lineth.conflation.calculators.DaTestConflations.conflation
@@ -19,6 +7,17 @@ import lineth.conflation.calculators.DaTestConflations.encoder
 import lineth.conflation.calculators.DaTestConflations.genesisDataRollingHash
 import lineth.coordination.riscv.da.FakeDaCompressor
 import lineth.coordination.riscv.da.FakeDaStream
+import lineth.da.DaCodecVersion
+import lineth.da.DaConstants.BLOB_BYTES
+import lineth.da.DaConstants.BLOB_PAYLOAD_CAPACITY
+import lineth.da.DaConstants.KZG_POINT_BYTES
+import lineth.da.DaConstants.SEGMENT_LENGTH_PREFIX_BYTES
+import lineth.da.DaStream
+import lineth.da.DaStreamErrorType
+import lineth.da.DaStreamException
+import lineth.da.DaStreamPosition
+import lineth.da.SealedBlob
+import lineth.da.SegmentEnd
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -75,7 +74,7 @@ class GlobalBlobCalculatorTest {
       .containsExactly((BLOB_PAYLOAD_CAPACITY - 19_953).toUInt(), (BLOB_PAYLOAD_CAPACITY - 59_953).toUInt())
     assertThat(events[1].next!!.conflation).isEqualTo(d)
     assertThat(
-      SEGMENT_LENGTH_PREFIX_BYTES + events[1].conflations.first().conflation.compressed.compressedData.size,
+      SEGMENT_LENGTH_PREFIX_BYTES + events[1].conflations.first().conflation.frame.size,
     ).isEqualTo(100_000)
   }
 
@@ -124,7 +123,7 @@ class GlobalBlobCalculatorTest {
     assertThat(events[1].conflationEnds()).containsExactly(4UL)
     assertThat(events[1].flushed).isTrue()
     assertThat(events[1].next).isNull()
-    assertThat(events[1].blob.prevDataRollingHash).isEqualTo(events[0].blob.dataRollingHash)
+    assertThat(events[1].blob.parentDataRollingHash).isEqualTo(events[0].blob.dataRollingHash)
     assertThat(events[1].blob.payloadBytes).isLessThan(BLOB_PAYLOAD_CAPACITY.toUInt())
   }
 
@@ -145,7 +144,7 @@ class GlobalBlobCalculatorTest {
   fun `a hard fork flushes the blob before the first conflation after the fork`() {
     val fork = baseTime + 1.minutes
     val calculator = calculator(
-      triggers = listOf(BlobTriggerCalculatorByHardForkTimestamp(listOf(fork), initialTimestamp = baseTime)),
+      triggers = listOf(BlobTriggerCalculatorByHardForkTimestamp(listOf(fork))),
     )
 
     calculator.newConflation(conflation(1UL, 10_000, timestamp = fork - 10.seconds))
@@ -158,6 +157,18 @@ class GlobalBlobCalculatorTest {
     assertThat(events.single().flushed).isTrue()
     assertThat(calculator.tryFlush()).isTrue()
     assertThat(events.last().conflationEnds()).containsExactly(3UL)
+  }
+
+  @Test
+  fun `a first conflation at a hard fork goes into the open blob`() {
+    val fork = baseTime + 1.minutes
+    val calculator = calculator(triggers = listOf(BlobTriggerCalculatorByHardForkTimestamp(listOf(fork))))
+
+    calculator.newConflation(conflation(1UL, 10_000, timestamp = fork))
+
+    assertThat(events).isEmpty()
+    assertThat(calculator.tryFlush()).isTrue()
+    assertThat(events.single().conflationEnds()).containsExactly(1UL)
   }
 
   @Test
@@ -224,7 +235,7 @@ class GlobalBlobCalculatorTest {
   fun `a hard fork compares the last block of the previous conflation with the first block of the next`() {
     val fork = baseTime + 1.minutes
     val calculator = calculator(
-      triggers = listOf(BlobTriggerCalculatorByHardForkTimestamp(listOf(fork), initialTimestamp = baseTime)),
+      triggers = listOf(BlobTriggerCalculatorByHardForkTimestamp(listOf(fork))),
     )
 
     // Blocks 1..3 at fork-20s, -18s, -16s; blocks 4..6 at fork-6s, -4s, -2s: no fork between them.
@@ -257,7 +268,7 @@ class GlobalBlobCalculatorTest {
       dataRollingHash = blob2.dataRollingHash,
       sharedBlobCarryOverTailBytes = cutAfterC.unusedTailBytes,
       sharedBlob = blob2.blob,
-      parentBlobDataRollingHash = blob2.prevDataRollingHash,
+      parentBlobDataRollingHash = blob2.parentDataRollingHash,
     )
     events.clear()
     val resumed = calculator(
@@ -291,7 +302,7 @@ class GlobalBlobCalculatorTest {
       dataRollingHash = flushed.blob.dataRollingHash,
       sharedBlobCarryOverTailBytes = flushed.conflations.first().cut.unusedTailBytes,
       sharedBlob = flushed.blob.blob,
-      parentBlobDataRollingHash = flushed.blob.prevDataRollingHash,
+      parentBlobDataRollingHash = flushed.blob.parentDataRollingHash,
     )
     return position to flushed
   }
@@ -340,7 +351,7 @@ class GlobalBlobCalculatorTest {
       dataRollingHash = blob2.dataRollingHash,
       sharedBlobCarryOverTailBytes = events[1].conflations.last().cut.unusedTailBytes,
       sharedBlob = blob2.blob,
-      parentBlobDataRollingHash = blob2.prevDataRollingHash,
+      parentBlobDataRollingHash = blob2.parentDataRollingHash,
     )
     events.clear()
     val resumed = calculator(
@@ -383,7 +394,7 @@ class GlobalBlobCalculatorTest {
     chunkHash = ByteArray(32),
     kzgCommitment = ByteArray(KZG_POINT_BYTES),
     kzgProof = ByteArray(KZG_POINT_BYTES),
-    prevDataRollingHash = ByteArray(32),
+    parentDataRollingHash = ByteArray(32),
     dataRollingHash = ByteArray(32),
     payloadBytes = BLOB_PAYLOAD_CAPACITY.toUInt(),
     segmentEnds = cuts.toList(),
@@ -395,7 +406,7 @@ class GlobalBlobCalculatorTest {
     private val flushResult: SealedBlob? = null,
   ) : DaStream {
     override val version = DaCodecVersion.FAKE
-    override fun append(conflation: CompressedConflation): List<SealedBlob> = sealOnAppend
+    override fun append(frame: ByteArray, conflationEndBlock: ULong): List<SealedBlob> = sealOnAppend
     override fun flush(): SealedBlob? = flushResult
     override fun close() = Unit
   }

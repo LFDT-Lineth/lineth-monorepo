@@ -26,11 +26,10 @@ cd prover-ray && go test ./utils/ssz ./backend ./backend/jobadapter
 
 The generator also updates
 `backend/jobadapter/testdata/single_block_expected.ssz`, which duplicates payload0,
-and writes `l2_execution_output.ssz`: the l2-execution guest output
-(`keccak256(frame) || frame`, `frame = 0x0003 || SSZ(public inputs)`) for the
-public inputs of the spec's reference response
-`rollup_spec/src/rollup_spec/prover_io/testdata/10-11-getZkL2ExecutionProofV1.response.json`.
-`backend` decodes it and checks it against that response.
+and writes `l2_execution_output.ssz`: the `guestOutput` of the spec's reference
+response
+`rollup_spec/src/rollup_spec/prover_io/testdata/10-11-getZkL2ExecutionProofV1.response.json`
+as raw bytes, for `riscv-guests/guest_common/test/l2_execution_proof_test.zig`.
 
 It also writes the rollup guest input (`0x0004 || SSZ(rollup private input)`) for
 the spec's reference request
@@ -38,6 +37,22 @@ the spec's reference request
 (`rollup_input`), and for the same request with no boundary hash and a calldata
 chunk in place of the blob (`rollup_input_calldata`). `backend/jobadapter` builds
 the input from each request and checks it against these bytes.
+
+It also writes the rollup-aggregation guest input
+(`0x0006 || SSZ(rollup-aggregation private input)`) for the spec's reference
+request
+`rollup_spec/src/rollup_spec/prover_io/testdata/10-18-getZkRollupAggregationProofV1.request.json`
+(`aggregation_input`). `backend/jobadapter` builds the input from the request and
+checks it against these bytes.
+
+It also writes the rollup-aggregation guest output
+(`publicInputHash || frame`, `frame = 0x0007 || SSZ(finalization public inputs)`, `publicInputHash` the hash the L1 contract computes in `_computePublicInput` before its reduction modulo the field)
+for the public inputs of the spec's reference response
+`rollup_spec/src/rollup_spec/prover_io/testdata/10-18-getZkRollupAggregationProofV1.response.json`
+(`aggregation_output`), and for the same public inputs with messaging-block
+offsets (`aggregation_output_offsets`). `backend` decodes them and checks them
+against that response. `riscv-guests/rollup_aggregation` decodes them and
+re-encodes them to the same bytes.
 
 | Fixture | Bytes | SHA-256 |
 | --- | ---: | --- |
@@ -47,6 +62,9 @@ the input from each request and checks it against these bytes.
 | l2_execution_output | 370 | `d16135f2d4662a0cd7cf30a492aff3718602a549948684cb47e3e2eeb361b293` |
 | rollup_input | 132197 | `bc47b47474e44b7825d969da5010b89d49920ff1592ec070ee4511421d7e3cdc` |
 | rollup_input_calldata | 999 | `2459d8aeb97ea9bec83f2a807f4d4b99ca5364985128dd57bf2de608b9c00a88` |
+| aggregation_input | 1028 | `d0de18ebf6ec2d1848d4bd7b62be854e98c0476ee56abed14c185194c32ddac6` |
+| aggregation_output | 486 | `62caf1ff34a50de7b444ae7c63a29de19e174ab72a9f630d0b513f1b796cf10f` |
+| aggregation_output_offsets | 490 | `b64bb05565621b7e98050825bbbfd72ca9e357304058e186a493925fff3e355a` |
 
 `payload0` and `payload1` cover single-block coordinator fixture inputs.
 `full` additionally covers withdrawals, versioned hashes, extra data, block access

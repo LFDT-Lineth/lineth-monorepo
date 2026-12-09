@@ -4,11 +4,10 @@
 const std = @import("std");
 const gc = @import("guest_crypto");
 const std_secp = @import("secp256k1_std");
+const abi = @import("zkvm_abi");
 
 // Both providers behind `-Dsecp256k1-backend` expose the same ecrecover/secp256k1Verify surface.
 const secp256k1_backends = .{ gc, std_secp };
-
-extern fn zkvm_secp256r1_verify(msg: *const [32]u8, sig: *const [64]u8, pubkey: *const [64]u8, verified: *bool) i32;
 
 const Bls12G1MsmPair = extern struct { point: [96]u8, scalar: [32]u8 };
 const Bls12G2MsmPair = extern struct { point: [192]u8, scalar: [32]u8 };
@@ -25,17 +24,18 @@ test "P-256 accepts signatures whose hash reduces to zero" {
     // EIP-7951's hash_0 vector: private key, nonce, and public key are all the scalar/point one.
     const generator_x = hexArr(32, "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296");
     const generator_y = hexArr(32, "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5");
-    const signature = generator_x ++ generator_x;
-    const public_key = generator_x ++ generator_y;
+    const signature: abi.zkvm_secp256r1_signature = .{ .data = generator_x ++ generator_x };
+    const public_key: abi.zkvm_secp256r1_pubkey = .{ .data = generator_x ++ generator_y };
 
     var verified = false;
-    try std.testing.expectEqual(@as(i32, 0), zkvm_secp256r1_verify(&[_]u8{0} ** 32, &signature, &public_key, &verified));
+    const zero_hash: abi.zkvm_secp256r1_hash = .{ .data = @splat(0) };
+    try std.testing.expectEqual(abi.ZKVM_EOK, abi.zkvm_secp256r1_verify(&zero_hash, &signature, &public_key, &verified));
     try std.testing.expect(verified);
 
     // The P-256 group order also reduces to zero.
-    const order = hexArr(32, "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551");
+    const order: abi.zkvm_secp256r1_hash = .{ .data = hexArr(32, "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551") };
     verified = false;
-    try std.testing.expectEqual(@as(i32, 0), zkvm_secp256r1_verify(&order, &signature, &public_key, &verified));
+    try std.testing.expectEqual(abi.ZKVM_EOK, abi.zkvm_secp256r1_verify(&order, &signature, &public_key, &verified));
     try std.testing.expect(verified);
 }
 
@@ -102,17 +102,17 @@ test "g1 add: known vector" {
 }
 
 test "g1 add: identity handling (all-zero point)" {
-    const zero: [96]u8 = .{0} ** 96;
+    const zero: [96]u8 = @splat(0);
     var out: [96]u8 = undefined;
     try std.testing.expect(gc.g1Add(&g1_add_a, &zero, &out));
     try std.testing.expectEqualSlices(u8, &g1_add_a, &out);
 }
 
 test "g1 add: rejects non-canonical Fp (>= p) and off-curve points" {
-    var bad: [96]u8 = .{0xFF} ** 96;
+    var bad: [96]u8 = @splat(0xFF);
     var out: [96]u8 = undefined;
     try std.testing.expect(!gc.g1Add(&bad, &bad, &out));
-    bad = .{0} ** 96;
+    bad = @splat(0);
     bad[47] = 1; // x = 1, y = 0 — off-curve
     try std.testing.expect(!gc.g1Add(&bad, &bad, &out));
 }
@@ -234,7 +234,7 @@ test "map fp2 to g2: official vector" {
 }
 
 test "map rejects non-canonical field element" {
-    const fe: [48]u8 = .{0xFF} ** 48;
+    const fe: [48]u8 = @splat(0xFF);
     var out: [96]u8 = undefined;
     try std.testing.expect(!gc.mapFpToG1(&fe, &out));
 }
@@ -259,7 +259,7 @@ const Secp256k1 = std.crypto.ecc.Secp256k1;
 const Scalar = Secp256k1.scalar.Scalar;
 
 fn scalarFromU64(v: u64) Scalar {
-    var b = [_]u8{0} ** 32;
+    var b: [32]u8 = @splat(0);
     std.mem.writeInt(u64, b[24..32], v, .big);
     return Scalar.fromBytes(b, .big) catch unreachable;
 }
@@ -336,11 +336,11 @@ test "ecrecover rejects malformed signatures" {
         var out: [64]u8 = undefined;
 
         // r = 0 and s = 0 are invalid.
-        try std.testing.expect(!backend.ecrecover(&z, &([_]u8{0} ** 64), 0, &out));
+        try std.testing.expect(!backend.ecrecover(&z, &@as([64]u8, @splat(0)), 0, &out));
 
         // r ≥ n (all 0xFF) is non-canonical.
         var sig_bad_r: [64]u8 = undefined;
-        sig_bad_r[0..32].* = [_]u8{0xFF} ** 32;
+        sig_bad_r[0..32].* = @splat(0xFF);
         sig_bad_r[32..].* = scalarFromU64(9).toBytes(.big);
         try std.testing.expect(!backend.ecrecover(&z, &sig_bad_r, 0, &out));
 
@@ -453,7 +453,7 @@ test "bn254 g1 add: known vector" {
 test "bn254 g1 add: rejects off-curve point" {
     // (1,1) is in range but off curve. All-zero encodes the point at infinity.
     const bad = hexArr(64, "00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000001");
-    const zero: [64]u8 = .{0} ** 64;
+    const zero: [64]u8 = @splat(0);
     var out: [64]u8 = undefined;
     try std.testing.expect(!gc.bn254G1Add(&bad, &zero, &out));
     try std.testing.expect(gc.bn254G1Add(&zero, &zero, &out));

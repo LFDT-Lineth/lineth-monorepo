@@ -33,7 +33,7 @@ tasks.register('corsetExists') {
 ext {
   corsetVersion = project.hasProperty('corsetVersion')
     ? project.property('corsetVersion')
-    : System.getenv().getOrDefault('LINEA_CORSET_VERSION', "v1.2.10")
+    : System.getenv().getOrDefault('LINETH_CORSET_VERSION', "v1.2.10")
 
   // Resolve the absolute path to the go-corset binary so Exec tasks don't
   // depend on the Gradle daemon's PATH (which may not include ~/go/bin).

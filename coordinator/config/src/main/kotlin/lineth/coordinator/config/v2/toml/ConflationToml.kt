@@ -92,11 +92,39 @@ data class ConflationToml(
     example = "2027-01-01T00:00:00Z",
   )
   val riscvStartingBlockTimestampInclusive: Instant? = null,
+  @param:ConfigSection(
+    "RISC-V rollup stage: the DA stream, blob and rollup cut-offs, and rollup proof requests. Omit to disable it.",
+  )
+  val rollup: RollupToml? = null,
+  @param:ConfigSection(
+    "RISC-V rollup aggregation stage: groups consecutive proven rollups into aggregations and requests their " +
+      "proofs. Requires conflation.rollup. Aggregations also end at conflation.proof-aggregation.target-end-blocks " +
+      "and timestamp-based-hard-forks. Omit to disable it.",
+  )
+  val rollupAggregation: RollupAggregationToml? = null,
 ) {
   init {
     require(proofAggregation.proofsLimit >= (blobCompression.batchesLimit ?: 1u) + 1u) {
       "Aggregation proofsLimit must be greater than or equal to Blobs batchesLimit + 1 or " +
         "greater than or equal to 2 if batchesLimit is not set."
+    }
+    require(rollupAggregation == null || rollup != null) {
+      "conflation.rollup-aggregation requires conflation.rollup"
+    }
+    // A rollup spanning more blocks than the aggregation blocks-limit stops the aggregation stage, so the limit must
+    // fit the largest rollup the lower stages can cut.
+    if (rollupAggregation != null && blocksLimit != null) {
+      val conflationsLimit = rollup?.conflationsLimit
+      val maxRollupBlocks = blocksLimit.toULong() * (conflationsLimit ?: 1u).toULong()
+      require(rollupAggregation.blocksLimit.toULong() >= maxRollupBlocks) {
+        if (conflationsLimit != null) {
+          "conflation.rollup-aggregation.blocks-limit=${rollupAggregation.blocksLimit} must be >= " +
+            "conflation.blocks-limit × conflation.rollup.conflations-limit = $maxRollupBlocks"
+        } else {
+          "conflation.rollup-aggregation.blocks-limit=${rollupAggregation.blocksLimit} must be >= " +
+            "conflation.blocks-limit = $maxRollupBlocks"
+        }
+      }
     }
   }
 
@@ -161,7 +189,7 @@ data class ConflationToml(
     val coordinatorPollingInterval: Duration = 3.seconds,
     @param:ConfigDoc(
       description = "L2 block numbers that must end an aggregation (e.g. hard-fork boundaries). " +
-        "Omit for none.",
+        "Batches, and RISC-V rollups when conflation.rollup is set, end there too. Omit for none.",
       example = "[]",
     )
     val targetEndBlocks: List<ULong>? = null,
@@ -214,6 +242,109 @@ data class ConflationToml(
     }
   }
 
+  data class RollupToml(
+    @param:ConfigDoc(
+      description = "DA stream codec version: `v0.1.0`, or `fake-v1` for the pure-Kotlin stand-in used in tests.",
+      default = "v0.1.0",
+    )
+    val daCodec: String = "v0.1.0",
+    @param:ConfigDoc(description = "Interval between rollup stage ticks.", default = "PT1S")
+    val pollingInterval: Duration = 1.seconds,
+    @param:ConfigDoc(
+      description = "Maximum number of persisted batches fed into the DA stream per tick.",
+      default = "100",
+    )
+    val maxConflationsToFeedPerTick: UInt = 100u,
+    @param:ConfigDoc(
+      description = "Maximum time, from the first block's timestamp, a blob stays open before it is flushed. " +
+        "Batches reach the DA stream only once their execution proof is persisted, so set it well above the " +
+        "execution proving time, or every blob holds a single conflation. Omit to disable.",
+      example = "PT10M",
+    )
+    val blobDeadline: Duration? = null,
+    @param:ConfigDoc(
+      description = "L2 block numbers that must end a blob. Omit for none.",
+      example = "[]",
+    )
+    val blobTargetEndBlocks: List<ULong> = emptyList(),
+    @param:ConfigDoc(
+      description = "Maximum number of conflations in a rollup. Omit for no limit.",
+      example = "10",
+    )
+    val conflationsLimit: UInt? = null,
+    @param:ConfigDoc(
+      description = "Maximum time, from the first block's timestamp, a rollup stays open before it is ended. " +
+        "Batches reach the DA stream only once their execution proof is persisted, so set it well above the " +
+        "execution proving time, or every rollup holds a single conflation. Omit to disable.",
+      example = "PT30M",
+    )
+    val deadline: Duration? = null,
+    @param:ConfigDoc(
+      description = "Maximum DA bytes in a rollup: the conflations' segments, length prefixes included. " +
+        "Omit for no limit.",
+      example = "786432",
+    )
+    val dataLimit: ULong? = null,
+    @param:ConfigDoc(description = "Maximum gas used in a rollup. Omit for no limit.", example = "300000000")
+    val gasLimit: ULong? = null,
+    @param:ConfigDoc(description = "Maximum number of transactions in a rollup. Omit for no limit.", example = "10000")
+    val txCountLimit: ULong? = null,
+  ) {
+    fun reified(): ConflationConfig.Rollup =
+      ConflationConfig.Rollup(
+        daCodec = daCodec,
+        pollingInterval = pollingInterval,
+        maxConflationsToFeedPerTick = maxConflationsToFeedPerTick,
+        blobDeadline = blobDeadline,
+        blobTargetEndBlocks = blobTargetEndBlocks.toSet(),
+        conflationsLimit = conflationsLimit,
+        deadline = deadline,
+        dataLimit = dataLimit,
+        gasLimit = gasLimit,
+        txCountLimit = txCountLimit,
+      )
+  }
+
+  data class RollupAggregationToml(
+    @param:ConfigDoc(description = "Interval between rollup aggregation stage ticks.", default = "PT1S")
+    val pollingInterval: Duration = 1.seconds,
+    @param:ConfigDoc(
+      description = "Maximum number of rollups in an aggregation, at most 1024. Lower it to what the " +
+        "aggregation prover can recursively verify.",
+      default = "1024",
+    )
+    val rollupsLimit: UInt = ConflationConfig.RollupAggregation.MAX_ROLLUPS_LIMIT,
+    @param:ConfigDoc(
+      description = "Maximum number of blocks an aggregation spans, at most 65535: its L2 messaging block offsets " +
+        "are 16-bit. Must be at least conflation.blocks-limit × conflation.rollup.conflations-limit (or " +
+        "conflation.blocks-limit without a conflations limit), so every rollup fits.",
+      default = "65535",
+    )
+    val blocksLimit: UInt = ConflationConfig.RollupAggregation.MAX_BLOCKS_LIMIT,
+    @param:ConfigDoc(
+      description = "Maximum time, from the first block's timestamp, an aggregation stays open before it is " +
+        "ended. Rollups reach the aggregation stage only once their proof is persisted, so set it well above the " +
+        "rollup proving time, or every aggregation holds a single rollup. Omit to disable.",
+      example = "PT2H",
+    )
+    val deadline: Duration? = null,
+    @param:ConfigDoc(
+      description = "Whether the deadline also waits for L2 to stop producing blocks, as " +
+        "conflation.proof-aggregation.wait-for-no-l2-activity-to-trigger-aggregation does.",
+      default = "false",
+    )
+    val waitForNoL2ActivityToTriggerAggregation: Boolean = false,
+  ) {
+    fun reified(): ConflationConfig.RollupAggregation =
+      ConflationConfig.RollupAggregation(
+        pollingInterval = pollingInterval,
+        rollupsLimit = rollupsLimit,
+        blocksLimit = blocksLimit,
+        deadline = deadline,
+        waitForNoL2ActivityToTriggerAggregation = waitForNoL2ActivityToTriggerAggregation,
+      )
+  }
+
   fun reified(
     defaults: DefaultsToml,
     tracesCountersLimitsV5: TracesCountersV5,
@@ -244,6 +375,8 @@ data class ConflationToml(
       tracesLimits = tracesCountersLimitsV5,
       backtestingDirectory = backtestingDirectory,
       riscvStartingBlockTimestampInclusive = this.riscvStartingBlockTimestampInclusive,
+      rollup = this.rollup?.reified(),
+      rollupAggregation = this.rollupAggregation?.reified(),
     )
   }
 }

@@ -1,7 +1,7 @@
 package lineth.conflation.calculators
 
+import linea.domain.AggregationInterval
 import linea.domain.BlobCounters
-import linea.domain.BlobsToAggregate
 import linea.domain.BlockHeaderSummary
 import linea.kotlin.ByteArrayExt
 import lineth.conflation.SafeBlockProvider
@@ -48,7 +48,7 @@ class AggregationTriggerCalculatorByDeadlineTest {
     aggregationTriggerByDeadline.checkAggregation().get()
     assertThat(aggregationTrigger).isNull()
 
-    aggregationTriggerByDeadline.newBlob(
+    aggregationTriggerByDeadline.newUnit(
       BlobCounters(
         numberOfBatches = 3u,
         startBlockNumber = 100UL,
@@ -61,7 +61,7 @@ class AggregationTriggerCalculatorByDeadlineTest {
     aggregationTriggerByDeadline.checkAggregation().get()
     assertThat(aggregationTrigger).isNull()
 
-    aggregationTriggerByDeadline.newBlob(
+    aggregationTriggerByDeadline.newUnit(
       BlobCounters(
         numberOfBatches = 3u,
         startBlockNumber = 111UL,
@@ -125,7 +125,7 @@ class AggregationTriggerCalculatorByDeadlineTest {
     aggregationTriggerByDeadline.checkAggregation().get()
     assertThat(deadlineTriggered).isNotCompleted
 
-    aggregationTriggerByDeadline.newBlob(
+    aggregationTriggerByDeadline.newUnit(
       BlobCounters(
         numberOfBatches = 3u,
         startBlockNumber = blobStartBlockNumber,
@@ -163,7 +163,49 @@ class AggregationTriggerCalculatorByDeadlineTest {
     val aggregationTrigger = deadlineTriggered.get()
     assertThat(aggregationTrigger).isNotNull
     assertThat(aggregationTrigger!!.aggregationTriggerType).isEqualTo(AggregationTriggerType.TIME_LIMIT)
-    assertThat(aggregationTrigger.aggregation).isEqualTo(BlobsToAggregate(blobStartBlockNumber, blobEndBlockNumber))
+    assertThat(aggregationTrigger.aggregation).isEqualTo(AggregationInterval(blobStartBlockNumber, blobEndBlockNumber))
+  }
+
+  @Test
+  fun `a failed safe block request does not trigger and is retried on the next check`() {
+    val clock = FakeFixedClock(Instant.fromEpochMilliseconds(1_000))
+    val safeBlockProvider = mock<SafeBlockProvider>()
+    whenever(safeBlockProvider.getLatestSafeBlockHeader())
+      .thenReturn(SafeFuture.failedFuture(RuntimeException("safe block unavailable")))
+      .thenReturn(
+        SafeFuture.completedFuture(
+          BlockHeaderSummary(
+            number = 16UL,
+            hash = ByteArrayExt.random32(),
+            timestamp = Instant.fromEpochMilliseconds(490),
+          ),
+        ),
+      )
+    val triggers = mutableListOf<AggregationTrigger>()
+    val aggregationTriggerByDeadline =
+      AggregationTriggerCalculatorByDeadline(
+        AggregationTriggerCalculatorByDeadline.Config(200.milliseconds, 100.milliseconds, true),
+        clock,
+        safeBlockProvider,
+      ).apply { onAggregationTrigger { triggers.add(it) } }
+    aggregationTriggerByDeadline.newUnit(
+      BlobCounters(
+        numberOfBatches = 3u,
+        startBlockNumber = 10UL,
+        endBlockNumber = 16UL,
+        startBlockTimestamp = Instant.fromEpochMilliseconds(350),
+        endBlockTimestamp = Instant.fromEpochMilliseconds(490),
+        expectedShnarf = Random.nextBytes(32),
+      ),
+    )
+
+    aggregationTriggerByDeadline.checkAggregation().get()
+    assertThat(triggers).isEmpty()
+
+    aggregationTriggerByDeadline.checkAggregation().get()
+    assertThat(triggers).containsExactly(
+      AggregationTrigger(AggregationTriggerType.TIME_LIMIT, AggregationInterval(10UL, 16UL)),
+    )
   }
 
   @Test
@@ -200,7 +242,7 @@ class AggregationTriggerCalculatorByDeadlineTest {
     val firstBloblStartBlockTimeStamp = Instant.fromEpochMilliseconds(100)
     val firstBlobEndBlockTimeStamp = firstBloblStartBlockTimeStamp.plus(50.milliseconds)
 
-    aggregationTriggerByDeadline.newBlob(
+    aggregationTriggerByDeadline.newUnit(
       BlobCounters(
         numberOfBatches = 3u,
         startBlockNumber = 11u,
@@ -232,7 +274,7 @@ class AggregationTriggerCalculatorByDeadlineTest {
     val blobStartBlockNumber = 11uL
     val blobEndBlockNumber = 15uL
 
-    aggregationTriggerByDeadline.newBlob(
+    aggregationTriggerByDeadline.newUnit(
       BlobCounters(
         numberOfBatches = 3u,
         startBlockNumber = blobStartBlockNumber,
@@ -258,7 +300,7 @@ class AggregationTriggerCalculatorByDeadlineTest {
     val aggregationTrigger = deadlineTriggered.get()
     assertThat(aggregationTrigger).isNotNull
     assertThat(aggregationTrigger!!.aggregationTriggerType).isEqualTo(AggregationTriggerType.TIME_LIMIT)
-    assertThat(aggregationTrigger.aggregation).isEqualTo(BlobsToAggregate(blobStartBlockNumber, blobEndBlockNumber))
+    assertThat(aggregationTrigger.aggregation).isEqualTo(AggregationInterval(blobStartBlockNumber, blobEndBlockNumber))
   }
 
   @Test
@@ -310,7 +352,7 @@ class AggregationTriggerCalculatorByDeadlineTest {
     aggregationTriggerByDeadline.checkAggregation().get()
     assertThat(deadlineTriggered).isNotCompleted
 
-    aggregationTriggerByDeadline.newBlob(
+    aggregationTriggerByDeadline.newUnit(
       BlobCounters(
         numberOfBatches = 3u,
         startBlockNumber = blobStartBlockNumber,
@@ -351,7 +393,7 @@ class AggregationTriggerCalculatorByDeadlineTest {
     aggregationTriggerByDeadline.checkAggregation().get()
     assertThat(deadlineTriggered).isNotCompleted
 
-    aggregationTriggerByDeadline.newBlob(
+    aggregationTriggerByDeadline.newUnit(
       BlobCounters(
         numberOfBatches = 3u,
         startBlockNumber = latestBlockNumber,
@@ -374,6 +416,6 @@ class AggregationTriggerCalculatorByDeadlineTest {
     val aggregationTrigger = deadlineTriggered.get()
     assertThat(aggregationTrigger).isNotNull
     assertThat(aggregationTrigger!!.aggregationTriggerType).isEqualTo(AggregationTriggerType.TIME_LIMIT)
-    assertThat(aggregationTrigger.aggregation).isEqualTo(BlobsToAggregate(blobStartBlockNumber, latestBlockNumber))
+    assertThat(aggregationTrigger.aggregation).isEqualTo(AggregationInterval(blobStartBlockNumber, latestBlockNumber))
   }
 }

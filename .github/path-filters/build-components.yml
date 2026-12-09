@@ -55,6 +55,7 @@ prover-ray:
   - 'prover-ray/**'
   - 'rollup_spec/src/**'
   - 'riscv-guests/l2_execution/test/testdata/**'
+  - 'riscv-guests/rollup_aggregation/test/testdata/**'
   - 'riscv-guests/build_common/linker_script.ld'
   - '.github/workflows/prover-ray-testing.yml'
   - '.github/workflows/main.yml'
@@ -105,8 +106,11 @@ linea-sequencer-plugin:
 linea-besu:
   - 'linea-besu/besu/**'
 linea-besu-package:
+  - 'linea-besu/package/docker/**'
+  - 'linea-besu/package/linea-besu/**'
+  - 'linea-besu/package/scripts/**'
+  - 'linea-besu/package/Makefile'
   - 'linea-besu/package/versions.env'
-  - 'linea-besu/package/scripts/assemble-packages.sh'
 native-yield-automation-service:
   - 'operations/native-yield/automation-service/**'
   - 'ts-libs/linea-shared-utils/**'

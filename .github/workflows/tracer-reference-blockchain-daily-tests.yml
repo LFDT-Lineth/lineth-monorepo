@@ -46,5 +46,4 @@ jobs:
       title: "Daily Tracer Blockchain Tests workflow Failed"
       run_id: ${{ github.run_id }}
       extra_message: "${{ needs.blockchain-reference-tests-osaka.outputs.success }} successful, ${{ needs.blockchain-reference-tests-osaka.outputs.failed }} failed, ${{ needs.blockchain-reference-tests-osaka.outputs.aborted }} aborted, ${{ needs.blockchain-reference-tests-osaka.outputs.disabled }} disabled"
-      channel: arithmetization
     secrets: inherit

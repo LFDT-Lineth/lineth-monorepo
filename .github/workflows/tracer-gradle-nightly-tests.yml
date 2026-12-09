@@ -53,6 +53,5 @@ jobs:
     with:
       title: "Nightly Tracer Tests workflow Failed"
       run_id: ${{ github.run_id }}
-      channel: arithmetization
     secrets: inherit
 

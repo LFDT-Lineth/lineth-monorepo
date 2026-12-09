@@ -11,8 +11,8 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/risc5"
 )
 
-// MockMerger is the dev and test [Merger] over the public inputs of a
-// RISCV-ZKC system. It produces no proof: a merged node's Proof is the
+// MockMerger is the dev and test [Merger] and [Finalizer] over the public
+// inputs of a RISCV-ZKC system. It produces no proof: a merged node's Proof is the
 // zero wiop.Proof, so a mock node can never pass for a verifiable proof, and
 // its Pub is the first child's with the message-bus products multiplied and the
 // shared randomness contributions added; a lifted shard proof keeps its public
@@ -94,7 +94,7 @@ func (m MockMerger) combine(children []Node) (Node, error) {
 	return Node{Kind: Merged, Coverage: coverage, Pub: pub}, nil
 }
 
-// Finalize implements [Merger].
+// Finalize implements [Finalizer].
 func (m MockMerger) Finalize(children []Node, numShards uint) (Node, error) {
 	if err := checkRoot(children); err != nil {
 		return Node{}, err

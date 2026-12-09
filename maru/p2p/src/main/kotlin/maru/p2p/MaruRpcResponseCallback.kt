@@ -23,9 +23,14 @@ import java.nio.channels.ClosedChannelException
 class MaruRpcResponseCallback<TResponse : Message<*, *>>(
   private val rpcStream: RpcStream,
   private val messageSerializer: Serializer<TResponse>,
+  private val streamClosed: SafeFuture<Void>,
   private val rpcExceptionSerializer: Serializer<RpcException> = RpcExceptionSerDe(),
 ) : ResponseCallback<TResponse> {
   private val log = LogManager.getLogger(this.javaClass)
+
+  override fun isClosed(): Boolean = streamClosed.isDone
+
+  override fun getStreamClosedFuture(): SafeFuture<Void> = streamClosed
 
   override fun respond(data: TResponse): SafeFuture<Void> =
     rpcStream.writeBytes(

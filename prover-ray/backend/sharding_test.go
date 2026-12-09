@@ -2,42 +2,37 @@ package backend
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"testing"
 
-	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/embedded"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/conglomeration"
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursion/verifier/verifiertest"
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/messagebus"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursion/verifier"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/wioptest"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver"
 	minimal_elf "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/minimal-elf"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/risc5"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/bit"
 	"github.com/stretchr/testify/require"
 )
 
 // shardedTestCore builds a Core with the all-in-one minimal ELF as its only
 // guest and the given shard size, merging through the recursion merger, and
-// returns the guest's Program ID. The guest runs ~300 instructions, so a shard
-// size of 100 yields 3 shards.
+// returns the guest's Program ID. The shard proofs are real, at a low FRI
+// query count, and the merges verify them with the in-machine verifier. The
+// guest runs ~300 instructions, so a shard size of 100 yields 3 shards.
 func shardedTestCore(t *testing.T, shardSize uint64) (*Core, [32]byte) {
 	t.Helper()
-	binF, err := embedded.CompiledBinaryFile()
-	require.NoError(t, err)
-	binBytes, err := binF.MarshalBinary()
-	require.NoError(t, err)
-	binPath := filepath.Join(t.TempDir(), "circuit.bin")
-	require.NoError(t, os.WriteFile(binPath, binBytes, 0o600))
-
 	dir := t.TempDir()
 	elf, _ := minimal_elf.AllInOneElfProgram()
 	id := writeGuest(t, dir, elf)
 
-	c, err := New(Config{CircuitBinPath: binPath, GuestsDir: dir, ShardSize: shardSize})
+	// the shard proofs at 2 queries: the leaf program verifies every query
+	c, err := newFull(Config{GuestsDir: dir, ShardSize: shardSize}, ProverModeFull, pcs.WithFRINumQueries(2))
 	require.NoError(t, err)
-	c.merger, err = conglomeration.NewRecursionMerger(c.sys, verifiertest.NewMock, wioptest.TestingCompileOptions()...)
+	merger, err := conglomeration.NewRecursionMerger(c.sys, verifier.New, wioptest.TestingCompileOptions()...)
+	require.NoError(t, err)
+	c.merger = merger
+	c.root, err = merger.NewRoot(wioptest.TestingCompileOptions()...)
 	require.NoError(t, err)
 	return c, id
 }
@@ -86,15 +81,14 @@ func TestRunProve_ShardIndexes(t *testing.T) {
 }
 
 // TestRunProve_SeveralLeafNodes proves a trace of more than
-// RecursionTreeArity shards over the real shard layout, so that the reducer
-// merges in the background and the root is over several leaf nodes. The
-// internal program needs more than RecursionTreeArity leaf nodes (see
-// conglomeration.TestRecursionMerger_Reduce).
+// RecursionLeafArity shards over the real shard layout, so that the reducer
+// merges in the background and the root is over an internal node merging
+// several leaf nodes.
 func TestRunProve_SeveralLeafNodes(t *testing.T) {
 	c, id := shardedTestCore(t, 40)
 	node, numShards, err := runProveShards(t, context.Background(), c, id)
 	require.NoError(t, err)
-	require.Greater(t, numShards, uint(conglomeration.RecursionTreeArity), "the trace should need more than one leaf merge")
+	require.Greater(t, numShards, uint(conglomeration.RecursionLeafArity), "the trace should need more than one leaf merge")
 	coverage := make([]uint, numShards)
 	for i := range coverage {
 		coverage[i] = uint(i)
@@ -103,15 +97,16 @@ func TestRunProve_SeveralLeafNodes(t *testing.T) {
 	requireRoot(t, c, node)
 }
 
-// requireRoot checks that node is a root of c's recursion merger: its proof
-// verifies and every bus handle balances.
+// requireRoot checks that node is a root proof of c's recursion root: its proof
+// verifies and it exposes the statement only, the program VK where the shard
+// system has it, which is where the backend reads it (see Core.programVK).
 func requireRoot(t *testing.T, c *Core, node conglomeration.Node) {
 	t.Helper()
-	require.NoError(t, c.merger.(*conglomeration.RecursionMerger).VerifyRoot(node), "the root proof should verify")
-	for h, p := range messagebus.GetProducts(c.sys, node.Pub) {
-		diff := p.Sub(field.ElemOne())
-		require.True(t, diff.IsZero(), "bus handle %d should balance at the root", h)
-	}
+	root := c.root.(*conglomeration.RecursionRoot)
+	require.NoError(t, root.Verify(node), "the root proof should verify")
+	require.Len(t, node.Pub, risc5.NumGuestPublicOutputs+risc5.NumProgramVK, "the root should expose the statement only")
+	require.Equal(t, risc5.GetProgramVK(root.System(), node.Pub), risc5.GetProgramVK(c.sys, node.Pub),
+		"the root should expose the program VK where the shard system has it")
 }
 
 // TestRunProve_Sharded_NoMerger_NotImplemented checks that a sharded trace

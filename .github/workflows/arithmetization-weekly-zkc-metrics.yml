@@ -530,5 +530,4 @@ jobs:
     with:
       title: "Weekly zkc metrics workflow Failed"
       run_id: ${{ github.run_id }}
-      channel: arithmetization
     secrets: inherit

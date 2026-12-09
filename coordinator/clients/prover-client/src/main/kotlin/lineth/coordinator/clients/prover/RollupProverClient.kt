@@ -54,7 +54,7 @@ class RollupProofRequestDtoMapper(
             l2ExecutionProofIndexes = l2ExecutionProofIndexes,
             chunks = request.chunks.map { it.toDto() },
             parentDataRollingHash = request.parentDataRollingHash.encodeHex(),
-            parentSharedBlobCarryOverTailBytes = request.parentSharedBlobCarryOverTailBytes,
+            parentSharedBlobCarryOverTailBytes = request.parentSharedBlobCarryOverTailBytes.toInt(),
             parentBlobDataRollingHash = request.parentBlobDataRollingHash?.encodeHex(),
           ),
           metadata = MetaDataDto(
@@ -81,9 +81,8 @@ object RollupProofResponseDtoMapper : (
   ): RollupProofResponseV1 {
     return RollupProofResponseV1(
       startBlockNumber = responseDto.startBlockNumber.toULong(),
-      endBlockNumber = responseDto.publicInputs.endBlockNumber.toULong(),
       proof = responseDto.proof.decodeHex(),
-      publicInputs = responseDto.publicInputs.toDomainObject(),
+      guestOutput = responseDto.guestOutput.decodeHex(),
       programVk = responseDto.programVk.decodeHex(),
     )
   }

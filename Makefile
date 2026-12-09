@@ -31,29 +31,39 @@ clean-environment:
 
 .PHONY: start-env-with-riscv
 
-RISCV_PROVER_MODE ?= dev-mock
-export RISCV_PROVER_MODE
-# dev-zkvm guest ELF source dir (e.g. release assets); empty builds it from riscv-guests.
-RISCV_GUEST_ARTIFACTS ?=
-RISCV_COMPOSE_FILE = docker/compose-tracing-v2.yml -f docker/compose-riscv.yml$(if $(OVERRIDE_COMPOSE_FILE), -f $(abspath $(OVERRIDE_COMPOSE_FILE)))
+LINETH_RISCV_PROVER_MODE ?= dev-zkvm
+export LINETH_RISCV_PROVER_MODE
+# dev-zkvm l2-execution guest ELF source dir (e.g. release assets); empty builds it natively from
+# riscv-guests (needs Zig, Nim, clang and Go).
+LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS ?=
+# The same for the rollup guest.
+LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS ?=
+# The same for the rollup-aggregation (finalization) guest.
+LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS ?=
+LINETH_RISCV_COMPOSE_FILE = docker/compose-tracing-v2.yml -f docker/compose-riscv.yml$(if $(OVERRIDE_COMPOSE_FILE), -f $(abspath $(OVERRIDE_COMPOSE_FILE)))
 
 start-env-with-riscv:
-	@test -f docker/config/prover/riscv/prover-ray-config.$(RISCV_PROVER_MODE).toml || \
-		{ echo "Unsupported RISCV_PROVER_MODE=$(RISCV_PROVER_MODE) (expected dev-mock or dev-zkvm)"; exit 1; }
-	@if [ "$(RISCV_PROVER_MODE)" = dev-zkvm ] && [ -z "$(LINEA_PROVER_RAY_TAG)" ]; then \
-		echo "dev-zkvm needs a prover-ray image with guest lookup: build one (make -C prover-ray docker-build) and set LINEA_PROVER_RAY_TAG"; exit 1; \
+	@test -f docker/config/prover/riscv/prover-ray-config.$(LINETH_RISCV_PROVER_MODE).toml || \
+		{ echo "Unsupported LINETH_RISCV_PROVER_MODE=$(LINETH_RISCV_PROVER_MODE) (expected dev-mock or dev-zkvm)"; exit 1; }
+	@if [ "$(LINETH_RISCV_PROVER_MODE)" = dev-zkvm ] && \
+		{ [ -z "$(LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS)" ] || [ -z "$(LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS)" ] || \
+			[ -z "$(LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS)" ]; }; then \
+		$(MAKE) -C riscv-guests install-deps; \
 	fi
-	$(MAKE) start-env COMPOSE_FILE="$(RISCV_COMPOSE_FILE)" \
+	$(MAKE) start-env COMPOSE_FILE="$(LINETH_RISCV_COMPOSE_FILE)" \
 		L1_CONTRACT_VERSION=9 LINETH_PROTOCOL_CONTRACTS_ONLY=true \
 		LINETH_L1_CONTRACT_DEPLOYMENT_TARGET=deploy-lineth-rollup-v9-stub \
 		DEPLOY_FORCED_TRANSACTION_GATEWAY=false
 	# The coordinator needs the deployed L1 contract, so it starts last. dev-zkvm
-	# stages the guest and gives the coordinator its Program ID.
-	if [ "$(RISCV_PROVER_MODE)" = dev-zkvm ]; then \
-		R5_L2_EXECUTION_PROGRAM_ID=$$(prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(RISCV_GUEST_ARTIFACTS),"$(RISCV_GUEST_ARTIFACTS)")) || exit 1; \
-		export R5_L2_EXECUTION_PROGRAM_ID; \
+	# stages the guests and gives the coordinator their Program IDs. The rollup guest
+	# checks real blobs, so the coordinator uses the native DA codec.
+	if [ "$(LINETH_RISCV_PROVER_MODE)" = dev-zkvm ]; then \
+		R5_L2_EXECUTION_PROGRAM_ID=$$(prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS),"$(LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS)")) || exit 1; \
+		R5_ROLLUP_PROGRAM_ID=$$(GUEST=rollup prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS),"$(LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS)")) || exit 1; \
+		R5_ROLLUP_AGGREGATION_PROGRAM_ID=$$(GUEST=rollup-aggregation prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS),"$(LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS)")) || exit 1; \
+		export R5_L2_EXECUTION_PROGRAM_ID R5_ROLLUP_PROGRAM_ID R5_ROLLUP_AGGREGATION_PROGRAM_ID R5_ROLLUP_DA_CODEC=v0.1.0; \
 	fi; \
-	COMPOSE_PROFILES=l1,l2,riscv docker compose -f $(RISCV_COMPOSE_FILE) up -d --no-deps --wait --wait-timeout 600 prover-ray coordinator
+	COMPOSE_PROFILES=l1,l2,riscv docker compose -f $(LINETH_RISCV_COMPOSE_FILE) up -d --no-deps --wait --wait-timeout 600 prover-ray coordinator
 	$(MAKE) deploy-l2-evm-opcode-tester
 
 ##
@@ -61,6 +71,7 @@ start-env-with-riscv:
 ## E2E_STACK selects the stack and suite: zkevm (default) or riscv.
 ##
 .PHONY: e2e-ci-detect-changes e2e-ci-load-images e2e-ci-pull-external-images e2e-ci-build-images \
+	e2e-ci-build-l2-execution-guest e2e-ci-build-rollup-guest e2e-ci-build-rollup-aggregation-guest \
 	e2e-ci-start-env e2e-ci-start-env-with-retry e2e-ci-test
 
 E2E_STACK ?= zkevm
@@ -75,12 +86,14 @@ E2E_TEST_SCRIPT := test:riscv:local
 E2E_TEST_TIMEOUT := 40m
 # Empty: keep the image tags pinned in docker/compose-riscv.yml.
 E2E_FALLBACK_IMAGE_TAG :=
-# CI always runs dev-zkvm with prover-ray and the guest built from this commit
-# (see e2e-ci-build-images), so the suite never runs against a stale prover-ray.
-export RISCV_PROVER_MODE := dev-zkvm
-export LINEA_PROVER_RAY_TAG := $(E2E_IMAGE_TAG)
-E2E_GUEST_ARTIFACTS := tmp/e2e-guest-artifacts
-export RISCV_GUEST_ARTIFACTS := $(CURDIR)/$(E2E_GUEST_ARTIFACTS)
+# CI always runs dev-zkvm with prover-ray and the guests built from this commit (see e2e-ci-build-images
+# and e2e-ci-build-%-guest), so the suite never runs against a stale prover-ray.
+export LINETH_RISCV_PROVER_MODE := dev-zkvm
+export LINETH_PROVER_RAY_TAG := $(E2E_IMAGE_TAG)
+e2e_guest_artifacts = tmp/e2e-$(1)-guest-artifacts
+export LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS := $(CURDIR)/$(call e2e_guest_artifacts,l2-execution)
+export LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS := $(CURDIR)/$(call e2e_guest_artifacts,rollup)
+export LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS := $(CURDIR)/$(call e2e_guest_artifacts,rollup-aggregation)
 else ifeq ($(E2E_STACK),zkevm)
 E2E_START_TARGET := $(if $(OVERRIDE_COMPOSE_FILE),start-env-with-tracing-v2-ci-override OVERRIDE_COMPOSE_FILE=$(abspath $(OVERRIDE_COMPOSE_FILE)),start-env-with-tracing-v2-ci)
 E2E_TEST_SCRIPT := test:local
@@ -109,12 +122,19 @@ endif
 e2e-ci-build-images:
 ifeq ($(E2E_STACK),riscv)
 	$(MAKE) -C prover-ray docker-build IMAGE_TAG="$(E2E_IMAGE_TAG)"
-	# Built once here, outside tmp/local, which env retries wipe. Cleared first: the
-	# export merges, so a stale Program-ID-named ELF would make staging ambiguous.
-	rm -rf "$(CURDIR)/$(E2E_GUEST_ARTIFACTS)"
-	$(MAKE) -C riscv-guests docker-artifacts GUEST=l2-execution OUT="$(CURDIR)/$(E2E_GUEST_ARTIFACTS)"
 else
 	@echo "No local images to build for E2E_STACK=$(E2E_STACK)"
+endif
+
+# Built natively, like start-env-with-riscv does, once here and outside tmp/local, which env
+# retries wipe. Cleared first: a stale Program-ID-named ELF would make staging ambiguous.
+e2e-ci-build-l2-execution-guest e2e-ci-build-rollup-guest e2e-ci-build-rollup-aggregation-guest: e2e-ci-build-%-guest:
+ifeq ($(E2E_STACK),riscv)
+	rm -rf "$(CURDIR)/$(call e2e_guest_artifacts,$*)"
+	$(MAKE) -C riscv-guests release-asset GUEST=$* RELEASE_VERSION=0.0.0-dev \
+		RELEASE_DIR="$(CURDIR)/$(call e2e_guest_artifacts,$*)"
+else
+	@echo "No guest to build for E2E_STACK=$(E2E_STACK)"
 endif
 
 e2e-ci-start-env:
@@ -126,7 +146,8 @@ e2e-ci-start-env-with-retry:
 	fi
 	$(MAKE) retry \
 		TARGET="e2e-ci-start-env E2E_STACK=$(E2E_STACK) OVERRIDE_COMPOSE_FILE=$(if $(OVERRIDE_COMPOSE_FILE),$(abspath $(OVERRIDE_COMPOSE_FILE)))" \
-		RETRY_LIMIT=10 RETRY_TIMEOUT=10m RETRY_BACKOFF=30s RETRY_CLEANUP_TARGET=clean-environment
+		RETRY_LIMIT=3 RETRY_TIMEOUT=10m RETRY_BACKOFF=30s \
+		RETRY_CLEANUP_TARGET=clean-environment RETRY_DIAG_TARGET=diagnose-unhealthy-containers
 
 e2e-ci-test:
 	timeout $(E2E_TEST_TIMEOUT) pnpm run -F e2e $(E2E_TEST_SCRIPT)
@@ -147,6 +168,12 @@ start-env: SKIP_CONTRACTS_DEPLOYMENT:=false
 start-env: SKIP_L1_L2_NODE_HEALTH_CHECK:=false
 start-env: LINETH_PROTOCOL_CONTRACTS_ONLY:=false
 start-env: LINETH_L1_CONTRACT_DEPLOYMENT_TARGET:=deploy-lineth-rollup-v$(L1_CONTRACT_VERSION)
+# Repair permissions on any reused tree before creating directories, then make
+# every bind-mounted host dir world-writable. Docker creates missing mount
+# sources as root:root, and the root prover image can win the startup race with
+# the uid-1000 coordinator; either leaves 0755 root-owned request directories
+# that the coordinator cannot write to. If the host chmod fails on existing
+# root-owned data, retry through the pinned cleanup container.
 start-env:
 	@if [ "$(CLEAN_PREVIOUS_ENV)" = "true" ]; then \
 		$(MAKE) clean-environment; \
@@ -154,19 +181,39 @@ start-env:
 		echo "Starting stack reusing previous state"; \
 	fi; \
 	mkdir -p tmp/local; \
+	chmod -R a+rwX tmp/local 2>/dev/null || \
+		docker run --rm --network none --user 0:0 \
+			--mount "type=bind,source=$(CURDIR)/tmp/local,target=/data" \
+			$(CLEANUP_IMAGE) chmod -R a+rwX /data; \
+	for pipeline in v3/execution v3/compression v3/aggregation v3/invalidity riscv/execution riscv/rollup riscv/aggregation; do \
+		mkdir -p "tmp/local/prover/$$pipeline/requests" "tmp/local/prover/$$pipeline/responses" "tmp/local/prover/$$pipeline/requests-done"; \
+	done; \
+	mkdir -p tmp/local/prover-ray/guests tmp/local/traces/v2/conflated tmp/local/conflation-backtesting; \
+	chmod -R a+rwX tmp/local 2>/dev/null || \
+		docker run --rm --network none --user 0:0 \
+			--mount "type=bind,source=$(CURDIR)/tmp/local,target=/data" \
+			$(CLEANUP_IMAGE) chmod -R a+rwX /data; \
+
 	$(MAKE) seed-deny-list; \
 	COMPOSE_PROFILES=$(COMPOSE_PROFILES) docker compose -f $(COMPOSE_FILE) up -d; \
+	poll=0; \
 	while [ "$(SKIP_L1_L2_NODE_HEALTH_CHECK)" = "false" ] && \
 			{ [ "$$(docker compose -f $(COMPOSE_FILE) ps -q l1-el-node | xargs -r docker inspect -f '{{.State.Health.Status}}')" != "healthy" ] || \
 				[ "$$(docker compose -f $(COMPOSE_FILE) ps -q l1-cl-node | xargs -r docker inspect -f '{{.State.Health.Status}}')" != "healthy" ] || \
   			[ "$$(docker compose -f $(COMPOSE_FILE) ps -q sequencer | xargs -r docker inspect -f '{{.State.Health.Status}}')" != "healthy" ]; }; do \
+  			poll=$$((poll + 1)); \
+  			if [ $$poll -gt 150 ]; then \
+  				echo "Timed out: l1-el-node, l1-cl-node and/or sequencer not healthy after 300s"; \
+  				exit 1; \
+  			fi; \
   			sleep 2; \
   			echo "Checking health status of: l1-el-node, l1-cl-node and l2 sequencer..."; \
   	done
 	if [ "$(SKIP_CONTRACTS_DEPLOYMENT)" = "true" ]; then \
 		echo "Skipping contracts deployment"; \
 	else \
-		$(MAKE) deploy-contracts L1_CONTRACT_VERSION=$(L1_CONTRACT_VERSION) LINETH_PROTOCOL_CONTRACTS_ONLY=$(LINETH_PROTOCOL_CONTRACTS_ONLY) LINETH_L1_CONTRACT_DEPLOYMENT_TARGET=$(LINETH_L1_CONTRACT_DEPLOYMENT_TARGET); \
+		echo "Deploying contracts (300s cap via perl alarm — GNU timeout is absent on macOS; same idiom as the retry target)"; \
+		perl -e 'alarm shift; exec @ARGV' 300 $(MAKE) deploy-contracts L1_CONTRACT_VERSION=$(L1_CONTRACT_VERSION) LINETH_PROTOCOL_CONTRACTS_ONLY=$(LINETH_PROTOCOL_CONTRACTS_ONLY) LINETH_L1_CONTRACT_DEPLOYMENT_TARGET=$(LINETH_L1_CONTRACT_DEPLOYMENT_TARGET) || { echo "deploy-contracts timed out after 300s or failed"; exit 1; }; \
 	fi
 
 start-env-with-validium:
@@ -234,7 +281,7 @@ retry: RETRY_TIMEOUT:=10m
 retry: RETRY_BACKOFF:=10s
 retry:
 	@if [ -z "$(TARGET)" ]; then \
-		echo "Usage: make retry TARGET=<target> [RETRY_LIMIT=n] [RETRY_TIMEOUT=Xm] [RETRY_BACKOFF=Xs] [RETRY_CLEANUP_TARGET=<target>]"; \
+		echo "Usage: make retry TARGET=<target> [RETRY_LIMIT=n] [RETRY_TIMEOUT=Xm] [RETRY_BACKOFF=Xs] [RETRY_CLEANUP_TARGET=<target>] [RETRY_DIAG_TARGET=<target>]"; \
 		exit 1; \
 	fi; \
 	to_seconds() { \
@@ -249,6 +296,9 @@ retry:
 	backoff_secs=$$(to_seconds $(RETRY_BACKOFF)); \
 	attempt=1; \
 	until perl -e 'alarm shift; exec @ARGV' $$timeout_secs $(MAKE) $(TARGET); do \
+		if [ -n "$(RETRY_DIAG_TARGET)" ]; then \
+			$(MAKE) $(RETRY_DIAG_TARGET) || true; \
+		fi; \
 		if [ $$attempt -ge $(RETRY_LIMIT) ]; then \
 			echo "Retry limit ($(RETRY_LIMIT)) reached for target: $(TARGET)"; \
 			exit 1; \
@@ -259,6 +309,22 @@ retry:
 		fi; \
 		attempt=$$((attempt + 1)); \
 		sleep $$backoff_secs; \
+	done
+
+## Prints container status and the logs of exited/unhealthy containers.
+## Wire into `make retry` with RETRY_DIAG_TARGET so evidence is captured
+## before RETRY_CLEANUP_TARGET tears the environment down.
+diagnose-unhealthy-containers:
+	@docker ps -a --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}' || true
+	@for id in $$(docker ps -aq); do \
+		name=$$(docker inspect -f '{{.Name}}' $$id); \
+		image=$$(docker inspect -f '{{.Config.Image}}' $$id); \
+		status=$$(docker inspect -f '{{.State.Status}}{{if .State.Health}}/{{.State.Health.Status}}{{end}}' $$id); \
+		case "$$status" in \
+			exited*|*unhealthy*) \
+				echo "===== $$name ($$image) $$status ====="; \
+				docker logs --tail 80 $$id 2>&1 || true ;; \
+		esac; \
 	done
 
 stop_pid:

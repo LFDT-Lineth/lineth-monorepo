@@ -1,3 +1,65 @@
+## [unreleased]
+
+### 🚀 Features
+
+- *(prover-ray)* Remove the native runner check (#4730)
+- *(prover-ray)* The conglomeration root publishes the statement only and has its own arity (#4711)
+- *(prover-ray)* Shard proofs the leaf program verifies (#4729)
+## [1.2.0] - 2026-12-04
+
+### 🚀 Features
+
+- *(rollup-spec, coordinator, prover-ray)* Replace publicInputs with guestOutput in the l2-execution and rollup proof API (#4624)
+- *(prover-ray)* Use the gogen manager for execution and the tracing fast pass (#4717)
+- *(prover-ray)* Compile the embedded circuit at startup in full mode (#4721)
+- *(prover-ray)* Remove publicInputs from the l2-execution and rollup proof API (#4718)
+
+### ⚡ Performance
+
+- *(prover-ray)* Execute the recursion program's independent instructions concurrently (#4674)
+
+### ⚙️ Miscellaneous Tasks
+
+- *(prover-ray)* Use alpine as the base of the image (#4719)
+## [1.1.0] - 2026-12-03
+
+### 🚀 Features
+
+- *(prover-ray)* Gnark wrapper for logderivsum and lookups (#4576)
+- *(prover-ray)* Run the rollup guest in dev-zkvm and dev-partial (#4612)
+- *(prover-ray)* Return and accept guestOutput next to publicInputs (#4613)
+- *(prover-ray)* Ensuring that gnark wrapper does not need proof templates (#4465)
+- *(prover-ray)* Add in-circuit E6Check for the gnark verifier (#4629)
+- *(prover-ray)* Gnark wrapper and devmode circuit (#4637)
+- *(prover-ray)* Gnark proofs from dev gnark circuit (#4647)
+- *(prover-ray)* Encode the rollup-aggregation guest input and decode its output (#4642)
+- *(prover-ray)* Return a gnark devmode proof for aggregation in dev-zkvm and dev-partial (#4648)
+- *(prover-ray)* Verify node children under the key and the chip heights (#4645)
+- *(prover-ray)* A leaf arity of its own for the conglomeration tree (#4662)
+- *(prover-ray)* Wire the rollup-aggregation guest into dev-zkvm and dev-partial (#4651)
+- *(prover-ray)* One conglomeration root per target verifier (#4673)
+
+### 🐛 Bug Fixes
+
+- *(prover-ray)* Fix the test on large log (#4644)
+
+### 🚜 Refactor
+
+- *(prover-ray)* Move Zig verifier codegen to targets/zig (#4660)
+
+### ⚡ Performance
+
+- *(prover-ray)* Batch the chaining of group digests into pair leaves (#4623)
+- *(prover-ray)* Adopt gnark-crypto kernels for the #4394 follow-ups (#4461)
+- *(prover-ray)* Fill paired leaf groups in one pass over the columns (#4625)
+- *(prover-ray)* Trace the recursion witness by column index, in parallel (#4664)
+- *(prover-ray)* Reuse the recursion compressions in the traces (#4667)
+## [1.0.0] - 2026-11-26
+
+### 🚀 Features
+
+- *(prover-ray)* Decode the rollup guest output by job type (#4572)
+- *(docker,misc)* [**breaking**] Harden Dockerfiles — non-root users, digest pinning, re-enable KICS (#4471)
 ## [0.5.0] - 2026-11-24
 
 ### 🚀 Features

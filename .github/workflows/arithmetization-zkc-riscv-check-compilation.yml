@@ -7,18 +7,20 @@ on:
       - main
     paths:
       - 'arithmetization/**'
-      - 'riscv-guests/Makefile'
+      - 'riscv-guests/scripts/install-deps.sh'
       - '.github/actions/setup-arithmetization-riscv/**'
       - '.github/actions/setup-zig/**'
+      - 'riscv-guests/.zigversion'
       - '.github/workflows/arithmetization-zkc-riscv-check-compilation.yml'
   push:
     branches:
      - main
     paths:
      - 'arithmetization/**'
-     - 'riscv-guests/Makefile'
+     - 'riscv-guests/scripts/install-deps.sh'
      - '.github/actions/setup-arithmetization-riscv/**'
      - '.github/actions/setup-zig/**'
+     - 'riscv-guests/.zigversion'
      - '.github/workflows/arithmetization-zkc-riscv-check-compilation.yml'
   workflow_call:
     inputs:

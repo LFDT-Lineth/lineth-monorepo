@@ -1,10 +1,10 @@
 package lineth.conflation.calculators
 
-import linea.da.DaStreamPosition
-import linea.da.SealedBlob
-import linea.da.SegmentEnd
 import linea.domain.BlocksConflation
 import linea.kotlin.encodeHex
+import lineth.da.DaStreamPosition
+import lineth.da.SealedBlob
+import lineth.da.SegmentEnd
 
 /**
  * The DA part of a rollup proof request: the blobs the rollup touches, where it starts in the first one, and the end
@@ -62,7 +62,7 @@ class RollupDaWitness(
   }
 }
 
-/** A rollup cut by a [RollupCalculatorV2]: its conflations, in order, and its DA witness. */
+/** A rollup cut by a [RollupCalculator]: its conflations, in order, and its DA witness. */
 data class Rollup(
   val conflations: List<BlocksConflation>,
   val da: RollupDaWitness,
@@ -100,22 +100,23 @@ class RollupDaAssembler(start: DaStreamPosition) {
   fun addBlob(blob: SealedBlob) {
     val previous = blobs.lastOrNull()
     if (previous != null) {
-      check(blob.prevDataRollingHash.contentEquals(previous.dataRollingHash)) {
-        "blob does not continue the open rollup: prevDataRollingHash=${blob.prevDataRollingHash.encodeHex()} " +
+      check(blob.parentDataRollingHash.contentEquals(previous.dataRollingHash)) {
+        "blob does not continue the open rollup: parentDataRollingHash=${blob.parentDataRollingHash.encodeHex()} " +
           "but the previous blob ends at ${previous.dataRollingHash.encodeHex()}"
       }
     } else if (parentCarryOver > 0u) {
       // A rollup starting inside a shared blob: its first blob must be that shared blob.
       check(
-        blob.dataRollingHash.contentEquals(parent) && blob.prevDataRollingHash.contentEquals(parentBlobDataRollingHash),
+        blob.dataRollingHash.contentEquals(parent) &&
+          blob.parentDataRollingHash.contentEquals(parentBlobDataRollingHash),
       ) {
         "first blob of a rollup starting inside a shared blob must be that blob: " +
           "expected dataRollingHash=${parent.encodeHex()}, got ${blob.dataRollingHash.encodeHex()}"
       }
     } else {
-      check(blob.prevDataRollingHash.contentEquals(parent)) {
+      check(blob.parentDataRollingHash.contentEquals(parent)) {
         "first blob of the rollup must follow parentDataRollingHash=${parent.encodeHex()}, " +
-          "got prevDataRollingHash=${blob.prevDataRollingHash.encodeHex()}"
+          "got parentDataRollingHash=${blob.parentDataRollingHash.encodeHex()}"
       }
     }
     blobs += blob
@@ -147,7 +148,7 @@ class RollupDaAssembler(start: DaStreamPosition) {
     if (tail > 0u) blobs += last
     parentCarryOver = tail
     parent = last.dataRollingHash
-    parentBlobDataRollingHash = if (tail > 0u) last.prevDataRollingHash else last.dataRollingHash
+    parentBlobDataRollingHash = if (tail > 0u) last.parentDataRollingHash else last.dataRollingHash
     val rollup = Rollup(conflations.toList(), witness)
     conflations.clear()
     return rollup

@@ -35,20 +35,17 @@ jobs:
   # Required job
   run-e2e-tests:
     env:
-      LINEA_BESU_PACKAGE_TAG: ${{ inputs.linea_besu_package_tag }}
-      LINEA_COORDINATOR_TAG: develop
-      LINEA_POSTMAN_TAG: develop
-      LINEA_PROVER_TAG: develop
-      LINEA_TRANSACTION_EXCLUSION_API_TAG: develop
+      LINETH_BESU_PACKAGE_TAG: ${{ inputs.linea_besu_package_tag }}
+      LINETH_COORDINATOR_TAG: develop
+      LINETH_POSTMAN_TAG: develop
+      LINETH_PROVER_TAG: develop
+      LINETH_TRANSACTION_EXCLUSION_API_TAG: develop
       MARU_TAG: develop
     outputs:
       tests_outcome: ${{ steps.run_e2e_tests.outcome }}
     runs-on: gha-lfdt-lineth-ss-ubuntu-24-amd64-xl
     environment: dockerhub-pull
     steps:
-      - name: Setup upterm session
-        if: ${{ inputs.e2e-tests-with-ssh }}
-        uses: lhotari/action-upterm@b0357f23233f5ea6d58947c0c402e0631bab7334 # v1
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Setup nodejs environment

@@ -35,15 +35,21 @@ import lineth.coordinator.extensions.CoordinatorContext
 import lineth.coordinator.extensions.CoordinatorExtensionFactory
 import lineth.persistence.DisabledForcedTransactionsDao
 import lineth.persistence.FeeHistoriesPostgresDao
+import lineth.persistence.RiscvRollupsDao
 import lineth.persistence.conflation.AggregationsRepositoryImpl
+import lineth.persistence.conflation.AggregationsRepositoryImplV2
 import lineth.persistence.conflation.BatchesPostgresDao
 import lineth.persistence.conflation.BlobsPostgresDao
 import lineth.persistence.conflation.BlobsRepositoryImpl
 import lineth.persistence.conflation.PostgresAggregationsDao
+import lineth.persistence.conflation.PostgresAggregationsDaoV2
 import lineth.persistence.conflation.PostgresBatchesRepository
 import lineth.persistence.conflation.RetryingBatchesPostgresDao
 import lineth.persistence.conflation.RetryingBlobsPostgresDao
 import lineth.persistence.conflation.RetryingPostgresAggregationsDao
+import lineth.persistence.conflation.RetryingPostgresAggregationsDaoV2
+import lineth.persistence.conflation.RetryingRiscvRollupsPostgresDao
+import lineth.persistence.conflation.RiscvRollupsPostgresDao
 import lineth.persistence.ftx.PostgresForcedTransactionsDao
 import lineth.persistence.ftx.RetryingPostgresForcedTransactionsDao
 import net.consensys.linea.async.toSafeFuture
@@ -146,6 +152,25 @@ class CoordinatorApp(
         persistenceRetryer = persistenceRetryer,
       ),
     )
+
+  // RISC-V rollups and their blobs, in the riscv_rollups, riscv_blobs and riscv_rollup_blobs tables. Null on a schema
+  // without those tables: no rollup can exist there, so there is nothing to resume from or clean up.
+  private val riscvRollupsDao: RiscvRollupsDao? =
+    if (configs.database.schemaVersion >= RiscvRollupsPostgresDao.MIN_DB_SCHEMA_VERSION) {
+      RetryingRiscvRollupsPostgresDao(
+        delegate =
+        RiscvRollupsPostgresDao(
+          config =
+          RiscvRollupsPostgresDao.Config(
+            maxRollupProofsToReturn = configs.l1Submission.blob.dbMaxBlobsToReturn,
+          ),
+          connection = sqlClient,
+        ),
+        persistenceRetryer = persistenceRetryer,
+      )
+    } else {
+      null
+    }
   private val aggregationsRepository =
     AggregationsRepositoryImpl(
       aggregationsDao =
@@ -154,6 +179,16 @@ class CoordinatorApp(
         PostgresAggregationsDao(
           connection = sqlClient,
         ),
+        persistenceRetryer = persistenceRetryer,
+      ),
+    )
+
+  // The same aggregations table, reading and writing the RISC-V proof format.
+  private val riscvAggregationsRepository =
+    AggregationsRepositoryImplV2(
+      aggregationsDao =
+      RetryingPostgresAggregationsDaoV2(
+        delegate = PostgresAggregationsDaoV2(connection = sqlClient),
         persistenceRetryer = persistenceRetryer,
       ),
     )
@@ -258,9 +293,12 @@ class CoordinatorApp(
     clock = clock,
     batchesRepository = batchesRepository,
     blobsRepository = blobsRepository,
+    riscvRollupsDao = riscvRollupsDao,
     aggregationsRepository = aggregationsRepository,
+    riscvAggregationsRepository = riscvAggregationsRepository,
     forcedTransactionsDao = forcedTransactionsDao,
     lastFinalizedBlock = lastFinalizedBlock,
+    l1ContractClient = finalizationMonitorClient,
     configs = configs,
     metricsFacade = micrometerMetricsFacade,
     httpJsonRpcClientFactory = httpJsonRpcClientFactory,
@@ -280,6 +318,7 @@ class CoordinatorApp(
     blobsRepository = blobsRepository,
     aggregationsRepository = aggregationsRepository,
     forcedTransactionsDao = forcedTransactionsDao,
+    riscvRollupsDao = riscvRollupsDao,
     metricsFacade = micrometerMetricsFacade,
     l1FinalizationUpdateHandler = conflationAppOrchestrator::updateLatestL1FinalizedBlock,
   )

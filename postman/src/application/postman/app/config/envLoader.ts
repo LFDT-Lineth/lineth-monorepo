@@ -49,6 +49,11 @@ function optionalBigInt(envVar: string | undefined): bigint | undefined {
   return envVar ? BigInt(envVar) : undefined;
 }
 
+// Unset stays undefined so the schema default applies.
+function optionalBool(envVar: string | undefined): boolean | undefined {
+  return envVar ? envVar === "true" : undefined;
+}
+
 function optionalFloat(envVar: string | undefined): number | undefined {
   return envVar ? parseFloat(envVar) : undefined;
 }
@@ -132,7 +137,7 @@ export function loadPostmanOptionsFromEnv(): PostmanOptions {
       listener: buildListenerOptions("L2"),
       claiming: buildClaimingOptions("L2"),
       l2MessageTreeDepth: optionalInt(process.env.L2_MESSAGE_TREE_DEPTH),
-      enableLineaEstimateGas: process.env.ENABLE_LINEA_ESTIMATE_GAS === "true",
+      enableLineaEstimateGas: optionalBool(process.env.LINETH_ENABLE_LINEA_ESTIMATE_GAS),
     },
     l1L2AutoClaimEnabled: process.env.L1_L2_AUTO_CLAIM_ENABLED === "true",
     l2L1AutoClaimEnabled: process.env.L2_L1_AUTO_CLAIM_ENABLED === "true",

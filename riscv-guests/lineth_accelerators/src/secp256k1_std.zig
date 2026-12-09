@@ -65,7 +65,7 @@ fn verifyInner(msg: *const [32]u8, sig: *const [64]u8, pubkey: *const [64]u8) !b
 }
 
 fn reduceToScalar(bytes: *const [32]u8) Scalar {
-    var wide: [64]u8 = .{0} ** 64;
+    var wide: [64]u8 = @splat(0);
     @memcpy(wide[32..64], bytes);
     return Scalar.fromBytes64(wide, .big);
 }

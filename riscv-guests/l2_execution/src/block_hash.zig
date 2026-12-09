@@ -12,7 +12,7 @@ const executor = @import("zesu_executor");
 const primitives = @import("zesu_primitives");
 const input = @import("zesu_input");
 const mpt = @import("zesu_mpt");
-const zkvm_accelerators = @import("zkvm_accelerators");
+const zkvm_calls = @import("zkvm_calls");
 
 const rlp = executor.executor_rlp_encode;
 const mpt_builder = mpt.builder;
@@ -48,7 +48,7 @@ pub fn encodeHeader(
     try fields.append(alloc, try rlp.encodeU64(alloc, ep.timestamp)); // [11]
     try fields.append(alloc, try rlp.encodeBytes(alloc, ep.extra_data)); // [12]
     try fields.append(alloc, try rlp.encodeBytes(alloc, &ep.prev_randao)); // [13]
-    try fields.append(alloc, try rlp.encodeBytes(alloc, &[_]u8{0} ** 8)); // [14] nonce
+    try fields.append(alloc, try rlp.encodeBytes(alloc, &@as([8]u8, @splat(0)))); // [14] nonce
     if (primitives.isEnabledIn(spec, .london)) {
         try fields.append(alloc, try rlp.encodeU64(alloc, ep.base_fee_per_gas)); // [15]
     }
@@ -80,7 +80,7 @@ pub fn validate(
     block_access_list_hash: [32]u8,
 ) !void {
     const header = try encodeHeader(alloc, req, spec, requests_hash, block_access_list_hash);
-    if (!std.mem.eql(u8, &zkvm_accelerators.keccak256Digest(header), &req.execution_payload.block_hash)) return error.InvalidBlockHash;
+    if (!std.mem.eql(u8, &zkvm_calls.keccak256Digest(header), &req.execution_payload.block_hash)) return error.InvalidBlockHash;
 }
 
 /// Withdrawals trie: key = RLP(index), value = RLP([index, validator_index, address, amount]).

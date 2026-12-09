@@ -17,11 +17,7 @@ export class MessageMetricsUpdater implements IMessageMetricsUpdater {
     );
   }
 
-  public async initialize(): Promise<void> {
-    this.initializeMessagesGauges();
-  }
-
-  private async initializeMessagesGauges(): Promise<void> {
+  public async refresh(): Promise<void> {
     const totalNumberOfMessagesByAttributeGroups = await this.entityManager
       .createQueryBuilder(MessageEntity, "message")
       .select("message.status", "status")
@@ -39,59 +35,19 @@ export class MessageMetricsUpdater implements IMessageMetricsUpdater {
         status: r.status,
         direction: r.direction,
       };
-      const resultMapKey = JSON.stringify(messageMetricAttributes);
-      resultMap.set(resultMapKey, parseInt(r.count));
+      resultMap.set(JSON.stringify(messageMetricAttributes), parseInt(r.count));
     });
 
-    // Note that we must initialize every attribute combination, or 'incrementGauge' and 'decrementGauge' will not work later on.
+    // Set every combination so a status whose rows were all deleted or moved drops back to 0.
     for (const status of Object.values(MessageStatus)) {
       for (const direction of Object.values(Direction)) {
-        const attributes: MessagesMetricsAttributes = {
-          status,
-          direction,
-        };
-        const attributesKey = JSON.stringify(attributes);
-        this.metricsService.incrementGauge(
+        const attributes: MessagesMetricsAttributes = { status, direction };
+        this.metricsService.setGauge(
           LineaPostmanMetrics.Messages,
-          {
-            status: attributes.status,
-            direction: attributes.direction,
-          },
-          resultMap.get(attributesKey) ?? 0,
+          { status, direction },
+          resultMap.get(JSON.stringify(attributes)) ?? 0,
         );
       }
     }
-  }
-
-  public async getMessageCount(messageAttributes: MessagesMetricsAttributes): Promise<number | undefined> {
-    const { status, direction } = messageAttributes;
-    return await this.metricsService.getGaugeValue(LineaPostmanMetrics.Messages, {
-      status,
-      direction,
-    });
-  }
-
-  public async incrementMessageCount(messageAttributes: MessagesMetricsAttributes, value: number = 1) {
-    const { status, direction } = messageAttributes;
-    await this.metricsService.incrementGauge(
-      LineaPostmanMetrics.Messages,
-      {
-        status,
-        direction,
-      },
-      value,
-    );
-  }
-
-  public async decrementMessageCount(messageAttributes: MessagesMetricsAttributes, value: number = 1) {
-    const { status, direction } = messageAttributes;
-    await this.metricsService.decrementGauge(
-      LineaPostmanMetrics.Messages,
-      {
-        status,
-        direction,
-      },
-      value,
-    );
   }
 }

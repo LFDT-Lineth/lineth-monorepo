@@ -157,7 +157,7 @@ jobs:
               "gradle_project": "", "node": false,
               "docker_context": "prover-ray", "dockerfile_path": "./prover-ray/Dockerfile", "build_args": "",
               "build_contexts": "licenses=.",
-              "push_platforms": "linux/amd64", "qemu": false,
+              "push_platforms": "linux/amd64,linux/arm64", "qemu": true,
               "save_artifact": false, "artifact_name": ""
             },
             "lido-governance-monitor": {
@@ -265,12 +265,12 @@ jobs:
           save_artifact: ${{ fromJSON(needs.config.outputs.cfg).save_artifact && !inputs.push_image }}
           artifact_name: ${{ fromJSON(needs.config.outputs.cfg).artifact_name }}
 
-      # prover-ray: smoke gate on the local (push_image=false) build, against the guest built
-      # from this commit. If it fails, the release is blocked before any push.
-      - name: Build guest artifacts
+      # prover-ray: smoke gate on the local (push_image=false) build, against the guest the smoke
+      # test builds natively from this commit. If it fails, the release is blocked before any push.
+      - name: Setup RISC-V guests environment
         if: ${{ inputs.component == 'prover-ray' && !inputs.push_image }}
-        run: make -C riscv-guests docker-artifacts GUEST=l2-execution OUT="$RUNNER_TEMP/guest-artifacts"
+        uses: ./.github/actions/setup-riscv-guests
 
       - name: Smoke test the image
         if: ${{ inputs.component == 'prover-ray' && !inputs.push_image }}
-        run: ./prover-ray/scripts/docker-smoke.sh "${IMAGE_NAME}:${IMAGE_TAG}" "$RUNNER_TEMP/guest-artifacts"
+        run: ./prover-ray/scripts/docker-smoke.sh "${IMAGE_NAME}:${IMAGE_TAG}"
