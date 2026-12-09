@@ -411,7 +411,7 @@ type gnarkDeepGroup struct {
 }
 
 // deepGroupsGnark groups, for every level, its (entry, claim) pairs by claim
-// point, keyed by (SizeLog2, shift), and computes each group's point,
+// point, keyed by shift, and computes each group's point,
 // CombinedClaim and reduced weights once for all queries. Claim points are
 // zeta scaled by a constant root of unity. Groups are ordered by first
 // appearance, which keeps the circuit deterministic.
@@ -419,17 +419,6 @@ func (pcs *PCS) deepGroupsGnark(
 	api *circuit.KoalaBearAPI, layout layout, claimed []GnarkBatchClaimedValues, zeta circuit.Ext,
 	levelPowers [][]circuit.Ext,
 ) [][]gnarkDeepGroup {
-	// A claim point is z = zeta·ω_n^shift, where ω_n generates the small
-	// domain of the column's own size n = 2^sizeLog2. The shift alone does
-	// not identify the point: the same shift is a different rotation for
-	// each size (ω_n^s ≠ ω_m^s for n ≠ m, since ω_m = ω_n^(n/m)), so columns
-	// of different sizes with equal shifts sit at different points and
-	// cannot share a denominator. Keying on (sizeLog2, shift) keeps them in
-	// separate groups.
-	type groupKey struct {
-		sizeLog2 uint8 // log2 of the domain whose generator the shift rotates by
-		shift    int   // exponent of that generator, i.e. a row offset in that domain
-	}
 	res := make([][]gnarkDeepGroup, len(layout))
 	for levelIdx, bundle := range layout {
 		alphaPow := levelPowers[levelIdx]
@@ -443,20 +432,31 @@ func (pcs *PCS) deepGroupsGnark(
 			return w
 		}
 
+		// A claim point is z = zeta·ω^shift, with ω the generator of the
+		// level's small domain. Every entry of a level has the bundle's size
+		// (see canonicalLayout), so the shift alone identifies the point.
+		generator := pcs.Encoders[bundle.SizeLog2].smallDomain.Generator
 		var groups []gnarkDeepGroup
 		var vTerms [][]circuit.Ext
-		index := make(map[groupKey]int)
+		index := make(map[int]int) // shift → group
 		for i, entry := range bundle.Entries {
+			// Keying on the shift alone relies on this: the same shift is a
+			// different rotation for another size (ω_m = ω_n^(n/m)), so an
+			// entry of another size would join a group at the wrong point and
+			// the verifier would check the wrong DEEP quotient. canonicalLayout
+			// never builds such a level; fail loudly if that ever changes.
+			if entry.SizeLog2 != bundle.SizeLog2 {
+				panic(fmt.Sprintf("fri: pcs.VerifyGnark: entry of size %d in the level of size %d", entry.SizeLog2, bundle.SizeLog2))
+			}
 			values := claimedRowGnark(claimed, entry)
 			w := weightOf(entry.AlphaPower)
 			for s, shift := range entry.Shifts {
-				key := groupKey{entry.SizeLog2, shift}
-				g, ok := index[key]
+				g, ok := index[shift]
 				if !ok {
 					var rotation field.Element
-					rotation.Exp(pcs.Encoders[entry.SizeLog2].smallDomain.Generator, big.NewInt(int64(shift)))
+					rotation.Exp(generator, big.NewInt(int64(shift)))
 					g = len(groups)
-					index[key] = g
+					index[shift] = g
 					groups = append(groups, gnarkDeepGroup{
 						Point: api.MulByFpExt(zeta, api.ConstBig(rotation.BigInt(new(big.Int)))),
 					})
