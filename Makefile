@@ -74,16 +74,25 @@ LINETH_RISCV_CUTOVER_DELAY_SECONDS ?= 200
 # Also in docker/config/coordinator/coordinator-config-riscv-transition.toml.
 LINETH_RISCV_TRANSITION_GENESIS_STATE_ROOT_HASH := 0x770cb9405e4e53a34e205786021c5f697d89cc883e3e1ae204f30fc115b1965a
 
+LINETH_RISCV_TRANSITION_COMPOSE_FILE = docker/compose-tracing-v2.yml -f docker/compose-riscv-transition.yml
+
 ## zkEVM stack switching to RISC-V (prover-ray in dev-mock) at LINETH_RISCV_CUTOVER_TIMESTAMP, which defaults to
 ## LINETH_RISCV_CUTOVER_DELAY_SECONDS from now.
 start-env-with-riscv-transition:
 	@cutover=$${LINETH_RISCV_CUTOVER_TIMESTAMP:-$$(( $$(date +%s) + $(LINETH_RISCV_CUTOVER_DELAY_SECONDS) ))}; \
 	cutover_time=$$(date -u -r $$cutover +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d @$$cutover +%Y-%m-%dT%H:%M:%SZ); \
 	echo "RISC-V cutover: $$cutover_time ($$cutover)"; \
-	LINETH_RISCV_CUTOVER_TIMESTAMP=$$cutover LINETH_RISCV_CUTOVER_TIME=$$cutover_time $(MAKE) start-env \
-		COMPOSE_FILE="docker/compose-tracing-v2.yml -f docker/compose-riscv-transition.yml" \
+	export LINETH_RISCV_CUTOVER_TIMESTAMP=$$cutover LINETH_RISCV_CUTOVER_TIME=$$cutover_time; \
+	$(MAKE) start-env \
+		COMPOSE_FILE="$(LINETH_RISCV_TRANSITION_COMPOSE_FILE)" \
 		LINETH_PROTOCOL_CONTRACTS_ONLY=true \
-		LINETH_L2_GENESIS_STATE_ROOT_HASH=$(LINETH_RISCV_TRANSITION_GENESIS_STATE_ROOT_HASH)
+		LINETH_L2_GENESIS_STATE_ROOT_HASH=$(LINETH_RISCV_TRANSITION_GENESIS_STATE_ROOT_HASH) || exit 1; \
+	l2_message_service=$$(awk -F'"' '/^\[protocol\.l2\]/ { in_l2 = 1; next } /^\[/ { in_l2 = 0 } \
+		in_l2 && /^contract-address/ { print $$2 }' docker/config/coordinator/coordinator-config-v2.toml); \
+	deployment_block=$$(scripts/l2-contract-deployment-block.sh http://localhost:8545 $$l2_message_service) || exit 1; \
+	echo "L2 message service $$l2_message_service deployed in block $$deployment_block"; \
+	LINETH_L2_MESSAGE_SERVICE_DEPLOYMENT_BLOCK=$$deployment_block COMPOSE_PROFILES=l1,l2,riscv-transition \
+		docker compose -f $(LINETH_RISCV_TRANSITION_COMPOSE_FILE) up -d --no-deps --wait --wait-timeout 300 coordinator
 
 ##
 ## CI e2e entry points, used by .github/actions/run-e2e-tests.

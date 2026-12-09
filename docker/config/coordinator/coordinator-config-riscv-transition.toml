@@ -1,6 +1,7 @@
 # Pre-RISC-V to RISC-V transition, layered on coordinator-config-v2.toml. docker/compose-riscv-transition.yml sets
-# conflation.riscv-starting-block-timestamp-inclusive and prover.new.switch-block-timestamp to the cutover timestamp.
-# The RISC-V stages start once L1 finalizes the last pre-RISC-V block.
+# conflation.riscv-starting-block-timestamp-inclusive and prover.new.switch-block-timestamp to the cutover timestamp,
+# and protocol.l2.contract-deployment-block-number to the L2 message service deployment block, which empty blocks move
+# from block 3 to some 20 blocks after genesis. The RISC-V stages start once L1 finalizes the last pre-RISC-V block.
 
 # The transition genesis adds the Amsterdam builder request contract stub, which changes the genesis state root.
 # Matches LINETH_RISCV_TRANSITION_GENESIS_STATE_ROOT_HASH in the Makefile. The shnarf is
@@ -8,12 +9,6 @@
 [protocol.genesis]
 genesis-state-root-hash = "0x770cb9405e4e53a34e205786021c5f697d89cc883e3e1ae204f30fc115b1965a"
 genesis-shnarf = "0x7ef011e2c6ae74e59566b6a7d767d10871dd82eb04378fb3e13b1d65a15cab8f"
-
-# With empty blocks, the L2 message service is deployed some 20 blocks after genesis, not at block 3. Before this block
-# the coordinator uses the genesis anchored-message state, so it must not be lower than the deployment block (no
-# L1 to L2 message is anchored that early in this stack).
-[protocol.l2]
-contract-deployment-block-number = 100
 
 # Pre-RISC-V conflation pauses at the cutover until L1 finalizes the last pre-RISC-V block, so no RISC-V rollup is
 # built before then.

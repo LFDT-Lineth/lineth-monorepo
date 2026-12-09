@@ -51,9 +51,12 @@ services:
     networks:
       - linea
 
+  # Started by start-env-with-riscv-transition once the L2 contracts are deployed, with their deployment block.
   coordinator:
+    profiles: !override ["riscv-transition"]
     environment:
       COORDINATOR_CONFIG_FILES: config/coordinator-config.toml config/coordinator-config-riscv-transition.toml
+      config__override__protocol__l2__contract_deployment_block_number: ${LINETH_L2_MESSAGE_SERVICE_DEPLOYMENT_BLOCK:-}
       # Env overrides are strings, which the coordinator decodes as ISO-8601 instants only.
       config__override__conflation__riscv_starting_block_timestamp_inclusive: &riscv-cutover-time ${LINETH_RISCV_CUTOVER_TIME:?set by start-env-with-riscv-transition}
       config__override__prover__new__switch_block_timestamp: *riscv-cutover-time
