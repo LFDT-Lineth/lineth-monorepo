@@ -42,7 +42,7 @@
         "l2L1Roots",
         "l2L1TreeDepth",
         "filteredAddresses",
-        "programIds",
+        "programVks",
         "l2MessagingBlocksOffsets"
       ],
       "properties": {
@@ -81,8 +81,8 @@
           "uniqueItems": true,
           "items": { "$ref": "#/$defs/address" }
         },
-        "programIds": {
-          "description": "Distinct, sorted ascending by byte value: the canonical encoding of the set of guest program IDs approved by L1 (order carries no meaning).",
+        "programVks": {
+          "description": "Distinct, sorted ascending by byte value: the canonical encoding of the set of program VKs of the l2-execution and rollup guests whose proofs were recursively verified beneath this proof (order carries no meaning). L1 checks every entry against its approved program VKs.",
           "type": "array",
           "uniqueItems": true,
           "items": { "$ref": "#/$defs/hash32" }
