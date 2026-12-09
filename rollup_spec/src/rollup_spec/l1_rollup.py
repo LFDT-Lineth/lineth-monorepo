@@ -4,9 +4,16 @@ from typing import Dict, List, Set
 from ethereum.crypto.hash import Hash32, keccak256
 from ethereum.state import Address
 from ethereum_types.numeric import U64
+from py_ecc.optimized_bn128 import curve_order
 
 from .l2_execution import ZERO_HASH
 from .rollup import DataRollingHashWitness
+
+
+# Order of the BN254 scalar field, defined in EIP-196 and EIP-197. The L1 verifier checks the final SNARK with the precompiles of EIP-196
+# and EIP-197. A public input of the final SNARK is an element of this field, so a 32-byte value is
+# read as a big-endian number and reduced modulo it.
+SNARK_SCALAR_FIELD = curve_order
 
 
 def _encode_carry_over_tail_bytes(carry_over_tail_bytes: int) -> bytes:
@@ -77,11 +84,14 @@ class LinethRollupState:
     l2_merkle_roots_depths: Dict[Hash32, int] = field(default_factory=dict)
     # Security-council-managed identities of the guest programs approved for finalization.
     approved_program_ids: Set[Hash32] = field(default_factory=set)
+    # The rollup-aggregation guest: its VK is the second public input of the final SNARK.
+    approved_aggregation_program_vks: Set[Hash32] = field(default_factory=set)
 
 
 @dataclass
 class FinalizationPublicInput:
-    """Final aggregation PI. Program IDs identify approved guest programs on L1."""
+    """Final aggregation PI. Program IDs identify approved guest programs on L1. The aggregation
+    guest's own VK is not in this tuple (§2.6)."""
     end_block_number: U64
     end_block_timestamp: U64
     end_l1_l2_bridge_rolling_hash: Hash32
@@ -157,6 +167,20 @@ def compute_public_input(pi: FinalizationPublicInput) -> Hash32:
     return keccak256(b"".join(bytes(w) for w in words))
 
 
+def snark_public_inputs(public_input_hash: Hash32, aggregation_program_vk: Hash32) -> List[int]:
+    """The two public inputs L1 passes to the final SNARK verifier, each 32 bytes read as a
+    big-endian number and reduced modulo the scalar field:
+
+    0. the public-input hash of `compute_public_input`, which the aggregation guest outputs;
+    1. the program VK of the aggregation guest that produced the proof.
+
+    The proof binds both: it verifies only for the guest output and the program VK it was made with."""
+    return [
+        int.from_bytes(public_input_hash, "big") % SNARK_SCALAR_FIELD,
+        int.from_bytes(aggregation_program_vk, "big") % SNARK_SCALAR_FIELD,
+    ]
+
+
 def anchor_chunk_submission(
     state: LinethRollupState,
     parent_data_rolling_hash: Hash32,
@@ -177,10 +201,15 @@ def anchor_chunk_submission(
 def finalize_rollup(
     state: LinethRollupState,
     submission: FinalizationSubmission,
+    aggregation_program_vk: Hash32,
     parent_data_rolling_hash: Hash32,
     parent_shared_blob_carry_over_tail_bytes: int,
 ) -> bytes:
     """
+    `aggregation_program_vk` is the program VK of the aggregation guest that produced the proof, the
+    `programVk` of the aggregation response, supplied as calldata. L1 accepts it only from
+    `approved_aggregation_program_vks` and passes it to the verifier as the second public input.
+
     `parent_data_rolling_hash` / `parent_shared_blob_carry_over_tail_bytes` are the previously-finalized end boundary,
     supplied as calldata so the contract can open the stored position
     commitment (§3.6, enforced variant) — the caller reads them from the
@@ -189,8 +218,7 @@ def finalize_rollup(
     """
     pi = submission.public_inputs
 
-    if not verify_rollup_aggregation_snark(submission.proof, pi):
-        raise Exception("invalid rollup-aggregation proof")
+    # Checked before the proof: the public-input hash packs each offset into 2 bytes.
     previous_messaging_offset = 0
     finalized_block_count = int(pi.end_block_number) - int(state.current_l2_block_number)
     for offset in pi.l2_messaging_blocks_offsets:
@@ -201,6 +229,13 @@ def finalize_rollup(
         ):
             raise Exception("invalid finalized messaging block offset")
         previous_messaging_offset = offset
+    if aggregation_program_vk not in state.approved_aggregation_program_vks:
+        raise Exception("aggregation program VK is not approved")
+    for program_id in pi.program_ids:
+        if program_id not in state.approved_program_ids:
+            raise Exception("program ID is not approved")
+    if not verify_rollup_aggregation_snark(submission.proof, snark_public_inputs(compute_public_input(pi), aggregation_program_vk)):
+        raise Exception("invalid rollup-aggregation proof")
     if keccak256(parent_data_rolling_hash + _encode_carry_over_tail_bytes(parent_shared_blob_carry_over_tail_bytes)) != state.current_finalized_position_commitment:
         raise Exception("parentDataRollingHash/parentSharedBlobCarryOverTailBytes do not match the finalized position commitment")
     if pi.parent_data_rolling_hash != parent_data_rolling_hash:
@@ -248,10 +283,6 @@ def finalize_rollup(
         if address not in state.sanctioned_addresses:
             raise Exception("filtered address is not sanctioned")
 
-    for program_id in pi.program_ids:
-        if program_id not in state.approved_program_ids:
-            raise Exception("program ID is not approved")
-
     state.current_finalized_position_commitment = keccak256(
         pi.end_data_rolling_hash + _encode_carry_over_tail_bytes(pi.final_shared_blob_carry_over_tail_bytes)
     )
@@ -267,7 +298,9 @@ def finalize_rollup(
     return b"".join(offset.to_bytes(2, "big") for offset in pi.l2_messaging_blocks_offsets)
 
 
-def verify_rollup_aggregation_snark(proof: bytes, public_inputs: FinalizationPublicInput) -> bool:
+def verify_rollup_aggregation_snark(proof: bytes, public_inputs: List[int]) -> bool:
+    """Stand-in for the generated verifier contract: `public_inputs` are the two field elements of
+    `snark_public_inputs`."""
     return True
 
 

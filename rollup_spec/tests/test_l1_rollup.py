@@ -7,10 +7,12 @@ accepted or reverted, and the resulting on-chain state — not internal wiring.
 The program-ID approval rule under test: L1 keeps a single combined
 `approved_program_ids` set, and `finalize_rollup` reverts any finalization whose
 committed IDs (the one combined `public_inputs.program_ids` list, order bound to
-the proof) are not all approved.
+the proof) are not all approved. The aggregation guest's own VK is the second
+public input of the proof, and must be in the separate
+`approved_aggregation_program_vks` set.
 
 A `_base_state()` / `_base_submission()` pair is built so every pre-existing
-finalization check passes trivially, isolating the ID-approval check as the only
+finalization check passes trivially, isolating the approval checks as the only
 variable across tests.
 
 Run from the rollup_spec/ directory:  python -m pytest
@@ -26,6 +28,7 @@ from rollup_spec.l1_rollup import (
     LinethRollupState,
     PlonkVerifier,
     finalize_rollup,
+    snark_public_inputs,
 )
 from rollup_spec.l2_execution import ZERO_HASH
 
@@ -34,6 +37,15 @@ from rollup_spec.l2_execution import ZERO_HASH
 _EXEC_ID_A = Hash32(bytes([0xAA]) * 32)
 _EXEC_ID_B = Hash32(bytes([0xA1]) * 32)
 _ROLLUP_ID = Hash32(bytes([0xBB]) * 32)
+# The VK of the aggregation guest that produced the final proof: 8 big-endian 4-byte limbs,
+# limb i = 0x7f000000 - i. It is above the scalar field order and reads differently in each byte
+# order, so its public input below fixes both the byte order and the reduction.
+_AGGREGATION_VK = Hash32(b"".join((0x7F000000 - i).to_bytes(4, "big") for i in range(8)))
+_AGGREGATION_VK_PUBLIC_INPUT = 0x1E37631ABC9CBFAC0E5F74917BFD4F432E982F6B8B8D1ED8F73C14D29EFFFFF7
+# A public-input hash for the reduction test: the bytes 0xe0, 0xe1, ..., 0xff. It is
+# above the scalar field order and reads differently in each byte order.
+_PUBLIC_INPUT_HASH = Hash32(bytes(range(0xE0, 0x100)))
+_PUBLIC_INPUT_HASH_REDUCED = 0x1F50A918601F664107A8D411E6E88D7B502251D20E1034B2E97224AC3CFDFEFB
 
 _PARENT_DATA_ROLLING_HASH = Hash32(bytes([0x47]) * 32)
 _END_DATA_ROLLING_HASH = Hash32(bytes([0x8D]) * 32)
@@ -68,6 +80,7 @@ def _base_state(approved_program_ids, parent_shared_blob_carry_over_tail_bytes: 
         verifier=PlonkVerifier(chain_configuration_hash=_CHAIN_CONFIG_HASH),
         anchored_data_rolling_hashes={_END_DATA_ROLLING_HASH},
         approved_program_ids=set(approved_program_ids),
+        approved_aggregation_program_vks={_AGGREGATION_VK},
     )
 
 
@@ -110,7 +123,7 @@ def test_finalization_emits_exact_proven_messaging_offsets() -> None:
     state = _base_state(approved_program_ids=set())
     submission = _base_submission(program_ids=[])
     submission.public_inputs.l2_messaging_blocks_offsets = [1, 7, 20]
-    assert finalize_rollup(state, submission, _PARENT_DATA_ROLLING_HASH, 0) == b"\x00\x01\x00\x07\x00\x14"
+    assert finalize_rollup(state, submission, _AGGREGATION_VK, _PARENT_DATA_ROLLING_HASH, 0) == b"\x00\x01\x00\x07\x00\x14"
 
 
 def test_finalization_rejects_out_of_range_or_repeated_messaging_offsets() -> None:
@@ -119,13 +132,35 @@ def test_finalization_rejects_out_of_range_or_repeated_messaging_offsets() -> No
         submission = _base_submission(program_ids=[])
         submission.public_inputs.l2_messaging_blocks_offsets = offsets
         with pytest.raises(Exception, match="messaging block offset"):
-            finalize_rollup(state, submission, _PARENT_DATA_ROLLING_HASH, 0)
+            finalize_rollup(state, submission, _AGGREGATION_VK, _PARENT_DATA_ROLLING_HASH, 0)
 
 
 def _finalize(state: LinethRollupState, submission: FinalizationSubmission) -> None:
     """`finalize_rollup`, supplying the (dataRollingHash, tail count) pair that opens
     `_base_state()`'s position commitment."""
-    finalize_rollup(state, submission, _PARENT_DATA_ROLLING_HASH, 0)
+    finalize_rollup(state, submission, _AGGREGATION_VK, _PARENT_DATA_ROLLING_HASH, 0)
+
+
+def test_finalize_rollup_rejects_unapproved_aggregation_program_vk() -> None:
+    # The final proof must come from an approved aggregation guest. An inner guest's identity does
+    # not qualify, even though it is approved for its own role.
+    for aggregation_vk in (Hash32(bytes([0xCD]) * 32), _ROLLUP_ID):
+        state = _base_state(approved_program_ids={_EXEC_ID_A, _ROLLUP_ID})
+        initial_commitment = state.current_finalized_position_commitment
+        submission = _base_submission(program_ids=[_EXEC_ID_A, _ROLLUP_ID])
+        with pytest.raises(Exception, match="aggregation program VK is not approved"):
+            finalize_rollup(state, submission, aggregation_vk, _PARENT_DATA_ROLLING_HASH, 0)
+        assert state.current_finalized_position_commitment == initial_commitment
+
+
+def test_snark_public_inputs_are_the_hash_then_the_aggregation_program_vk_reduced() -> None:
+    # Tests the reduction only: each 32-byte value is read as a big-endian number and reduced modulo
+    # the scalar field order, the hash first and the VK second. The expected numbers are fixed and
+    # were computed outside the spec.
+    assert snark_public_inputs(_PUBLIC_INPUT_HASH, _AGGREGATION_VK) == [
+        _PUBLIC_INPUT_HASH_REDUCED,
+        _AGGREGATION_VK_PUBLIC_INPUT,
+    ]
 
 
 def test_finalize_rollup_rejects_unapproved_program_id() -> None:
@@ -167,7 +202,7 @@ def test_finalize_rollup_rejects_chunk_boundary_start_inside_finalized_blob() ->
     submission = _base_submission(program_ids=[], parent_shared_blob_carry_over_tail_bytes=0)
 
     with pytest.raises(Exception, match="parentSharedBlobCarryOverTailBytes does not match the finalized position"):
-        finalize_rollup(state, submission, _PARENT_DATA_ROLLING_HASH, parent_shared_blob_carry_over_tail_bytes)
+        finalize_rollup(state, submission, _AGGREGATION_VK, _PARENT_DATA_ROLLING_HASH, parent_shared_blob_carry_over_tail_bytes)
 
 
 _FINALIZED_ROLLING_HASH = Hash32(bytes([0x22]) * 32)
