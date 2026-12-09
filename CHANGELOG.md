@@ -253,3 +253,4 @@
 - *(linea-besu)* Update docker base image version digest for cve fix (#4617)
 - *(misc)* Ci jvm test config fix (#4638)
 - *(misc)* Use the LINETH prefix for env vars (#4722)
+- *(sequencer)* Ask eth_estimateGas for a strict estimate (#4470)
