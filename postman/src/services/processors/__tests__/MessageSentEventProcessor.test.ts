@@ -461,6 +461,7 @@ describe("TestMessageSentEventProcessor", () => {
         recipient: "0x5eeea0e70ffe4f5419477056023c4b0aca016562",
         amount: 100000n,
       });
+      const loggerErrorSpy = jest.spyOn(logger, "error");
 
       const result = withCalldataFilter(
         `calldata.funcSignature == 0x26dfbc20 and calldata.amount > 0`,
@@ -472,6 +473,10 @@ describe("TestMessageSentEventProcessor", () => {
         testMessageSentEvent.messageHash,
       );
       expect(result).toBeFalsy();
+      expect(loggerErrorSpy).toHaveBeenCalledWith(
+        "Invalid calldata filter expression, all calldata messages will be excluded.",
+        expect.objectContaining({ criteriaExpression: `calldata.funcSignature == 0x26dfbc20 and calldata.amount > 0` }),
+      );
     });
 
     it("Should return false if event filter criteria is false", () => {

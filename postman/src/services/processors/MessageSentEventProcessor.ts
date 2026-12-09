@@ -47,8 +47,12 @@ export class MessageSentEventProcessor implements IMessageSentEventProcessor {
     if (criteriaExpression) {
       try {
         this.compiledFilter = compileExpression(criteriaExpression, { customProp: useDotAccessOperator });
-      } catch {
+      } catch (error) {
         // getConfig rejects invalid expressions; if one gets here, no message matches.
+        this.logger.error("Invalid calldata filter expression, all calldata messages will be excluded.", {
+          criteriaExpression,
+          error,
+        });
         this.compiledFilter = () => false;
       }
     }
