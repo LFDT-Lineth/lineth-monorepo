@@ -47,6 +47,7 @@ import (
 )
 
 func wrapperSizeEnvInt(t *testing.T, name string, def int) int {
+	t.Helper()
 	v := os.Getenv(name)
 	if v == "" {
 		return def
@@ -55,6 +56,12 @@ func wrapperSizeEnvInt(t *testing.T, name string, def int) int {
 	require.NoError(t, err, name)
 	return n
 }
+
+// Recursion tree shapes selected by the SHAPE env var.
+const (
+	wrapperSizeShapeChain  = "chain"
+	wrapperSizeShapeConglo = "conglo"
+)
 
 var wrapperSizeTagSuffix = regexp.MustCompile(`^(.*)_(\d+)$`)
 
@@ -77,6 +84,7 @@ func wrapperSizeForwardPublics(m *recursion.Machine, v *recursion.Verifier, chil
 
 // wrapperSizeLogShape logs the stable, greppable shape line of a layer.
 func wrapperSizeLogShape(t *testing.T, name string, sys *wiop.System) {
+	t.Helper()
 	columns, maxHeight := 0, 0
 	for _, r := range sys.Rounds {
 		columns += len(r.Columns)
@@ -93,6 +101,7 @@ func wrapperSizeLogShape(t *testing.T, name string, sys *wiop.System) {
 // wrapperSizeLayer builds a machine verifying arity proofs of child
 // (forwarding the public inputs of the first one) and compiles it.
 func wrapperSizeLayer(t *testing.T, name string, child *wiop.System, arity int, opts ...compilers.Option) *wiop.System {
+	t.Helper()
 	m := &recursion.Machine{}
 	for k := range arity {
 		v, err := recursion.NewVerifier(m, child)
@@ -113,14 +122,14 @@ func TestWrapperSize(t *testing.T) {
 	}
 	shape := os.Getenv("SHAPE")
 	if shape == "" {
-		shape = "chain"
+		shape = wrapperSizeShapeChain
 	}
 	blowup := wrapperSizeEnvInt(t, "BLOWUP", 2)
 	queries := wrapperSizeEnvInt(t, "QUERIES", 229)
 	rootBlowup := wrapperSizeEnvInt(t, "ROOT_BLOWUP", blowup)
 	rootQueries := wrapperSizeEnvInt(t, "ROOT_QUERIES", queries)
 	rootArity := wrapperSizeEnvInt(t, "ROOT_ARITY", 6)
-	if shape == "chain" {
+	if shape == wrapperSizeShapeChain {
 		rootArity = 1
 	}
 	require.Positive(t, rootArity, "ROOT_ARITY")
@@ -146,11 +155,11 @@ func TestWrapperSize(t *testing.T) {
 
 	var root *wiop.System
 	switch shape {
-	case "chain":
+	case wrapperSizeShapeChain:
 		leaf := wrapperSizeLayer(t, "leaf", r5, 1, compilers.ConfigurePCS(friOpts...))
 		internal := wrapperSizeLayer(t, "internal", leaf, 1, compilers.ConfigurePCS(friOpts...))
 		root = wrapperSizeLayer(t, "root", internal, 1, rootOpts)
-	case "conglo":
+	case wrapperSizeShapeConglo:
 		leaf := wrapperSizeLayer(t, "leaf", r5, 3, oblivious)
 		internal := wrapperSizeLayer(t, "internal-1", leaf, 6, oblivious)
 		for i := 2; i <= 3; i++ {
@@ -163,7 +172,7 @@ func TestWrapperSize(t *testing.T) {
 
 	var prof *profile.Profile
 	if dir := os.Getenv("PROF_DIR"); dir != "" {
-		require.NoError(t, os.MkdirAll(dir, 0o755))
+		require.NoError(t, os.MkdirAll(dir, 0o755)) //nolint:gosec // profile dir chosen by whoever runs the benchmark
 		path := filepath.Join(dir, fmt.Sprintf("wrapper-%s-a%d-b%d-q%d.pprof", shape, rootArity, rootBlowup, rootQueries))
 		prof = profile.Start(profile.WithPath(path))
 	}
