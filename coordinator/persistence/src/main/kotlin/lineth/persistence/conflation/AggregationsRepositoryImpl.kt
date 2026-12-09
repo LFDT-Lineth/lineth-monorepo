@@ -2,6 +2,7 @@ package lineth.persistence.conflation
 
 import linea.clients.RollupAggregationProofResponseV1
 import linea.domain.AggregationG
+import linea.domain.AggregationV2
 import linea.domain.BlobAndBatchCounters
 import linea.domain.ProofToFinalize
 import linea.error.DuplicatedRecordException
@@ -68,5 +69,14 @@ class AggregationsRepositoryImpl(
 }
 
 class AggregationsRepositoryImplV2(
-  aggregationsDao: AggregationsDaoV2,
-) : AggregationsRepositoryImplG<RollupAggregationProofResponseV1>(aggregationsDao), AggregationsRepositoryV2
+  private val aggregationsDao: AggregationsDaoV2,
+) : AggregationsRepositoryImplG<RollupAggregationProofResponseV1>(aggregationsDao), AggregationsRepositoryV2 {
+
+  override fun getAggregationsToFinalize(
+    fromBlockNumber: Long,
+    finalEndBlockCreatedBefore: Instant,
+    maximumNumberOfProofs: Int,
+  ): SafeFuture<List<AggregationV2>> {
+    return aggregationsDao.getAggregationsToFinalize(fromBlockNumber, finalEndBlockCreatedBefore, maximumNumberOfProofs)
+  }
+}

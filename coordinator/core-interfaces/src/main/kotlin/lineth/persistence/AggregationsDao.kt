@@ -2,6 +2,7 @@ package lineth.persistence
 
 import linea.clients.RollupAggregationProofResponseV1
 import linea.domain.AggregationG
+import linea.domain.AggregationV2
 import linea.domain.BlobAndBatchCounters
 import linea.domain.ProofToFinalize
 import tech.pegasys.teku.infrastructure.async.SafeFuture
@@ -51,4 +52,14 @@ interface AggregationsDao : AggregationsDaoG<ProofToFinalize> {
   fun findConsecutiveProvenBlobs(fromBlockNumber: Long): SafeFuture<List<BlobAndBatchCounters>>
 }
 
-interface AggregationsDaoV2 : AggregationsDaoG<RollupAggregationProofResponseV1>
+interface AggregationsDaoV2 : AggregationsDaoG<RollupAggregationProofResponseV1> {
+  /**
+   * Same aggregations as [getProofsToFinalize], with their records, e.g. [AggregationV2.startBlockTimestamp],
+   * rather than only their proofs.
+   */
+  fun getAggregationsToFinalize(
+    fromBlockNumber: Long,
+    finalEndBlockCreatedBefore: Instant,
+    maximumNumberOfProofs: Int,
+  ): SafeFuture<List<AggregationV2>>
+}

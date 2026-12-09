@@ -271,7 +271,7 @@ internal object Web3JLineaValidiumFunctionBuilders {
     )
   }
 
-  fun buildFinalizeBlocksFunctionV9(
+  fun buildFinalizeBlocksFunctionV3(
     version: LineaValidiumContractVersion,
     finalization: FinalizationDataV5,
   ): Function {

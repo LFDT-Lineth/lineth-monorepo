@@ -1,7 +1,7 @@
 package lineth.persistence
 
 import linea.clients.RollupAggregationProofResponseV1
-import linea.domain.AggregationG
+import linea.domain.AggregationV2
 import linea.error.DuplicatedRecordException
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 import java.util.concurrent.ConcurrentSkipListMap
@@ -9,16 +9,16 @@ import kotlin.time.Instant
 
 /** In-memory [AggregationsRepositoryV2], keyed by start block. Saving an aggregation already stored fails. */
 class FakeAggregationsRepositoryV2 : AggregationsRepositoryV2 {
-  val aggregations = ConcurrentSkipListMap<ULong, AggregationG<RollupAggregationProofResponseV1>>()
+  val aggregations = ConcurrentSkipListMap<ULong, AggregationV2>()
 
-  override fun saveNewAggregation(aggregation: AggregationG<RollupAggregationProofResponseV1>): SafeFuture<Unit> {
+  override fun saveNewAggregation(aggregation: AggregationV2): SafeFuture<Unit> {
     if (aggregations.putIfAbsent(aggregation.startBlockNumber, aggregation) != null) {
       return SafeFuture.failedFuture(DuplicatedRecordException("aggregation=${aggregation.intervalString()}"))
     }
     return SafeFuture.completedFuture(Unit)
   }
 
-  private fun consecutiveRun(fromBlockNumber: ULong): List<AggregationG<RollupAggregationProofResponseV1>> =
+  private fun consecutiveRun(fromBlockNumber: ULong): List<AggregationV2> =
     generateSequence(aggregations[fromBlockNumber]) { aggregations[it.endBlockNumber + 1UL] }.toList()
 
   override fun getProofsToFinalize(
@@ -26,6 +26,14 @@ class FakeAggregationsRepositoryV2 : AggregationsRepositoryV2 {
     finalEndBlockCreatedBefore: Instant,
     maximumNumberOfProofs: Int,
   ): SafeFuture<List<RollupAggregationProofResponseV1>> =
+    getAggregationsToFinalize(fromBlockNumber, finalEndBlockCreatedBefore, maximumNumberOfProofs)
+      .thenApply { aggregations -> aggregations.map { it.aggregationProof!! } }
+
+  override fun getAggregationsToFinalize(
+    fromBlockNumber: Long,
+    finalEndBlockCreatedBefore: Instant,
+    maximumNumberOfProofs: Int,
+  ): SafeFuture<List<AggregationV2>> =
     SafeFuture.completedFuture(
       consecutiveRun(fromBlockNumber.toULong())
         .mapNotNull { it.aggregationProof }

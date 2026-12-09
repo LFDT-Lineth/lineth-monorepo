@@ -16,9 +16,16 @@ import linea.web3j.domain.toWeb3j
 import net.consensys.linea.async.toSafeFuture
 import org.apache.logging.log4j.LogManager
 import org.apache.logging.log4j.Logger
+import org.web3j.abi.FunctionEncoder
+import org.web3j.abi.FunctionReturnDecoder
+import org.web3j.abi.TypeReference
+import org.web3j.abi.datatypes.Function
+import org.web3j.abi.datatypes.generated.Uint64
 import org.web3j.protocol.Web3j
+import org.web3j.protocol.core.methods.request.Transaction
 import org.web3j.tx.Contract
 import org.web3j.tx.gas.StaticGasProvider
+import org.web3j.utils.Async
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 import java.math.BigInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -153,10 +160,19 @@ open class Web3JLinethRollupSmartContractClientReadOnly(
   }
 
   override fun finalizedL2BlockNumber(blockParameter: BlockParameter): SafeFuture<ULong> {
-    return contractClientV8AtBlock(blockParameter)
-      .currentL2BlockNumber().sendAsync()
-      .thenApply { it.toULong() }
-      .toSafeFuture()
+    return getVersion()
+      .thenCompose { version ->
+        when (version) {
+          LinethRollupContractVersion.V6,
+          LinethRollupContractVersion.V7,
+          LinethRollupContractVersion.V8,
+          -> contractClientV8AtBlock(blockParameter).currentL2BlockNumber()
+          LinethRollupContractVersion.V9 -> contractClientV9AtBlock(blockParameter).currentL2BlockNumber()
+        }
+          .sendAsync()
+          .thenApply { it.toULong() }
+          .toSafeFuture()
+      }
   }
 
   override fun getMessageRollingHash(blockParameter: BlockParameter, messageNumber: Long): SafeFuture<ByteArray> {
@@ -224,32 +240,100 @@ open class Web3JLinethRollupSmartContractClientReadOnly(
       }
   }
 
+  /**
+   * - V8: from the `FinalizedStateUpdated` event of the last finalized block, which is missing until the first
+   * finalization after the upgrade.
+   * - V9: from the contract storage, which also holds the genesis state on a fresh deployment. [blockParameter] is
+   * resolved to a block number once, and every field is read at that block, so a new L1 block or a reorg between
+   * the reads cannot mix two finalized states.
+   */
   override fun getLatestFinalizedState(blockParameter: BlockParameter): SafeFuture<LinethRollupFinalizedState> {
     return getVersion()
-      .thenApply { contractVersion ->
-        if (contractVersion != LinethRollupContractVersion.V8) {
-          throw UnsupportedOperationException("Contract $contractVersion does not support getLatestFinalizedState")
+      .thenCompose { contractVersion ->
+        when (contractVersion) {
+          LinethRollupContractVersion.V6,
+          LinethRollupContractVersion.V7,
+          -> throw UnsupportedOperationException("Contract $contractVersion does not support getLatestFinalizedState")
+          LinethRollupContractVersion.V8 -> getLatestFinalizedStateFromEvent(blockParameter)
+          LinethRollupContractVersion.V9 ->
+            resolveBlockNumber(blockParameter).thenCompose(::getLatestFinalizedStateFromStorage)
         }
-        contractClientV8AtBlock(blockParameter)
-      }.thenCompose { contractClient ->
-        contractClient
-          .currentL2BlockNumber()
-          .sendAsync()
-          .toSafeFuture()
-          .thenCompose { finalizedBlockNumber ->
-            getFinalizedStateEvent(
-              upToBlock = blockParameter,
-              finalisedBlockNumber = finalizedBlockNumber.toULong(),
-            )
-              .thenApply { finalState ->
-                LinethRollupFinalizedState(
-                  blockNumber = finalState.blockNumber,
-                  blockTimestamp = finalState.timestamp,
-                  messageNumber = finalState.messageNumber,
-                  forcedTransactionNumber = finalState.forcedTransactionNumber,
-                )
-              }
-          }
+      }
+  }
+
+  private fun getLatestFinalizedStateFromEvent(blockParameter: BlockParameter): SafeFuture<LinethRollupFinalizedState> {
+    return finalizedL2BlockNumber(blockParameter)
+      .thenCompose { finalizedBlockNumber ->
+        getFinalizedStateEvent(upToBlock = blockParameter, finalisedBlockNumber = finalizedBlockNumber)
+      }
+      .thenApply { finalState ->
+        LinethRollupFinalizedState(
+          blockNumber = finalState.blockNumber,
+          blockTimestamp = finalState.timestamp,
+          messageNumber = finalState.messageNumber,
+          forcedTransactionNumber = finalState.forcedTransactionNumber,
+        )
+      }
+  }
+
+  private fun getLatestFinalizedStateFromStorage(
+    blockParameter: BlockParameter.BlockNumber,
+  ): SafeFuture<LinethRollupFinalizedState> {
+    val blockNumber = contractClientV9AtBlock(blockParameter).currentL2BlockNumber().sendAsync().toSafeFuture()
+    val timestamp = currentFinalizedTimestampV9(blockParameter)
+    val messageNumber = currentFinalizedL1RollingHashMessageNumberV9(blockParameter)
+    val forcedTransactionNumber = currentFinalizedForcedTransactionNumberV9(blockParameter)
+    return SafeFuture.allOf(blockNumber, timestamp, messageNumber, forcedTransactionNumber)
+      .thenApply {
+        LinethRollupFinalizedState(
+          blockNumber = blockNumber.join().toULong(),
+          blockTimestamp = Instant.fromEpochSeconds(timestamp.join().toLong()),
+          messageNumber = messageNumber.join(),
+          forcedTransactionNumber = forcedTransactionNumber.join(),
+        )
+      }
+  }
+
+  /** [blockParameter] as a block number, so that several reads can be pinned to the same L1 block. */
+  internal open fun resolveBlockNumber(blockParameter: BlockParameter): SafeFuture<BlockParameter.BlockNumber> {
+    if (blockParameter is BlockParameter.BlockNumber) {
+      return SafeFuture.completedFuture(blockParameter)
+    }
+    return web3j.ethGetBlockByNumber(blockParameter.toWeb3j(), false)
+      .sendAsync()
+      .toSafeFuture()
+      .thenApply { response ->
+        val block = checkNotNull(response.block) { "L1 block $blockParameter not found" }
+        BlockParameter.BlockNumber(block.number.toULong())
+      }
+  }
+
+  // TODO(#4446): the V9 getters below are not in the generated LinethRollupV9 wrapper yet. Once #4446 is merged and
+  //  the wrapper is regenerated, replace each with `contractClientV9AtBlock(blockParameter).<getter>().sendAsync()`.
+  protected fun currentFinalizedTimestampV9(blockParameter: BlockParameter): SafeFuture<ULong> =
+    callUint64Getter("currentFinalizedTimestamp", blockParameter)
+
+  protected fun currentFinalizedL1RollingHashMessageNumberV9(blockParameter: BlockParameter): SafeFuture<ULong> =
+    callUint64Getter("currentFinalizedL1RollingHashMessageNumber", blockParameter)
+
+  protected fun currentFinalizedForcedTransactionNumberV9(blockParameter: BlockParameter): SafeFuture<ULong> =
+    callUint64Getter("currentFinalizedForcedTransactionNumber", blockParameter)
+
+  private fun callUint64Getter(functionName: String, blockParameter: BlockParameter): SafeFuture<ULong> {
+    val function = Function(functionName, emptyList(), listOf(object : TypeReference<Uint64>() {}))
+    val call = Transaction.createEthCallTransaction(null, contractAddress, FunctionEncoder.encode(function))
+    return Async.run { web3j.ethCall(call, blockParameter.toWeb3j()).send() }
+      .toSafeFuture()
+      .thenApply { response ->
+        if (response.hasError() || response.isReverted) {
+          throw IllegalStateException(
+            "eth_call $functionName() failed on contract=$contractAddress at block=$blockParameter: " +
+              (response.error?.message ?: response.revertReason),
+          )
+        }
+        val decoded = FunctionReturnDecoder.decode(response.value, function.outputParameters)
+        check(decoded.size == 1) { "$functionName() returned no value: ${response.value}" }
+        (decoded.single() as Uint64).value.toULong()
       }
   }
 
@@ -257,30 +341,36 @@ open class Web3JLinethRollupSmartContractClientReadOnly(
     blockParameter: BlockParameter,
   ): SafeFuture<FinalizedStateDataProvider.FinalizedStateData> {
     return getVersion()
-      .thenCombine(
-        finalizedL2BlockNumber(blockParameter),
-      ) { version, finalizedBlockNumber -> version to finalizedBlockNumber }
-      .thenCompose { (version, finalizedBlockNumber) ->
+      .thenCompose { version ->
         when (version) {
           LinethRollupContractVersion.V6,
           LinethRollupContractVersion.V7,
           ->
-            SafeFuture.completedFuture(
+            finalizedL2BlockNumber(blockParameter).thenApply { finalizedBlockNumber ->
               FinalizedStateDataProvider.FinalizedStateData(
                 blockNumber = finalizedBlockNumber,
                 forcedTransactionNumber = 0UL, // ftx is not available in V6 and V7 contract, return the initial value
-              ),
-            )
+              )
+            }
 
-          LinethRollupContractVersion.V8,
-          LinethRollupContractVersion.V9,
-          ->
-            findFinalizedStateEvent(blockParameter, finalizedBlockNumber)
+          LinethRollupContractVersion.V8 ->
+            finalizedL2BlockNumber(blockParameter).thenCompose { finalizedBlockNumber ->
+              findFinalizedStateEvent(blockParameter, finalizedBlockNumber)
+                .thenApply { finalizedState ->
+                  FinalizedStateDataProvider.FinalizedStateData(
+                    blockNumber = finalizedBlockNumber,
+                    forcedTransactionNumber = finalizedState?.forcedTransactionNumber ?: 0UL,
+                  )
+                }
+            }
+
+          LinethRollupContractVersion.V9 ->
+            resolveBlockNumber(blockParameter)
+              .thenCompose(::getLatestFinalizedStateFromStorage)
               .thenApply { finalizedState ->
-                val forcedTransactionNumber = finalizedState?.forcedTransactionNumber ?: 0UL
                 FinalizedStateDataProvider.FinalizedStateData(
-                  blockNumber = finalizedBlockNumber,
-                  forcedTransactionNumber = forcedTransactionNumber,
+                  blockNumber = finalizedState.blockNumber,
+                  forcedTransactionNumber = finalizedState.forcedTransactionNumber,
                 )
               }
         }
