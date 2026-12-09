@@ -3,37 +3,11 @@ package jobadapter
 import (
 	"testing"
 
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 const referenceAggregationRequest = "../../../rollup_spec/src/rollup_spec/prover_io/testdata/10-18-getZkRollupAggregationProofV1.request.json"
-
-// testRollupPublicInputs are the public inputs that the publicInputs-format
-// tests put in each embedded rollup proof.
-var testRollupPublicInputs = backend.RollupPublicInputs{
-	EndBlockNumber:                        18,
-	EndBlockTimestamp:                     1763000457,
-	EndL1L2BridgeRollingHash:              filledHash(0x03),
-	EndL1L2BridgeRollingHashMessageNumber: 7,
-	DynamicChainConfigHash:                filledHash(0xc0),
-	ParentFtxRollingHash:                  filledHash(0x04),
-	ParentFtxNumber:                       15,
-	EndFtxRollingHash:                     filledHash(0x05),
-	EndProcessedFtxNumber:                 18,
-	ParentDataRollingHash:                 filledHash(0x47),
-	EndDataRollingHash:                    filledHash(0x8d),
-	ParentBlockHash:                       filledHash(0x0a),
-	EndBlockHash:                          filledHash(0x0b),
-	ParentSharedBlobCarryOverTailBytes:    4,
-	FinalSharedBlobCarryOverTailBytes:     2,
-	L2L1Messages:                          [][32]byte{filledHash(0x77), filledHash(0x88)},
-	FilteredAddresses:                     [][20]byte{{0x01}},
-	ProgramVks:                            [][32]byte{filledHash(0xaa)},
-	BlockCount:                            9,
-	L2MessagingBlocksOffsets:              []uint16{3},
-}
 
 // TestDecodeAggregationRequest_Golden decodes the reference fixture and checks
 // the envelope and the embedded rollup proofs with their guestOutput.
@@ -54,32 +28,16 @@ func TestDecodeAggregationRequest_Golden(t *testing.T) {
 	outputs := embeddedGuestOutputs(t, unmarshalObject(t, readSpecFixture(t, referenceAggregationRequest)), rollupProofsKey)
 	for i, p := range req.RollupProofs {
 		assert.Equal(t, mustHex(t, outputs[i]), p.GuestOutput, "proof %d", i)
-		assert.Zero(t, p.PublicInputs, "proof %d", i)
-	}
-}
-
-// TestDecodeAggregationRequest_PublicInputs checks that the embedded proofs of a
-// request in the publicInputs format decode to their public inputs.
-func TestDecodeAggregationRequest_PublicInputs(t *testing.T) {
-	obj := unmarshalObject(t, readSpecFixture(t, referenceAggregationRequest))
-	withPublicInputs(t, obj, rollupProofsKey, rollupPublicInputs(testRollupPublicInputs))
-
-	req, err := DecodeAggregationRequest(marshal(t, obj))
-	require.NoError(t, err)
-	require.Len(t, req.RollupProofs, 2)
-	for i, p := range req.RollupProofs {
-		assert.Equal(t, testRollupPublicInputs, backend.RollupPublicInputs(p.PublicInputs), "proof %d", i)
-		assert.Nil(t, p.GuestOutput, "proof %d", i)
 	}
 }
 
 // TestDecodeAggregationRequest_GuestOutputOverPublicInputs checks that an
 // embedded rollup proof carrying both guestOutput and publicInputs is read from
-// guestOutput.
+// guestOutput, and its publicInputs are ignored.
 func TestDecodeAggregationRequest_GuestOutputOverPublicInputs(t *testing.T) {
 	obj := unmarshalObject(t, readSpecFixture(t, referenceAggregationRequest))
 	outputs := embeddedGuestOutputs(t, obj, rollupProofsKey)
-	withPublicInputs(t, obj, rollupProofsKey, rollupPublicInputs(testRollupPublicInputs))
+	withPublicInputs(t, obj, rollupProofsKey, map[string]any{})
 	for i, p := range obj[proofRequestKey].(map[string]any)[rollupProofsKey].([]any) {
 		p.(map[string]any)[guestOutputKey] = outputs[i]
 	}
@@ -88,7 +46,6 @@ func TestDecodeAggregationRequest_GuestOutputOverPublicInputs(t *testing.T) {
 	require.NoError(t, err)
 	for i, p := range req.RollupProofs {
 		assert.Equal(t, mustHex(t, outputs[i]), p.GuestOutput, "proof %d", i)
-		assert.Zero(t, p.PublicInputs, "proof %d", i)
 	}
 }
 
@@ -104,7 +61,6 @@ func TestDecodeAggregationRequest_InvalidShape(t *testing.T) {
 	proof0 := func(o map[string]any) map[string]any {
 		return pr(o)[rollupProofsKey].([]any)[0].(map[string]any)
 	}
-	pi0 := func(o map[string]any) map[string]any { return proof0(o)[publicInputsKey].(map[string]any) }
 
 	//nolint:goconst
 	cases := []struct {
@@ -119,36 +75,27 @@ func TestDecodeAggregationRequest_InvalidShape(t *testing.T) {
 		{"EmptyRollupProofs", func(o map[string]any) { pr(o)[rollupProofsKey] = []any{} }, rollupProofsKey},
 		{"ProofMissingProgramVk", func(o map[string]any) { delete(proof0(o), programVkKey) }, programVkKey},
 		{"ProofMissingProof", func(o map[string]any) { delete(proof0(o), proofKey) }, proofKey},
-		{"ProofWithoutPublicInputsOrGuestOutput",
-			func(o map[string]any) { delete(proof0(o), publicInputsKey) }, guestOutputKey},
-		{"ProofGuestOutputNotHex",
-			func(o map[string]any) {
-				delete(proof0(o), publicInputsKey)
-				proof0(o)[guestOutputKey] = "0xzz"
-			},
-			guestOutputKey},
-		{"PublicInputsMissingProgramVks", func(o map[string]any) { delete(pi0(o), programVksKey) }, programVksKey},
-		{"PublicInputsMissingHashField", func(o map[string]any) { delete(pi0(o), "endDataRollingHash") }, "endDataRollingHash"},
-		{"PublicInputsMissingParentSharedBlobCarryOverTailBytes",
-			func(o map[string]any) { delete(pi0(o), parentSharedBlobCarryOverTailBytesKey) }, parentSharedBlobCarryOverTailBytesKey},
-		{"PublicInputsMissingL2L1Messages",
-			func(o map[string]any) { delete(pi0(o), l2L1MessagesKey) }, l2L1MessagesKey},
-		{"PublicInputsMissingFilteredAddresses",
-			func(o map[string]any) { delete(pi0(o), filteredAddressesKey) }, filteredAddressesKey},
-		{"PublicInputsMissingBlockCount",
-			func(o map[string]any) { delete(pi0(o), blockCountKey) }, blockCountKey},
-		{"PublicInputsMissingOffsets",
-			func(o map[string]any) { delete(pi0(o), l2MessagingBlocksOffsetsKey) }, l2MessagingBlocksOffsetsKey},
+		{"ProofMissingGuestOutput", func(o map[string]any) { delete(proof0(o), guestOutputKey) }, guestOutputKey},
+		{"ProofGuestOutputNotHex", func(o map[string]any) { proof0(o)[guestOutputKey] = "0xzz" }, guestOutputKey},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			obj := unmarshalObject(t, readSpecFixture(t, referenceAggregationRequest))
-			withPublicInputs(t, obj, rollupProofsKey, rollupPublicInputs(testRollupPublicInputs))
 			tc.mutate(obj)
 			_, err := DecodeAggregationRequest(marshal(t, obj))
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tc.wantErr)
 		})
 	}
+}
+
+// TestDecodeAggregationRequest_RequiresGuestOutput checks that an embedded
+// proof without guestOutput is rejected, also when it carries publicInputs.
+func TestDecodeAggregationRequest_RequiresGuestOutput(t *testing.T) {
+	obj := unmarshalObject(t, readSpecFixture(t, referenceAggregationRequest))
+	withPublicInputs(t, obj, rollupProofsKey, map[string]any{})
+
+	_, err := DecodeAggregationRequest(marshal(t, obj))
+	assert.ErrorContains(t, err, "proofRequest.rollupProofs[0].guestOutput")
 }

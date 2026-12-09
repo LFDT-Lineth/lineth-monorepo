@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -21,6 +20,7 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/messagebus"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/risc5"
 	"github.com/LFDT-Lineth/zkc/pkg/util"
@@ -128,9 +128,10 @@ func (c *Core) loadGuest(id [32]byte) (guestProgram, error) {
 	return g, nil
 }
 
-// New loads the circuit binary, calls [zkcdriver.NewZkCDriver] to define all
-// columns and constraints, and returns a [Core] ready to prove. The guest ELF is
-// loaded per job, from [Job.GuestProgramID].
+// New compiles the R5 arithmetization embedded in the prover, calls
+// [zkcdriver.NewZkCDriver] to define all columns and constraints, and returns a
+// [Core] ready to prove. The guest ELF is loaded per job, from
+// [Job.GuestProgramID].
 func New(cfg Config) (*Core, error) {
 	mode := cfg.Mode
 	if mode == "" {
@@ -139,7 +140,7 @@ func New(cfg Config) (*Core, error) {
 	if !mode.Valid() {
 		return nil, fmt.Errorf("invalid prover mode %q", cfg.Mode)
 	}
-	// dev-mock runs no guest, so it loads no circuit bin or guest ELF.
+	// dev-mock runs no guest, so it compiles no circuit and loads no guest ELF.
 	if !mode.needsArtifacts() {
 		return &Core{cfg: cfg, mode: mode}, nil
 	}
@@ -156,18 +157,17 @@ func New(cfg Config) (*Core, error) {
 	if mode == ProverModeDevPartial {
 		return newDevPartial(cfg, mode)
 	}
+	return newFull(cfg, mode)
+}
 
-	binFile, err := os.Open(cfg.CircuitBinPath)
+// newFull builds a Core that proves: the R5 arithmetization and its public
+// inputs, compiled with a size-oblivious PCS and pcsOpts on top, for the
+// tests to lower the PCS parameters of the shard proofs.
+func newFull(cfg Config, mode ProverMode, pcsOpts ...pcs.Option) (*Core, error) {
+	sys, driver, err := newR5Driver(mode, cfg.ShardSize)
 	if err != nil {
-		return nil, fmt.Errorf("opening circuit bin %q: %w", cfg.CircuitBinPath, err)
+		return nil, err
 	}
-	defer binFile.Close()
-
-	sys := wiop.NewSystemf(wiopSystemName)
-	sys.NewRound()
-
-	// round 0 is reserved for the idential data, variable data per shard goes to round 1
-	driver := zkcdriver.NewZkCDriver(sys, zkcdriver.Settings{TraceRound: 1, ShardSize: cfg.ShardSize}, binFile)
 
 	// Must run after the arithmetization is defined, so the guest_output columns
 	// and the program round exist, and before the compiler passes, which
@@ -177,8 +177,13 @@ func New(cfg Config) (*Core, error) {
 
 	// Shared randomness is off: no preflight computes γ yet. Unsound: the bus
 	// coins then depend on round 0 only, not on the trace.
+	//
+	// The PCS is size-oblivious, the opening the in-machine verifier of the
+	// leaf program verifies (see conglomeration.NewRecursionMerger): its
+	// layout does not depend on the shard's module sizes.
 	if err := compilers.CompileFull(sys,
 		compilers.ConfigureMessageBus(messagebus.WithoutSharedRandomness()),
+		compilers.ConfigurePCS(append([]pcs.Option{pcs.WithSizeOblivious()}, pcsOpts...)...),
 	); err != nil {
 		return nil, fmt.Errorf("compiling the wiop system: %w", err)
 	}
@@ -252,27 +257,39 @@ func newDevZkVM(cfg Config, mode ProverMode) (*Core, error) {
 	}, nil
 }
 
+// newR5Driver compiles the R5 arithmetization embedded in the prover and defines
+// its columns and constraints in a new system. It warns when shardSize is zero:
+// the whole execution is then one shard.
+func newR5Driver(mode ProverMode, shardSize uint64) (*wiop.System, *zkcdriver.ZkCDriver, error) {
+	binf, err := embedded.CompiledBinaryFile()
+	if err != nil {
+		return nil, nil, fmt.Errorf("compiling R5 arithmetization: %w", err)
+	}
+	bin, err := binf.MarshalBinary()
+	if err != nil {
+		return nil, nil, fmt.Errorf("encoding R5 arithmetization: %w", err)
+	}
+	if shardSize == 0 {
+		logrus.Warnf("%s without shard_size: a real block does not fit in one shard", mode)
+	}
+
+	sys := wiop.NewSystemf(wiopSystemName)
+	sys.NewRound()
+
+	// round 0 is reserved for the idential data, variable data per shard goes to round 1
+	settings := zkcdriver.Settings{TraceRound: 1, ShardSize: shardSize}
+	return sys, zkcdriver.NewZkCDriver(sys, settings, bytes.NewReader(bin)), nil
+}
+
 // newDevPartial builds a Core that checks the trace: the R5 arithmetization and
 // its public inputs, compiled as in full but without a PCS, so that proving a
 // trace commits to nothing and checks it against every constraint. Its proofs
 // are devmode proofs.
 func newDevPartial(cfg Config, mode ProverMode) (*Core, error) {
-	binf, err := embedded.CompiledBinaryFile()
+	sys, driver, err := newR5Driver(mode, cfg.ShardSize)
 	if err != nil {
-		return nil, fmt.Errorf("compiling R5 arithmetization: %w", err)
+		return nil, err
 	}
-	bin, err := binf.MarshalBinary()
-	if err != nil {
-		return nil, fmt.Errorf("encoding R5 arithmetization: %w", err)
-	}
-
-	sys := wiop.NewSystemf(wiopSystemName)
-	sys.NewRound()
-	if cfg.ShardSize == 0 {
-		logrus.Warnf("dev-partial without shard_size: a real block does not fit in one shard")
-	}
-	settings := zkcdriver.Settings{TraceRound: 1, ShardSize: cfg.ShardSize}
-	driver := zkcdriver.NewZkCDriver(sys, settings, bytes.NewReader(bin))
 	risc5.RegisterPublicInputs(sys)
 	// Every pass but the PCS, as in full. Without a PCS no column data enters
 	// the transcript, so every coin is fixed and the same on every shard: fine
@@ -322,30 +339,26 @@ func (c *Core) Prove(ctx context.Context, job Job) Result {
 	}
 }
 
-// proveDevMock returns a placeholder result: success, a marker proof, and zero
-// public inputs except EndBlockNumber, which the coordinator needs to identify
-// the proven batch. It runs no guest and ignores Payload.
+// proveDevMock returns a placeholder result: success, a marker proof, no guest
+// output, and for an aggregation job zero public inputs except EndBlockNumber,
+// which the coordinator reads from the aggregation response. It runs no guest
+// and ignores Payload.
 func (c *Core) proveDevMock(job Job) Result {
 	result := Result{
-		JobID:        job.ID,
-		Status:       ResultStatusOK,
-		ProofBytes:   DevMarkerProof(ProverModeDevMock),
-		PublicInputs: PublicInputs{EndBlockNumber: job.EndBlock},
+		JobID:      job.ID,
+		Status:     ResultStatusOK,
+		ProofBytes: DevMarkerProof(ProverModeDevMock),
 	}
-	switch job.Type {
-	case ProofTypeRollup:
-		result.RollupPublicInputs.EndBlockNumber = job.EndBlock
-	case ProofTypeRollupAggregation:
+	if job.Type == ProofTypeRollupAggregation {
 		result.AggregationPublicInputs.EndBlockNumber = job.EndBlock
 	}
 	return result
 }
 
-// proveDevZkVM runs the guest under ZkC Execute and returns the public inputs
-// decoded from its output, the output itself for the runner's native runner
-// check, and a devmode proof of the output hash, the same proof format as
-// dev-partial but with no trace check. Payload is the guest input: the
-// extended (0x0002) input, the same bytes the native runner consumes, or the
+// proveDevZkVM runs the guest under ZkC Execute and returns its output, the
+// public inputs decoded from it for an aggregation job, and a devmode proof of
+// the output hash, the same proof format as dev-partial but with no trace
+// check. Payload is the guest input: the extended (0x0002) input, or the
 // rollup (0x0004) or aggregation (0x0006) input.
 func (c *Core) proveDevZkVM(job Job) Result {
 	g, err := c.loadGuest(job.GuestProgramID)
@@ -370,17 +383,14 @@ func (c *Core) proveDevZkVM(job Job) Result {
 		JobID:                   job.ID,
 		Status:                  ResultStatusOK,
 		ProofBytes:              proofBytes,
-		PublicInputs:            pi.execution,
-		RollupPublicInputs:      pi.rollup,
-		AggregationPublicInputs: pi.aggregation,
+		AggregationPublicInputs: pi,
 		GuestOutput:             out,
 	}
 }
 
 // proveDevPartial runs the guest, checks its trace against the constraints, and
-// returns the public inputs decoded from its output, with a devmode proof of
-// the output hash in place of a real proof. Payload is the guest input, as in
-// dev-zkvm.
+// returns its output, as dev-zkvm does, with a devmode proof of the output hash
+// in place of a real proof. Payload is the guest input, as in dev-zkvm.
 func (c *Core) proveDevPartial(ctx context.Context, job Job) Result {
 	g, err := c.loadGuest(job.GuestProgramID)
 	if err != nil {
@@ -416,9 +426,7 @@ func (c *Core) proveDevPartial(ctx context.Context, job Job) Result {
 		JobID:                   job.ID,
 		Status:                  ResultStatusOK,
 		ProofBytes:              proofBytes,
-		PublicInputs:            pi.execution,
-		RollupPublicInputs:      pi.rollup,
-		AggregationPublicInputs: pi.aggregation,
+		AggregationPublicInputs: pi,
 		GuestOutput:             out,
 		ProgramVK:               c.programVK(root.Pub),
 	}
@@ -524,19 +532,11 @@ func executeGuest(
 	return classifyGuestOutput(output, errs, schema)
 }
 
-// guestPublicInputs holds the l2-execution, the rollup or the aggregation public
-// inputs, by proof type.
-type guestPublicInputs struct {
-	execution   PublicInputs
-	rollup      RollupPublicInputs
-	aggregation AggregationPublicInputs
-}
-
 // executeGuestPublicInputs runs the guest under zkc Execute and returns its
-// output (hash || frame) and the public inputs of proof type t.
+// output (hash || frame) and, for an aggregation job, its public inputs.
 func executeGuestPublicInputs(
 	binf *zkcdriver.BinaryFile, inputs map[string]bit.Array, t ProofType, gogen *vm.GoGenManager,
-) (out []byte, pi guestPublicInputs, err error) {
+) (out []byte, pi AggregationPublicInputs, err error) {
 	schema, err := outputSchemaID(t)
 	if err != nil {
 		return nil, pi, err
@@ -546,16 +546,10 @@ func executeGuestPublicInputs(
 		return nil, pi, err
 	}
 	out = guestOutput.Bytes()
-	switch schema {
-	case rollupOutputSchemaID:
-		pi.rollup, err = decodeRollupPublicInputs(out[guestOutputHashSize:])
-	case aggregationOutputSchemaID:
-		pi.aggregation, err = decodeAggregationPublicInputs(out[guestOutputHashSize:])
-	default:
-		pi.execution, err = decodeGuestPublicInputs(out[guestOutputHashSize:])
-	}
-	if err != nil {
-		return nil, pi, fmt.Errorf("decoding the guest public inputs: %w", err)
+	if schema == aggregationOutputSchemaID {
+		if pi, err = decodeAggregationPublicInputs(out[guestOutputHashSize:]); err != nil {
+			return nil, pi, fmt.Errorf("decoding the guest public inputs: %w", err)
+		}
 	}
 	return out, pi, nil
 }
@@ -601,19 +595,30 @@ func guestError(err error) error {
 	return fmt.Errorf("guest VM execution failed: %w", err)
 }
 
-// checkGuestOutputFrame checks the spec frame of the guest output: hash is
-// keccak256(schema || public inputs) and framed is schema || public inputs. The
-// public inputs are bound by the hash, which dev-partial checks against the
-// trace; the native runner check, when set, compares the whole output.
+// checkGuestOutputFrame checks the spec frame of the guest output: framed is
+// schema || public inputs and hash commits to it. The commitment is
+// keccak256(framed), except for the aggregation schema, where it is the L1
+// public-input hash of the decoded public inputs. The public inputs are bound
+// by the hash, which dev-partial checks against the trace.
 func checkGuestOutputFrame(hash, framed []byte, schema uint16) error {
 	if len(framed) < guestOutputSchemaIDSize {
 		return fmt.Errorf("%d bytes after the hash, shorter than the schema id", len(framed))
 	}
-	if !bytes.Equal(hash, keccak256(framed)) {
-		return errors.New("hash does not match keccak256(schema id || public inputs)")
-	}
 	if got := binary.BigEndian.Uint16(framed); got != schema {
 		return fmt.Errorf("schema id is 0x%04x, want 0x%04x", got, schema)
+	}
+	if schema == aggregationOutputSchemaID {
+		pi, err := decodeAggregationPublicInputs(framed)
+		if err != nil {
+			return fmt.Errorf("decoding the public inputs: %w", err)
+		}
+		if !bytes.Equal(hash, aggregationPublicInputHash(pi)) {
+			return errors.New("hash does not match the L1 public-input hash of the public inputs")
+		}
+		return nil
+	}
+	if !bytes.Equal(hash, keccak256(framed)) {
+		return errors.New("hash does not match keccak256(schema id || public inputs)")
 	}
 	return nil
 }
@@ -688,9 +693,7 @@ func (c *Core) buildInputs(job Job, g guestProgram) (map[string]bit.Array, error
 
 // encodeGuestInputs converts a Job's Payload into the guest and memory inputs
 // ZkC expects, without the proving-path single-block check. dev-zkvm passes the
-// whole extended (0x0002) input and lets the guest conflate the range; a
-// conflation disagreement surfaces as a native runner check failure, not
-// silent corruption.
+// whole extended (0x0002) input and lets the guest conflate the range.
 func (c *Core) encodeGuestInputs(job Job, g guestProgram) (map[string]bit.Array, error) {
 	dataBlobs, err := predecoding.NewData(
 		predecoding.DefaultInputOrigin,

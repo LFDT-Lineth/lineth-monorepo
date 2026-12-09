@@ -1,6 +1,6 @@
 package lineth.conflation.calculators
 
-import linea.domain.BlobsToAggregate
+import linea.domain.AggregationInterval
 import linea.domain.blobCounters
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -61,7 +61,7 @@ class AggregationTriggerCalculatorByTimestampHardForkTest {
     val calculator = AggregationTriggerCalculatorByTimestampHardFork(listOf(hardForkTimestamp), baseTimestamp)
     val blobCounters = blobCounters(startBlockNumber = 1UL, endBlockNumber = 10UL, endBlockTimestamp = beforeHardFork)
 
-    calculator.newBlob(blobCounters)
+    calculator.newUnit(blobCounters)
     val result = calculator.checkAggregationTrigger(blobCounters)
 
     assertThat(result).isNull()
@@ -73,13 +73,13 @@ class AggregationTriggerCalculatorByTimestampHardForkTest {
     val firstBlob = blobCounters(startBlockNumber = 1UL, endBlockNumber = 10UL, endBlockTimestamp = beforeHardFork)
     val secondBlob = blobCounters(startBlockNumber = 1UL, endBlockNumber = 20UL, endBlockTimestamp = afterHardFork)
 
-    calculator.newBlob(firstBlob)
+    calculator.newUnit(firstBlob)
     val result = calculator.checkAggregationTrigger(secondBlob)
 
     assertThat(result).isEqualTo(
       AggregationTrigger(
         aggregationTriggerType = AggregationTriggerType.HARD_FORK,
-        aggregation = BlobsToAggregate(1UL, 10UL),
+        aggregation = AggregationInterval(1UL, 10UL),
       ),
     )
   }
@@ -90,13 +90,13 @@ class AggregationTriggerCalculatorByTimestampHardForkTest {
     val firstBlob = blobCounters(startBlockNumber = 1UL, endBlockNumber = 10UL, endBlockTimestamp = beforeHardFork)
     val secondBlob = blobCounters(startBlockNumber = 1UL, endBlockNumber = 20UL, endBlockTimestamp = hardForkTimestamp)
 
-    calculator.newBlob(firstBlob)
+    calculator.newUnit(firstBlob)
     val result = calculator.checkAggregationTrigger(secondBlob)
 
     assertThat(result).isEqualTo(
       AggregationTrigger(
         aggregationTriggerType = AggregationTriggerType.HARD_FORK,
-        aggregation = BlobsToAggregate(1UL, 10UL),
+        aggregation = AggregationInterval(1UL, 10UL),
       ),
     )
   }
@@ -136,23 +136,23 @@ class AggregationTriggerCalculatorByTimestampHardForkTest {
       )
 
     // First blob - no trigger
-    calculator.newBlob(firstBlob)
+    calculator.newUnit(firstBlob)
     assertThat(calculator.checkAggregationTrigger(firstBlob)).isNull()
 
     // Second blob crosses first fork
     val firstTrigger = calculator.checkAggregationTrigger(secondBlob)
     assertThat(firstTrigger?.aggregationTriggerType).isEqualTo(AggregationTriggerType.HARD_FORK)
-    assertThat(firstTrigger?.aggregation).isEqualTo(BlobsToAggregate(1UL, 10UL))
+    assertThat(firstTrigger?.aggregation).isEqualTo(AggregationInterval(1UL, 10UL))
 
     // Reset and add more blobs
     calculator.reset()
-    calculator.newBlob(secondBlob)
-    calculator.newBlob(thirdBlob)
+    calculator.newUnit(secondBlob)
+    calculator.newUnit(thirdBlob)
 
     // Fourth blob crosses second fork
     val secondTrigger = calculator.checkAggregationTrigger(fourthBlob)
     assertThat(secondTrigger?.aggregationTriggerType).isEqualTo(AggregationTriggerType.HARD_FORK)
-    assertThat(secondTrigger?.aggregation).isEqualTo(BlobsToAggregate(11UL, 30UL))
+    assertThat(secondTrigger?.aggregation).isEqualTo(AggregationInterval(11UL, 30UL))
   }
 
   @Test
@@ -176,7 +176,7 @@ class AggregationTriggerCalculatorByTimestampHardForkTest {
         endBlockTimestamp = Instant.parse("2023-01-01T15:00:00Z"),
       )
 
-    calculator.newBlob(firstBlob)
+    calculator.newUnit(firstBlob)
     val result = calculator.checkAggregationTrigger(secondBlob)
 
     assertThat(result).isNull()
@@ -189,14 +189,14 @@ class AggregationTriggerCalculatorByTimestampHardForkTest {
     val secondBlob = blobCounters(startBlockNumber = 1UL, endBlockNumber = 20UL, endBlockTimestamp = beforeHardFork)
     val thirdBlob = blobCounters(startBlockNumber = 21UL, endBlockNumber = 30UL, endBlockTimestamp = afterHardFork)
 
-    calculator.newBlob(firstBlob)
-    calculator.newBlob(secondBlob)
+    calculator.newUnit(firstBlob)
+    calculator.newUnit(secondBlob)
     val result = calculator.checkAggregationTrigger(thirdBlob)
 
     assertThat(result).isEqualTo(
       AggregationTrigger(
         aggregationTriggerType = AggregationTriggerType.HARD_FORK,
-        aggregation = BlobsToAggregate(1UL, 20UL),
+        aggregation = AggregationInterval(1UL, 20UL),
       ),
     )
   }
@@ -206,7 +206,7 @@ class AggregationTriggerCalculatorByTimestampHardForkTest {
     val calculator = AggregationTriggerCalculatorByTimestampHardFork(listOf(hardForkTimestamp), baseTimestamp)
     val firstBlob = blobCounters(startBlockNumber = 1UL, endBlockNumber = 10UL, endBlockTimestamp = beforeHardFork)
 
-    calculator.newBlob(firstBlob)
+    calculator.newUnit(firstBlob)
     calculator.reset()
 
     // After reset, should not have inflight aggregation

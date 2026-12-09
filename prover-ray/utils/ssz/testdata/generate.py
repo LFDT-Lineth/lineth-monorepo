@@ -97,8 +97,8 @@ def aggregation_input():
 
 
 def aggregation_outputs():
-    # keccak256(frame) || frame, frame = 0x0007 || SSZ(finalization public
-    # inputs), for the public inputs of the reference response and for the
+    # The L1 public-input hash, then the frame 0x0007 || SSZ(finalization
+    # public inputs), for the public inputs of the reference response and for the
     # same public inputs with messaging-block offsets.
     pi = json.loads(AGGREGATION_RESPONSE.read_text())["publicInputs"]
 

@@ -453,15 +453,25 @@ func (a *KoalaBearAPI) InnerProductBaseExt(coefs []Ext, xs []Element) Ext {
 	if len(coefs) == 0 {
 		return a.ZeroExt()
 	}
+	// Eval keeps the coefficient slice in its deferred check, which runs when
+	// the circuit is finalized, so ones is shared by the six calls and must
+	// never be written to after the first Eval.
 	ones := make([]int, len(xs))
 	for i := range ones {
 		ones[i] = 1
 	}
+	// Eval copies the term pointers out of at and does not keep at or its
+	// inner slices, so one backing array is refilled for every coordinate.
+	backing := make([]*emulated.Element[emulated.KoalaBear], 2*len(xs))
 	terms := make([][]*emulated.Element[emulated.KoalaBear], len(xs))
+	for i := range terms {
+		terms[i] = backing[2*i : 2*i+2]
+	}
 	coord := func(get func(e *Ext) *Element) Element {
 		for i := range xs {
-			terms[i] = []*emulated.Element[emulated.KoalaBear]{&get(&coefs[i]).EV, &xs[i].EV}
+			terms[i][0], terms[i][1] = &get(&coefs[i]).EV, &xs[i].EV
 		}
+		// Constraints: range-checked hint outputs (result, quotient, carries) and one deferred polynomial check.
 		return Element{EV: *a.emulatedAPI.Eval(terms, ones)}
 	}
 	return Ext{
