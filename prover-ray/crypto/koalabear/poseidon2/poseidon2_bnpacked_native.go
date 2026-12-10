@@ -7,29 +7,18 @@ package poseidon2
 import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/circuit"
 	"github.com/consensys/gnark/frontend"
-	"github.com/consensys/gnark/std/rangecheck"
 )
 
 // BNDigestToPackedGnark returns BNPackOctuplet(BNDigestToOctuplet(d)), the
 // value a parent node compresses for a child of digest d. It is
 // [BNDigestToOctupletGnark] followed by [BNPackDigestGnark], without the
-// second pass: the limbs come straight from the range-checked split.
+// second pass: the limbs come straight from the range-checked split
+// ([splitBNDigestGnark]).
 func BNDigestToPackedGnark(api frontend.API, d frontend.Variable) frontend.Variable {
-	out, err := api.Compiler().NewHint(bnDigestSplitHint, bnDigestNbLimbs+1, d)
-	if err != nil {
-		panic(err)
+	var packed frontend.Variable = 0
+	for _, limb := range splitBNDigestGnark(api, d) {
+		packed = api.Add(api.Mul(packed, 1<<BNPackedBitsPerKoala), limb) // 30-bit limb in a 31-bit slot
 	}
-	rc := rangecheck.New(api)
-	high := out[bnDigestNbLimbs]
-	rc.Check(high, bnDigestHighBits)
-	var low, packed frontend.Variable = 0, 0
-	for i := range bnDigestNbLimbs {
-		rc.Check(out[i], bnDigestLimbBits)
-		low = api.Add(api.Mul(low, 1<<bnDigestLimbBits), out[i])
-		packed = api.Add(api.Mul(packed, 1<<BNPackedBitsPerKoala), out[i])
-	}
-	api.AssertIsEqual(api.Add(api.Mul(high, bnTwoPowOctupletCapacity), low), d)
-	assertBelowModulus(api, rc, high, low)
 	return packed
 }
 
@@ -43,6 +32,12 @@ func BNCompressToPackedGnark(api frontend.API, left, right frontend.Variable) fr
 // to canonical form. A sibling is a free input of a Merkle path: the path
 // binds only through the root, so the packed value may be any field element,
 // and an honest (canonical) sibling packs exactly as natively.
+//
+// Use it only for a value the verifier hashes and never reads. Without the
+// range checks the packing is not injective, so the root binds the packed
+// value but not the octuplet: a value that is also read (a leaf, or the raw
+// bottom sibling of a FRI layer tree) must be packed with
+// [BNPackOctupletGnark], so that what is hashed is what is used.
 func BNPackSiblingGnark(api frontend.API, o circuit.Octuplet) frontend.Variable {
 	koalaAPI := circuit.NewAPI(api)
 	var acc frontend.Variable = 0
