@@ -65,6 +65,7 @@ func bnFoldPacked(
 	isOdd frontend.Variable,
 ) frontend.Variable {
 	f := api.Frontend()
+	// isOdd is this level's bit of the leaf index (idxBits): 1 when the ancestor is a right child.
 	left := f.Select(isOdd, sibling, ancestor)
 	right := f.Select(isOdd, ancestor, sibling)
 	res := poseidon2.BNCompressToPackedGnark(f, left, right)
@@ -102,37 +103,41 @@ func bnAuthenticateInputToCap(
 	frontier []circuit.Octuplet, depth int, levelGroups [][]GroupShape,
 ) {
 	f := api.Frontend()
-	numLevels := len(branch.Leaves)
-	bottom := branch.Leaves[numLevels-1]
+	numLevels := len(branch.Leaves)      // tree height; level 0 is under the root, numLevels-1 the bottom
+	bottom := branch.Leaves[numLevels-1] // largest table: the queried row and its neighbour
 	var bottomGroups []GroupShape
 	if numLevels-1 < len(levelGroups) {
-		bottomGroups = levelGroups[numLevels-1]
+		bottomGroups = levelGroups[numLevels-1] // nil: the bottom table is not grouped
 	}
 	var ancestor frontend.Variable
 	if bottomGroups != nil {
+		// Grouped bottom: one leaf per group over both rows, ordered by bit 0.
 		digests := bnAuxPairGroupsPacked(api, bottom, bottomGroups, idxBits[0])
 		ancestor = digests[0]
 		for _, d := range digests[1:] {
-			ancestor = poseidon2.BNCompressToPackedGnark(f, ancestor, d)
+			ancestor = poseidon2.BNCompressToPackedGnark(f, ancestor, d) // chain the group digests into one node
 		}
 	} else {
+		// Plain bottom: one leaf per row, compressed in the order bit 0 gives.
 		ancestor = bnRowPacked(api, bottom[0])
 		sibling := bnRowPacked(api, bottom[1])
 		ancestor = bnFoldPacked(api, ancestor, sibling, nil, nil, idxBits[0])
 	}
+	// ancestor is now the node above the bottom pair; climb to the frontier depth.
 	for level := numLevels - 2; level >= depth; level-- {
 		var aux *GnarkRowPair
-		if !branch.Leaves[level][0].isAbsent() {
+		if !branch.Leaves[level][0].isAbsent() { // a smaller table is attached here (fixed by the shape, not the witness)
 			aux = &branch.Leaves[level]
 		}
 		var groups []GroupShape
 		if level < len(levelGroups) {
-			groups = levelGroups[level]
+			groups = levelGroups[level] // the attached table's groups; nil means one leaf for the pair
 		}
-		sibling := poseidon2.BNPackSiblingGnark(f, branch.Siblings[level-depth])
+		sibling := poseidon2.BNPackSiblingGnark(f, branch.Siblings[level-depth]) // free input, only hashed: no canonical check
+		// The bit is this level's parity (height above the bottom): it orders the children and the aux rows.
 		ancestor = bnFoldPacked(api, ancestor, sibling, aux, groups, idxBits[numLevels-1-level])
 	}
-	bnAssertFrontier(api, ancestor, frontier, idxBits[numLevels-depth:numLevels])
+	bnAssertFrontier(api, ancestor, frontier, idxBits[numLevels-depth:numLevels]) // top bits pick the frontier node; none without a cap
 }
 
 // bnAuthenticateToCap mirrors [authenticateToCapGnark] for a FRI layer tree:
