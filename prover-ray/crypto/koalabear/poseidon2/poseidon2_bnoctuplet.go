@@ -193,7 +193,8 @@ func BNPackDigestGnark(api frontend.API, o circuit.Octuplet) frontend.Variable {
 		// below 2^30 < p, hence already canonical.
 		v := reducedLimb(koalaAPI, o[i])
 		rc.Check(v, bnDigestLimbBits)
-		acc = api.Add(api.Mul(acc, 1<<BNPackedBitsPerKoala), v)
+		acc = api.Add(api.Mul(acc, 1<<BNPackedBitsPerKoala), v) // 30-bit limb in a 31-bit slot: digests pack like any KoalaBear octuplet
+
 	}
 	return acc
 }
