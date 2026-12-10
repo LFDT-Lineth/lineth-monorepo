@@ -18,9 +18,11 @@ import linea.kotlin.ByteArrayExt
 import lineth.conflation.AlwaysSafeBlockNumberProvider
 import lineth.coordination.blob.FakeBlobCompressor
 import lineth.coordination.blockcreation.BlockCreated
+import lineth.coordination.conflation.BlockToBatchSubmissionCoordinator
 import lineth.coordination.conflation.ConflationServiceImpl
 import lineth.coordinator.config.v2.CoordinatorConfig
 import lineth.coordinator.config.v2.toml.loadConfigs
+import lineth.encoding.BlockRLPEncoder
 import net.consensys.linea.metrics.micrometer.MicrometerMetricsFacade
 import net.consensys.linea.traces.TracesCounters
 import org.assertj.core.api.Assertions.assertThat
@@ -38,8 +40,7 @@ import kotlin.time.Instant
 import kotlin.time.toJavaDuration
 
 /**
- * Pre-RISC-V conflation built as ConflationAppV1 builds it, fed the blocks up to the RISC-V cutover block, with a tracer
- * that cannot count RISC-V blocks.
+ * Pre-RISC-V conflation built as ConflationAppV1 builds it, fed the blocks up to the RISC-V cutover block.
  */
 @ExtendWith(VertxExtension::class)
 class PreRiscvConflationCutoverTest {
@@ -82,27 +83,20 @@ class PreRiscvConflationCutoverTest {
     }
   }
 
-  /** A tracer with a tracing end timestamp: it counts the blocks before [firstUntracedBlock] only. */
-  private class TracerEndingAt(
-    private val firstUntracedBlock: ULong,
-    private val counters: TracesCounters,
-  ) : TracesCountersClientV2 {
+  /** Counts every block it is asked for. */
+  private class CountingTracer(private val counters: TracesCounters) : TracesCountersClientV2 {
     val requestedBlocks: MutableList<ULong> = CopyOnWriteArrayList()
 
     override fun getTracesCounters(
       blockNumber: ULong,
     ): SafeFuture<Result<GetTracesCountersResponse, ErrorResponse<TracesServiceErrorType>>> {
       requestedBlocks.add(blockNumber)
-      return if (blockNumber < firstUntracedBlock) {
-        SafeFuture.completedFuture(Ok(GetTracesCountersResponse(counters, "test")))
-      } else {
-        SafeFuture.failedFuture(IllegalStateException("block=$blockNumber is not traced"))
-      }
+      return SafeFuture.completedFuture(Ok(GetTracesCountersResponse(counters, "test")))
     }
   }
 
   @Test
-  fun `the cutover block seals the last pre-RISC-V batch without a traces request and is not conflated`(vertx: Vertx) {
+  fun `the cutover block seals the last pre-RISC-V batch and is not conflated`(vertx: Vertx) {
     val configs = configs()
     val metricsFacade = MicrometerMetricsFacade(SimpleMeterRegistry(), "linea")
     val blobCompressor = CountingBlobCompressor()
@@ -129,12 +123,12 @@ class PreRiscvConflationCutoverTest {
       conflations.add(it.conflationResult)
       SafeFuture.completedFuture(Unit)
     }
-    val tracesCountersClient = TracerEndingAt(cutoverBlockNumber, configs.conflation.tracesLimits.emptyTracesCounters)
-    val blockToBatch = createPreRiscvBlockToBatchSubmissionCoordinator(
-      configs = configs,
+    val tracesCountersClient = CountingTracer(configs.conflation.tracesLimits.emptyTracesCounters)
+    val blockToBatch = BlockToBatchSubmissionCoordinator(
       conflationService = conflationService,
       tracesCountersClient = tracesCountersClient,
       vertx = vertx,
+      encoder = BlockRLPEncoder,
     )
 
     (1UL..cutoverBlockNumber).forEach { blockNumber ->
@@ -147,7 +141,7 @@ class PreRiscvConflationCutoverTest {
         3UL..3UL to ConflationTrigger.HARD_FORK,
       )
     }
-    assertThat(tracesCountersClient.requestedBlocks).containsExactlyInAnyOrder(1UL, 2UL, 3UL)
+    assertThat(tracesCountersClient.requestedBlocks).containsExactlyInAnyOrder(1UL, 2UL, 3UL, 4UL)
     assertThat(blobCompressor.appendedBlocks.get()).isEqualTo(3)
     assertThat(calculators.blockConflationCalculator.lastBlockNumber).isEqualTo(3UL)
   }

@@ -4,7 +4,6 @@ import io.vertx.core.Vertx
 import linea.LongRunningService
 import linea.blob.BlobCompressor
 import linea.clients.StateManagerV1JsonRpcClient
-import linea.clients.TracesCountersClientV2
 import linea.contract.l2.L2MessageServiceSmartContractClientReadOnly
 import linea.contract.l2.Web3JL2MessageServiceSmartContractClient
 import linea.domain.BlobRecord
@@ -376,11 +375,11 @@ class ConflationAppV1(
 
     conflationService.onConflatedBatch(blobsConflationHandler)
 
-    createPreRiscvBlockToBatchSubmissionCoordinator(
-      configs = configs,
+    BlockToBatchSubmissionCoordinator(
       conflationService = conflationService,
       tracesCountersClient = tracesClients.tracesCountersClient,
       vertx = vertx,
+      encoder = BlockRLPEncoder,
     )
   }
 
@@ -481,27 +480,4 @@ internal fun createPreRiscvConflationCalculators(
     },
     metricsFacade = metricsFacade,
     clock = clock,
-  )
-
-/**
- * Hands the pre-RISC-V blocks to the conflation with their traces counters. RISC-V blocks are not traced: from the
- * RISC-V cutover, blocks get empty counters without a tracer request, as the cutover block only seals the last batch.
- */
-internal fun createPreRiscvBlockToBatchSubmissionCoordinator(
-  configs: CoordinatorConfig,
-  conflationService: ConflationService,
-  tracesCountersClient: TracesCountersClientV2,
-  vertx: Vertx,
-): BlockToBatchSubmissionCoordinator =
-  BlockToBatchSubmissionCoordinator(
-    conflationService = conflationService,
-    tracesCountersClient = tracesCountersClient,
-    vertx = vertx,
-    encoder = BlockRLPEncoder,
-    untracedBlocks = configs.conflation.riscvStartingBlockTimestampInclusive?.let {
-      BlockToBatchSubmissionCoordinator.UntracedBlocks(
-        fromTimestampInclusive = it,
-        emptyTracesCounters = configs.conflation.tracesLimits.emptyTracesCounters,
-      )
-    },
   )

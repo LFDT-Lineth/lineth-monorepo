@@ -15,42 +15,20 @@ import lineth.coordination.blockcreation.BlockCreated
 import lineth.coordination.blockcreation.BlockCreationListener
 import lineth.encoding.BlockEncoder
 import net.consensys.linea.async.toSafeFutureNonNull
-import net.consensys.linea.traces.TracesCounters
 import org.apache.logging.log4j.LogManager
 import org.apache.logging.log4j.Logger
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 import java.util.concurrent.Callable
 import kotlin.time.Instant
 
-/**
- * @param untracedBlocks blocks the tracer does not trace, e.g. from the RISC-V cutover: the conflation only needs the
- *   cutover block to seal its last batch at the hard fork, so they get empty traces counters instead of a request the
- *   tracer cannot answer.
- */
 class BlockToBatchSubmissionCoordinator(
   private val conflationService: ConflationService,
   private val tracesCountersClient: TracesCountersClientV2,
   private val vertx: Vertx,
   private val encoder: BlockEncoder,
-  private val untracedBlocks: UntracedBlocks? = null,
   private val log: Logger = LogManager.getLogger(BlockToBatchSubmissionCoordinator::class.java),
 ) : BlockCreationListener {
-  /** Blocks with a timestamp at or after [fromTimestampInclusive] get [emptyTracesCounters] without a request. */
-  data class UntracedBlocks(
-    val fromTimestampInclusive: Instant,
-    val emptyTracesCounters: TracesCounters,
-  )
-
-  private fun getTracesCounters(block: Block): SafeFuture<TracesCounters> {
-    if (untracedBlocks != null && block.timestamp >= untracedBlocks.fromTimestampInclusive.epochSeconds.toULong()) {
-      log.info(
-        "block={} timestamp={} is not traced (from {}): using empty traces counters",
-        block.number,
-        Instant.fromEpochSeconds(block.timestamp.toLong()),
-        untracedBlocks.fromTimestampInclusive,
-      )
-      return SafeFuture.completedFuture(untracedBlocks.emptyTracesCounters)
-    }
+  private fun getTracesCounters(block: Block): SafeFuture<GetTracesCountersResponse> {
     return tracesCountersClient
       .getTracesCounters(block.number)
       .thenCompose { result ->
@@ -60,7 +38,7 @@ class BlockToBatchSubmissionCoordinator(
           }
 
           is Ok<GetTracesCountersResponse> -> {
-            SafeFuture.completedFuture(result.value.tracesCounters)
+            SafeFuture.completedFuture(result.value)
           }
         }
       }
@@ -75,7 +53,7 @@ class BlockToBatchSubmissionCoordinator(
           BlockCounters(
             blockNumber = blockEvent.block.number,
             blockTimestamp = Instant.fromEpochSeconds(blockEvent.block.timestamp.toLong()),
-            tracesCounters = traces,
+            tracesCounters = traces.tracesCounters,
             blockRLPEncoded = blockRLPEncoded,
             numOfTransactions = blockEvent.block.transactions.size.toUInt(),
             gasUsed = blockEvent.block.gasUsed,

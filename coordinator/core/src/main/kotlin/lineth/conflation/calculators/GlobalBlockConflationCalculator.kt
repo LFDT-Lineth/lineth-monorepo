@@ -74,7 +74,7 @@ class GlobalBlockConflationCalculator(
   }
 
   /** Whether [blockCounters] is at or after [lastBlockTimestampExclusive], so it is not conflated. */
-  fun isAtOrAfterLastBlockTimestamp(blockCounters: BlockCounters): Boolean =
+  private fun isAtOrAfterLastBlockTimestamp(blockCounters: BlockCounters): Boolean =
     lastBlockTimestampExclusive != null && blockCounters.blockTimestamp >= lastBlockTimestampExclusive
 
   private fun sealBeforeBlock(blockCounters: BlockCounters) {
