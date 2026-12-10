@@ -1,6 +1,6 @@
 # Local simulation of the CI Docker image builds.
 #
-# The service targets mirror the `config` table in
+# The service targets mirror .github/docker-services.json, which CI builds from in
 # .github/workflows/reusable-docker-service-build.yml: same pre-build step, same
 # Dockerfile / context / build-args / build-contexts, run through the same
 # scripts/docker/build-image.sh that CI uses. Change both together.

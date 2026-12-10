@@ -1,9 +1,10 @@
 name: "Reusable: Docker service image build"
 
 # Builds (and optionally publishes) the Docker image of one service. This replaces the eight
-# per-component `*-build-and-publish.yml` workflows: what differs between components (runner,
-# Docker Hub environment, pre-build steps, Dockerfile, build contexts, platforms) is the table in
-# the `config` job below, so adding a component means adding one entry there.
+# per-component `*-build-and-publish.yml` workflows. How each image is built (pre-build step,
+# Dockerfile, build contexts, platforms, Docker Hub OIDC connection) is in
+# .github/docker-services.json. The runner and the Docker Hub environment are set on the job below,
+# because GitHub resolves them before checkout. Adding a component means adding it in both places.
 #
 # Callers keep one job per component (the release and build orchestrators gate and order them
 # individually) but all point at this file:
@@ -25,7 +26,7 @@ on:
   workflow_call:
     inputs:
       component:
-        description: "Component to build: a key of the table in the `config` job"
+        description: "Component to build: a key of .github/docker-services.json"
         required: true
         type: string
       image_tag:
@@ -39,7 +40,7 @@ on:
         required: true
         type: string
       image_name:
-        description: "Image name; defaults to the component's entry in the `config` table"
+        description: "Image name; defaults to the component's entry in .github/docker-services.json"
         required: false
         type: string
         default: ''
@@ -83,184 +84,29 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  config:
-    name: config
-    runs-on: gha-lfdt-lineth-ss-ubuntu-24-amd64-small
-    permissions: {}
-    outputs:
-      cfg: ${{ steps.cfg.outputs.cfg }}
-    steps:
-      # scripts/docker/images.mk repeats this table's build settings (pre-build step, Dockerfile,
-      # context, build args and contexts) for local `make docker-build-<component>`. Change both together.
-      #
-      # Fields:
-      #   runner           runs-on label of the build job
-      #   slug             Docker Hub environment is dockerhub-<slug> (-approval off main), the OIDC
-      #                    connection variable is DOCKERHUB_OIDC_CONNECTIONID_<SLUG upper-snake>
-      #   image_name       default image name
-      #   gradle_project   Gradle project whose `:app:installDist` must run first ("" = no JVM build)
-      #   node             true when the image needs NODE_VERSION (from .nvmrc) as a build arg
-      #   docker_context   docker-build-publish input
-      #   dockerfile_path  docker-build-publish input
-      #   build_args       docker-build-publish input, one array item per argument
-      #   build_contexts   docker-build-publish input, one array item per context
-      #   push_platforms   platforms to build when pushing
-      #   qemu             set up QEMU when pushing (needed for multi-arch builds)
-      #   save_artifact    keep the image as a workflow artifact on non-push builds (e2e consumes it)
-      #   artifact_name    name of that artifact
-      # The jq filter joins the three arrays into the strings docker-build-publish takes.
-      - name: Resolve component configuration
-        id: cfg
-        shell: bash
-        env:
-          COMPONENT: ${{ inputs.component }}
-        run: |
-          cfg=$(jq -ce --arg c "$COMPONENT" '
-            (.[$c] // error("unknown component: " + $c))
-            | . + {
-                oidc_var: ("DOCKERHUB_OIDC_CONNECTIONID_" + (.slug | ascii_upcase | gsub("-"; "_"))),
-                build_args: (.build_args | join("\n")),
-                build_contexts: (.build_contexts | join("\n")),
-                push_platforms: (.push_platforms | join(","))
-              }
-          ' <<'JSON'
-          {
-            "coordinator": {
-              "runner":          "gha-lfdt-lineth-ss-ubuntu-24-amd64-large",
-              "slug":            "linea-coordinator",
-              "image_name":      "consensys/linea-coordinator",
-              "gradle_project":  "coordinator",
-              "node":            false,
-              "docker_context":  ".",
-              "dockerfile_path": "./coordinator/Dockerfile",
-              "build_args":      [],
-              "build_contexts":  ["libs=./coordinator/app/build/install/coordinator/lib"],
-              "push_platforms":  ["linux/amd64", "linux/arm64"],
-              "qemu":            true,
-              "save_artifact":   true,
-              "artifact_name":   "linea-coordinator"
-            },
-            "maru": {
-              "runner":          "gha-lfdt-lineth-ss-ubuntu-24-amd64-large",
-              "slug":            "maru",
-              "image_name":      "consensys/maru",
-              "gradle_project":  "maru",
-              "node":            false,
-              "docker_context":  "maru/app",
-              "dockerfile_path": "maru/app/Dockerfile",
-              "build_args":      [],
-              "build_contexts":  [
-                "libs=./maru/app/build/install/app/lib/",
-                "maru=./maru/app/build/libs/",
-                "licenses=."
-              ],
-              "push_platforms":  ["linux/amd64", "linux/arm64"],
-              "qemu":            true,
-              "save_artifact":   true,
-              "artifact_name":   "linea-maru"
-            },
-            "transaction-exclusion-api": {
-              "runner":          "gha-lfdt-lineth-ss-ubuntu-24-amd64-med",
-              "slug":            "linea-transaction-exclusion-api",
-              "image_name":      "consensys/linea-transaction-exclusion-api",
-              "gradle_project":  "transaction-exclusion-api",
-              "node":            false,
-              "docker_context":  ".",
-              "dockerfile_path": "./transaction-exclusion-api/Dockerfile",
-              "build_args":      [],
-              "build_contexts":  ["libs=./transaction-exclusion-api/app/build/install/transaction-exclusion-api/lib"],
-              "push_platforms":  ["linux/amd64", "linux/arm64"],
-              "qemu":            true,
-              "save_artifact":   true,
-              "artifact_name":   "linea-transaction-exclusion-api"
-            },
-            "postman": {
-              "runner":          "gha-lfdt-lineth-ss-ubuntu-24-amd64-med",
-              "slug":            "linea-postman",
-              "image_name":      "consensys/linea-postman",
-              "gradle_project":  "",
-              "node":            true,
-              "docker_context":  ".",
-              "dockerfile_path": "./postman/Dockerfile",
-              "build_args":      ["NATIVE_LIBS_RELEASE_TAG=blob-libs-v3.0.1"],
-              "build_contexts":  [],
-              "push_platforms":  ["linux/amd64", "linux/arm64"],
-              "qemu":            true,
-              "save_artifact":   true,
-              "artifact_name":   "linea-postman"
-            },
-            "prover": {
-              "runner":          "gha-lfdt-lineth-ss-ubuntu-24-amd64-med",
-              "slug":            "linea-prover",
-              "image_name":      "consensys/linea-prover",
-              "gradle_project":  "",
-              "node":            false,
-              "docker_context":  ".",
-              "dockerfile_path": "./prover/Dockerfile",
-              "build_args":      [],
-              "build_contexts":  ["prover=prover/"],
-              "push_platforms":  ["linux/amd64"],
-              "qemu":            false,
-              "save_artifact":   true,
-              "artifact_name":   "linea-prover"
-            },
-            "prover-ray": {
-              "runner":          "gha-lfdt-lineth-ss-ubuntu-24-amd64-med",
-              "slug":            "lineth-prover-ray",
-              "image_name":      "consensys/lineth-prover-ray",
-              "gradle_project":  "",
-              "node":            false,
-              "docker_context":  "prover-ray",
-              "dockerfile_path": "./prover-ray/Dockerfile",
-              "build_args":      [],
-              "build_contexts":  ["licenses=."],
-              "push_platforms":  ["linux/amd64", "linux/arm64"],
-              "qemu":            true,
-              "save_artifact":   false,
-              "artifact_name":   ""
-            },
-            "lido-governance-monitor": {
-              "runner":          "gha-lfdt-lineth-ss-ubuntu-24-amd64-med",
-              "slug":            "linea-lido-governance-monitor",
-              "image_name":      "consensys/linea-lido-governance-monitor",
-              "gradle_project":  "",
-              "node":            true,
-              "docker_context":  ".",
-              "dockerfile_path": "./operations/native-yield/lido-governance-monitor/Dockerfile",
-              "build_args":      [],
-              "build_contexts":  [],
-              "push_platforms":  ["linux/amd64"],
-              "qemu":            true,
-              "save_artifact":   false,
-              "artifact_name":   "linea-lido-governance-monitor"
-            },
-            "native-yield-automation-service": {
-              "runner":          "gha-lfdt-lineth-ss-ubuntu-24-amd64-med",
-              "slug":            "linea-native-yield-automation-service",
-              "image_name":      "consensys/linea-native-yield-automation-service",
-              "gradle_project":  "",
-              "node":            true,
-              "docker_context":  ".",
-              "dockerfile_path": "./operations/native-yield/automation-service/Dockerfile",
-              "build_args":      [],
-              "build_contexts":  [],
-              "push_platforms":  ["linux/amd64"],
-              "qemu":            true,
-              "save_artifact":   true,
-              "artifact_name":   "linea-native-yield-automation-service"
-            }
-          }
-          JSON
-          )
-          echo "cfg=$cfg" >> "$GITHUB_OUTPUT"
-
   build-and-publish:
-    needs: config
     name: ${{ inputs.component }} build
-    runs-on: ${{ fromJSON(needs.config.outputs.cfg).runner }}
-    environment: ${{ !inputs.push_image && 'dockerhub-pull' || github.ref == 'refs/heads/main' && format('dockerhub-{0}', fromJSON(needs.config.outputs.cfg).slug) || format('dockerhub-{0}-approval', fromJSON(needs.config.outputs.cfg).slug) }}
+    # runs-on and environment are resolved before checkout, so they cannot come from
+    # .github/docker-services.json.
+    runs-on: >-
+      ${{ contains(fromJSON('["coordinator", "maru"]'), inputs.component)
+      && 'gha-lfdt-lineth-ss-ubuntu-24-amd64-large'
+      || 'gha-lfdt-lineth-ss-ubuntu-24-amd64-med' }}
+    # dockerhub-pull when not pushing. When pushing: the component's Docker Hub environment on main,
+    # its -approval counterpart (manual approval) on any other ref.
+    environment: >-
+      ${{ !inputs.push_image && 'dockerhub-pull'
+      || format(github.ref == 'refs/heads/main' && '{0}' || '{0}-approval', fromJSON('{
+      "coordinator":                     "dockerhub-linea-coordinator",
+      "maru":                            "dockerhub-maru",
+      "transaction-exclusion-api":       "dockerhub-linea-transaction-exclusion-api",
+      "postman":                         "dockerhub-linea-postman",
+      "prover":                          "dockerhub-linea-prover",
+      "prover-ray":                      "dockerhub-lineth-prover-ray",
+      "lido-governance-monitor":         "dockerhub-linea-lido-governance-monitor",
+      "native-yield-automation-service": "dockerhub-linea-native-yield-automation-service"
+      }')[inputs.component]) }}
     env:
-      IMAGE_NAME: ${{ inputs.image_name || fromJSON(needs.config.outputs.cfg).image_name }}
       IMAGE_TAG: ${{ inputs.image_tag }}
       # prover and prover-ray download Go modules while building the image.
       GOPROXY: "https://proxy.golang.org"
@@ -268,31 +114,65 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Fields of .github/docker-services.json:
+      #   image_name          default image name; the image_name input overrides it
+      #   dockerhub_oidc_var  repository variable with the Docker Hub OIDC connection used to push
+      #   gradle_project      Gradle project whose `:app:installDist` must run first ("" = no JVM build)
+      #   node                true when the image needs NODE_VERSION (from .nvmrc) as a build arg
+      #   docker_context      docker-build-publish input
+      #   dockerfile_path     docker-build-publish input
+      #   build_args          docker-build-publish input, one array item per argument
+      #   build_contexts      docker-build-publish input, one array item per context
+      #   push_platforms      platforms to build when pushing
+      #   qemu                set up QEMU when pushing (needed for multi-arch builds)
+      #   save_artifact       keep the image as a workflow artifact on non-push builds (e2e consumes it)
+      #   artifact_name       name of that artifact
+      # scripts/docker/images.mk repeats the build settings for local `make docker-build-<component>`.
+      # Change both together.
+      - name: Read component configuration
+        id: cfg
+        shell: bash
+        env:
+          COMPONENT: ${{ inputs.component }}
+          IMAGE_NAME: ${{ inputs.image_name }}
+        run: |
+          # Joins the three arrays into the strings docker-build-publish takes.
+          cfg=$(jq -ce --arg c "$COMPONENT" --arg image_name "$IMAGE_NAME" '
+            (.[$c] // error("unknown component: " + $c))
+            | . + {
+                image_name: (if $image_name != "" then $image_name else .image_name end),
+                build_args: (.build_args | join("\n")),
+                build_contexts: (.build_contexts | join("\n")),
+                push_platforms: (.push_platforms | join(","))
+              }
+          ' .github/docker-services.json)
+          echo "cfg=$cfg" >> "$GITHUB_OUTPUT"
+
       - name: Login to Docker Hub
         uses: ./.github/actions/dockerhub-login
         with:
-          connection-id: ${{ inputs.push_image && vars[fromJSON(needs.config.outputs.cfg).oidc_var] || vars.DOCKERHUB_OIDC_CONNECTIONID_PULL }}
+          connection-id: ${{ inputs.push_image && vars[fromJSON(steps.cfg.outputs.cfg).dockerhub_oidc_var] || vars.DOCKERHUB_OIDC_CONNECTIONID_PULL }}
 
       - name: Setup Java, Gradle and Besu
-        if: ${{ fromJSON(needs.config.outputs.cfg).gradle_project != '' }}
+        if: ${{ fromJSON(steps.cfg.outputs.cfg).gradle_project != '' }}
         uses: ./.github/actions/setup-jvm-with-besu
 
       - name: Build dist
-        if: ${{ fromJSON(needs.config.outputs.cfg).gradle_project != '' }}
+        if: ${{ fromJSON(steps.cfg.outputs.cfg).gradle_project != '' }}
         env:
-          GRADLE_PROJECT: ${{ fromJSON(needs.config.outputs.cfg).gradle_project }}
+          GRADLE_PROJECT: ${{ fromJSON(steps.cfg.outputs.cfg).gradle_project }}
         run: ./gradlew "${GRADLE_PROJECT}:app:installDist"
 
       - name: Get Node.js version
         id: get-node-version
-        if: ${{ fromJSON(needs.config.outputs.cfg).node }}
+        if: ${{ fromJSON(steps.cfg.outputs.cfg).node }}
         uses: ./.github/actions/get-node-version
 
       - name: Compose Docker build args
         id: build-args
         shell: bash
         env:
-          BASE_ARGS: ${{ fromJSON(needs.config.outputs.cfg).build_args }}
+          BASE_ARGS: ${{ fromJSON(steps.cfg.outputs.cfg).build_args }}
           NODE_VERSION: ${{ steps.get-node-version.outputs.node-version }}
         run: |
           {
@@ -305,18 +185,18 @@ jobs:
       - name: Build and publish Docker image
         uses: ./.github/actions/docker-build-publish
         with:
-          image_name: ${{ env.IMAGE_NAME }}
+          image_name: ${{ fromJSON(steps.cfg.outputs.cfg).image_name }}
           image_tags: ${{ inputs.image_tag_with_suffix && format('{0},{1}', inputs.image_tag, inputs.image_tag_with_suffix) || inputs.image_tag }}
           develop_tag: ${{ inputs.develop_tag }}
           push_image: ${{ inputs.push_image }}
-          docker_context: ${{ fromJSON(needs.config.outputs.cfg).docker_context }}
-          dockerfile_path: ${{ fromJSON(needs.config.outputs.cfg).dockerfile_path }}
+          docker_context: ${{ fromJSON(steps.cfg.outputs.cfg).docker_context }}
+          dockerfile_path: ${{ fromJSON(steps.cfg.outputs.cfg).dockerfile_path }}
           build_args: ${{ steps.build-args.outputs.args }}
-          build_contexts: ${{ fromJSON(needs.config.outputs.cfg).build_contexts }}
-          push_platforms: ${{ fromJSON(needs.config.outputs.cfg).push_platforms }}
-          requires_qemu: ${{ fromJSON(needs.config.outputs.cfg).qemu && inputs.push_image }}
-          save_artifact: ${{ fromJSON(needs.config.outputs.cfg).save_artifact && !inputs.push_image }}
-          artifact_name: ${{ fromJSON(needs.config.outputs.cfg).artifact_name }}
+          build_contexts: ${{ fromJSON(steps.cfg.outputs.cfg).build_contexts }}
+          push_platforms: ${{ fromJSON(steps.cfg.outputs.cfg).push_platforms }}
+          requires_qemu: ${{ fromJSON(steps.cfg.outputs.cfg).qemu && inputs.push_image }}
+          save_artifact: ${{ fromJSON(steps.cfg.outputs.cfg).save_artifact && !inputs.push_image }}
+          artifact_name: ${{ fromJSON(steps.cfg.outputs.cfg).artifact_name }}
 
       # prover-ray: smoke gate on the local (push_image=false) build, against the guest the smoke
       # test builds natively from this commit. If it fails, the release is blocked before any push.
@@ -326,4 +206,6 @@ jobs:
 
       - name: Smoke test the image
         if: ${{ inputs.component == 'prover-ray' && !inputs.push_image }}
+        env:
+          IMAGE_NAME: ${{ fromJSON(steps.cfg.outputs.cfg).image_name }}
         run: ./prover-ray/scripts/docker-smoke.sh "${IMAGE_NAME}:${IMAGE_TAG}"
