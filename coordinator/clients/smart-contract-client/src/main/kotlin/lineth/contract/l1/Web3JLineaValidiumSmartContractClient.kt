@@ -2,7 +2,7 @@ package lineth.contract.l1
 
 import linea.contract.ValidiumV1
 import linea.contract.l1.BlockAndNonce
-import linea.contract.l1.FinalizationDataV9
+import linea.contract.l1.FinalizationDataV5
 import linea.contract.l1.LineaValidiumSmartContractClient
 import linea.contract.l1.Web3JLineaValidiumSmartContractClientReadOnly
 import linea.domain.BlobRecord
@@ -177,7 +177,7 @@ class Web3JLineaValidiumSmartContractClient(
   }
 
   override fun finalizeBlocksV9(
-    data: FinalizationDataV9,
+    data: FinalizationDataV5,
     gasPriceCaps: GasPriceCaps?,
     preflightWithEthCall: Boolean,
   ): SafeFuture<String> {
