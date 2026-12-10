@@ -6,15 +6,14 @@
 package jobadapter
 
 import (
-	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/guests"
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/nativerunner"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils/ssz"
 )
 
@@ -41,10 +40,9 @@ type Prover interface {
 // Runner owns the request-to-proof flow: decode the coordinator request body,
 // build a backend.Job, call the prover, and format the response.
 type Runner struct {
-	prover          Prover
-	proverVersion   string
-	mode            backend.ProverMode
-	nativeRunnerBin string
+	prover        Prover
+	proverVersion string
+	mode          backend.ProverMode
 }
 
 // RunnerOption configures a Runner.
@@ -53,12 +51,6 @@ type RunnerOption func(*Runner)
 // WithMode sets the prover mode; the default is backend.ProverModeFull.
 func WithMode(m backend.ProverMode) RunnerOption {
 	return func(r *Runner) { r.mode = m }
-}
-
-// WithNativeRunnerBin sets the path to the native l2_execution_runner binary,
-// optional in dev-zkvm and dev-partial.
-func WithNativeRunnerBin(path string) RunnerOption {
-	return func(r *Runner) { r.nativeRunnerBin = path }
 }
 
 // RunRequest is one raw coordinator request plus the proof type selected by
@@ -182,8 +174,8 @@ func (r *Runner) runL2Execution(ctx context.Context, runReq RunRequest) RunResul
 }
 
 // runRollup decodes a rollup request, proves, and shapes the V1 response. The
-// block range comes from the embedded l2-execution proofs (decoder-guaranteed
-// non-empty).
+// start block is the first embedded l2-execution proof's (decoder-guaranteed
+// non-empty); the guest computes the end block.
 func (r *Runner) runRollup(ctx context.Context, runReq RunRequest) RunResult {
 	req, err := DecodeRollupRequest(runReq.Body)
 	if err != nil {
@@ -191,7 +183,6 @@ func (r *Runner) runRollup(ctx context.Context, runReq RunRequest) RunResult {
 	}
 
 	startBlock := req.L2ExecutionProofs[0].StartBlockNumber
-	endBlock := req.L2ExecutionProofs[len(req.L2ExecutionProofs)-1].PublicInputs.EndBlockNumber
 
 	// dev-zkvm and dev-partial run the rollup guest on this input; the other
 	// modes get none.
@@ -209,9 +200,8 @@ func (r *Runner) runRollup(ctx context.Context, runReq RunRequest) RunResult {
 	result := r.prover.Prove(ctx, backend.Job{
 		ID:             runReq.ID,
 		Type:           runReq.Type,
-		GuestProgramID: [32]byte(req.ProgramVk),
+		GuestProgramID: [32]byte(req.GuestProgramID),
 		StartBlock:     startBlock,
-		EndBlock:       endBlock,
 		Payload:        payload,
 	})
 	if result.Status != backend.ResultStatusOK {
@@ -224,7 +214,8 @@ func (r *Runner) runRollup(ctx context.Context, runReq RunRequest) RunResult {
 }
 
 // runAggregation decodes an aggregation request, proves, and shapes the V1
-// response. The block range comes from the embedded rollup proofs.
+// response. The start block is the first embedded rollup proof's; the guest
+// computes the end block.
 func (r *Runner) runAggregation(ctx context.Context, runReq RunRequest) RunResult {
 	req, err := DecodeAggregationRequest(runReq.Body)
 	if err != nil {
@@ -232,15 +223,44 @@ func (r *Runner) runAggregation(ctx context.Context, runReq RunRequest) RunResul
 	}
 
 	startBlock := req.RollupProofs[0].StartBlockNumber
-	endBlock := req.RollupProofs[len(req.RollupProofs)-1].PublicInputs.EndBlockNumber
+	// The embedded proofs carry the guestOutput that dev-mock writes empty, so
+	// dev-mock, which runs no guest, takes the end block from the request
+	// metadata.
+	var endBlock uint64
+	if r.mode == backend.ProverModeDevMock {
+		var body struct {
+			Metadata struct {
+				EndBlockNumber *uint64 `json:"endBlockNumber"`
+			} `json:"metadata"`
+		}
+		if err := json.Unmarshal(runReq.Body, &body); err != nil {
+			return failedRunResult(runReq.ID, FailureCodeInvalidInput, fmt.Errorf("metadata: %w", err))
+		}
+		if body.Metadata.EndBlockNumber != nil {
+			endBlock = *body.Metadata.EndBlockNumber
+		}
+	}
+
+	// dev-zkvm and dev-partial run the aggregation guest on this input; the
+	// other modes get none.
+	var payload []byte
+	if r.mode == backend.ProverModeDevZkVM || r.mode == backend.ProverModeDevPartial {
+		in, err := buildAggregationInput(req)
+		if err == nil {
+			payload, err = ssz.EncodeAggregationInput(in)
+		}
+		if err != nil {
+			return failedRunResult(runReq.ID, FailureCodeInvalidInput, err)
+		}
+	}
 
 	result := r.prover.Prove(ctx, backend.Job{
 		ID:             runReq.ID,
 		Type:           runReq.Type,
-		GuestProgramID: [32]byte(req.ProgramVk),
+		GuestProgramID: [32]byte(req.GuestProgramID),
 		StartBlock:     startBlock,
 		EndBlock:       endBlock,
-		Payload:        nil, // recursion guest input format undecided; mock passes no payload
+		Payload:        payload,
 	})
 	if result.Status != backend.ResultStatusOK {
 		return proverFailure(runReq.ID, result)
@@ -252,25 +272,12 @@ func (r *Runner) runAggregation(ctx context.Context, runReq RunRequest) RunResul
 }
 
 // runL2ExecutionExtended runs the guest on the extended input (dev-zkvm and
-// dev-partial) and shapes the response from the result: the public inputs
-// decoded from the guest output and the mode's proof. The guest's end block and
-// block count must match the request. With a native runner set, the guest
-// output must also equal the native runner's --ssz output byte for byte.
+// dev-partial) and shapes the response from the result: the guest output and
+// the mode's proof.
 func (r *Runner) runL2ExecutionExtended(ctx context.Context, runReq RunRequest, req *L2ExecutionRequest) RunResult {
 	extended := ssz.EncodeExtendedInput(buildExtendedInput(req))
 	startBlock := req.Payloads[0].BlockNumber
 	endBlock := req.Payloads[len(req.Payloads)-1].BlockNumber
-
-	// Temporary: drop the native runner check once the VM passes the RISC-V
-	// compliance tests, or before a second guest version goes live. It runs
-	// first, as it is fast and the guest is not.
-	var native []byte
-	if r.nativeRunnerBin != "" {
-		var err error
-		if native, err = nativerunner.RunSSZ(ctx, r.nativeRunnerBin, extended); err != nil {
-			return failedRunResult(runReq.ID, FailureCodeInternalError, err)
-		}
-	}
 
 	result := r.prover.Prove(ctx, backend.Job{
 		ID:             runReq.ID,
@@ -282,15 +289,6 @@ func (r *Runner) runL2ExecutionExtended(ctx context.Context, runReq RunRequest, 
 	})
 	if result.Status != backend.ResultStatusOK {
 		return proverFailure(runReq.ID, result)
-	}
-	if pi := result.PublicInputs; pi.EndBlockNumber != endBlock || pi.BlockCount != uint64(len(req.Payloads)) {
-		return failedRunResult(runReq.ID, FailureCodeInternalError, fmt.Errorf(
-			"guest public inputs do not match the request: end block %d, block count %d, want %d and %d",
-			pi.EndBlockNumber, pi.BlockCount, endBlock, len(req.Payloads)))
-	}
-	if r.nativeRunnerBin != "" && !bytes.Equal(result.GuestOutput, native) {
-		return failedRunResult(runReq.ID, FailureCodeInternalError, fmt.Errorf(
-			"native runner check failed: guest output %x != native output %x", result.GuestOutput, native))
 	}
 
 	return RunResult{
@@ -327,18 +325,15 @@ func buildExtendedInput(req *L2ExecutionRequest) ssz.ExtendedInput {
 func buildRollupInput(req *RollupRequest) (ssz.RollupInput, error) {
 	proofs := make([]ssz.L2ExecutionProof, len(req.L2ExecutionProofs))
 	for i, p := range req.L2ExecutionProofs {
+		pi, err := backend.GuestOutputPublicInputs(p.GuestOutput, backend.ProofTypeL2Execution)
+		if err != nil {
+			return ssz.RollupInput{}, fmt.Errorf("%s[%d].%s: %w", l2ExecutionProofsKey, i, guestOutputKey, err)
+		}
 		proofs[i] = ssz.L2ExecutionProof{
-			PublicInputs:     ssz.L2ExecutionPublicInputs(p.PublicInputs),
+			PublicInputsSSZ:  pi,
 			StartBlockNumber: p.StartBlockNumber,
 			Proof:            p.Proof,
 			ProgramVk:        [32]byte(p.ProgramVk),
-		}
-		if p.GuestOutput != nil {
-			pi, err := backend.GuestOutputPublicInputs(p.GuestOutput, backend.ProofTypeL2Execution)
-			if err != nil {
-				return ssz.RollupInput{}, fmt.Errorf("%s[%d].%s: %w", l2ExecutionProofsKey, i, guestOutputKey, err)
-			}
-			proofs[i].PublicInputsSSZ = pi
 		}
 	}
 	return ssz.RollupInput{
@@ -350,6 +345,26 @@ func buildRollupInput(req *RollupRequest) (ssz.RollupInput, error) {
 		L2ExecutionProofs:                  proofs,
 		ParentBlobDataRollingHash:          req.ParentBlobDataRollingHash,
 	}, nil
+}
+
+// buildAggregationInput assembles the ssz.AggregationInput from a decoded
+// aggregation request. The guestOutput of an embedded proof must be a rollup
+// guest output; its public inputs are passed as they are.
+func buildAggregationInput(req *AggregationRequest) (ssz.AggregationInput, error) {
+	proofs := make([]ssz.RollupProof, len(req.RollupProofs))
+	for i, p := range req.RollupProofs {
+		pi, err := backend.GuestOutputPublicInputs(p.GuestOutput, backend.ProofTypeRollup)
+		if err != nil {
+			return ssz.AggregationInput{}, fmt.Errorf("%s[%d].%s: %w", rollupProofsKey, i, guestOutputKey, err)
+		}
+		proofs[i] = ssz.RollupProof{
+			PublicInputsSSZ:  pi,
+			StartBlockNumber: p.StartBlockNumber,
+			Proof:            p.Proof,
+			ProgramVk:        [32]byte(p.ProgramVk),
+		}
+	}
+	return ssz.AggregationInput{RollupProofs: proofs}, nil
 }
 
 // proverFailure maps a non-OK prover result to a failed run. A guestProgramId

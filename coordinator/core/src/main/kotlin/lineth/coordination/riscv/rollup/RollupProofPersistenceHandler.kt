@@ -5,6 +5,10 @@ import linea.domain.RiscvRollupRecord
 import lineth.persistence.RiscvRollupsDao
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 
+/**
+ * Persists each rollup proof as a [RiscvRollupRecord] with its blobs. The record holds what the coordinator built for
+ * the request, in [RollupProofPoller.ProofContext]; the proof's guest output is not read.
+ */
 class RollupProofPersistenceHandler(
   private val rollupsDao: RiscvRollupsDao,
 ) : RollupProofHandler {

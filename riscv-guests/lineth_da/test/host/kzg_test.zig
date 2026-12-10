@@ -10,7 +10,7 @@ const gpa = std.testing.allocator;
 const io = std.testing.io;
 
 fn hexOf(bytes: []const u8) ![]u8 {
-    return std.fmt.allocPrint(gpa, "0x{x}", .{bytes});
+    return gpa.print("0x{x}", .{bytes});
 }
 
 test "the prover commits to blobs as the reference vectors say and refuses invalid blobs" {
@@ -60,20 +60,20 @@ test "an opening verifies as a batch with its blobs, and a changed proof does no
 
     var blobs: std.ArrayList([kzg_prover.blob_len]u8) = .empty;
     defer blobs.deinit(gpa);
-    var commitments: std.ArrayList([kzg_prover.point_len]u8) = .empty;
+    var commitments: std.ArrayList(blob_kzg.Commitment) = .empty;
     defer commitments.deinit(gpa);
-    var proofs: std.ArrayList([kzg_prover.point_len]u8) = .empty;
+    var proofs: std.ArrayList(blob_kzg.Proof) = .empty;
     defer proofs.deinit(gpa);
     for (cases.items) |case| {
         if (std.mem.eql(u8, case.output, "null")) continue;
         const opening = try kzg_prover.open(case.blobArray().?);
         try blobs.append(gpa, case.blobArray().?.*);
-        try commitments.append(gpa, opening.commitment);
-        try proofs.append(gpa, opening.proof);
+        try commitments.append(gpa, .{ .data = opening.commitment });
+        try proofs.append(gpa, .{ .data = opening.proof });
     }
 
     try std.testing.expect(blob_kzg.verifyBatch(blobs.items, commitments.items, proofs.items));
-    proofs.items[0][47] ^= 1;
+    proofs.items[0].data[47] ^= 1;
     try std.testing.expect(!blob_kzg.verifyBatch(blobs.items, commitments.items, proofs.items));
 }
 

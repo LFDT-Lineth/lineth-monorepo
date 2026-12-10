@@ -68,9 +68,9 @@ clean-build:
 	$(MAKE) clean-besu-and-maven-local
 	${MAKE} build
 
-# The image itself is built by the monorepo-wide target, which mirrors
-# .github/workflows/prover-build-and-publish.yml. PLATFORMS keeps the host-native
-# default this target had before it was routed through scripts/docker/build-image.sh.
+# The image itself is built by the monorepo-wide target in scripts/docker/images.mk.
+# PLATFORMS keeps the host-native default this target had before it was routed
+# through scripts/docker/build-image.sh.
 build-prover:
 	echo "Build prover image from source with tag=$(PROVER_TAG)"
 	cd ../../prover && echo "Build zkevm.bin for prover" && make zkevm/arithmetization/zkevm.bin
@@ -82,10 +82,10 @@ build-all:
 	$(MAKE) build-prover
 
 run-e2e-test-with-partial-prover:
-	cd ../.. && LINEA_BESU_PACKAGE_TAG=$(BESU_PACKAGE_TAG) LINEA_PROVER_TAG=$(PROVER_TAG) make start-env-with-tracing-v2-partialprover && pnpm run -F e2e test:partial-prover:local
+	cd ../.. && LINETH_BESU_PACKAGE_TAG=$(BESU_PACKAGE_TAG) LINETH_PROVER_TAG=$(PROVER_TAG) make start-env-with-tracing-v2-partialprover && pnpm run -F e2e test:partial-prover:local
 
 run-e2e-test:
-	cd ../.. && LINEA_BESU_PACKAGE_TAG=$(BESU_PACKAGE_TAG) make start-env-with-tracing-v2-ci && pnpm run -F e2e test:local
+	cd ../.. && LINETH_BESU_PACKAGE_TAG=$(BESU_PACKAGE_TAG) make start-env-with-tracing-v2-ci && pnpm run -F e2e test:local
 
 run-e2e-test-cleanup:
 	cd ../.. && make clean-environment

@@ -3,10 +3,12 @@ Business-oriented tests for L1 finalization (`l1_rollup.finalize_rollup`).
 
 These assert observable finalization behavior — whether a finalization is
 accepted or reverted, and the resulting on-chain state — not internal wiring.
-The approval rule under test: L1 keeps a single combined `approved_vks` set
-(`verifierKeys` on-chain), and `finalize_rollup` reverts any finalization whose
-committed IDs (the one combined `public_inputs.program_ids` list, order bound to
-the proof) are not all approved. The DA boundary is the plain
+The program-VK approval rules under test: L1 keeps a single combined
+`approved_program_vks` set for the inner guests, and `finalize_rollup` reverts
+any finalization whose committed VKs (the one combined
+`public_inputs.program_vks` list, order bound to the proof) are not all
+approved. The aggregation guest's own VK is the second public input of the
+proof, and must be in the separate `approved_aggregation_program_vks` set. The DA boundary is the plain
 `(current_data_rolling_hash, current_data_tail_bytes)` pair and must match the
 PI's `(parent_data_rolling_hash, parent_shared_blob_carry_over_tail_bytes)` exactly.
 
@@ -31,14 +33,24 @@ from rollup_spec.l1_rollup import (
     finalize_rollup,
     reinitialize_linea_rollup_v10,
     seed_genesis_position,
+    snark_public_inputs,
 )
 from rollup_spec.l2_execution import ZERO_HASH
 
 
-# Distinct guest program IDs; L1 checks them in one combined list.
-_EXEC_ID_A = Hash32(bytes([0xAA]) * 32)
-_EXEC_ID_B = Hash32(bytes([0xA1]) * 32)
-_ROLLUP_ID = Hash32(bytes([0xBB]) * 32)
+# Distinct inner guest program VKs; L1 checks them in one combined list.
+_EXEC_VK_A = Hash32(bytes([0xAA]) * 32)
+_EXEC_VK_B = Hash32(bytes([0xA1]) * 32)
+_ROLLUP_VK = Hash32(bytes([0xBB]) * 32)
+# The VK of the aggregation guest that produced the final proof: 8 big-endian 4-byte limbs,
+# limb i = 0x7f000000 - i. It is above the scalar field order and reads differently in each byte
+# order, so its public input below fixes both the byte order and the reduction.
+_AGGREGATION_VK = Hash32(b"".join((0x7F000000 - i).to_bytes(4, "big") for i in range(8)))
+_AGGREGATION_VK_PUBLIC_INPUT = 0x1E37631ABC9CBFAC0E5F74917BFD4F432E982F6B8B8D1ED8F73C14D29EFFFFF7
+# A public-input hash for the reduction test: the bytes 0xe0, 0xe1, ..., 0xff. It is
+# above the scalar field order and reads differently in each byte order.
+_PUBLIC_INPUT_HASH = Hash32(bytes(range(0xE0, 0x100)))
+_PUBLIC_INPUT_HASH_REDUCED = 0x1F50A918601F664107A8D411E6E88D7B502251D20E1034B2E97224AC3CFDFEFB
 
 _PARENT_DATA_ROLLING_HASH = Hash32(bytes([0x47]) * 32)
 _END_DATA_ROLLING_HASH = Hash32(bytes([0x8D]) * 32)
@@ -51,10 +63,10 @@ _LEGACY_SHNARF = Hash32(bytes([0x71]) * 32)
 _ZERO_HASH = Hash32(b"\x00" * 32)
 
 
-def _base_state(approved_vks, current_data_tail_bytes: int = 0) -> LinethRollupState:
+def _base_state(approved_program_vks, current_data_tail_bytes: int = 0) -> LinethRollupState:
     """
     An L1 state whose continuity anchors exactly match `_base_submission()`'s
-    public inputs, so all other finalization checks pass. `approved_vks` is the
+    public inputs, so all other finalization checks pass. `approved_program_vks` is the
     main knob the tests vary.
     """
     return LinethRollupState(
@@ -69,13 +81,14 @@ def _base_state(approved_vks, current_data_tail_bytes: int = 0) -> LinethRollupS
         current_finalized_processed_ftx_number=U64(7),
         verifier=PlonkVerifier(chain_configuration_hash=_CHAIN_CONFIG_HASH),
         anchored_data_rolling_hashes={_END_DATA_ROLLING_HASH},
-        approved_vks=set(approved_vks),
+        approved_program_vks=set(approved_program_vks),
+        approved_aggregation_program_vks={_AGGREGATION_VK},
     )
 
 
-def _base_submission(program_ids, parent_shared_blob_carry_over_tail_bytes: int = 0) -> FinalizationSubmission:
+def _base_submission(program_vks, parent_shared_blob_carry_over_tail_bytes: int = 0) -> FinalizationSubmission:
     """
-    A finalization submission carrying the single combined `program_ids` list
+    A finalization submission carrying the single combined `program_vks` list
     nested in the PI (order bound to the proof). Empty `l2_l1_roots` /
     `filtered_addresses` are committed directly with the FTX/rolling-hash boundary values
     held constant across parent/end so continuity passes without any FTX deadline
@@ -100,7 +113,7 @@ def _base_submission(program_ids, parent_shared_blob_carry_over_tail_bytes: int 
         l2_l1_tree_depth=5,
         l2_l1_roots=[],
         filtered_addresses=[],
-        program_ids=list(program_ids),
+        program_vks=list(program_vks),
     )
     return FinalizationSubmission(
         public_inputs=pi,
@@ -109,36 +122,67 @@ def _base_submission(program_ids, parent_shared_blob_carry_over_tail_bytes: int 
 
 
 def _finalize(state: LinethRollupState, submission: FinalizationSubmission) -> None:
-    finalize_rollup(state, submission)
+    finalize_rollup(state, submission, _AGGREGATION_VK)
 
 
 def test_finalization_emits_exact_proven_messaging_offsets() -> None:
-    state = _base_state(approved_vks=set())
-    submission = _base_submission(program_ids=[])
+    state = _base_state(approved_program_vks=set())
+    submission = _base_submission(program_vks=[])
     submission.public_inputs.l2_messaging_blocks_offsets = [1, 7, 20]
-    assert finalize_rollup(state, submission) == b"\x00\x01\x00\x07\x00\x14"
+    assert finalize_rollup(state, submission, _AGGREGATION_VK) == b"\x00\x01\x00\x07\x00\x14"
 
 
-def test_finalize_rollup_rejects_unapproved_program_id() -> None:
-    # One committed ID (0xbb, rollup-origin) is NOT on the approved list — the
+def test_finalization_rejects_out_of_range_or_repeated_messaging_offsets() -> None:
+    for offsets in ([0], [21], [7, 7], [65536]):
+        state = _base_state(approved_program_vks=set())
+        submission = _base_submission(program_vks=[])
+        submission.public_inputs.l2_messaging_blocks_offsets = offsets
+        with pytest.raises(Exception, match="messaging block offset"):
+            _finalize(state, submission)
+
+
+def test_finalize_rollup_rejects_unapproved_aggregation_program_vk() -> None:
+    # The final proof must come from an approved aggregation guest. An inner guest's VK does not
+    # qualify, even though it is approved for its own role.
+    for aggregation_vk in (Hash32(bytes([0xCD]) * 32), _ROLLUP_VK):
+        state = _base_state(approved_program_vks={_EXEC_VK_A, _ROLLUP_VK})
+        initial_data_rolling_hash = state.current_data_rolling_hash
+        submission = _base_submission(program_vks=[_EXEC_VK_A, _ROLLUP_VK])
+        with pytest.raises(Exception, match="aggregation program VK is not approved"):
+            finalize_rollup(state, submission, aggregation_vk)
+        assert state.current_data_rolling_hash == initial_data_rolling_hash
+
+
+def test_snark_public_inputs_are_the_hash_then_the_aggregation_program_vk_reduced() -> None:
+    # Tests the reduction only: each 32-byte value is read as a big-endian number and reduced modulo
+    # the scalar field order, the hash first and the VK second. The expected numbers are fixed and
+    # were computed outside the spec.
+    assert snark_public_inputs(_PUBLIC_INPUT_HASH, _AGGREGATION_VK) == [
+        _PUBLIC_INPUT_HASH_REDUCED,
+        _AGGREGATION_VK_PUBLIC_INPUT,
+    ]
+
+
+def test_finalize_rollup_rejects_unapproved_program_vk() -> None:
+    # One committed VK (0xbb, rollup-origin) is NOT on the approved list — the
     # "operator swapped in an unapproved guest" case. L1 does not distinguish
     # exec vs rollup, so the single generic check rejects it.
-    state = _base_state(approved_vks={_EXEC_ID_A})
+    state = _base_state(approved_program_vks={_EXEC_VK_A})
     initial_data_rolling_hash = state.current_data_rolling_hash
     initial_tail_bytes = state.current_data_tail_bytes
-    submission = _base_submission(program_ids=[_EXEC_ID_A, _ROLLUP_ID])
-    with pytest.raises(Exception, match="program ID is not an approved verifier key"):
+    submission = _base_submission(program_vks=[_EXEC_VK_A, _ROLLUP_VK])
+    with pytest.raises(Exception, match="program VK is not approved"):
         _finalize(state, submission)
     # Finalization reverted: state is unchanged.
     assert state.current_data_rolling_hash == initial_data_rolling_hash
     assert state.current_data_tail_bytes == initial_tail_bytes
 
 
-def test_finalize_rollup_accepts_multiple_approved_program_ids() -> None:
-    # Multiple approved guest programs can finalize together. The IDs are sorted
-    # by byte value: 0xA1 (_EXEC_ID_B) < 0xAA (_EXEC_ID_A) < 0xBB (_ROLLUP_ID).
-    state = _base_state(approved_vks={_EXEC_ID_A, _EXEC_ID_B, _ROLLUP_ID})
-    submission = _base_submission(program_ids=[_EXEC_ID_B, _EXEC_ID_A, _ROLLUP_ID])
+def test_finalize_rollup_accepts_multiple_approved_program_vks() -> None:
+    # Multiple approved guest programs can finalize together. The VKs are sorted
+    # by byte value: 0xA1 (_EXEC_VK_B) < 0xAA (_EXEC_VK_A) < 0xBB (_ROLLUP_VK).
+    state = _base_state(approved_program_vks={_EXEC_VK_A, _EXEC_VK_B, _ROLLUP_VK})
+    submission = _base_submission(program_vks=[_EXEC_VK_B, _EXEC_VK_A, _ROLLUP_VK])
     _finalize(state, submission)  # must not raise
     # Finalization applied: DA and execution continuity advanced to the
     # submission's end-of-range values.
@@ -148,9 +192,9 @@ def test_finalize_rollup_accepts_multiple_approved_program_ids() -> None:
     assert int(state.current_l2_block_number) == 1000520
 
 
-def test_finalize_rollup_succeeds_when_all_program_ids_approved() -> None:
-    state = _base_state(approved_vks={_EXEC_ID_A, _ROLLUP_ID})
-    submission = _base_submission(program_ids=[_EXEC_ID_A, _ROLLUP_ID])
+def test_finalize_rollup_succeeds_when_all_program_vks_approved() -> None:
+    state = _base_state(approved_program_vks={_EXEC_VK_A, _ROLLUP_VK})
+    submission = _base_submission(program_vks=[_EXEC_VK_A, _ROLLUP_VK])
     _finalize(state, submission)  # must not raise
     assert state.current_data_rolling_hash == _END_DATA_ROLLING_HASH
     assert state.current_data_tail_bytes == _FINAL_SHARED_BLOB_CARRY_OVER_TAIL_BYTES
@@ -161,17 +205,17 @@ def test_finalize_rollup_succeeds_when_all_program_ids_approved() -> None:
 def test_finalize_rollup_rejects_chunk_boundary_start_inside_finalized_blob() -> None:
     # The stored boundary is mid-blob (9 tail bytes pending) but the PI claims a chunk-boundary
     # start (take 0): the pair must match exactly, so this reverts.
-    state = _base_state(approved_vks=set(), current_data_tail_bytes=9)
-    submission = _base_submission(program_ids=[], parent_shared_blob_carry_over_tail_bytes=0)
+    state = _base_state(approved_program_vks=set(), current_data_tail_bytes=9)
+    submission = _base_submission(program_vks=[], parent_shared_blob_carry_over_tail_bytes=0)
     with pytest.raises(Exception, match="parentSharedBlobCarryOverTailBytes does not match"):
         _finalize(state, submission)
 
 
 def test_finalize_rollup_rejects_nonmatching_parent_data_rolling_hash() -> None:
-    state = _base_state(approved_vks=set())
+    state = _base_state(approved_program_vks=set())
     state.current_data_rolling_hash = Hash32(bytes([0x01]) * 32)
     with pytest.raises(Exception, match="parentDataRollingHash"):
-        _finalize(state, _base_submission(program_ids=[]))
+        _finalize(state, _base_submission(program_vks=[]))
 
 
 def test_finalize_rollup_migration_path_accepts_empty_parent_block_hash() -> None:
@@ -179,9 +223,9 @@ def test_finalize_rollup_migration_path_accepts_empty_parent_block_hash() -> Non
     # finalized block (the parent was committed under the old state-root model), so
     # finalization requires `parent_block_hash == EMPTY_HASH` and proceeds on that signal
     # alone — there is no parent block hash to soft-check against.
-    state = _base_state(approved_vks={_EXEC_ID_A, _ROLLUP_ID})
+    state = _base_state(approved_program_vks={_EXEC_VK_A, _ROLLUP_VK})
     state.block_hashes.clear()
-    submission = _base_submission(program_ids=[_EXEC_ID_A, _ROLLUP_ID])
+    submission = _base_submission(program_vks=[_EXEC_VK_A, _ROLLUP_VK])
     submission.public_inputs.parent_block_hash = _ZERO_HASH
     _finalize(state, submission)
     # The migration anchors the new block hash, moving the next round onto the new path.
@@ -191,9 +235,9 @@ def test_finalize_rollup_migration_path_accepts_empty_parent_block_hash() -> Non
 def test_finalize_rollup_migration_rejects_nonempty_parent_block_hash() -> None:
     # Migration path requires `parent_block_hash == EMPTY_HASH`; a non-zero value must revert
     # (`StartingBlockHashDoesNotMatch` on-chain).
-    state = _base_state(approved_vks={_EXEC_ID_A, _ROLLUP_ID})
+    state = _base_state(approved_program_vks={_EXEC_VK_A, _ROLLUP_VK})
     state.block_hashes.clear()
-    submission = _base_submission(program_ids=[_EXEC_ID_A, _ROLLUP_ID])
+    submission = _base_submission(program_vks=[_EXEC_VK_A, _ROLLUP_VK])
     with pytest.raises(Exception, match="EMPTY_HASH on the migration path"):
         _finalize(state, submission)
 
@@ -202,8 +246,8 @@ def test_finalize_rollup_rejects_out_of_range_final_tail_discard() -> None:
     # `final_shared_blob_carry_over_tail_bytes` beyond a single blob chunk (`MAX_DATA_TAIL_BYTES`) must
     # revert (`DataTailBytesOutOfRange` on-chain). The parent tail stays continuous (= 0) so only
     # the final-tail bound is the failing check.
-    state = _base_state(approved_vks=set())
-    submission = _base_submission(program_ids=[])
+    state = _base_state(approved_program_vks=set())
+    submission = _base_submission(program_vks=[])
     submission.public_inputs.final_shared_blob_carry_over_tail_bytes = MAX_DATA_TAIL_BYTES + 1
     with pytest.raises(Exception, match="finalSharedBlobCarryOverTailBytes out of range"):
         _finalize(state, submission)
@@ -211,8 +255,8 @@ def test_finalize_rollup_rejects_out_of_range_final_tail_discard() -> None:
 
 def test_finalize_rollup_accepts_max_tail_boundary() -> None:
     # The inclusive upper bound `final_shared_blob_carry_over_tail_bytes == MAX_DATA_TAIL_BYTES` is accepted.
-    state = _base_state(approved_vks=set())
-    submission = _base_submission(program_ids=[])
+    state = _base_state(approved_program_vks=set())
+    submission = _base_submission(program_vks=[])
     submission.public_inputs.final_shared_blob_carry_over_tail_bytes = MAX_DATA_TAIL_BYTES
     _finalize(state, submission)  # must not raise
     assert state.current_data_tail_bytes == MAX_DATA_TAIL_BYTES
@@ -221,8 +265,8 @@ def test_finalize_rollup_accepts_max_tail_boundary() -> None:
 def test_finalize_rollup_rejects_out_of_range_parent_tail_take() -> None:
     # `parent_shared_blob_carry_over_tail_bytes` beyond `MAX_DATA_TAIL_BYTES` must revert even if it happened
     # to match the stored `current_data_tail_bytes` (here both are forced past the bound).
-    state = _base_state(approved_vks=set(), current_data_tail_bytes=MAX_DATA_TAIL_BYTES + 1)
-    submission = _base_submission(program_ids=[], parent_shared_blob_carry_over_tail_bytes=MAX_DATA_TAIL_BYTES + 1)
+    state = _base_state(approved_program_vks=set(), current_data_tail_bytes=MAX_DATA_TAIL_BYTES + 1)
+    submission = _base_submission(program_vks=[], parent_shared_blob_carry_over_tail_bytes=MAX_DATA_TAIL_BYTES + 1)
     with pytest.raises(Exception, match="parentSharedBlobCarryOverTailBytes out of range"):
         _finalize(state, submission)
 
@@ -230,18 +274,18 @@ def test_finalize_rollup_rejects_out_of_range_parent_tail_take() -> None:
 def test_finalize_rollup_same_data_rolling_hash_requires_tail_progress() -> None:
     # Same-dataRollingHash guard: no new chunk is anchored, so the finalization only advances
     # inside an already-shared chunk. Take (100) must exceed discard (500) to make progress.
-    state = _base_state(approved_vks=set(), current_data_tail_bytes=100)
+    state = _base_state(approved_program_vks=set(), current_data_tail_bytes=100)
     state.current_data_rolling_hash = _END_DATA_ROLLING_HASH
-    submission = _base_submission(program_ids=[], parent_shared_blob_carry_over_tail_bytes=100)
+    submission = _base_submission(program_vks=[], parent_shared_blob_carry_over_tail_bytes=100)
     submission.public_inputs.parent_data_rolling_hash = _END_DATA_ROLLING_HASH
     with pytest.raises(Exception, match="invalid data tail progression"):
         _finalize(state, submission)
 
 
 def test_finalize_rollup_same_data_rolling_hash_accepts_tail_progress() -> None:
-    state = _base_state(approved_vks=set(), current_data_tail_bytes=800)
+    state = _base_state(approved_program_vks=set(), current_data_tail_bytes=800)
     state.current_data_rolling_hash = _END_DATA_ROLLING_HASH
-    submission = _base_submission(program_ids=[], parent_shared_blob_carry_over_tail_bytes=800)
+    submission = _base_submission(program_vks=[], parent_shared_blob_carry_over_tail_bytes=800)
     submission.public_inputs.parent_data_rolling_hash = _END_DATA_ROLLING_HASH
     _finalize(state, submission)  # must not raise
     assert state.current_data_tail_bytes == _FINAL_SHARED_BLOB_CARRY_OVER_TAIL_BYTES
@@ -251,7 +295,7 @@ def test_seed_genesis_position_anchors_genesis() -> None:
     # Fresh-network genesis: the dataRollingHash is deterministically seeded from the genesis
     # block hash (`keccak256(EMPTY_HASH || initialBlockHash)`), anchored, and the block hash
     # is stored. Tail bytes stay 0 and there is no legacy shnarf to migrate.
-    state = _base_state(approved_vks=set())
+    state = _base_state(approved_program_vks=set())
     state.current_data_rolling_hash = _ZERO_HASH
     state.block_hashes.clear()
     genesis_hash = seed_genesis_position(state, _PARENT_BLOCK_HASH, U64(1000500))
@@ -267,7 +311,7 @@ def test_reinitialize_linea_rollup_v10_migrates_legacy_shnarf() -> None:
     # In-place upgrade: the legacy `currentFinalizedShnarf` slot is reinterpreted as the live
     # currentDataRollingHash, anchored so post-upgrade submissions chain from it, and the
     # legacy slot is wiped. The next finalization then chains from the migrated value.
-    state = _base_state(approved_vks={_EXEC_ID_A, _ROLLUP_ID})
+    state = _base_state(approved_program_vks={_EXEC_VK_A, _ROLLUP_VK})
     state.current_finalized_shnarf_deprecated = _LEGACY_SHNARF
     migrated = reinitialize_linea_rollup_v10(state)
     assert migrated == _LEGACY_SHNARF
@@ -279,7 +323,7 @@ def test_reinitialize_linea_rollup_v10_migrates_legacy_shnarf() -> None:
 def test_reinitialize_linea_rollup_v10_rejects_zero_legacy_shnarf() -> None:
     # Mirrors the contract's `ZeroHashNotAllowed` guard in `_migrateLegacyShnarf`: a proxy that
     # never held a legacy shnarf must not anchor the zero hash as a valid parent dataRollingHash.
-    state = _base_state(approved_vks={_EXEC_ID_A, _ROLLUP_ID})
+    state = _base_state(approved_program_vks={_EXEC_VK_A, _ROLLUP_VK})
     state.current_finalized_shnarf_deprecated = _ZERO_HASH
     with pytest.raises(Exception, match="ZeroHashNotAllowed"):
         reinitialize_linea_rollup_v10(state)
@@ -290,22 +334,18 @@ def test_compute_public_input_binds_l2_messaging_blocks_offsets() -> None:
     # `l2MessagingBlocksOffsets` is hashed into the on-chain public input like the other
     # preimages: tampering with the offsets changes the computed `public_input`, so a proof
     # attesting to the original would no longer verify.
-    state = _base_state(approved_vks={_EXEC_ID_A, _ROLLUP_ID})
-    original = _base_submission(program_ids=[_EXEC_ID_A, _ROLLUP_ID])
-    tampered = _base_submission(program_ids=[_EXEC_ID_A, _ROLLUP_ID])
-    tampered.public_inputs.l2_messaging_blocks_offsets = [7, 9]
-    assert compute_public_input(original, state) != compute_public_input(tampered, state)
-    # Determinism / bound range: the public input is a BN254 scalar-field element.
-    assert compute_public_input(original, state) == compute_public_input(original, state)
-    assert 0 <= compute_public_input(original, state) < (1 << 254)
+    original = _base_submission(program_vks=[_EXEC_VK_A, _ROLLUP_VK]).public_inputs
+    tampered = _base_submission(program_vks=[_EXEC_VK_A, _ROLLUP_VK]).public_inputs
+    tampered.l2_messaging_blocks_offsets = [7, 9]
+    assert compute_public_input(original) != compute_public_input(tampered)
+    assert compute_public_input(original) == compute_public_input(original)
 
 
 def test_compute_public_input_binds_data_tail_bytes() -> None:
     # The tail byte counts are part of the packed public input (replacing the old offsets).
-    state = _base_state(approved_vks=set())
-    original = _base_submission(program_ids=[])
-    tampered = _base_submission(program_ids=[], parent_shared_blob_carry_over_tail_bytes=9)
-    assert compute_public_input(original, state) != compute_public_input(tampered, state)
+    original = _base_submission(program_vks=[]).public_inputs
+    tampered = _base_submission(program_vks=[], parent_shared_blob_carry_over_tail_bytes=9).public_inputs
+    assert compute_public_input(original) != compute_public_input(tampered)
 
 
 _FINALIZED_ROLLING_HASH = Hash32(bytes([0x22]) * 32)
@@ -314,7 +354,7 @@ _ANCHORED_ROLLING_HASH = Hash32(bytes([0x55]) * 32)
 
 def _state_with_l1_l2_rolling_hashes() -> LinethRollupState:
     """A state that finalized L1->L2 message 3 and holds L1's authoritative rolling hashes for messages 3 and 5."""
-    state = _base_state(approved_vks=set())
+    state = _base_state(approved_program_vks=set())
     state.current_finalized_l1_l2_bridge_rolling_hash = _FINALIZED_ROLLING_HASH
     state.current_finalized_l1_l2_bridge_rolling_hash_message_number = U64(3)
     state.l1_l2_rolling_hashes = {U64(3): _FINALIZED_ROLLING_HASH, U64(5): _ANCHORED_ROLLING_HASH}
@@ -322,7 +362,7 @@ def _state_with_l1_l2_rolling_hashes() -> LinethRollupState:
 
 
 def _submission_ending_at(rolling_hash: Hash32, message_number: int) -> FinalizationSubmission:
-    submission = _base_submission(program_ids=[])
+    submission = _base_submission(program_vks=[])
     submission.public_inputs.end_l1_l2_bridge_rolling_hash = rolling_hash
     submission.public_inputs.end_l1_l2_bridge_rolling_hash_message_number = U64(message_number)
     return submission

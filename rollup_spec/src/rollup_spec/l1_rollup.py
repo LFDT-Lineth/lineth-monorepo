@@ -4,26 +4,22 @@ from typing import Dict, List, Set
 from ethereum.crypto.hash import Hash32, keccak256
 from ethereum.state import Address
 from ethereum_types.numeric import U64
+from py_ecc.optimized_bn128 import curve_order
 
-from .l2_execution import hash_address_list, hash_bytes, hash_digest_list
 from .rollup import DataRollingHashWitness
 
 ZERO_HASH32 = Hash32(b"\x00" * 32)
 
-# BN254 scalar-field modulus (matches `MODULO_R` in `ZkEvmV2.sol`): the on-chain
-# `_computePublicInput` reduces the packed keccak256 digest modulo this value.
-MODULO_R = 21888242871839275222246405745257275088548364400416034343698204186575808495617
+# Order of the BN254 scalar field, defined in EIP-196 and EIP-197. The L1 verifier checks the final SNARK with the precompiles of EIP-196
+# and EIP-197. A public input of the final SNARK is an element of this field, so a 32-byte value is
+# read as a big-endian number and reduced modulo it.
+SNARK_SCALAR_FIELD = curve_order
 
 # Maximum valid tail byte count within a single EIP-4844 blob chunk (`MAX_DATA_TAIL_BYTES` on-chain:
 # the blob's 254-bit-packed usable payload length, minus one). `parent_shared_blob_carry_over_tail_bytes` and
 # `final_shared_blob_carry_over_tail_bytes` on finalization must lie in `[0, MAX_DATA_TAIL_BYTES]`.
 # Calldata-based submissions are open-ended in length and always carry tail count 0.
 MAX_DATA_TAIL_BYTES = 130046
-
-
-def _u256(value: int) -> bytes:
-    """Big-endian 32-byte word, as packed by the contract's assembly `mstore`s."""
-    return int(value).to_bytes(32, "big")
 
 
 def encode_l2_messaging_blocks_offsets(offsets: List[int]) -> bytes:
@@ -102,23 +98,18 @@ class LinethRollupState:
     # is no per-dataRollingHash lastBlockHash to track anymore — just membership.
     anchored_data_rolling_hashes: Set[Hash32] = field(default_factory=set)
     l2_merkle_roots_depths: Dict[Hash32, int] = field(default_factory=dict)
-    # The single, combined security-council-managed approved-VK list
-    # (§ProgramVK anchoring; `verifierKeys` on-chain). Exec and rollup VKs are NOT
-    # distinguished on L1 — a finalization's single `public_inputs.program_vks` list is
-    # checked against this one set. On-chain this is managed by `setVerifierKeys` /
-    # `unsetVerifierKeys`; not modelled as a method here.
-    approved_vks: Set[Hash32] = field(default_factory=set)
+    # Security-council-managed program VKs approved for finalization, one set per role (§2.6).
+    # Inner guests (l2-execution and rollup): the proof commits their VKs in `program_vks`.
+    approved_program_vks: Set[Hash32] = field(default_factory=set)
+    # The rollup-aggregation guest: its VK is the second public input of the final SNARK.
+    approved_aggregation_program_vks: Set[Hash32] = field(default_factory=set)
 
 
 @dataclass
 class FinalizationPublicInput:
-    """
-    Final aggregation PI. The dynamic lists (`l2_l1_roots`, `filtered_addresses`,
-    `program_ids`, `l2_messaging_blocks_offsets`) are the calldata preimages that L1 hashes
-    into `_computePublicInput`. `program_ids` is the guest/wire name for the list L1 hashes
-    and checks as `verifierKeys` (the VK-to-Program-ID correspondence is WIP, see
-    `rollup_aggregation._program_ids_from_verified_vks`).
-    """
+    """Final aggregation PI. `program_vks` are the VKs of the inner guest programs verified beneath
+    the proof (l2-execution and rollup); L1 checks them against `approved_program_vks`. The
+    aggregation guest's own VK is the second public input of the final SNARK."""
     end_block_number: U64
     end_block_timestamp: U64
     end_l1_l2_bridge_rolling_hash: Hash32
@@ -137,7 +128,7 @@ class FinalizationPublicInput:
     l2_l1_tree_depth: int
     l2_l1_roots: List[Hash32] = field(default_factory=list)
     filtered_addresses: List[Address] = field(default_factory=list)
-    program_ids: List[Hash32] = field(default_factory=list)
+    program_vks: List[Hash32] = field(default_factory=list)
     l2_messaging_blocks_offsets: List[int] = field(default_factory=list)
 
 
@@ -156,13 +147,58 @@ class FinalizationSubmission:
     (each offset serialized big-endian uint16) into the public input
     (see `compute_public_input`) and emits the exact values.
 
-    The single combined list (§ProgramVK anchoring) lives inside
-    `public_inputs.program_ids` so its order is bound to the proof; it is NOT a
-    separate submission field. `finalize_rollup` checks every entry against the
-    L1 `approved_vks` set (`verifierKeys` on-chain).
+    The combined program-VK list lives inside `public_inputs.program_vks`, binding
+    its order to the proof. L1 checks every VK against `approved_program_vks`.
     """
     public_inputs: FinalizationPublicInput
     proof: bytes
+
+
+def compute_public_input(pi: FinalizationPublicInput) -> Hash32:
+    """The hash the L1 contract computes in `_computePublicInput` before reducing it modulo the
+    field: keccak256 of 20 ABI words, each 32 bytes (a `uint` is big-endian, a hash is itself, a list
+    is the keccak256 of its elements; filtered addresses are left-padded to a word and offsets are
+    2 bytes big-endian), in the order of the code below."""
+    def word(value: int) -> bytes:
+        return int(value).to_bytes(32, "big")
+
+    words = [
+        pi.parent_block_hash,
+        pi.end_block_hash,
+        word(pi.end_block_timestamp),
+        word(pi.end_block_number),
+        pi.end_l1_l2_bridge_rolling_hash,
+        word(pi.end_l1_l2_bridge_rolling_hash_message_number),
+        pi.parent_ftx_rolling_hash,
+        pi.end_ftx_rolling_hash,
+        word(pi.parent_ftx_number),
+        word(pi.end_processed_ftx_number),
+        word(pi.l2_l1_tree_depth),
+        pi.parent_data_rolling_hash,
+        pi.end_data_rolling_hash,
+        word(pi.parent_shared_blob_carry_over_tail_bytes),
+        word(pi.final_shared_blob_carry_over_tail_bytes),
+        keccak256(b"".join(pi.l2_l1_roots)),
+        pi.dynamic_chain_config_hash,
+        keccak256(b"".join(bytes(12) + bytes(address) for address in pi.filtered_addresses)),
+        keccak256(b"".join(pi.program_vks)),
+        keccak256(b"".join(offset.to_bytes(2, "big") for offset in pi.l2_messaging_blocks_offsets)),
+    ]
+    return keccak256(b"".join(bytes(w) for w in words))
+
+
+def snark_public_inputs(public_input_hash: Hash32, aggregation_program_vk: Hash32) -> List[int]:
+    """The two public inputs L1 passes to the final SNARK verifier, each 32 bytes read as a
+    big-endian number and reduced modulo the scalar field:
+
+    0. the public-input hash of `compute_public_input`, which the aggregation guest outputs;
+    1. the program VK of the aggregation guest that produced the proof.
+
+    The proof binds both: it verifies only for the guest output and the program VK it was made with."""
+    return [
+        int.from_bytes(public_input_hash, "big") % SNARK_SCALAR_FIELD,
+        int.from_bytes(aggregation_program_vk, "big") % SNARK_SCALAR_FIELD,
+    ]
 
 
 def anchor_chunk_submission(
@@ -233,76 +269,43 @@ def reinitialize_linea_rollup_v10(state: LinethRollupState) -> Hash32:
     return migrated_data_rolling_hash
 
 
-def compute_public_input(
-    submission: FinalizationSubmission,
-    state: "LinethRollupState",
-) -> int:
-    """
-    Model the contract's `_computePublicInput` (LinethRollupBase.sol) bit-for-bit: a single
-    `keccak256 % MODULO_R` over one contiguous, assembly-packed memory region.
-
-    Field order matches the contract exactly (post `parentStateRootHash` removal). The
-    `FinalizationPublicInput` tuple carries a *different* logical field set/order — this
-    function maps the relevant fields onto the on-chain layout. The four dynamic arrays are
-    bound as keccak hashes of their packed preimages: `l2MerkleRoots` (`l2_l1_roots`),
-    `filteredAddresses`, `verifierKeys` (`program_ids`), and `l2MessagingBlocksOffsets`.
-    The `lastFinalizedL1RollingHash` / `lastFinalizedL1RollingHashMessageNumber` pair is not
-    part of the guest PI tuple (the guest only exposes the end-of-range pair, zero when the
-    range anchored nothing); on-chain it arrives in calldata and is validated against
-    `currentFinalizedState`, so here it is read straight from `state`. `lastFinalizedTimestamp`
-    is likewise not part of `RollupPublicInput`; the L1 contract reads it from its own
-    storage, so it is modelled here as 0 (the value is irrelevant to the binding
-    relationship under test).
-    """
-    pi = submission.public_inputs
-    verifier_chain_configuration = state.verifier.get_chain_configuration()
-    packed = b"".join(
-        [
-            pi.parent_block_hash,  # parentBlockHash
-            pi.end_block_hash,  # finalBlockHash
-            _u256(pi.end_block_timestamp),  # finalTimestamp
-            _u256(pi.end_block_number),  # endBlockNumber
-            state.current_finalized_l1_l2_bridge_rolling_hash,  # lastFinalizedL1RollingHash
-            pi.end_l1_l2_bridge_rolling_hash,  # l1RollingHash
-            _u256(state.current_finalized_l1_l2_bridge_rolling_hash_message_number),  # lastFinalizedL1RollingHashMessageNumber
-            _u256(pi.end_l1_l2_bridge_rolling_hash_message_number),  # l1RollingHashMessageNumber
-            pi.parent_ftx_rolling_hash,  # lastFinalizedForcedTransactionRollingHash
-            pi.end_ftx_rolling_hash,  # finalForcedTransactionRollingHash
-            _u256(pi.parent_ftx_number),  # lastFinalizedForcedTransactionNumber
-            _u256(pi.end_processed_ftx_number),  # finalForcedTransactionNumber
-            _u256(pi.l2_l1_tree_depth),  # l2MerkleTreesDepth
-            pi.parent_data_rolling_hash,  # parentDataRollingHash
-            pi.end_data_rolling_hash,  # endDataRollingHash
-            _u256(pi.parent_shared_blob_carry_over_tail_bytes),  # parentSharedBlobCarryOverTailBytes
-            _u256(pi.final_shared_blob_carry_over_tail_bytes),  # finalSharedBlobCarryOverTailBytes
-            hash_digest_list(pi.l2_l1_roots),  # keccak256(l2MerkleRoots)
-            verifier_chain_configuration,  # verifierChainConfiguration
-            hash_address_list(pi.filtered_addresses),  # keccak256(filteredAddresses)
-            hash_digest_list(pi.program_ids),  # keccak256(verifierKeys)
-            hash_bytes(encode_l2_messaging_blocks_offsets(pi.l2_messaging_blocks_offsets)),  # keccak256(l2MessagingBlocksOffsets)
-        ]
-    )
-    return int.from_bytes(keccak256(packed), "big") % MODULO_R
-
-
 def finalize_rollup(
     state: LinethRollupState,
     submission: FinalizationSubmission,
+    aggregation_program_vk: Hash32,
 ) -> bytes:
     """
     Apply a finalized rollup range after checking the stored DA boundary and block continuity.
+
+    `aggregation_program_vk` is the program VK of the aggregation guest that produced the proof, the
+    `programVk` of the aggregation response, supplied as calldata. L1 accepts it only from
+    `approved_aggregation_program_vks` and passes it to the verifier as the second public input.
 
     Returns the exact `l2MessagingBlocksOffsets` bytes (big-endian uint16 each) that L1
     emits as `L2MessagingBlockAnchored` anchors.
     """
     pi = submission.public_inputs
 
+    # Checked before the proof: the public-input hash packs each offset into 2 bytes.
+    previous_messaging_offset = 0
+    finalized_block_count = int(pi.end_block_number) - int(state.current_l2_block_number)
+    for offset in pi.l2_messaging_blocks_offsets:
+        if (
+            type(offset) is not int
+            or not previous_messaging_offset < offset <= finalized_block_count
+            or offset > 0xFFFF
+        ):
+            raise Exception("invalid finalized messaging block offset")
+        previous_messaging_offset = offset
+    if aggregation_program_vk not in state.approved_aggregation_program_vks:
+        raise Exception("aggregation program VK is not approved")
+    for program_vk in pi.program_vks:
+        if program_vk not in state.approved_program_vks:
+            raise Exception("program VK is not approved")
     # The SNARK is verified against the public input computed from the coordinator-supplied
-    # calldata (the PI tuple plus the revealed preimages). Computing it here binds
-    # `l2_messaging_blocks_offsets` (and the other preimages) into the verified statement —
-    # a preimage mismatch yields a public input the proof does not attest to.
-    public_input = compute_public_input(submission, state)
-    if not verify_rollup_aggregation_snark(submission.proof, pi, public_input):
+    # calldata (the PI tuple plus the revealed preimages), so a preimage mismatch yields a
+    # public input the proof does not attest to.
+    if not verify_rollup_aggregation_snark(submission.proof, snark_public_inputs(compute_public_input(pi), aggregation_program_vk)):
         raise Exception("invalid rollup-aggregation proof")
     # The boundary is checked as a pair: the same dataRollingHash can recur at different
     # tail counts, so both must equal the stored values exactly.
@@ -387,10 +390,6 @@ def finalize_rollup(
         if address not in state.sanctioned_addresses:
             raise Exception("filtered address is not sanctioned")
 
-    for program_id in pi.program_ids:
-        if program_id not in state.approved_vks:
-            raise Exception("program ID is not an approved verifier key")
-
     state.current_data_rolling_hash = pi.end_data_rolling_hash
     state.current_data_tail_bytes = pi.final_shared_blob_carry_over_tail_bytes
     state.block_hashes[pi.end_block_number] = pi.end_block_hash
@@ -405,17 +404,9 @@ def finalize_rollup(
     return b"".join(offset.to_bytes(2, "big") for offset in pi.l2_messaging_blocks_offsets)
 
 
-def verify_rollup_aggregation_snark(
-    proof: bytes,
-    public_inputs: FinalizationPublicInput,
-    public_input: int,
-) -> bool:
-    """
-    PRECOMPILE (production): the SNARK verifier checks `proof` against the single
-    `public_input` hash (`_computePublicInput(...) % MODULO_R`). Stubbed here — the point is
-    that the verifier consumes the computed aggregate hash, so any divergence in a bound
-    preimage (e.g. `l2MessagingBlocksOffsets`) changes `public_input` and fails verification.
-    """
+def verify_rollup_aggregation_snark(proof: bytes, public_inputs: List[int]) -> bool:
+    """Stand-in for the generated verifier contract: `public_inputs` are the two field elements of
+    `snark_public_inputs`."""
     return True
 
 

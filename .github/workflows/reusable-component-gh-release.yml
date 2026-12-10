@@ -93,8 +93,9 @@ jobs:
       id-token: write
     needs: [release-push-tag-changelog]
     if: always() && !cancelled() && !inputs.dry_run_release && inputs.component-name == 'coordinator'
-    uses: ./.github/workflows/coordinator-build-and-publish.yml
+    uses: ./.github/workflows/reusable-docker-service-build.yml
     with:
+      component: coordinator
       image_tag: ${{ needs.release-push-tag-changelog.outputs.docker_tag }}
       image_tag_with_suffix: ${{ needs.release-push-tag-changelog.outputs.docker_tag_with_suffix }}
       develop_tag: develop
@@ -109,8 +110,9 @@ jobs:
       id-token: write
     needs: [release-push-tag-changelog]
     if: always() && !cancelled() && !inputs.dry_run_release && inputs.component-name == 'postman'
-    uses: ./.github/workflows/postman-build-and-publish.yml
+    uses: ./.github/workflows/reusable-docker-service-build.yml
     with:
+      component: postman
       image_tag: ${{ needs.release-push-tag-changelog.outputs.docker_tag }}
       image_tag_with_suffix: ${{ needs.release-push-tag-changelog.outputs.docker_tag_with_suffix }}
       develop_tag: develop
@@ -125,8 +127,9 @@ jobs:
       id-token: write
     needs: [release-push-tag-changelog]
     if: always() && !cancelled() && !inputs.dry_run_release && inputs.component-name == 'prover'
-    uses: ./.github/workflows/prover-build-and-publish.yml
+    uses: ./.github/workflows/reusable-docker-service-build.yml
     with:
+      component: prover
       image_tag: ${{ needs.release-push-tag-changelog.outputs.docker_tag }}
       image_tag_with_suffix: ${{ needs.release-push-tag-changelog.outputs.docker_tag_with_suffix }}
       develop_tag: develop
@@ -144,8 +147,9 @@ jobs:
       !cancelled() && !inputs.dry_run_release &&
       inputs.component-name == 'prover-ray' &&
       needs.release-push-tag-changelog.result == 'success'
-    uses: ./.github/workflows/prover-ray-build-and-publish.yml
+    uses: ./.github/workflows/reusable-docker-service-build.yml
     with:
+      component: prover-ray
       image_tag: ${{ needs.release-push-tag-changelog.outputs.docker_tag }}
       image_tag_with_suffix: ${{ needs.release-push-tag-changelog.outputs.docker_tag_with_suffix }}
       develop_tag: develop
@@ -160,8 +164,9 @@ jobs:
       id-token: write
     needs: [release-push-tag-changelog]
     if: always() && !cancelled() && !inputs.dry_run_release && inputs.component-name == 'maru'
-    uses: ./.github/workflows/maru-build-and-publish.yml
+    uses: ./.github/workflows/reusable-docker-service-build.yml
     with:
+      component: maru
       image_tag: ${{ needs.release-push-tag-changelog.outputs.docker_tag }}
       image_tag_with_suffix: ${{ needs.release-push-tag-changelog.outputs.docker_tag_with_suffix }}
       develop_tag: develop
@@ -176,8 +181,9 @@ jobs:
       id-token: write
     needs: [release-push-tag-changelog]
     if: always() && !cancelled() && !inputs.dry_run_release && inputs.component-name == 'tx-exclusion-api'
-    uses: ./.github/workflows/transaction-exclusion-api-build-and-publish.yml
+    uses: ./.github/workflows/reusable-docker-service-build.yml
     with:
+      component: transaction-exclusion-api
       image_tag: ${{ needs.release-push-tag-changelog.outputs.docker_tag }}
       image_tag_with_suffix: ${{ needs.release-push-tag-changelog.outputs.docker_tag_with_suffix }}
       develop_tag: develop
@@ -237,12 +243,15 @@ jobs:
             fi
           fi
 
-      - name: Download Coordinator config docs artifact
+      # The committed files are what the generator produces for this commit: coordinator-config-docs.yml
+      # and coordinator-testing.yml fail any change that leaves them out of date.
+      - name: Stage Coordinator config docs
         if: inputs.component-name == 'coordinator' && !inputs.dry_run_release
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: coordinator-config-docs-${{ needs.release-push-tag-changelog.outputs.docker_tag_with_suffix }}
-          path: release/config-docs
+        run: |
+          mkdir -p release/config-docs
+          cp docs/tech/components/coordinator-config-reference.md \
+             docs/tech/components/coordinator-config-schema.json \
+             release/config-docs/
 
       - name: Append Coordinator config reference to release note
         if: inputs.component-name == 'coordinator' && !inputs.dry_run_release
@@ -268,12 +277,12 @@ jobs:
           echo "COMPONENT_CAP=${COMPONENT_NAME^}" >> $GITHUB_ENV
 
       - name: gh-release
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           name: ${{ env.COMPONENT_CAP }} v${{ needs.release-push-tag-changelog.outputs.release_version }}
           tag_name: ${{ needs.release-push-tag-changelog.outputs.release_tag }}
           body_path: release/output.md
-          # Attach the coordinator config docs (downloaded above) as release assets.
+          # Attach the coordinator config docs (staged above) as release assets.
           files: ${{ (inputs.component-name == 'coordinator' && !inputs.dry_run_release) && 'release/config-docs/*' || '' }}
           draft: ${{ inputs.draft_release }}
           prerelease: ${{ inputs.pre_release }}

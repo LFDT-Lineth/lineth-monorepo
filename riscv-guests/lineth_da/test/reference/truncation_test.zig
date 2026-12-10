@@ -213,7 +213,7 @@ test "a header field of the wrong width is rejected" {
     const a = arena.allocator();
     const entry = (try selection()).entries.get(.empty_block);
     const base = try Block.parse(a, entry.rlp);
-    const narrow_bytes = [_]u8{0x11} ** 31;
+    const narrow_bytes: [31]u8 = @splat(0x11);
     const fields_of_64_bits = [_]usize{ header_field.timestamp, header_field.blob_gas_used, header_field.excess_blob_gas, header_field.slot_number };
 
     var largest = base;
@@ -321,7 +321,7 @@ test "withdrawals of the wrong shape are rejected" {
     var block = try Block.parse(a, entry.rlp);
 
     // Index, validator index, address and amount.
-    const address = try string(a, &([_]u8{0xc3} ** 20));
+    const address = try string(a, &@as([20]u8, @splat(0xc3)));
     const largest = [_][]const u8{ try integer(a, std.math.maxInt(u64)), try integer(a, std.math.maxInt(u64)), address, try integer(a, std.math.maxInt(u256)) };
     block.withdrawals = &.{try rlp_encode.encodeList(a, &largest)};
     _ = try expectAccepted(a, entry.chain_id, block);
@@ -329,8 +329,8 @@ test "withdrawals of the wrong shape are rejected" {
     const wrong = [_][]const []const u8{
         largest[0..3],
         &.{ try integer(a, 1 << 64), largest[1], largest[2], largest[3] },
-        &.{ largest[0], largest[1], try string(a, &([_]u8{0xc3} ** 19)), largest[3] },
-        &.{ largest[0], largest[1], largest[2], try string(a, &([_]u8{1} ** 33)) },
+        &.{ largest[0], largest[1], try string(a, &@as([19]u8, @splat(0xc3))), largest[3] },
+        &.{ largest[0], largest[1], largest[2], try string(a, &@as([33]u8, @splat(1))) },
     };
     for (wrong) |fields| {
         block.withdrawals = &.{try rlp_encode.encodeList(a, fields)};

@@ -16,7 +16,7 @@ fn allocator() *std.mem.Allocator {
 
 // Over-allocates for alignment and leaves the payload behind the header.
 fn allocImpl(size: usize, align_req: std.mem.Alignment) ?*anyopaque {
-    const alignment: std.mem.Alignment = if (@intFromEnum(align_req) > @intFromEnum(MIN_ALIGN)) align_req else MIN_ALIGN;
+    const alignment: std.mem.Alignment = if (@backingInt(align_req) > @backingInt(MIN_ALIGN)) align_req else MIN_ALIGN;
     const total = alignment.toByteUnits() + HDR + size;
     const raw = allocator().rawAlloc(total, MIN_ALIGN, 0) orelse return null;
     const addr = std.mem.alignForward(usize, @intFromPtr(raw) + HDR, alignment.toByteUnits());
@@ -38,13 +38,13 @@ export fn malloc(size: usize) ?*anyopaque {
 
 export fn aligned_alloc(alignment: usize, size: usize) ?*anyopaque {
     if (!std.math.isPowerOfTwo(alignment)) return null;
-    return allocImpl(size, @enumFromInt(@ctz(alignment)));
+    return allocImpl(size, @fromBackingInt(@intCast(@ctz(alignment))));
 }
 
 // POSIX `posix_memalign` requires a power-of-two multiple of `sizeof(void*)`.
 export fn posix_memalign(out: *?*anyopaque, alignment: usize, size: usize) c_int {
     if (!std.math.isPowerOfTwo(alignment) or alignment % @sizeOf(*anyopaque) != 0) return 22; // EINVAL
-    const p = allocImpl(size, @enumFromInt(@ctz(alignment))) orelse return 12; // ENOMEM
+    const p = allocImpl(size, @fromBackingInt(@intCast(@ctz(alignment)))) orelse return 12; // ENOMEM
     out.* = p;
     return 0;
 }

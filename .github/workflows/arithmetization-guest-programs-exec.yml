@@ -9,7 +9,8 @@ on:
       - 'riscv-guests/build_common/**'
       - '.github/actions/setup-arithmetization-riscv/**'
       - '.github/actions/setup-zig/**'
-      - '.github/workflows/arithmetization-*.yml'
+      - 'riscv-guests/.zigversion'
+      - '.github/workflows/arithmetization-guest-programs-exec.yml'
   push:
     branches:
      - main
@@ -18,7 +19,8 @@ on:
      - 'riscv-guests/build_common/**'
      - '.github/actions/setup-arithmetization-riscv/**'
      - '.github/actions/setup-zig/**'
-     - '.github/workflows/arithmetization-*.yml'
+     - 'riscv-guests/.zigversion'
+     - '.github/workflows/arithmetization-guest-programs-exec.yml'
   workflow_call:
     inputs:
       zkc-ref:
@@ -51,7 +53,7 @@ jobs:
         with:
           zkc-ref: ${{ inputs.zkc-ref }}
           # Share caches for go.mod-pinned runs from trusted refs; fork PRs and custom ZKC refs must not write to shared caches.
-          cache-save: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && inputs.zkc-ref == '' }}
+          cache-save: auto
 
       - name: Run simple Zig guest program with zkc interpreter
         # IN_BYTES values not used in the sum test program but is still written in memory

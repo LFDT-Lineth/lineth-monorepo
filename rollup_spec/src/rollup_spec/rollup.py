@@ -712,8 +712,8 @@ def verify_l2_execution_proof(program_vk: Hash32, proof: L2ExecutionProof) -> No
     Recursive STARK verification is a zkVM primitive in the guest; `program_vk`
     is the explicit verify-key parameter it checks against (§ProgramVK
     anchoring). The rollup guest passes the same `program_vk` it bubbles up into
-    `exec_vks` / `program_vks`, so the anchored VK is provably the key the
-    verification ran against. `L2ExecutionProof.proof` stands in for those
+    `program_vks`, so the anchored VK is provably the key the verification ran
+    against. `L2ExecutionProof.proof` stands in for those
     recursive-STARK bytes; the verifier binds the complete PI, including its
     ordered message list. The caller checks sender hashes against DA blocks.
     """

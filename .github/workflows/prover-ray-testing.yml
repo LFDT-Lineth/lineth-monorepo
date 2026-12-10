@@ -25,18 +25,10 @@ jobs:
     - name: install Go
       uses: ./.github/actions/setup-go
       with:
-        go-version: 1.27.1
+        go-version: 1.27.4
         cache-dependency-path: |
               prover-ray/go.sum
-    - uses: ./.github/actions/cache
-      with:
-        path: |
-          ~/.cache/go-build
-          ~/Library/Caches/go-build
-          %LocalAppData%\go-build
-        key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
-        restore-keys: |
-          ${{ runner.os }}-go-
+        cache-go-build: 'true'
     - name: gofmt
       working-directory: prover-ray
       run: if [[ -n $(gofmt -l .) ]]; then echo "please run gofmt"; exit 1; fi
@@ -44,7 +36,7 @@ jobs:
       uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
       with:
           skip-save-cache: ${{ github.ref != 'refs/heads/main' || startsWith(github.event_name, 'pull_request') }}
-          version: v2.13.0
+          version: v2.15.0
           working-directory: prover-ray
           args: --timeout=5m
     - name: generated files should not be modified
@@ -96,7 +88,7 @@ jobs:
   test:
     strategy:
       matrix:
-        go-version: [1.27.1]
+        go-version: [1.27.4]
     runs-on: gha-lfdt-lineth-ss-ubuntu-24-amd64-xxl
     name: Prover testing
     steps:
@@ -108,15 +100,7 @@ jobs:
         go-version: ${{ matrix.go-version }}
         cache-dependency-path: |
               prover-ray/go.sum
-    - uses: ./.github/actions/cache
-      with:
-        path: |
-          ~/.cache/go-build
-          ~/Library/Caches/go-build
-          %LocalAppData%\go-build
-        key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
-        restore-keys: |
-          ${{ runner.os }}-go-
+        cache-go-build: 'true'
     - name: Checkout ZKC testdata
       working-directory: prover-ray
       run: |

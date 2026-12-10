@@ -11,8 +11,8 @@ are imported from the sibling `rollup_ssz.py`. Finalization has its own
 public-input container with the proven messaging offsets and no block count.
 
 Inputs are framed as `schema_id (2 bytes, big-endian) || SSZ bytes`.
-Outputs use `keccak256(schema_id || SSZ(public_inputs)) || schema_id ||
-SSZ(public_inputs)`. Two schema ids are defined, one per guest-facing message:
+Outputs use `compute_public_input(public_inputs) || schema_id ||
+SSZ(public_inputs)`, the head being the L1 public-input hash. Two schema ids are defined, one per guest-facing message:
 
   - `ROLLUP_AGGREGATION_INPUT_SCHEMA_ID`  (0x0006) — rollup-aggregation guest input
   - `ROLLUP_AGGREGATION_OUTPUT_SCHEMA_ID` (0x0007) — rollup-aggregation guest output
@@ -31,14 +31,14 @@ limits. Each constant below carries a one-line rationale.
 
 from typing import Any
 
-from ethereum.crypto.hash import Hash32, keccak256
+from ethereum.crypto.hash import Hash32
 from ethereum.state import Address
 from ethereum_types.numeric import U64
 from remerkleable.basic import uint16, uint64
 from remerkleable.byte_arrays import ByteList, Bytes32 as SszBytes32
 from remerkleable.complex import Container, List
 
-from .l1_rollup import FinalizationPublicInput, FinalizationSubmission
+from .l1_rollup import FinalizationPublicInput, FinalizationSubmission, compute_public_input
 from .stateless_input import InvalidSsz
 from .rollup import RollupProof, VerifiableRollupProof
 from .rollup_aggregation import RollupAggregationProofPrivateInput
@@ -106,7 +106,7 @@ class SszFinalizationPublicInput(Container):
     l2_l1_tree_depth: uint64
     l2_l1_roots: List[SszBytes32, MAX_L2_L1_ROOTS]
     filtered_addresses: List[SszAddress, MAX_FILTERED_ADDRESSES]
-    program_ids: List[SszBytes32, MAX_PROGRAM_VKS]
+    program_vks: List[SszBytes32, MAX_PROGRAM_VKS]
     l2_messaging_blocks_offsets: List[uint16, MAX_L2_MESSAGING_BLOCKS_OFFSETS]
 
 
@@ -194,9 +194,8 @@ def encode_aggregation_output(submission: FinalizationSubmission) -> bytes:
         fields[name] = bytes(fields[name])
     fields["l2_l1_roots"] = [bytes(root) for root in pi.l2_l1_roots]
     fields["filtered_addresses"] = [bytes(address) for address in pi.filtered_addresses]
-    fields["program_ids"] = [bytes(program_id) for program_id in pi.program_ids]
-    preimage = _frame(ROLLUP_AGGREGATION_OUTPUT_SCHEMA_ID, SszFinalizationPublicInput(**fields).encode_bytes())
-    return keccak256(preimage) + preimage
+    fields["program_vks"] = [bytes(program_vk) for program_vk in pi.program_vks]
+    return compute_public_input(pi) + _frame(ROLLUP_AGGREGATION_OUTPUT_SCHEMA_ID, SszFinalizationPublicInput(**fields).encode_bytes())
 
 
 def decode_aggregation_output_ssz(data: bytes) -> FinalizationSubmission:
@@ -204,9 +203,9 @@ def decode_aggregation_output_ssz(data: bytes) -> FinalizationSubmission:
     Decode framed SSZ bytes into a `FinalizationSubmission` with `proof=b""`
     (the guest never emits proof bytes; the prover layer attaches them
     separately). Strict: rejects a wrong schema id, truncated bytes, trailing
-    bytes, or non-canonical SSZ.
+    bytes, non-canonical SSZ, or a head other than the L1 public-input hash.
     """
-    if len(data) < 34 or keccak256(data[32:]) != data[:32]:
+    if len(data) < 32:
         raise InvalidSsz("rollup-aggregation output: invalid public-input commitment")
     payload = _strip_frame(data[32:], ROLLUP_AGGREGATION_OUTPUT_SCHEMA_ID, "rollup-aggregation output")
     view = _strict_decode(payload, SszFinalizationPublicInput)
@@ -226,9 +225,9 @@ def decode_aggregation_output_ssz(data: bytes) -> FinalizationSubmission:
         fields[name] = int(fields[name])
     fields["l2_l1_roots"] = [Hash32(bytes(root)) for root in view.l2_l1_roots]
     fields["filtered_addresses"] = [Address(bytes(address)) for address in view.filtered_addresses]
-    fields["program_ids"] = [Hash32(bytes(program_id)) for program_id in view.program_ids]
+    fields["program_vks"] = [Hash32(bytes(program_vk)) for program_vk in view.program_vks]
     fields["l2_messaging_blocks_offsets"] = [int(offset) for offset in view.l2_messaging_blocks_offsets]
-    return FinalizationSubmission(
-        public_inputs=FinalizationPublicInput(**fields),
-        proof=b"",
-    )
+    public_inputs = FinalizationPublicInput(**fields)
+    if compute_public_input(public_inputs) != data[:32]:
+        raise InvalidSsz("rollup-aggregation output: invalid public-input commitment")
+    return FinalizationSubmission(public_inputs=public_inputs, proof=b"")

@@ -1,8 +1,3 @@
-# kics-scan disable=965a08d7-ef86-4f14-8792-4a3b2098937e
-# Apt Get Install Pin Version Not Defined: apt packages are intentionally unpinned.
-# They track the digest-pinned debian base images; pinning would break the build
-# on base refresh for negligible security gain on top of --no-install-recommends.
-#
 # One prover-ray image for all modes; the mode is set per pipeline in the mounted
 # config (CONFIG_FILE), not on the command line.
 # Build (from prover-ray/, so the positional context is prover-ray):
@@ -16,7 +11,7 @@
 ########################################
 # Go builder: the static prover binary
 ########################################
-FROM docker.io/library/golang:1.27.1-bookworm@sha256:8d48e12ec56735e9358640898b9d9b9fcca110612ed8a5567438c0a1baa24e66 AS go-builder
+FROM docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS go-builder
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -27,10 +22,11 @@ COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/prover ./cmd/prover
 
 ########################################
-# Final runtime image: debian:bookworm-slim, with a shell so the CMD expands
-# $CONFIG_FILE and $WORKER_ID.
+# Final runtime image: alpine, with a shell (busybox sh) so the CMD expands
+# $CONFIG_FILE and $WORKER_ID. The prover and the Go toolchain are static
+# binaries, so nothing in the image needs glibc.
 ########################################
-FROM docker.io/library/debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS final
+FROM docker.io/library/alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS final
 ARG VERSION
 ARG VCS_REF
 ARG BUILD_DATE
@@ -55,8 +51,9 @@ WORKDIR /opt/lineth/prover-ray
 # Run as a dedicated non-root user (uid 1000). Volumes mounted at runtime
 # (e.g. /data, guests/) must be readable/writable by uid 1000 — chown them
 # on the host (1000:1000) before docker run.
-RUN useradd --uid 1000 --no-create-home --home-dir /opt/lineth/prover-ray prover-ray \
-    && chown -R prover-ray:prover-ray /opt/lineth/prover-ray
+RUN addgroup -g 1000 prover-ray \
+    && adduser -D -H -u 1000 -G prover-ray -h /opt/lineth/prover-ray prover-ray \
+    && chown prover-ray:prover-ray /opt/lineth/prover-ray
 
 # Numeric uid:gid — Kubernetes cannot verify runAsNonRoot against a named user.
 USER 1000:1000

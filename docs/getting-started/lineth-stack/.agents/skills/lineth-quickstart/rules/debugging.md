@@ -37,7 +37,7 @@ signal separates "stuck" from "slow".
 | Prover exits with code 137 | Out of memory — partial proving needs far more RAM than allocated | Use dev-proof mode (`PROVER_DEV_OVERRIDE=true`) or raise Docker Desktop memory (30–32 GB for partial). |
 | Port collision on boot | A local service already holds a required port | `./scripts/check-ports.sh`, then override the relevant `HOST_PORT_*` in `.env`. |
 | Boots but no finality | `Submit Blobs` happened but `finalizeBlocks` hasn't | Watch coordinator logs and `status.sh`; confirm gas caps are above current Sepolia fees; give it time — first finality is minutes, not seconds. |
-| `init` fails immediately on DA | `LINEA_COORDINATOR_DATA_AVAILABILITY` set to anything but `ROLLUP` | Set it back to `ROLLUP` (or unset it). Only `ROLLUP` is supported. |
+| `init` fails immediately on DA | `LINETH_COORDINATOR_DATA_AVAILABILITY` set to anything but `ROLLUP` | Set it back to `ROLLUP` (or unset it). Only `ROLLUP` is supported. |
 
 ## Reading success vs. stuck
 

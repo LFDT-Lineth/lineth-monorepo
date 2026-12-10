@@ -53,7 +53,7 @@ func loadR5BenchmarkFixture(b *testing.B) *r5BenchmarkFixture {
 		// shard is expected to be bigger under this simplistic strategy, since
 		// it will also include the initialisation phase of the interpreter
 		// (i.e. loading inputs into RAM).
-		shardingStrategy = vm.NewShardingStrategy("interpreter", 500000)
+		shardingStrategy = vm.NewStaticShardingStrategy("interpreter", 500000, 500000)
 		// Specificy tracing options
 		tracingConfig = vm.DEFAULT_TRACE_CONFIG.WithSharding(shardingStrategy).
 			// Indicate shards should be traced in parallel after an initial

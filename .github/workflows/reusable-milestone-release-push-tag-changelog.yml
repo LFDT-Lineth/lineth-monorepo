@@ -57,14 +57,14 @@ jobs:
     outputs:
       changelog: ${{ steps.prepend-milestone-header.outputs.changelog }}
     env:
-      LINEA_TAG_PATTERN: 'releases/linea/v[0-9]+\.[0-9]+\.[0-9]+$'
+      LINETH_TAG_PATTERN: 'releases/linea/v[0-9]+\.[0-9]+\.[0-9]+$'
       TMP_CHANGELOG: CHANGELOG.linea-milestone.tmp.md
     steps:
       # Mint a short-lived token either for the release bot GitHub App to commit the changelog changes
       # directly bypassin the branch-protection or for PR bot GitHub App to create PR with the changelog changes.
       - name: Generate release or PR bot App token
         id: app-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ !inputs.create_pull_request && secrets.RELEASE_BOT_APP_ID || secrets.CREATE_GITHUB_PR_APP_ID }}
           private-key: ${{ !inputs.create_pull_request && secrets.RELEASE_BOT_PRIVATE_KEY || secrets.CREATE_GITHUB_PR_PRIVATE_KEY }}
@@ -101,7 +101,7 @@ jobs:
           git config user.email "${USER_ID}+${APP_SLUG}[bot]@users.noreply.github.com"
 
       - name: Install git-cliff
-        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: git-cliff
 
@@ -122,7 +122,7 @@ jobs:
           POSTMAN_VERSION: ${{ inputs.postman_release_version }}
           PROVER_VERSION: ${{ inputs.prover_release_version }}
           TX_EXCLUSION_API_VERSION: ${{ inputs.tx_exclusion_api_release_version }}
-          LINEA_BESU_VERSION: ${{ inputs.linea_besu_release_version }}
+          LINETH_BESU_VERSION: ${{ inputs.linea_besu_release_version }}
           MARU_VERSION: ${{ inputs.maru_release_version }}
         run: |
           set -euo pipefail
@@ -142,7 +142,7 @@ jobs:
           TEMPLATE="cliff.template.toml"
           COMPONENT_MAKEFILE=".github/actions/run-git-cliff-commands/Makefile"
           tags=(coordinator maru postman prover tx-exclusion-api linea-besu-package)
-          versions=("${COORDINATOR_VERSION}" "${MARU_VERSION}" "${POSTMAN_VERSION}" "${PROVER_VERSION}" "${TX_EXCLUSION_API_VERSION}" "${LINEA_BESU_VERSION}")
+          versions=("${COORDINATOR_VERSION}" "${MARU_VERSION}" "${POSTMAN_VERSION}" "${PROVER_VERSION}" "${TX_EXCLUSION_API_VERSION}" "${LINETH_BESU_VERSION}")
           components=()
           for i in "${!tags[@]}"; do
             tag="${tags[i]}"
@@ -166,7 +166,7 @@ jobs:
             rendered="${RUNNER_TEMP:-/tmp}/cliff.${tag}.toml"
             sed "s#@@SCOPES@@#${scopes}#g" "$TEMPLATE" > "$rendered"
 
-            args=(--config "$rendered" --unreleased --tag "$tag" --tag-pattern "$LINEA_TAG_PATTERN" --prepend "${TMP_CHANGELOG}")
+            args=(--config "$rendered" --unreleased --tag "$tag" --tag-pattern "$LINETH_TAG_PATTERN" --prepend "${TMP_CHANGELOG}")
             for p in "${paths[@]}"; do
               args+=(--include-path "$p")
             done
@@ -240,34 +240,17 @@ jobs:
 
       - name: Commit and push all CHANGELOG.md
         if: ${{ !inputs.create_pull_request }}
-        env:
-          RELEASE_VERSION: ${{ inputs.release_version }}
-        run: |
-          set -euo pipefail
-          if git diff --quiet; then
-            echo "No CHANGELOG.md changes to commit."
-            exit 0
-          fi
-          git add 'CHANGELOG.md' '**/CHANGELOG.md'
-          git commit -m "chore(misc): update CHANGELOG.md for milestone v${{ env.RELEASE_VERSION }} [skip ci]"
-
-          # Rebase on top of any commits that landed on the branch between
-          # checkout and now (e.g. a concurrent component-changelog-update push),
-          # then push. Retry a few times in case of repeated races.
-          for attempt in 1 2 3; do
-            git fetch origin "${GITHUB_REF_NAME}"
-            if ! git rebase "origin/${GITHUB_REF_NAME}"; then
-              git rebase --abort
-              echo "Rebase conflict on attempt ${attempt}; aborting."
-              exit 1
-            fi
-            if git push origin "HEAD:${GITHUB_REF_NAME}"; then
-              exit 0
-            fi
-            echo "Push rejected on attempt ${attempt}; refetching and retrying..."
-          done
-          echo "Failed to push CHANGELOG.md changes after 3 attempts." >&2
-          exit 1
+        uses: ./.github/actions/commit-and-push
+        with:
+          paths: |
+            CHANGELOG.md
+            **/CHANGELOG.md
+          message: "chore(misc): update CHANGELOG.md for milestone v${{ inputs.release_version }} [skip ci]"
+          # Outside main the checkout is the approved commit (github.sha), so push fast-forward only.
+          # A rebase would pull commits pushed to the branch after the approval into the working tree,
+          # and create-release-tag below would then be loaded from them while the release-bot token
+          # sits in .git/config.
+          rebase: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Create pull request
         if: ${{ inputs.create_pull_request }}
@@ -295,20 +278,8 @@ jobs:
             **/CHANGELOG.md
 
       - name: Create and push Linea milestone release tag
-        env:
-          COMPONENT: "Linea Milestone"
-          TAG: ${{ inputs.release_tag }}
-        run: |
-          set -euo pipefail
-          if [ -z "${TAG}" ]; then
-            echo "No tag computed; aborting."
-            exit 1
-          fi
-          if git rev-parse -q --verify "refs/tags/${TAG}" > /dev/null; then
-            echo "Tag ${TAG} already exists; exit now."
-            exit 0
-          fi
-          git tag -a "${TAG}" -m "${COMPONENT^} release ${TAG}"
-          git push origin "${TAG}"
-          echo "Pushed ${TAG} pointing at $(git rev-parse HEAD)"
+        uses: ./.github/actions/create-release-tag
+        with:
+          tag: ${{ inputs.release_tag }}
+          component: Linea Milestone
 

@@ -22,7 +22,7 @@ docker buildx build --file coordinator/Dockerfile \
   --tag consensys/linea-coordinator:local .
 
 # Run as part of full stack
-make start-env-with-tracing-v2 LINEA_COORDINATOR_TAG=local
+make start-env-with-tracing-v2 LINETH_COORDINATOR_TAG=local
 ```
 
 ### Test
@@ -51,7 +51,7 @@ make start-env-with-tracing-v2 LINEA_COORDINATOR_TAG=local
 - **Formatter:** ktlint via Spotless (disabled rules: discouraged-comment-location, property-naming, function-naming, function-signature)
 - **Build plugin:** `lineth.kotlin-application-conventions`
 - **Main class:** `lineth.coordinator.app.CoordinatorAppMain`
-- **Warnings as errors** unless `LINEA_DEV_ALLOW_WARNINGS` is set
+- **Warnings as errors** unless `LINETH_DEV_ALLOW_WARNINGS` is set
 
 ### Directory Structure
 

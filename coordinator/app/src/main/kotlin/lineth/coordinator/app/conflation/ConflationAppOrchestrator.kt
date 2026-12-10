@@ -4,7 +4,10 @@ import io.vertx.core.Vertx
 import linea.DisabledService
 import linea.LongRunningService
 import linea.clients.StateManagerV1JsonRpcClient
+import linea.contract.l1.LineaSmartContractClientReadOnly
 import linea.contract.l1.Web3JLinethRollupSmartContractClientReadOnly
+import linea.da.RollupResumePoint
+import linea.da.RollupResumePointProvider
 import linea.domain.BlockParameter
 import linea.ethapi.EthApiClient
 import linea.ethapi.EthLogsSearcherImpl
@@ -13,17 +16,24 @@ import linea.timer.TimerSchedule
 import linea.timer.VertxPeriodicPollingService
 import linea.web3j.createWeb3jHttpClient
 import linea.web3j.ethapi.createEthApiClient
+import lineth.coordination.riscv.RiscvCutoverStatus
+import lineth.coordination.riscv.aggregation.RollupAggregationResumePoint
+import lineth.coordination.riscv.rollup.CutoverRollupResumePointProvider
+import lineth.coordination.riscv.rollup.RiscvFinalizedRollupResumePointProvider
 import lineth.coordinator.blockcreation.BatchesRepoBasedLastProvenBlockNumberProvider
 import lineth.coordinator.blockcreation.ConflationTargetCheckpointPauseController
+import lineth.coordinator.blockcreation.TargetCheckpointPauseController
 import lineth.coordinator.clients.ForcedTransactionsJsonRpcClient
 import lineth.coordinator.clients.prover.ProverClientFactoryBuilder
 import lineth.coordinator.config.toJsonRpcRetry
 import lineth.coordinator.config.v2.CoordinatorConfig
 import lineth.metrics.LineaMetricsCategory
 import lineth.persistence.AggregationsRepository
+import lineth.persistence.AggregationsRepositoryV2
 import lineth.persistence.BatchesRepository
 import lineth.persistence.BlobsRepository
 import lineth.persistence.ForcedTransactionsDao
+import lineth.persistence.RiscvRollupsDao
 import net.consensys.linea.jsonrpc.client.VertxHttpJsonRpcClientFactory
 import net.consensys.linea.metrics.MetricsFacade
 import org.apache.logging.log4j.LogManager
@@ -35,19 +45,22 @@ import kotlin.time.Instant
 
 /**
  * Owns the lifecycle of ConflationAppV1, ConflationAppV2, and ForcedTransactionsApp.
- * Decides which conflation apps to instantiate based on configuration and coordinates
- * their start/stop sequencing.
- *
- * Future responsibility: resume block number resolution and DB cleanup on V1→V2 cutover.
+ * Decides which conflation apps to instantiate based on configuration, resolves where they resume,
+ * cleans up the DB and prover requests past those points on startup, and coordinates their
+ * start/stop sequencing.
  */
 class ConflationAppOrchestrator(
   private val vertx: Vertx,
   private val clock: Clock,
   private val batchesRepository: BatchesRepository,
   private val blobsRepository: BlobsRepository,
+  private val riscvRollupsDao: RiscvRollupsDao?,
   private val aggregationsRepository: AggregationsRepository,
+  /** Persists RISC-V aggregations; the same table as [aggregationsRepository], with the RISC-V proof format. */
+  private val riscvAggregationsRepository: AggregationsRepositoryV2,
   private val forcedTransactionsDao: ForcedTransactionsDao,
   private val lastFinalizedBlock: ULong,
+  private val l1ContractClient: LineaSmartContractClientReadOnly,
   private val configs: CoordinatorConfig,
   private val metricsFacade: MetricsFacade,
   private val httpJsonRpcClientFactory: VertxHttpJsonRpcClientFactory,
@@ -55,6 +68,23 @@ class ConflationAppOrchestrator(
   private val zkStateClient: StateManagerV1JsonRpcClient,
   private val tracesClients: TracesClients,
   private val proverClientFactoryBuilder: ProverClientFactoryBuilder = ProverClientFactoryBuilder.FILE_BASED,
+  /**
+   * Builds the RISC-V app's L2 clients, only when ConflationAppV2 is built. Only tests provide it, to use fake clients;
+   * production keeps the default, which builds the real clients from the conflation config.
+   */
+  private val riscvL2Clients: () -> RiscvL2Clients = { RiscvL2Clients.create(vertx, configs.conflation) },
+  /**
+   * Builds ConflationAppV1 before the RISC-V cutover. Only tests provide it, to replace ConflationAppV1; production
+   * leaves it null, which builds the real one.
+   */
+  private val conflationAppV1Factory: ConflationAppV1Factory? = null,
+  /**
+   * Wraps ConflationAppV2's target checkpoint pause controller. Only tests provide it, to observe the pause; production
+   * keeps the default, which uses the controller as is.
+   */
+  private val riscvTargetCheckpointPauseController: (
+    TargetCheckpointPauseController,
+  ) -> TargetCheckpointPauseController = { it },
 ) : LongRunningService {
 
   private val log = LogManager.getLogger(ConflationAppOrchestrator::class.java)
@@ -67,6 +97,32 @@ class ConflationAppOrchestrator(
       .ethGetBlockByNumberFullTxs(BlockParameter.fromNumber(lastFinalizedBlock.toLong()))
       .thenApply { block -> Instant.fromEpochSeconds(block.timestamp.toLong()) }
       .get()
+  }
+
+  // NotReached without a RISC-V cutover configured.
+  private val riscvCutoverStatus: RiscvCutoverStatus = if (riscvCutoverTimestamp == null) {
+    RiscvCutoverStatus.NotReached
+  } else {
+    RiscvCutoverStatus.resolve(
+      lastFinalizedBlock = lastFinalizedBlock,
+      lastFinalizedBlockTimestamp = lastFinalizedBlockTimestamp,
+      riscvCutoverTimestamp = riscvCutoverTimestamp,
+      l2EthClient = l2EthClient,
+    ).get()
+  }
+
+  // Also true when the last finalized block is the last pre-RISC-V block: V1 has nothing left to do then, and a restart
+  // must take the RISC-V path so V1's resume does not walk into RISC-V rows.
+  private val riscvCutoverCrossed: Boolean = riscvCutoverStatus !is RiscvCutoverStatus.NotReached
+
+  init {
+    ConflationAppHelper.validateRiscvRollupTransition(
+      rollupConfigured = configs.conflation.rollup != null,
+      dbSchemaVersion = configs.database.schemaVersion,
+      riscvCutoverConfigured = riscvCutoverTimestamp != null,
+      riscvCutoverCrossed = riscvCutoverCrossed,
+      waitTargetBlockL1Finalization = configs.conflation.proofAggregation.waitTargetBlockL1Finalization,
+    )
   }
 
   private val chainId: ULong = l2EthClient.ethChainId().get()
@@ -164,8 +220,16 @@ class ConflationAppOrchestrator(
     }
   }
 
-  private val lastProcessedBlocks = if (riscvCutoverCrossed()) {
-    ConflationAppHelper.getLastRiscvProcessedBlocks(lastFinalizedBlock, l2EthClient).get()
+  // Resolved here, before the L1 finalization monitor starts, so finalization cleanup cannot delete the start of the
+  // batch or rollup run before startupCleanup reads these values.
+  private val lastProcessedBlocks: LastProcessedBlocks = if (riscvCutoverCrossed()) {
+    ConflationAppHelper.getLastRiscvProcessedBlocks(
+      lastFinalizedBlock = lastFinalizedBlock,
+      batchesRepository = batchesRepository,
+      rollupsDao = riscvRollupsDao,
+      aggregationsRepository = aggregationsRepository,
+      l2EthClient = l2EthClient,
+    ).get()
   } else {
     ConflationAppHelper.getLastConflatedAndAggregatedBlocks(
       lastFinalizedBlock = lastFinalizedBlock,
@@ -173,6 +237,103 @@ class ConflationAppOrchestrator(
       l2EthClient = l2EthClient,
     ).get()
   }
+
+  /**
+   * The rollup stage's config, DAO and resume point, or null without a rollup stage. The resume point:
+   * - Cutover crossed: resolved now from the same last finalized block as [lastProcessedBlocks], before the L1
+   *   finalization monitor starts, so finalization cleanup cannot delete the anchor row first. It anchors on the
+   *   rollup rows once L1 has finalized a RISC-V block, else on the last pre-RISC-V block.
+   * - Live transition: once L1 has finalized the last pre-RISC-V block. ConflationAppV2 pauses at the cutover until
+   *   then (required by [ConflationAppHelper.validateRiscvRollupTransition]), so no RISC-V rollup exists before it.
+   */
+  private val rollupStageDependencies: RollupStageDependencies? =
+    configs.conflation.rollup?.let { rollupConfig ->
+      // validateRiscvRollupTransition requires the schema with the rollup tables
+      val rollupsDao = requireNotNull(riscvRollupsDao) { "conflation.rollup is set but there is no rollups DAO" }
+      // Readable now once the cutover is crossed; otherwise only once L1 finalizes the last pre-RISC-V block.
+      val resumePointProvider: RollupResumePointProvider? = when (val status = riscvCutoverStatus) {
+        is RiscvCutoverStatus.RiscvBlockFinalized -> RiscvFinalizedRollupResumePointProvider(rollupsDao, status)
+
+        is RiscvCutoverStatus.LastPreRiscvBlockFinalized -> CutoverRollupResumePointProvider(
+          rollupsDao = rollupsDao,
+          cutover = status,
+          genesisDataRollingHashProvider = L1FinalizedGenesisDataRollingHashProvider(
+            contractClient = l1ContractClient,
+            cutover = status,
+            l1QueryBlockTag = configs.l1FinalizationMonitor.l1QueryBlockTag,
+          ),
+        )
+
+        RiscvCutoverStatus.NotReached -> null
+      }
+      val resumePointSupplier: () -> SafeFuture<RollupResumePoint> = if (resumePointProvider != null) {
+        { resumePointProvider.getResumePoint() }
+      } else {
+        {
+          ConflationAppHelper.awaitLastPreRiscvBlockFinalized(
+            vertx = vertx,
+            pollingInterval = rollupConfig.pollingInterval,
+            riscvCutoverTimestamp = riscvCutoverTimestamp!!,
+            latestL1FinalizedBlock = { lastProvenBlockNumberProvider.getLatestL1FinalizedBlock().toULong() },
+            l2EthClient = l2EthClient,
+          ).thenCompose { cutover ->
+            log.info("L1 finalized the last pre-RISC-V block={}", cutover.block)
+            CutoverRollupResumePointProvider(
+              rollupsDao = rollupsDao,
+              cutover = cutover,
+              genesisDataRollingHashProvider = L1FinalizedGenesisDataRollingHashProvider(
+                contractClient = l1ContractClient,
+                cutover = cutover,
+                l1QueryBlockTag = configs.l1FinalizationMonitor.l1QueryBlockTag,
+              ),
+            ).getResumePoint()
+          }
+        }
+      }
+      RollupStageDependencies(rollupConfig, rollupsDao, resumePointSupplier)
+    }
+
+  /**
+   * The rollup aggregation stage's config, DAOs and resume point, or null without a rollup aggregation stage. The resume
+   * point:
+   * - Cutover crossed: the last aggregated block of [lastProcessedBlocks], resolved from the same last finalized block,
+   *   so startup cleanup keeps exactly the aggregations it resumes after.
+   * - Live transition: the last pre-RISC-V block, once L1 has finalized it. No RISC-V aggregation exists before then,
+   *   as no RISC-V rollup does (see [rollupStageDependencies]).
+   */
+  private val rollupAggregationStageDependencies: RollupAggregationStageDependencies? =
+    configs.conflation.rollupAggregation?.let { aggregationConfig ->
+      // conflation.rollup-aggregation requires conflation.rollup, which requires the rollups DAO
+      val rollupsDao = requireNotNull(riscvRollupsDao) {
+        "conflation.rollup-aggregation is set but there is no rollups DAO"
+      }
+      val resumePointSupplier: () -> SafeFuture<RollupAggregationResumePoint> = if (riscvCutoverCrossed) {
+        val lastAggregatedBlock = lastProcessedBlocks.lastAggregatedBlock.headerSummary
+        val resumePoint = RollupAggregationResumePoint(lastAggregatedBlock.number, lastAggregatedBlock.timestamp)
+        ({ SafeFuture.completedFuture(resumePoint) })
+      } else {
+        {
+          ConflationAppHelper.awaitLastPreRiscvBlockFinalized(
+            vertx = vertx,
+            pollingInterval = aggregationConfig.pollingInterval,
+            riscvCutoverTimestamp = riscvCutoverTimestamp!!,
+            latestL1FinalizedBlock = { lastProvenBlockNumberProvider.getLatestL1FinalizedBlock().toULong() },
+            l2EthClient = l2EthClient,
+          ).thenCompose { cutover ->
+            l2EthClient.ethGetBlockByNumberTxHashes(BlockParameter.fromNumber(cutover.block.toLong()))
+          }.thenApply { lastPreRiscvBlock ->
+            val header = lastPreRiscvBlock.headerSummary
+            RollupAggregationResumePoint(header.number, header.timestamp)
+          }
+        }
+      }
+      RollupAggregationStageDependencies(
+        config = aggregationConfig,
+        rollupsDao = rollupsDao,
+        aggregationsRepository = riscvAggregationsRepository,
+        resumePointSupplier = resumePointSupplier,
+      )
+    }
 
   private val lastProvenBlockNumberProvider = run {
     val lastProvenConsecutiveBatchBlockNumberProvider = BatchesRepoBasedLastProvenBlockNumberProvider(
@@ -219,11 +380,24 @@ class ConflationAppOrchestrator(
   // pause V1 before V1's conflation pipeline has had a chance to fire HARD_FORK and seal its
   // last pre-cutover batch.
   private val targetCheckpointPauseControllerV1 = newTargetCheckpointPauseController()
-  private val targetCheckpointPauseControllerV2 = newTargetCheckpointPauseController()
+  private val targetCheckpointPauseControllerV2: TargetCheckpointPauseController =
+    riscvTargetCheckpointPauseController(newTargetCheckpointPauseController())
 
   private val conflationAppV1: LongRunningService = if (riscvCutoverCrossed()) {
     DisabledService("conflation-app-v1")
   } else {
+    (conflationAppV1Factory ?: ConflationAppV1Factory(::createConflationAppV1)).create(
+      ConflationAppV1Factory.Inputs(
+        lastProcessedBlocks = lastProcessedBlocks,
+        proverClientFactory = proverClientFactory,
+        forcedTransactionsApp = forcedTransactionsApp,
+        targetCheckpointPauseController = targetCheckpointPauseControllerV1,
+        lastProvenBlockNumberProvider = lastProvenBlockNumberProvider,
+      ),
+    )
+  }
+
+  private fun createConflationAppV1(inputs: ConflationAppV1Factory.Inputs): LongRunningService =
     ConflationAppV1(
       vertx = vertx,
       clock = clock,
@@ -233,18 +407,17 @@ class ConflationAppOrchestrator(
       forcedTransactionsDao = forcedTransactionsDao,
       configs = configs,
       metricsFacade = metricsFacade,
-      proverClientFactory = proverClientFactory,
+      proverClientFactory = inputs.proverClientFactory,
       httpJsonRpcClientFactory = httpJsonRpcClientFactory,
       l2EthClient = l2EthClient,
       zkStateClient = zkStateClient,
       tracesClients = tracesClients,
-      forcedTransactionsApp = forcedTransactionsApp,
-      lastProcessedBlocks = lastProcessedBlocks,
-      targetCheckpointPauseController = targetCheckpointPauseControllerV1,
-      lastProvenBlockNumberProviderSync = lastProvenBlockNumberProvider,
-      lastestL1FinalizedBlockProviderSync = lastProvenBlockNumberProvider,
+      forcedTransactionsApp = inputs.forcedTransactionsApp,
+      lastProcessedBlocks = inputs.lastProcessedBlocks,
+      targetCheckpointPauseController = inputs.targetCheckpointPauseController,
+      lastProvenBlockNumberProviderSync = inputs.lastProvenBlockNumberProvider,
+      lastestL1FinalizedBlockProviderSync = inputs.lastProvenBlockNumberProvider,
     )
-  }
 
   private val conflationAppV2: LongRunningService =
     if (configs.conflation.riscvStartingBlockTimestampInclusive != null) {
@@ -260,6 +433,10 @@ class ConflationAppOrchestrator(
         lastProvenBlockNumberProvider = lastProvenBlockNumberProvider,
         targetCheckpointPauseController = targetCheckpointPauseControllerV2,
         lastProcessedBlocks = lastProcessedBlocks,
+        rollupStageDependencies = rollupStageDependencies,
+        rollupAggregationStageDependencies = rollupAggregationStageDependencies,
+        l2Clients = riscvL2Clients(),
+        clock = clock,
       )
     } else {
       DisabledService("conflation-app-v2")
@@ -272,7 +449,8 @@ class ConflationAppOrchestrator(
   private var v2StartFuture: CompletableFuture<*>? = null
 
   override fun start(): CompletableFuture<Unit> {
-    return forcedTransactionsApp.start()
+    return startupCleanup()
+      .thenCompose { forcedTransactionsApp.start() }
       .thenCompose { provenBlockNumberMonitor.start() }
       .thenCompose { conflationAppV1.start() }
       .thenCompose {
@@ -300,8 +478,68 @@ class ConflationAppOrchestrator(
       .thenCompose { provenBlockNumberMonitor.stop() }
   }
 
-  fun riscvCutoverCrossed(): Boolean =
-    riscvCutoverTimestamp != null && lastFinalizedBlockTimestamp >= riscvCutoverTimestamp
+  /**
+   * Deletes the DB rows and prover requests past the points the conflation apps resume from, so they are rebuilt
+   * consistently.
+   *
+   * - Before the RISC-V cutover: the pre-RISC-V cleanup. It also deletes any RISC-V rows past V1's resume point;
+   *   ConflationAppV2 then starts again from the cutover timestamp, so its request files go too.
+   * - After the cutover: batches after the last consecutive persisted batch, rollup rows after the last consecutive
+   *   rollup row, and aggregations after the last consecutive aggregation, with the matching RISC-V request files.
+   */
+  private fun startupCleanup(): SafeFuture<Unit> {
+    val lastProcessedBlocks = this.lastProcessedBlocks
+    val lastConflatedBlockNumber = lastProcessedBlocks.lastConflatedBlock.number
+    val lastAggregatedBlockNumber = lastProcessedBlocks.lastAggregatedBlock.number
+    if (lastProcessedBlocks !is RiscvLastProcessedBlocks) {
+      return ConflationAppHelper.cleanupDbDataAfterBlockNumbers(
+        lastProcessedBlockNumber = lastConflatedBlockNumber,
+        lastConsecutiveAggregatedBlockNumber = lastAggregatedBlockNumber,
+        batchesRepository = batchesRepository,
+        blobsRepository = blobsRepository,
+        aggregationsRepository = aggregationsRepository,
+      ).thenCompose<Unit> {
+        if (riscvCutoverTimestamp != null) {
+          cleanupRiscvProverRequests(lastConflatedBlockNumber, lastConflatedBlockNumber, lastConflatedBlockNumber)
+        } else {
+          SafeFuture.completedFuture(Unit)
+        }
+      }
+    }
+    val lastRollupEndBlockNumber = lastProcessedBlocks.lastRollupEndBlockNumber
+    log.info(
+      "RISC-V startup cleanup: lastConflatedBlock={} lastRollupEndBlock={} lastAggregatedBlock={}",
+      lastConflatedBlockNumber,
+      lastRollupEndBlockNumber,
+      lastAggregatedBlockNumber,
+    )
+    return ConflationAppHelper.cleanupRiscvDbDataAfterBlockNumbers(
+      lastConflatedBlockNumber = lastConflatedBlockNumber,
+      lastRollupEndBlockNumber = lastRollupEndBlockNumber,
+      lastAggregatedBlockNumber = lastAggregatedBlockNumber,
+      batchesRepository = batchesRepository,
+      rollupsDao = riscvRollupsDao,
+      aggregationsRepository = aggregationsRepository,
+    ).thenCompose<Unit> {
+      cleanupRiscvProverRequests(lastConflatedBlockNumber, lastRollupEndBlockNumber, lastAggregatedBlockNumber)
+    }
+  }
+
+  private fun cleanupRiscvProverRequests(
+    lastConflatedBlockNumber: ULong,
+    lastRollupEndBlockNumber: ULong,
+    lastAggregatedBlockNumber: ULong,
+  ): SafeFuture<Unit> =
+    ConflationAppHelper.cleanupRiscvProverRequests(
+      l2ExecutionProverClient = proverClientFactory.l2ExecutionProverClient(),
+      rollupProverClient = proverClientFactory.rollupProverClient(),
+      rollupAggregationProverClient = proverClientFactory.rollupAggregationProverClient(),
+      lastConflatedBlockNumber = lastConflatedBlockNumber,
+      lastRollupEndBlockNumber = lastRollupEndBlockNumber,
+      lastAggregatedBlockNumber = lastAggregatedBlockNumber,
+    ).thenApply { }
+
+  fun riscvCutoverCrossed(): Boolean = riscvCutoverCrossed
 
   fun updateLatestL1FinalizedBlock(blockNumber: Long): SafeFuture<Unit> =
     lastProvenBlockNumberProvider.updateLatestL1FinalizedBlock(blockNumber)

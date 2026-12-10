@@ -1,0 +1,179 @@
+name: "Reusable: Docker service image build"
+
+# Builds (and optionally publishes) the Docker image of one service. This replaces the eight
+# per-component `*-build-and-publish.yml` workflows. How each image is built (pre-build step,
+# Dockerfile, build contexts, platforms, Docker Hub OIDC connection) is in
+# .github/docker-services.json. The image recipe is applied by scripts/docker/build-image.sh
+# --service, the same call `make docker-build-<component>` makes, so a local build matches CI; this
+# workflow only reads the CI-only fields. The runner and the Docker Hub environment are set on the job
+# below, because GitHub resolves them before checkout. Adding a component means adding it in both
+# places (see scripts/docker/README.md).
+#
+# Callers keep one job per component (the release and build orchestrators gate and order them
+# individually) but all point at this file:
+#
+#   uses: ./.github/workflows/reusable-docker-service-build.yml
+#   with:
+#     component: coordinator
+#     image_tag: ...
+#
+# `workflow_dispatch` is kept for the two components that could already be built by hand.
+
+permissions:
+  contents: read
+  actions: read
+  packages: write
+  id-token: write
+
+on:
+  workflow_call:
+    inputs:
+      component:
+        description: "Component to build: a key of .github/docker-services.json"
+        required: true
+        type: string
+      image_tag:
+        required: true
+        type: string
+      image_tag_with_suffix:
+        required: false
+        type: string
+        default: ''
+      develop_tag:
+        required: true
+        type: string
+      image_name:
+        description: "Image name; defaults to the component's entry in .github/docker-services.json"
+        required: false
+        type: string
+        default: ''
+      push_image:
+        required: false
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      component:
+        description: 'Component to build'
+        required: true
+        type: choice
+        options:
+          - lido-governance-monitor
+          - native-yield-automation-service
+      image_tag:
+        description: 'Image tag'
+        required: true
+        type: string
+      develop_tag:
+        description: 'Image tag will be "develop" if target branch is main'
+        required: true
+        type: choice
+        options:
+          - develop
+        default: 'develop'
+      image_name:
+        description: 'Image name (default: the component default)'
+        required: false
+        type: string
+        default: ''
+      push_image:
+        description: 'Toggle whether to push image to docker registry'
+        required: false
+        type: boolean
+        default: true
+
+concurrency:
+  group: ${{ inputs.component }}-build-and-publish-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  build-and-publish:
+    name: ${{ inputs.component }} build
+    # runs-on and environment are resolved before checkout, so they cannot come from
+    # .github/docker-services.json.
+    runs-on: >-
+      ${{ contains(fromJSON('["coordinator", "maru"]'), inputs.component)
+      && 'gha-lfdt-lineth-ss-ubuntu-24-amd64-large'
+      || 'gha-lfdt-lineth-ss-ubuntu-24-amd64-med' }}
+    # dockerhub-pull when not pushing. When pushing: the component's Docker Hub environment on main,
+    # its -approval counterpart (manual approval) on any other ref.
+    environment: >-
+      ${{ !inputs.push_image && 'dockerhub-pull'
+      || format(github.ref == 'refs/heads/main' && '{0}' || '{0}-approval', fromJSON('{
+      "coordinator":                     "dockerhub-linea-coordinator",
+      "maru":                            "dockerhub-maru",
+      "transaction-exclusion-api":       "dockerhub-linea-transaction-exclusion-api",
+      "postman":                         "dockerhub-linea-postman",
+      "prover":                          "dockerhub-linea-prover",
+      "prover-ray":                      "dockerhub-lineth-prover-ray",
+      "lido-governance-monitor":         "dockerhub-linea-lido-governance-monitor",
+      "native-yield-automation-service": "dockerhub-linea-native-yield-automation-service"
+      }')[inputs.component]) }}
+    env:
+      IMAGE_TAG: ${{ inputs.image_tag }}
+      # prover and prover-ray download Go modules while building the image.
+      GOPROXY: "https://proxy.golang.org"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Fields of .github/docker-services.json. The image recipe is applied by the docker-build-publish
+      # action (scripts/docker/build-image.sh --service) and is not read here:
+      #   image_name, docker_context, dockerfile_path, build_args, build_contexts, push_platforms,
+      #   node (true: NODE_VERSION build arg from .nvmrc)
+      # Read by this workflow only (CI plumbing):
+      #   dockerhub_oidc_var  repository variable with the Docker Hub OIDC connection used to push
+      #   gradle_project      Gradle project whose `:app:installDist` must run first ("" = no JVM build);
+      #                       `make docker-build-<component>` runs the same pre-build
+      #   qemu                set up QEMU when pushing (needed for multi-arch builds)
+      #   save_artifact       keep the image as a workflow artifact on non-push builds (e2e consumes it)
+      #   artifact_name       name of that artifact
+      - name: Read component configuration
+        id: cfg
+        shell: bash
+        env:
+          COMPONENT: ${{ inputs.component }}
+        run: |
+          cfg=$(jq -ce --arg c "$COMPONENT" '.[$c] // error("unknown component: " + $c)' .github/docker-services.json)
+          echo "cfg=$cfg" >> "$GITHUB_OUTPUT"
+
+      - name: Login to Docker Hub
+        uses: ./.github/actions/dockerhub-login
+        with:
+          connection-id: ${{ inputs.push_image && vars[fromJSON(steps.cfg.outputs.cfg).dockerhub_oidc_var] || vars.DOCKERHUB_OIDC_CONNECTIONID_PULL }}
+
+      - name: Setup Java, Gradle and Besu
+        if: ${{ fromJSON(steps.cfg.outputs.cfg).gradle_project != '' }}
+        uses: ./.github/actions/setup-jvm-with-besu
+
+      - name: Build dist
+        if: ${{ fromJSON(steps.cfg.outputs.cfg).gradle_project != '' }}
+        env:
+          GRADLE_PROJECT: ${{ fromJSON(steps.cfg.outputs.cfg).gradle_project }}
+        run: ./gradlew "${GRADLE_PROJECT}:app:installDist"
+
+      # Image name, Dockerfile, context, build args/contexts, NODE_VERSION and push platforms come from
+      # the registry entry (`service`); image_name is only passed when the caller overrides it.
+      - name: Build and publish Docker image
+        uses: ./.github/actions/docker-build-publish
+        with:
+          service: ${{ inputs.component }}
+          image_name: ${{ inputs.image_name }}
+          image_tags: ${{ inputs.image_tag_with_suffix && format('{0},{1}', inputs.image_tag, inputs.image_tag_with_suffix) || inputs.image_tag }}
+          develop_tag: ${{ inputs.develop_tag }}
+          push_image: ${{ inputs.push_image }}
+          requires_qemu: ${{ fromJSON(steps.cfg.outputs.cfg).qemu && inputs.push_image }}
+          save_artifact: ${{ fromJSON(steps.cfg.outputs.cfg).save_artifact && !inputs.push_image }}
+          artifact_name: ${{ fromJSON(steps.cfg.outputs.cfg).artifact_name }}
+
+      # prover-ray: smoke gate on the local (push_image=false) build, against the guest the smoke
+      # test builds natively from this commit. If it fails, the release is blocked before any push.
+      - name: Setup RISC-V guests environment
+        if: ${{ inputs.component == 'prover-ray' && !inputs.push_image }}
+        uses: ./.github/actions/setup-riscv-guests
+
+      - name: Smoke test the image
+        if: ${{ inputs.component == 'prover-ray' && !inputs.push_image }}
+        env:
+          IMAGE_NAME: ${{ inputs.image_name || fromJSON(steps.cfg.outputs.cfg).image_name }}
+        run: ./prover-ray/scripts/docker-smoke.sh "${IMAGE_NAME}:${IMAGE_TAG}"
