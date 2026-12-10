@@ -1097,11 +1097,10 @@ func splitRowOpeningGnark(row GnarkRowOpening, groups []GroupShape) []GnarkRowOp
 	return res
 }
 
-// hashAuxPairGroupsGnark mirrors [hashAuxPairGroups]. Row widths are
-// structural in the circuit, so a mismatch panics while the circuit is built.
-func hashAuxPairGroupsGnark(
-	api *circuit.KoalaBearAPI, hash MerkleHash, pair GnarkRowPair, groups []GroupShape, isOdd frontend.Variable,
-) []circuit.Octuplet {
+// pairGroupsGnark returns the groups of pair ([sizeGroups]) and checks that
+// both rows have the widths they sum to. Row widths are structural in the
+// circuit, so a mismatch panics while the circuit is built.
+func pairGroupsGnark(pair GnarkRowPair, groups []GroupShape) []GroupShape {
 	groups = sizeGroups(len(pair[0].Base), len(pair[0].Ext), groups)
 	var baseWidth, extWidth int
 	for _, g := range groups {
@@ -1114,6 +1113,14 @@ func hashAuxPairGroupsGnark(
 				i, len(row.Base), len(row.Ext), baseWidth, extWidth))
 		}
 	}
+	return groups
+}
+
+// hashAuxPairGroupsGnark mirrors [hashAuxPairGroups].
+func hashAuxPairGroupsGnark(
+	api *circuit.KoalaBearAPI, hash MerkleHash, pair GnarkRowPair, groups []GroupShape, isOdd frontend.Variable,
+) []circuit.Octuplet {
+	groups = pairGroupsGnark(pair, groups)
 	self := splitRowOpeningGnark(pair[0], groups)
 	sibling := splitRowOpeningGnark(pair[1], groups)
 	res := make([]circuit.Octuplet, len(groups))
