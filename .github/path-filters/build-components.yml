@@ -16,6 +16,8 @@ coordinator:
   - '.github/workflows/build-and-publish.yml'
   - '.github/workflows/main.yml'
   - '.github/path-filters/build-components.yml'
+  - '.github/workflows/reusable-docker-service-build.yml'
+  - '.github/docker-services.json'
 staterecovery:
   - 'state-recovery/**'
   - 'buildSrc/**'
@@ -37,6 +39,8 @@ postman:
   - '.github/workflows/main.yml'
   - '.github/path-filters/build-components.yml'
   - '.nvmrc'
+  - '.github/workflows/reusable-docker-service-build.yml'
+  - '.github/docker-services.json'
 # Mirrors sdk-testing.yml triggers so Postman can skip duplicate sdk-viem tests when SDK CI is running.
 sdk:
   - 'ts-libs/sdk/**'
@@ -48,6 +52,8 @@ prover:
   - '.github/workflows/build-and-publish.yml'
   - '.github/workflows/main.yml'
   - '.github/path-filters/build-components.yml'
+  - '.github/workflows/reusable-docker-service-build.yml'
+  - '.github/docker-services.json'
 prover-ray:
   - 'prover-ray/**'
   - 'rollup_spec/src/**'
@@ -57,6 +63,8 @@ prover-ray:
   - '.github/workflows/prover-ray-testing.yml'
   - '.github/workflows/main.yml'
   - '.github/path-filters/build-components.yml'
+  - '.github/workflows/reusable-docker-service-build.yml'
+  - '.github/docker-services.json'
 rollup-spec:
   - 'rollup_spec/src/**'
   - 'rollup_spec/tests/**'
@@ -82,6 +90,8 @@ transaction-exclusion-api:
   - 'build.gradle'
   - 'gradle.properties'
   - 'settings.gradle'
+  - '.github/workflows/reusable-docker-service-build.yml'
+  - '.github/docker-services.json'
 smart-contracts:
   - 'contracts/**'
   - 'testdata/**'
@@ -111,11 +121,15 @@ native-yield-automation-service:
   - 'ts-libs/linea-shared-utils/**'
   - '.github/workflows/native-yield-automation-service-*.yml'
   - '.nvmrc'
+  - '.github/workflows/reusable-docker-service-build.yml'
+  - '.github/docker-services.json'
 lido-governance-monitor:
   - 'operations/native-yield/lido-governance-monitor/**'
   - 'ts-libs/linea-shared-utils/**'
   - '.github/workflows/lido-governance-monitor-*.yml'
   - '.nvmrc'
+  - '.github/workflows/reusable-docker-service-build.yml'
+  - '.github/docker-services.json'
 tracer:
   - 'gradle/**'
   - 'tracer/**'
@@ -136,3 +150,5 @@ maru:
   - '.github/workflows/build-and-publish.yml'
   - '.github/workflows/main.yml'
   - '.github/path-filters/build-components.yml'
+  - '.github/workflows/reusable-docker-service-build.yml'
+  - '.github/docker-services.json'

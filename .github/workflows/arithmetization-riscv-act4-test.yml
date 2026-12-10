@@ -11,7 +11,7 @@ on:
       - '.github/actions/setup-arithmetization-riscv/**'
       - '.github/actions/setup-zig/**'
       - 'riscv-guests/.zigversion'
-      - '.github/workflows/arithmetization-*.yml'
+      - '.github/workflows/arithmetization-riscv-act4-test.yml'
   push:
     branches:
      - main
@@ -22,7 +22,7 @@ on:
      - '.github/actions/setup-arithmetization-riscv/**'
      - '.github/actions/setup-zig/**'
      - 'riscv-guests/.zigversion'
-     - '.github/workflows/arithmetization-*.yml'
+     - '.github/workflows/arithmetization-riscv-act4-test.yml'
   workflow_call:
     inputs:
       zkc-ref:
