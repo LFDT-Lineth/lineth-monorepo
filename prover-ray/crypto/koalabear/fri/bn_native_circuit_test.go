@@ -70,7 +70,8 @@ func TestPCSVerifyGnarkBNPackedRejectsTamperedInput(t *testing.T) {
 				q[0] = op
 				tampered.InputQueries[0] = q
 
-				require.Error(t, fx.pcs.Verify(fx.input, tampered))
+				require.ErrorContains(t, fx.pcs.Verify(fx.input, tampered), "invalid Merkle proof",
+					"native verifier must reject a tampered %s", tm.name)
 				_, bad := circuitFor(fx, tampered)
 				require.ErrorContains(t, solvePCSCircuit(t, template, bad), "is not satisfied")
 			})
@@ -163,5 +164,6 @@ func TestBNAuthenticateToCapBindsBottomSibling(t *testing.T) {
 	bad := honest()
 	bad.Branch.Siblings = append([]circuit.Octuplet(nil), bad.Branch.Siblings...)
 	bad.Branch.Siblings[n-1] = forged
-	require.Error(t, solve(bad), "circuit must reject a bottom sibling forged to pack like the honest one")
+	require.ErrorContains(t, solve(bad), "is not satisfied",
+		"circuit must reject a bottom sibling forged to pack like the honest one")
 }
