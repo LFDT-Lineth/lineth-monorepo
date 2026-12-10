@@ -18,6 +18,14 @@ tasks.register("compileAll") {
 // instead of deleting and re-adding code all the time
 def allowCompilationWarnings = System.getenv('LINETH_DEV_ALLOW_WARNINGS') != null
 
+// Test coverage is opt-in: the JaCoCo agent instruments the test JVMs only with -PjacocoCoverage=true, as it slows
+// every one of them. The CI test jobs that upload coverage set ORG_GRADLE_PROJECT_jacocoCoverage=true.
+def jacocoCoverageProperty = providers.gradleProperty('jacocoCoverage').getOrElse('false')
+if (!(jacocoCoverageProperty in ['true', 'false'])) {
+  throw new GradleException("jacocoCoverage must be 'true' or 'false', not '${jacocoCoverageProperty}'")
+}
+def jacocoCoverage = jacocoCoverageProperty == 'true'
+
 spotless {
   predeclareDeps()
 }
@@ -123,7 +131,8 @@ allprojects {
   }
 
   jacoco {
-    // The jacoco plugin already instruments every Test task (integrationTest, acceptanceTest, ...).
+    // The jacoco plugin instruments every Test task (integrationTest, acceptanceTest, ...); outside of tracer, only
+    // with -PjacocoCoverage=true (see below).
     toolVersion = libs.versions.jacoco.get()
   }
 
@@ -169,6 +178,8 @@ allprojects {
   if (!isTracerProject) {
     tasks.withType(Test).configureEach {
       jacoco {
+        // Without -PjacocoCoverage=true the agent is not attached at all, and no execution data is written.
+        enabled = jacocoCoverage
         includes = [
           'lineth.*',
           'maru.*',
@@ -265,29 +276,50 @@ allprojects {
   }
 }
 
-tasks.register("jacocoRootReport", JacocoReport) {
-  // Define a project list will all subprojects excluding 'tracer' (TODO: fix to include tracer)
-  def reportProjects = subprojects.findAll { subproject ->
+// The projects the root JaCoCo reports cover: all subprojects excluding 'tracer'
+def jacocoReportProjects = {
+  subprojects.findAll { subproject ->
     // Get the path of the subproject relative to the root dir (e.g., "tracer/lib-a")
     def relativePath = rootProject.relativePath(subproject.projectDir)
     // Include only if the path does NOT start with "tracer"
     return !relativePath.startsWith('tracer')
   }
+}
 
-  additionalSourceDirs.from files(reportProjects.sourceSets.main.allSource.srcDirs)
-  sourceDirectories.from files(reportProjects.sourceSets.main.allSource.srcDirs)
-  classDirectories.from files(reportProjects.sourceSets.main.output)
+// Sources, execution data and XML output, shared by the root JaCoCo reports
+def configureRootJacocoReport = { JacocoReport report, Collection<Project> reportProjects ->
+  report.sourceDirectories.from files(reportProjects.sourceSets.main.allSource.srcDirs)
 
   // Only look into each report project's build/jacoco dir: scanning the whole repo tree (node_modules included)
   // is slow and snapshots unrelated files. Missing exec files are ignored by JacocoReport.
-  executionData.from(reportProjects.collect { fileTree(it.layout.buildDirectory.dir('jacoco')).include('*.exec') })
+  report.executionData.from(reportProjects.collect { fileTree(it.layout.buildDirectory.dir('jacoco')).include('*.exec') })
   // Order after the test tasks writing those files, without pulling them into the task graph.
-  mustRunAfter { reportProjects.collect { it.tasks.withType(Test) }.flatten() }
+  report.mustRunAfter { reportProjects.collect { it.tasks.withType(Test) }.flatten() }
+  report.reports.xml.required = true
+}
+
+tasks.register("jacocoRootReport", JacocoReport) {
+  def reportProjects = jacocoReportProjects()
+  configureRootJacocoReport(it, reportProjects)
+  classDirectories.from files(reportProjects.sourceSets.main.output)
   reports {
-    xml.required = true
     csv.required = true
     html.outputLocation = file("build/reports/jacocoHtml")
   }
+}
+
+// Same report, but over the classes this checkout has already built, and it builds nothing: each JVM test job in CI
+// runs it after its tests (.github/actions/upload-jvm-coverage). jacocoRootReport would first compile every report
+// project, including the ones the job does not test.
+tasks.register("jacocoBuiltClassesReport", JacocoReport) {
+  def reportProjects = jacocoReportProjects()
+  configureRootJacocoReport(it, reportProjects)
+  // A file tree has no task dependencies. Main source sets only: build/classes/<language>/main.
+  classDirectories.from(reportProjects.collect { fileTree(it.layout.buildDirectory.dir('classes')).include('*/main/**') })
+  // When the compile tasks are part of the same build, run after them, without pulling them into the task graph.
+  mustRunAfter(reportProjects.collect { it.sourceSets.main.output })
+  // CI uploads only the XML
+  reports.html.required = false
 }
 
 dockerCompose {

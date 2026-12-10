@@ -14,6 +14,9 @@ concurrency:
 jobs:
   run-linea-sequencer-plugins-tests:
     name: "Sequencer Plugin Unit + Acceptance Tests"
+    env:
+      # Instrument the tests with JaCoCo (-PjacocoCoverage=true) for the coverage upload at the end
+      ORG_GRADLE_PROJECT_jacocoCoverage: 'true'
     runs-on: gha-lfdt-lineth-ss-ubuntu-24-amd64-large
     steps:
       - name: Checkout repository
@@ -52,8 +55,8 @@ jobs:
           name: acceptance-test-report
           path: linea-besu/plugins/linea-sequencer/acceptance-tests/build/reports/tests/
 
-      - name: Upload Jacoco execution data
-        if: always()
-        uses: ./.github/actions/upload-jacoco-exec
+      - name: Upload coverage
+        uses: ./.github/actions/upload-jvm-coverage
         with:
-          name: jacoco-linea-sequencer-exec
+          flag: linea-sequencer
+          token: ${{ secrets.CODECOV_TOKEN }}
