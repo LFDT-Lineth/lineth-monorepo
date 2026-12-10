@@ -87,7 +87,7 @@ func bnAssertFrontier(
 	for i := range frontier {
 		packed[i] = poseidon2.BNPackDigestGnark(f, frontier[i])
 	}
-	if len(packed) == 1 {
+	if len(packed) == 1 { // no cap: the frontier is the root, nothing to select
 		f.AssertIsEqual(ancestor, packed[0])
 		return
 	}
