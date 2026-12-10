@@ -1,7 +1,27 @@
 # Component path filters for the `plan` job in .github/workflows/main.yml (dorny/paths-filter).
-# Each key becomes a `plan` output of the same name; adding a component also needs that output
-# declared in main.yml. Filters that list main.yml also list this file, so editing a filter
-# re-runs the tests it affects.
+#
+# A filter only says which changed files are relevant to a component. It is deliberately coarse:
+# for the components that docker-build builds (see build-and-publish.yml), main.yml then runs
+# classify-changes.sh on each `<key>_files` output to decide, per component, whether to
+#   - run its tests          (`<key>-test`:  production or test files changed), and
+#   - build its image + e2e  (`<key>-build`: production or Dockerfile / image-recipe files changed).
+# So test directories and docker-infra paths can safely be listed here; the script routes them.
+# Adding such a component also needs its env var, argument and two outputs in main.yml.
+# Every other component (no image in docker-build) uses the raw `<key>` output of this step.
+#
+# Filters that list main.yml also list this file, so editing a filter re-runs the tests it affects.
+
+# Everything every image build depends on: the recipe, the build workflows, the build action and
+# the scripts behind `make docker-build-*`. It is pulled into each image component below, and
+# classify-changes.sh sends these files to the image build only, never to the tests. Its own
+# `docker-infra_files` output is classified too, and main.yml opens the e2e gate when it changes.
+docker-infra: &docker_infra
+  - '.dockerignore'
+  - '.github/docker-services.json'
+  - '.github/workflows/reusable-docker-service-build.yml'
+  - '.github/workflows/build-and-publish.yml'
+  - '.github/actions/docker-build-publish/**'
+  - 'scripts/docker/**'
 coordinator:
   - 'coordinator/**'
   - 'testdata/**'
@@ -13,11 +33,9 @@ coordinator:
   - 'gradle.properties'
   - 'settings.gradle'
   - '.github/workflows/coordinator-*.yml'
-  - '.github/workflows/build-and-publish.yml'
   - '.github/workflows/main.yml'
   - '.github/path-filters/build-components.yml'
-  - '.github/workflows/reusable-docker-service-build.yml'
-  - '.github/docker-services.json'
+  - *docker_infra
 staterecovery:
   - 'state-recovery/**'
   - 'buildSrc/**'
@@ -35,12 +53,10 @@ postman:
   - 'ts-libs/linea-native-libs/**'
   - 'ts-libs/linea-shared-utils/**'
   - '.github/workflows/postman-*.yml'
-  - '.github/workflows/build-and-publish.yml'
   - '.github/workflows/main.yml'
   - '.github/path-filters/build-components.yml'
   - '.nvmrc'
-  - '.github/workflows/reusable-docker-service-build.yml'
-  - '.github/docker-services.json'
+  - *docker_infra
 # Mirrors sdk-testing.yml triggers so Postman can skip duplicate sdk-viem tests when SDK CI is running.
 sdk:
   - 'ts-libs/sdk/**'
@@ -49,11 +65,9 @@ sdk:
 prover:
   - 'prover/**'
   - '.github/workflows/prover-testing.yml'
-  - '.github/workflows/build-and-publish.yml'
   - '.github/workflows/main.yml'
   - '.github/path-filters/build-components.yml'
-  - '.github/workflows/reusable-docker-service-build.yml'
-  - '.github/docker-services.json'
+  - *docker_infra
 prover-ray:
   - 'prover-ray/**'
   - 'rollup_spec/src/**'
@@ -63,8 +77,6 @@ prover-ray:
   - '.github/workflows/prover-ray-testing.yml'
   - '.github/workflows/main.yml'
   - '.github/path-filters/build-components.yml'
-  - '.github/workflows/reusable-docker-service-build.yml'
-  - '.github/docker-services.json'
 rollup-spec:
   - 'rollup_spec/src/**'
   - 'rollup_spec/tests/**'
@@ -82,7 +94,6 @@ transaction-exclusion-api:
   - 'jvm-libs/linea/core/metrics/**'
   - 'jvm-libs/linea/metrics/**'
   - '.github/workflows/transaction-exclusion-api-*.yml'
-  - '.github/workflows/build-and-publish.yml'
   - '.github/workflows/main.yml'
   - '.github/path-filters/build-components.yml'
   - 'buildSrc/**'
@@ -90,8 +101,7 @@ transaction-exclusion-api:
   - 'build.gradle'
   - 'gradle.properties'
   - 'settings.gradle'
-  - '.github/workflows/reusable-docker-service-build.yml'
-  - '.github/docker-services.json'
+  - *docker_infra
 smart-contracts:
   - 'contracts/**'
   - 'testdata/**'
@@ -121,15 +131,13 @@ native-yield-automation-service:
   - 'ts-libs/linea-shared-utils/**'
   - '.github/workflows/native-yield-automation-service-*.yml'
   - '.nvmrc'
-  - '.github/workflows/reusable-docker-service-build.yml'
-  - '.github/docker-services.json'
+  - *docker_infra
 lido-governance-monitor:
   - 'operations/native-yield/lido-governance-monitor/**'
   - 'ts-libs/linea-shared-utils/**'
   - '.github/workflows/lido-governance-monitor-*.yml'
   - '.nvmrc'
-  - '.github/workflows/reusable-docker-service-build.yml'
-  - '.github/docker-services.json'
+  - *docker_infra
 tracer:
   - 'gradle/**'
   - 'tracer/**'
@@ -147,8 +155,6 @@ maru:
   - 'gradle.properties'
   - 'settings.gradle'
   - '.github/workflows/maru-*.yml'
-  - '.github/workflows/build-and-publish.yml'
   - '.github/workflows/main.yml'
   - '.github/path-filters/build-components.yml'
-  - '.github/workflows/reusable-docker-service-build.yml'
-  - '.github/docker-services.json'
+  - *docker_infra
