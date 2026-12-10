@@ -718,6 +718,34 @@ func TestPack(t *testing.T) {
 	}
 }
 
+func TestUnpackAlign_Regression_AllZeroAndEmpty(t *testing.T) {
+	cases := []struct {
+		name  string
+		input []byte
+	}{
+		{"all-zero 32 bytes", make([]byte, 32)},
+		{"all-zero 64 bytes", make([]byte, 64)},
+		{"nil", nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert := require.New(t)
+			_, err := UnpackAlign(tc.input)
+			assert.Error(err, "%s: expected an error", tc.name)
+			assert.ErrorContains(err, "invalid padding length",
+				"%s: unexpected error", tc.name)
+		})
+	}
+}
+
+func TestDecompressBlob_Regression_AllZeroInput(t *testing.T) {
+	assert := require.New(t)
+
+	_, _, _, err := DecompressBlob(make([]byte, 32), dictionary.NewStore())
+	assert.Error(err, "expected an error for all-zero input")
+	assert.ErrorContains(err, "invalid padding length", "unexpected error for all-zero input")
+}
+
 func TestEncode(t *testing.T) {
 	var block types.Block
 	assert.NoError(t, rlp.DecodeBytes(rlpblocks.Get()[0], &block))
