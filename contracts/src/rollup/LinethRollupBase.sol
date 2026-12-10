@@ -610,9 +610,9 @@ abstract contract LinethRollupBase is
       }
     } else {
       // TODO(migration): delete this legacy branch once every network has finalized once on this version.
-      bytes32 rawFinalizedStateSlot;
+      bytes32 rawCurrentFinalizedState;
       assembly {
-        rawFinalizedStateSlot := sload(currentFinalizedTimestamp.slot)
+        rawCurrentFinalizedState := sload(currentFinalizedTimestamp.slot)
       }
 
       if (
@@ -622,7 +622,7 @@ abstract contract LinethRollupBase is
           _forcedTransactionNumber,
           forcedTransactionRollingHashes[_forcedTransactionNumber],
           _timestamp
-        ) == rawFinalizedStateSlot
+        ) == rawCurrentFinalizedState
       ) {
         return;
       }
