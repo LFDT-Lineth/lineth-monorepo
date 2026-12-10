@@ -109,6 +109,7 @@ func bnAuthenticateInputToCap(
 	if numLevels-1 < len(levelGroups) {
 		bottomGroups = levelGroups[numLevels-1] // nil: the bottom table is not grouped
 	}
+	// idxBits[k] is passed below as isOdd for the level k steps above the bottom.
 	var ancestor frontend.Variable
 	if bottomGroups != nil {
 		// Grouped bottom: one leaf per group over both rows, ordered by bit 0.
