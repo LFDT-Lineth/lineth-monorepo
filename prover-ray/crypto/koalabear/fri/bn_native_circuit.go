@@ -151,8 +151,10 @@ func bnAuthenticateInputToCap(
 }
 
 // bnAuthenticateToCap mirrors [authenticateToCapGnark] for a FRI layer tree:
-// its leaf and bottom sibling are raw extension values. The leaf is packed with
-// the canonical check (its value is used by FRI); the sibling is free.
+// its leaf and bottom sibling are raw extension values, f(x) and f(−x), and
+// FRI folds both. They are packed with the canonical check, so the packing
+// binds the values FRI uses whatever the caller does with them. The siblings
+// above are digests, only hashed, and are packed without the check.
 func bnAuthenticateToCap(
 	api *circuit.KoalaBearAPI, branch GnarkBranch, idxBits []frontend.Variable, frontier []frontend.Variable,
 ) {
@@ -161,7 +163,12 @@ func bnAuthenticateToCap(
 	depth := frontierDepth(len(frontier))
 	ancestor := poseidon2.BNPackOctupletGnark(f, branch.Leaf)
 	for i := n - 1; i >= 0; i-- {
-		sibling := poseidon2.BNPackSiblingGnark(f, branch.Siblings[i])
+		var sibling frontend.Variable
+		if i == n-1 {
+			sibling = poseidon2.BNPackOctupletGnark(f, branch.Siblings[i]) // bottom sibling: a raw value FRI folds
+		} else {
+			sibling = poseidon2.BNPackSiblingGnark(f, branch.Siblings[i]) // a digest, only hashed
+		}
 		ancestor = bnFoldPacked(api, ancestor, sibling, nil, nil, idxBits[n-1-i])
 	}
 	bnAssertFrontier(api, ancestor, frontier, idxBits[n:n+depth])
