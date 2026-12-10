@@ -83,7 +83,8 @@ overrides the entry's build context (CI's `linea-besu/package/linea-besu`) with
 `linea-besu/package/tmp` (identical image — the Dockerfile only does
 `COPY besu /opt/besu/` — but all generated files stay inside `tmp/`, which
 `make -C linea-besu/package clean` removes). `make -C linea-besu/package build-image` is
-a package-local wrapper that still spells out the image name, Dockerfile and context itself.
+a package-local wrapper that runs the same `--service linea-besu-package` build from the repo
+root, with the same context override, and keeps its own `BESU_PACKAGE_TAG` / `PLATFORM` variables.
 
 ### Variables
 

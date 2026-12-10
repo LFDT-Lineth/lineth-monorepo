@@ -46,16 +46,14 @@ BUILD_IMAGE_PLATFORM ?= $(if $(PLATFORM),$(PLATFORM),$(DOCKER_HOST_PLATFORM))
 # Delegates to the monorepo-wide build script, which is also what CI and
 # `make docker-build-linea-besu-package` use. See scripts/docker/README.md.
 #
-# The image name, Dockerfile and context are still spelled out here rather than taken from the
-# `linea-besu-package` entry of .github/docker-services.json (`--service`). This target is the last
-# step of `make build`, which linea-besu-package-e2e-tests-with-partial-prover.yml runs, so it was
-# left as it was. If the image recipe changes in that entry, change it here too.
+# Run from the repo root, as `--service` requires, so that the image name and Dockerfile come from
+# the `linea-besu-package` entry of .github/docker-services.json. Only the context is overridden:
+# tmp/, as assembled by `make assemble`, instead of the entry's linea-besu/package/linea-besu.
 build-image:
-	../../scripts/docker/build-image.sh \
-		--image-name consensys/linea-besu-package \
+	cd ../.. && scripts/docker/build-image.sh \
+		--service linea-besu-package \
 		--tags $(BESU_PACKAGE_TAG) \
-		--dockerfile linea-besu/Dockerfile \
-		--context ./tmp \
+		--context linea-besu/package/tmp \
 		$(if $(BUILD_IMAGE_PLATFORM),--platforms $(BUILD_IMAGE_PLATFORM)) \
 		--no-registry-cache \
 		--no-cache \
