@@ -6,8 +6,9 @@
 # .github/actions/docker-build-publish. Only the Gradle pre-build step (the entry's
 # `gradle_project`) is run from this file, because CI runs it in a workflow step.
 #
-# alltools and linea-besu-package are not in the registry yet: their recipes are written out below,
-# next to the workflow that builds them.
+# Every image is a registry entry, including alltools and linea-besu-package, which have their own
+# workflows. linea-besu-package also has an explicit target below, because it needs a local pre-build
+# chain and builds from a different context than CI; both are layered on top of its entry.
 #
 #   make docker-build-list                          # what can be built (or: make docker-build-<TAB>)
 #   make docker-build-coordinator                   # build consensys/linea-coordinator:local
@@ -32,8 +33,6 @@ SKIP_PREBUILD ?= false
 NODE_VERSION ?= $(shell tr -d '[:space:]' < .nvmrc)
 
 DOCKER_SERVICES_JSON := .github/docker-services.json
-# Targets whose recipe is not in the registry (explicit rules below).
-DOCKER_EXTRA_TARGETS := docker-build-linea-besu-package docker-build-alltools
 
 # docker-build-<key> for every key of the registry, written out ONLY so that shell completion offers
 # them (`make docker-build-<TAB>`). bash completer does not run make: it reads this file as text, so
@@ -41,7 +40,7 @@ DOCKER_EXTRA_TARGETS := docker-build-linea-besu-package docker-build-alltools
 # names, as the plain `VAR := value` that zsh expands. Builds never depend on this list: the recipe
 # is the pattern rule below, and docker-build-all/-list read the registry itself and warn when this
 # list drifts from it.
-DOCKER_SERVICE_TARGETS := docker-build-coordinator docker-build-lido-governance-monitor docker-build-maru docker-build-native-yield-automation-service docker-build-postman docker-build-prover docker-build-prover-ray docker-build-transaction-exclusion-api
+DOCKER_SERVICE_TARGETS := docker-build-alltools docker-build-coordinator docker-build-lido-governance-monitor docker-build-linea-besu-package docker-build-maru docker-build-native-yield-automation-service docker-build-postman docker-build-prover docker-build-prover-ray docker-build-transaction-exclusion-api
 
 # The registry's keys as make targets, read when a recipe is expanded (`=`, never at parse time, so
 # make targets unrelated to Docker never run jq), and the checks built on it.
@@ -72,20 +71,19 @@ define prebuild
 endef
 
 # docker-build-all is a recipe loop rather than a prerequisite list so that a missing jq stops it
-# before anything is built, instead of building only $(DOCKER_EXTRA_TARGETS) and reporting success.
-.PHONY: docker-build-all docker-build-list $(DOCKER_EXTRA_TARGETS)
+# before anything is built, instead of building nothing and reporting success.
+.PHONY: docker-build-all docker-build-list docker-build-linea-besu-package
 
 docker-build-list:
 	$(docker_need_jq)
 	@echo "Available image targets (tag: $(DOCKER_IMAGE_TAG)):"
-	@for t in $(docker_registry_keys) $(DOCKER_EXTRA_TARGETS); do echo "  make $$t"; done
+	@for t in $(docker_registry_keys); do echo "  make $$t"; done
 	$(docker_warn_drift)
 
 docker-build-all:
 	$(docker_need_jq)
 	$(docker_warn_drift)
 	@$(foreach t,$(docker_registry_keys),$(MAKE) $(t) || exit 1;) true
-	$(MAKE) $(DOCKER_EXTRA_TARGETS)
 
 # Declared with no recipe only so that they exist as targets for completion and `make -p`; the
 # recipe is the pattern rule below. They must not be .PHONY: a phony target skips the pattern-rule
@@ -94,36 +92,30 @@ $(DOCKER_SERVICE_TARGETS):
 
 # The recipe of every registry key, including one missing from DOCKER_SERVICE_TARGETS. An unknown
 # key fails in build-image.sh (before anything is built) and lists the valid ones. The explicit
-# targets above and below take precedence, so a registry key must not be named `all`, `list`,
-# `alltools` or `linea-besu-package`.
+# targets take precedence over this rule, so a registry key must not be named `all` or `list`
+# (linea-besu-package is the one key with an explicit target of its own, below).
 docker-build-%:
 	$(if $(call docker_gradle_project,$*),$(call prebuild,./gradlew $(call docker_gradle_project,$*):app:installDist))
 	$(DOCKER_BUILD) --service $* --node-version $(NODE_VERSION)
 
-# .github/workflows/all-tools.yml
-docker-build-alltools:
-	$(DOCKER_BUILD) \
-		--image-name consensys/linea-alltools \
-		--dockerfile ./operations/cli/Dockerfile \
-		--context . \
-		--build-arg NODE_VERSION=$(NODE_VERSION)
+# alltools needs no target of its own: its entry is built by the pattern rule above, as in
+# .github/workflows/all-tools.yml.
 
 # .github/workflows/reusable-linea-besu-package-build-test-push.yml
 #
-# The pre-build chain is the same one CI runs through
-# .github/actions/linea-besu-package/build-plugins-and-assemble: compile Besu from
+# The image is the `linea-besu-package` entry of the registry. The pre-build chain is the same one CI
+# runs through .github/actions/linea-besu-package/build-plugins-and-assemble: compile Besu from
 # source, build the tracer and sequencer plugins, then assemble them together with
 # the downloaded staterecovery/shomei plugins into linea-besu/package/tmp.
 #
-# CI then does `mv ./tmp/besu ./linea-besu` and builds with linea-besu/ as context.
-# We keep tmp/ as the context instead: the Dockerfile's only context dependency is
-# `COPY besu /opt/besu/`, so the image is identical, and every generated file stays
-# inside tmp/, which `make -C linea-besu/package clean` already removes rather than
-# leaving an untracked besu/ inside the git-tracked linea-besu/ directory.
+# CI then does `mv ./tmp/besu ./linea-besu` and builds with linea-besu/ as context, which is the
+# entry's context. We override it with tmp/ instead (--context below, the one deliberate deviation
+# from CI): the Dockerfile's only context dependency is `COPY besu /opt/besu/`, so the image is
+# identical, and every generated file stays inside tmp/, which `make -C linea-besu/package clean`
+# already removes rather than leaving an untracked besu/ inside the git-tracked linea-besu/ directory.
 #
+# jq is checked first: the pre-build below compiles Besu, which is no time to find out it is missing.
 docker-build-linea-besu-package:
+	$(docker_need_jq)
 	$(call prebuild,$(MAKE) -C linea-besu/package build-besu build-tracer-and-sequencer clean assemble)
-	$(DOCKER_BUILD) \
-		--image-name consensys/linea-besu-package \
-		--dockerfile linea-besu/package/linea-besu/Dockerfile \
-		--context linea-besu/package/tmp
+	$(DOCKER_BUILD) --service linea-besu-package --context linea-besu/package/tmp

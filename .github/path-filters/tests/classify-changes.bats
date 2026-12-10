@@ -113,6 +113,13 @@ every_file_is() {
     .github/actions/docker-build-publish/action.yml
 }
 
+@test "tests of the image-build scripts trigger nothing, though the scripts themselves build" {
+  every_file_is coordinator false false \
+    scripts/docker/tests/build-image.bats \
+    scripts/docker/tests/fixtures/services.json
+  every_file_is coordinator false true scripts/docker/build-image.sh
+}
+
 @test "docs trigger nothing" {
   every_file_is coordinator false false \
     coordinator/README.md \

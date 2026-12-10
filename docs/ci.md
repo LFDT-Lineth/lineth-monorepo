@@ -186,7 +186,7 @@ Running a component's tests and building its Docker image (which e2e then uses) 
 
 | Class | Files | Runs |
 |---|---|---|
-| docs | `*.md`, `*.mdx`, `docs/**` | nothing |
+| docs | `*.md`, `*.mdx`, `docs/**`, and `scripts/docker/tests/**` (tests of the image-build script, which have their own workflow) | nothing |
 | image recipe | `Dockerfile`, `.dockerignore`, `scripts/docker/**`, `.github/docker-services.json`, `build-and-publish.yml`, `reusable-docker-service-build.yml`, `.github/actions/docker-build-publish/**` | image build (and opens the e2e gate) |
 | tests | `src/test`, `src/testFixtures`, `src/integrationTest`, `src/acceptanceTest`, `__tests__`, `*.test.ts`, `*.spec.ts`, `jest*.config.*`, `*_test.go`, `testdata/`, and a component's own workflows (every workflow but `main.yml`) | its tests |
 | production | everything else, including `main.yml` and the path filters | tests and image build |
