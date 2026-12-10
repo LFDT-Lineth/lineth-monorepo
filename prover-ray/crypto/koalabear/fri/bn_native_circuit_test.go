@@ -2,9 +2,18 @@ package fri
 
 import (
 	"fmt"
+	"math/big"
+	"math/rand/v2"
 	"testing"
 
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/poseidon2"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/circuit"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils"
+	"github.com/consensys/gnark-crypto/ecc"
+	"github.com/consensys/gnark/frontend"
+	"github.com/consensys/gnark/frontend/cs/scs"
+	"github.com/consensys/gnark/std/math/emulated"
 	"github.com/stretchr/testify/require"
 )
 
@@ -67,4 +76,92 @@ func TestPCSVerifyGnarkBNPackedRejectsTamperedInput(t *testing.T) {
 			})
 		}
 	}
+}
+
+// bnLayerBranchCircuit runs [bnAuthenticateToCap] alone on a FRI layer branch
+// against its root (no cap), with nothing downstream reading the opened
+// values. It checks that the function binds the values it opens by itself,
+// rather than through the emulated range checks FRI folding happens to add.
+type bnLayerBranchCircuit struct {
+	Branch  GnarkBranch
+	Root    circuit.Octuplet
+	IdxBits []frontend.Variable
+}
+
+func (c *bnLayerBranchCircuit) Define(api frontend.API) error {
+	f := circuit.NewAPI(api)
+	bnAuthenticateToCap(f, c.Branch, c.IdxBits, bnPackFrontier(f, []circuit.Octuplet{c.Root}))
+	return nil
+}
+
+// TestBNAuthenticateToCapBindsBottomSibling forges the bottom sibling of a FRI
+// layer branch: different coordinates whose unchecked packing equals the
+// honest one, the last limb absorbing the difference as a large field element.
+// The bottom sibling is the raw value f(−x) that FRI folds, so it must be
+// packed with the range check; without it the forged branch would verify.
+func TestBNAuthenticateToCapBindsBottomSibling(t *testing.T) {
+	const (
+		numLeaves = 16
+		idx       = 6
+	)
+	prng := rand.New(utils.NewRandSource(17))
+	height := utils.Log2Ceil(numLeaves)
+	levels := make([][]field.Octuplet, height+1)
+	levels[height] = pseudoRandOctuplets(prng, numLeaves)
+	tree := NewTree(MerkleHashBNPacked, levels)
+	branch := tree.OpenBranchToDepth(idx, 0)
+	require.NoError(t, branch.AuthenticateToCap(MerkleHashBNPacked, idx, []field.Octuplet{tree.Root()}),
+		"native branch must authenticate")
+
+	n := len(branch.Siblings)
+	idxBits := make([]frontend.Variable, height)
+	for i := range idxBits {
+		idxBits[i] = (idx >> i) & 1
+	}
+	honest := func() *bnLayerBranchCircuit {
+		return &bnLayerBranchCircuit{
+			Branch:  GnarkBranch{Leaf: convertOctuplet(branch.Leaf, true), Siblings: convertOctuplets(branch.Siblings, true)},
+			Root:    poseidon2.NewKoalagnarkOctuplet(tree.Root()),
+			IdxBits: idxBits,
+		}
+	}
+	template := &bnLayerBranchCircuit{
+		Branch:  GnarkBranch{Siblings: make([]circuit.Octuplet, n)},
+		IdxBits: make([]frontend.Variable, height),
+	}
+	solve := func(assignment *bnLayerBranchCircuit) error {
+		modulus := ecc.BN254.ScalarField()
+		ccs, err := frontend.Compile(modulus, scs.NewBuilder, template)
+		require.NoError(t, err, "circuit must compile")
+		w, err := frontend.NewWitness(assignment, modulus)
+		require.NoError(t, err, "witness must build")
+		_, err = ccs.Solve(w)
+		return err
+	}
+
+	require.NoError(t, solve(honest()), "honest layer branch must satisfy the circuit")
+
+	// Forge: shift limbs 0..6, then solve limb 7 (slot weight 1) so the
+	// packing, taken over the BN254 field without range checks, is unchanged.
+	bottom := branch.Siblings[n-1]
+	packed := poseidon2.BNPackOctuplet(bottom)
+	target := packed.BigInt(new(big.Int))
+	modulus := ecc.BN254.ScalarField()
+	var forged circuit.Octuplet
+	acc := new(big.Int)
+	for i := range 7 {
+		v := new(big.Int).SetUint64(bottom[i].Uint64() + 1)
+		forged[i] = circuit.Element{EV: emulated.Element[emulated.KoalaBear]{Limbs: []frontend.Variable{v}}}
+		acc.Mul(acc, big.NewInt(1<<poseidon2.BNPackedBitsPerKoala))
+		acc.Add(acc, v)
+	}
+	acc.Mul(acc, big.NewInt(1<<poseidon2.BNPackedBitsPerKoala))
+	last := new(big.Int).Sub(target, acc)
+	last.Mod(last, modulus)
+	forged[7] = circuit.Element{EV: emulated.Element[emulated.KoalaBear]{Limbs: []frontend.Variable{last}}}
+
+	bad := honest()
+	bad.Branch.Siblings = append([]circuit.Octuplet(nil), bad.Branch.Siblings...)
+	bad.Branch.Siblings[n-1] = forged
+	require.Error(t, solve(bad), "circuit must reject a bottom sibling forged to pack like the honest one")
 }
