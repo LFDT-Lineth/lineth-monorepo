@@ -44,12 +44,10 @@ jobs:
       - name: build the image
         uses: ./.github/actions/docker-build-publish
         with:
-          image_name: consensys/linea-besu-package
+          # The recipe is the `linea-besu-package` entry of .github/docker-services.json.
+          service: linea-besu-package
           image_tags: ${{ steps.build-plugins-and-assemble.outputs.dockertag }}
           push_image: 'false'
-          dockerfile_path: linea-besu/package/linea-besu/Dockerfile
-          docker_context: linea-besu/package/linea-besu
-          provenance: 'false'
 
       - name: Save Docker image as artifact
         env:

@@ -114,5 +114,26 @@
     "qemu":               true,
     "save_artifact":      true,
     "artifact_name":      "linea-native-yield-automation-service"
+  },
+  "alltools": {
+    "image_name":         "consensys/linea-alltools",
+    "gradle_project":     "",
+    "node":               true,
+    "docker_context":     ".",
+    "dockerfile_path":    "./operations/cli/Dockerfile",
+    "build_args":         [],
+    "build_contexts":     [],
+    "push_platforms":     ["linux/amd64"]
+  },
+  "linea-besu-package": {
+    "image_name":         "consensys/linea-besu-package",
+    "gradle_project":     "",
+    "node":               false,
+    "docker_context":     "linea-besu/package/linea-besu",
+    "dockerfile_path":    "linea-besu/package/linea-besu/Dockerfile",
+    "build_args":         [],
+    "build_contexts":     [],
+    "push_platforms":     ["linux/arm64", "linux/amd64"],
+    "provenance":         false
   }
 }

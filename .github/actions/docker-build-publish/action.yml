@@ -47,7 +47,7 @@ inputs:
     required: false
     default: ''
   provenance:
-    description: 'Buildx provenance attestation setting (e.g. "false"). Leave empty for the buildx default.'
+    description: 'Buildx provenance attestation setting (e.g. "false"). Leave empty for the service entry''s setting, or the buildx default.'
     required: false
     default: ''
   requires_qemu:

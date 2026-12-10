@@ -128,14 +128,12 @@ jobs:
         if: ${{ !inputs.skip_docker_image_build_and_push }}
         uses: ./.github/actions/docker-build-publish
         with:
-          image_name: consensys/linea-besu-package
+          # Image name, Dockerfile, context (linea-besu/package/linea-besu), push platforms and
+          # provenance come from the `linea-besu-package` entry of .github/docker-services.json.
+          service: linea-besu-package
           image_tags: ${{ inputs.image_tag_suffix != '' && format('{0},{1}', steps.build-plugins-and-assemble.outputs.dockertag, steps.build-plugins-and-assemble.outputs.dockertag_with_suffix) || steps.build-plugins-and-assemble.outputs.dockertag }}
           develop_tag: develop
           push_image: 'true'
-          dockerfile_path: linea-besu/package/linea-besu/Dockerfile
-          docker_context: linea-besu/package/linea-besu
-          push_platforms: linux/arm64,linux/amd64
-          provenance: 'false'
           requires_qemu: 'true'
 
       ### update the release notes with docker hashes

@@ -46,7 +46,8 @@ Required:
 Options:
   --service KEY             Take the image name, Dockerfile, context, build args,
                             build contexts, NODE_VERSION build arg (services with
-                            "node": true) and push platforms from the entry KEY
+                            "node": true), push platforms and provenance setting
+                            from the entry KEY
                             of .github/docker-services.json. Explicit flags win
                             over the entry; --build-arg/--build-context items are
                             added after the entry's. In this mode the image name,
@@ -191,7 +192,7 @@ resolve_service() {
     || die "--service needs jq (macOS: brew install jq; Debian/Ubuntu: apt-get install jq)"
   [[ -f "$DOCKER_SERVICES_FILE" ]] || die "service registry not found: ${DOCKER_SERVICES_FILE}"
 
-  local known has image dockerfile context platforms node_flag node_version args contexts
+  local known has image dockerfile context platforms provenance node_flag node_version args contexts
   known="$(jq -r 'keys | join(", ")' "$DOCKER_SERVICES_FILE")" \
     || die "cannot parse the service registry ${DOCKER_SERVICES_FILE}"
   has="$(jq -r --arg k "$DOCKER_SERVICE" 'has($k)' "$DOCKER_SERVICES_FILE")" \
@@ -202,6 +203,8 @@ resolve_service() {
   dockerfile="$(service_field '.dockerfile_path // ""')"
   context="$(service_field '.docker_context // ""')"
   platforms="$(service_field '(.push_platforms // []) | join(",")')"
+  # Not `.provenance // ""`: jq's `//` treats a boolean false as absent, and false is the useful value.
+  provenance="$(service_field 'if has("provenance") and .provenance != null then (.provenance | tostring) else "" end')"
   node_flag="$(service_field '.node // false')"
   args="$(service_field '(.build_args // [])[]')"
   contexts="$(service_field '(.build_contexts // [])[]')"
@@ -213,6 +216,12 @@ resolve_service() {
   # Only a push builds for the entry's platforms; a local build keeps the single-platform default.
   if [[ -z "$PLATFORMS" && "$PUSH_IMAGE" == "true" && -n "$platforms" ]]; then
     PLATFORMS="$platforms"
+  fi
+
+  # An explicit --provenance / PROVENANCE wins over the entry's. (An `if`, not `[[ ]] && ...`: as the
+  # last statement of a function that would return 1 and abort the script under `set -e`.)
+  if [[ -z "$PROVENANCE" && -n "$provenance" ]]; then
+    PROVENANCE="$provenance"
   fi
 
   # The registry's build args and contexts come first and the caller's after, so that a caller
