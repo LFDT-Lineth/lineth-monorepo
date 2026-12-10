@@ -1,5 +1,5 @@
 ---
-name: linea-dependency-maintenance
+name: lineth-dependency-maintenance
 description:
   Safely plan and execute dependency maintenance for JavaScript/TypeScript (npm, pnpm) and GitHub Actions, including npm
   lockfiles, pnpm workspaces, catalogs, overrides, SHA-pinned action versions, release-age policies, audits, CI
