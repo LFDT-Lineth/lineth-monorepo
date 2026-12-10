@@ -40,10 +40,15 @@ login and release steps. `reusable-docker-service-build.yml` rejects an entry wi
 Explicit flags override the entry, and `--build-arg` / `--build-context` items are added after
 the entry's (buildx takes the last `--build-arg` of a name). In this mode the image name,
 Dockerfile and context are read from `--image-name` / `--dockerfile` / `--context` only, never
-from the `IMAGE_NAME` / `DOCKERFILE_PATH` / `DOCKER_CONTEXT` environment variables:
-`DOCKER_CONTEXT` is also the Docker CLI's context name (Colima, OrbStack and Rancher Desktop
-users export it) and must not turn into a build context. `--service` needs `jq` and must run from
-the repository root, which is where `make` and the workflows run it.
+from the `IMAGE_NAME` / `DOCKERFILE_PATH` / `LINETH_BUILD_CONTEXT_DIR` environment variables.
+`--service` needs `jq` and must run from the repository root, which is where `make` and the
+workflows run it.
+
+The Docker CLI's own variables (`DOCKER_CONTEXT`, `DOCKER_HOST`, `DOCKER_CONFIG`, ...) are neither
+read nor changed by the script: they reach `docker` exactly as you set them, so an exported
+`DOCKER_CONTEXT=colima` (Colima, OrbStack and Rancher Desktop users) keeps selecting your daemon.
+That is why the build context directory has its own name, `LINETH_BUILD_CONTEXT_DIR`, rather than
+`DOCKER_CONTEXT`; the `docker_context` field of the registry and the action input keep their names.
 
 ## Local usage
 

@@ -53,12 +53,12 @@ Options:
                             added after the entry's. In this mode the image name,
                             Dockerfile and context are read from --image-name /
                             --dockerfile / --context only, never from the
-                            IMAGE_NAME / DOCKERFILE_PATH / DOCKER_CONTEXT env vars
-                            (DOCKER_CONTEXT is also the Docker CLI's context name).
+                            IMAGE_NAME / DOCKERFILE_PATH / LINETH_BUILD_CONTEXT_DIR
+                            env vars.
                             Needs jq and must run from the repository root.      [env: DOCKER_SERVICE]
   --node-version V          Value of the NODE_VERSION build arg for --service
                             entries that need it (default: contents of .nvmrc)   [env: LINETH_NODE_VERSION]
-  --context PATH            Build context (default: .)                           [env: DOCKER_CONTEXT]
+  --context PATH            Build context directory (default: .)                 [env: LINETH_BUILD_CONTEXT_DIR]
   --build-arg K=V           Repeatable                                           [env: BUILD_ARGS, one per line]
   --build-context NAME=PATH Repeatable named build context                       [env: BUILD_CONTEXTS, one per line]
   --secret SPEC             Repeatable buildx secret                             [env: BUILD_SECRETS, one per line]
@@ -89,6 +89,10 @@ VERSION, VCS_REF and BUILD_DATE build args are injected automatically (from the
 primary tag, GITHUB_SHA or git HEAD, and the current UTC time) so every image
 carries provenance labels. Override with the LINETH_VCS_REF / LINETH_BUILD_DATE
 env vars.
+
+The Docker CLI's own variables (DOCKER_CONTEXT, DOCKER_HOST, DOCKER_CONFIG, ...) are
+neither read nor changed by this script: they reach `docker` exactly as the caller
+set them. That is why the build context has its own LINETH_BUILD_CONTEXT_DIR name.
   -h, --help                Show this help.
 EOF
 }
@@ -96,7 +100,10 @@ EOF
 IMAGE_NAME="${IMAGE_NAME:-}"
 IMAGE_TAGS="${IMAGE_TAGS:-}"
 DOCKERFILE_PATH="${DOCKERFILE_PATH:-}"
-DOCKER_CONTEXT="${DOCKER_CONTEXT:-.}"
+# Not named DOCKER_CONTEXT: that is the Docker CLI's (and buildx's) context-name variable, so reading
+# it here would take a user's `export DOCKER_CONTEXT=colima` for a path, and assigning it would hand
+# the build path to the `docker buildx` child as a context name (an inherited variable stays exported).
+LINETH_BUILD_CONTEXT_DIR="${LINETH_BUILD_CONTEXT_DIR:-.}"
 PLATFORMS="${PLATFORMS:-}"
 PUSH_IMAGE="${PUSH_IMAGE:-false}"
 SAVE_TO="${SAVE_TO:-}"
@@ -120,7 +127,7 @@ LINETH_NODE_VERSION="${LINETH_NODE_VERSION:-}"
 # these may override the registry entry (see resolve_service).
 OPT_IMAGE_NAME=""
 OPT_DOCKERFILE_PATH=""
-OPT_DOCKER_CONTEXT=""
+OPT_BUILD_CONTEXT_DIR=""
 
 BUILD_ARG_ITEMS=()
 BUILD_CONTEXT_ITEMS=()
@@ -139,7 +146,7 @@ while [[ $# -gt 0 ]]; do
     --image-name) IMAGE_NAME="$2"; OPT_IMAGE_NAME="$2"; shift 2 ;;
     --tags) IMAGE_TAGS="${IMAGE_TAGS:+${IMAGE_TAGS},}$2"; shift 2 ;;
     --dockerfile) DOCKERFILE_PATH="$2"; OPT_DOCKERFILE_PATH="$2"; shift 2 ;;
-    --context) DOCKER_CONTEXT="$2"; OPT_DOCKER_CONTEXT="$2"; shift 2 ;;
+    --context) LINETH_BUILD_CONTEXT_DIR="$2"; OPT_BUILD_CONTEXT_DIR="$2"; shift 2 ;;
     --service) DOCKER_SERVICE="$2"; shift 2 ;;
     --node-version) LINETH_NODE_VERSION="$2"; shift 2 ;;
     --build-arg) BUILD_ARG_ITEMS+=("$2"); shift 2 ;;
@@ -183,10 +190,10 @@ service_field() {
 }
 
 # Fill the recipe from the registry entry. Per field: explicit flag > registry entry > default.
-# Image name, Dockerfile and context ignore IMAGE_NAME / DOCKERFILE_PATH / DOCKER_CONTEXT from the
-# environment here: those names are generic, and DOCKER_CONTEXT in particular is the Docker CLI's
-# context name (Colima, OrbStack and Rancher Desktop users export it), so an inherited value must
-# never become the build context. Callers that want to override the entry pass flags.
+# Image name, Dockerfile and context ignore IMAGE_NAME / DOCKERFILE_PATH / LINETH_BUILD_CONTEXT_DIR
+# from the environment here, so a stray generic name such as IMAGE_NAME cannot silently retarget a
+# registry entry. Callers that want to override the entry pass flags. (DOCKER_CONTEXT, the Docker
+# CLI's context name that Colima, OrbStack and Rancher Desktop users export, is never read at all.)
 resolve_service() {
   command -v jq >/dev/null 2>&1 \
     || die "--service needs jq (macOS: brew install jq; Debian/Ubuntu: apt-get install jq)"
@@ -211,7 +218,7 @@ resolve_service() {
 
   IMAGE_NAME="${OPT_IMAGE_NAME:-$image}"
   DOCKERFILE_PATH="${OPT_DOCKERFILE_PATH:-$dockerfile}"
-  DOCKER_CONTEXT="${OPT_DOCKER_CONTEXT:-${context:-.}}"
+  LINETH_BUILD_CONTEXT_DIR="${OPT_BUILD_CONTEXT_DIR:-${context:-.}}"
 
   # Only a push builds for the entry's platforms; a local build keeps the single-platform default.
   if [[ -z "$PLATFORMS" && "$PUSH_IMAGE" == "true" && -n "$platforms" ]]; then
@@ -265,7 +272,7 @@ require_path() {
 }
 
 require_path "Dockerfile" f "$DOCKERFILE_PATH"
-require_path "build context" d "$DOCKER_CONTEXT"
+require_path "build context" d "$LINETH_BUILD_CONTEXT_DIR"
 
 collect_lines BUILD_ARG_ITEMS "${BUILD_ARGS:-}"
 collect_lines BUILD_CONTEXT_ITEMS "${BUILD_CONTEXTS:-}"
@@ -386,7 +393,7 @@ else
   fi
 fi
 
-BUILD_CMD+=("$DOCKER_CONTEXT")
+BUILD_CMD+=("$LINETH_BUILD_CONTEXT_DIR")
 
 if [[ -n "$SAVE_TO" && "$PUSH_IMAGE" == "true" ]]; then
   # A pushed image is never loaded into the local image store, so there is
