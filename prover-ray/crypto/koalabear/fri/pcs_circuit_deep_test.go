@@ -196,13 +196,9 @@ func TestPCSVerifyGnarkDeepGroupingRejectsTamperedClaim(t *testing.T) {
 						}
 						target[row][s].Add(&target[row][s], &one)
 
-						require.Error(t, fx.pcs.Verify(input, fx.proof),
-							"native verifier must reject batch %d size %d %s row %d shift %d", b, sizeLog2, kind, row, s)
-						tampered := fx
-						tampered.input = input
-						template, assignment := circuitFor(tampered, fx.proof)
-						require.Error(t, solvePCSCircuit(t, template, assignment),
-							"circuit must reject batch %d size %d %s row %d shift %d", b, sizeLog2, kind, row, s)
+						// A wrong claim breaks a fold check, at whichever round it first shows.
+						requireBothReject(t, fx, input, "folded value",
+							fmt.Sprintf("batch %d size %d %s row %d shift %d", b, sizeLog2, kind, row, s))
 					}
 				}
 			}
@@ -232,15 +228,17 @@ func cloneClaimedValues(c []BatchClaimedValues) []BatchClaimedValues {
 	return res
 }
 
-// requireBothReject checks that the native verifier and the circuit both
-// reject input against the fixture's proof.
-func requireBothReject(t *testing.T, fx pcsOpenVerifyFixture, input VerifyInputs, what string) {
+// requireBothReject checks that the native verifier rejects input against the
+// fixture's proof with an error containing nativeErr, and that the circuit
+// rejects it with an unsatisfied constraint.
+func requireBothReject(t *testing.T, fx pcsOpenVerifyFixture, input VerifyInputs, nativeErr, what string) {
 	t.Helper()
-	require.Error(t, fx.pcs.Verify(input, fx.proof), "native verifier must reject %s", what)
+	require.ErrorContains(t, fx.pcs.Verify(input, fx.proof), nativeErr, "native verifier must reject %s", what)
 	tampered := fx
 	tampered.input = input
 	template, assignment := circuitFor(tampered, fx.proof)
-	require.Error(t, solvePCSCircuit(t, template, assignment), "circuit must reject %s", what)
+	require.ErrorContains(t, solvePCSCircuit(t, template, assignment), "is not satisfied",
+		"circuit must reject %s", what)
 }
 
 // TestPCSVerifyGnarkDeepGroupingRejectsZetaInDomain moves zeta into the
@@ -268,9 +266,7 @@ func TestPCSVerifyGnarkDeepGroupingRejectsZetaInDomain(t *testing.T) {
 			for b := range witnesses {
 				input.ClaimedValues[b] = claimedValuesForTest(t, fx.pcs, witnesses[b], input.Shifts[b], zeta)
 			}
-			require.ErrorContains(t, fx.pcs.Verify(input, fx.proof), "claim point on domain",
-				"native verifier must reject zeta %s on the domain check", name)
-			requireBothReject(t, fx, input, "zeta "+name)
+			requireBothReject(t, fx, input, "claim point on domain", "zeta "+name)
 		})
 	}
 }
@@ -285,13 +281,14 @@ func TestPCSVerifyGnarkDeepGroupingRejectsTamperedChallenges(t *testing.T) {
 
 	input := fx.input
 	input.Zeta.Add(&input.Zeta, &delta)
-	requireBothReject(t, fx, input, "a tampered zeta")
+	// A wrong challenge breaks a fold check, at whichever round it first shows.
+	requireBothReject(t, fx, input, "folded value", "a tampered zeta")
 
 	for j := range fx.input.Challenges.FoldAlphas {
 		input := fx.input
 		input.Challenges.FoldAlphas = append([]field.Ext(nil), fx.input.Challenges.FoldAlphas...)
 		input.Challenges.FoldAlphas[j].Add(&input.Challenges.FoldAlphas[j], &delta)
-		requireBothReject(t, fx, input, fmt.Sprintf("a tampered fold alpha %d", j))
+		requireBothReject(t, fx, input, "folded value", fmt.Sprintf("a tampered fold alpha %d", j))
 	}
 	require.NoError(t, fx.pcs.Verify(fx.input, fx.proof), "tampering must not mutate the original challenges")
 }
