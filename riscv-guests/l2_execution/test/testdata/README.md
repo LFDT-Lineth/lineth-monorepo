@@ -6,9 +6,9 @@ Inputs for the l2-execution guest. Each `.ssz` file is one extended guest input 
 
 A small mock Amsterdam block used as the default input for `make -C riscv-guests/l2_execution` exec, debug, and trace. It is block 1 on chain id 1, with an empty transaction list, gas used 0, and a gas limit of 120,000,000. The witness covers the system contracts touched by an empty block.
 
-## `devnet7/`
+## `devnet7/` - legacy blocks
 
-Repurposed blocks from Glamsterdam devnet 7. The name ends with the approximate gas used.
+Repurposed blocks from Glamsterdam devnet 7 with gas used ranging from 200k to 17M. The name ends with the approximate gas used.
 
 | File | Gas used | Nb txs |
 |---|---:|---:|
@@ -18,32 +18,11 @@ Repurposed blocks from Glamsterdam devnet 7. The name ends with the approximate 
 | `block_amsterdam_52861_2M.ssz` | 2,241,055 | 30 |
 | `block_amsterdam_52866_17M.ssz` | 16,713,541 | 140 |
 
-## `ethereum_sepolia/`
-
-Repurposed blocks from Ethereum Sepolia, split by approximate gas used.
-
-- `17M/` holds five blocks around 17M gas
-
-  | Block # | Gas used | Nb Txs |
-  |---:|---:|---:|
-  | 12,248,092 | 16,998,300 | 64 |
-  | 12,248,481 | 17,001,360 | 61 |
-  | 12,249,406 | 16,427,610 | 105 |
-  | 12,250,037 | 16,807,739 | 104 |
-  | 12,259,148 | 16,176,410 | 97 |
-
-- `30M/` holds two blocks around 30M gas
-
-  | Block | Gas used | Transactions left |
-  |---:|---:|---:|
-  | 12,251,858 | 29,998,710 | 135 |
-  | 12,259,064 | 29,731,146 | 84 |
-
-## Linea mainnet
+## `Linea mainnet` - blocks with gas up to 5M
 
 This directory does not contain the Linea mainnet blocks. You can find them in [Release `testdata/linea-mainnet-osaka-27434569-27434718`](https://github.com/LFDT-Lineth/lineth-monorepo/releases/tag/testdata%2Flinea-mainnet-osaka-27434569-27434718) : it holds 150 consecutive Linea mainnet Osaka blocks, 27,434,569–27,434,718, with 2,576 transactions. `linea_mainnet_osaka_27434569_27434718.ssz` is one l2-execution input for that whole range. Gas used runs from 21,000 to 4,520,789. Here are the blocks gas usage spread in 20 buckets, with the transactions number range included in these blocks.
 
-| Bucket | Gas used | Blocks | Txs (min–max) |
+| Bucket | Gas used | Nb of Blocks | Txs (min–max) |
 |---:|---|---:|---|
 | 1 | 21,000 – 245,989 | 53 | 1–5 |
 | 2 | 245,989 – 470,979 | 18 | 1–13 |
@@ -65,3 +44,25 @@ This directory does not contain the Linea mainnet blocks. You can find them in [
 | 18 | 3,845,821 – 4,070,810 | 0 | — |
 | 19 | 4,070,810 – 4,295,800 | 1 | 61 |
 | 20 | 4,295,800 – 4,520,789 | 2 | 65–66 |
+
+## `ethereum_sepolia/` - large blocks
+
+Repurposed blocks from Ethereum Sepolia to source larger blocks, split by approximate gas used.
+
+- `17M/` holds five blocks around 17M gas
+
+  | Block # | Gas used | Nb Txs |
+  |---:|---:|---:|
+  | 12,248,092 | 16,998,300 | 64 |
+  | 12,248,481 | 17,001,360 | 61 |
+  | 12,249,406 | 16,427,610 | 105 |
+  | 12,250,037 | 16,807,739 | 104 |
+  | 12,259,148 | 16,176,410 | 97 |
+
+- `30M/` holds two blocks around 30M gas
+
+  | Block | Gas used | Transactions left |
+  |---:|---:|---:|
+  | 12,251,858 | 29,998,710 | 135 |
+  | 12,259,064 | 29,731,146 | 84 |
+
