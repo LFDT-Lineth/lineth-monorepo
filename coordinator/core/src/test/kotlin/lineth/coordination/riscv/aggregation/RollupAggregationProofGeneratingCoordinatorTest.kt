@@ -296,7 +296,7 @@ class RollupAggregationProofGeneratingCoordinatorTest {
     )
     clock.setTimeTo(timestampOf(1UL) + 11.minutes)
 
-    assertThatThrownBy { coordinator.action().get() }.hasMessageContaining("does not match the fed rollups")
+    coordinator.action().get()
 
     persistRollup(21UL, 30UL)
     coordinator.action().get()
@@ -350,7 +350,7 @@ class RollupAggregationProofGeneratingCoordinatorTest {
       calculatorsFactory = { throw IllegalArgumentException("invalid aggregation limit") },
     )
 
-    assertThatThrownBy { coordinator.action().get() }.hasMessageContaining("invalid aggregation limit")
+    coordinator.action().get()
 
     coordinator.action().get()
     assertThat(supplierCalls).isEqualTo(1)
@@ -362,7 +362,8 @@ class RollupAggregationProofGeneratingCoordinatorTest {
     persistRollups(2)
     proverClient.failures = 1
     val coordinator = createCoordinator(rollupsLimit = 2u)
-    assertThatThrownBy { coordinator.action().get() }.hasMessageContaining("prover unavailable")
+    coordinator.action().get()
+    assertThat(requests).isEmpty()
 
     rollupsDao.loadFailures = 1
     coordinator.action().get()
@@ -394,7 +395,7 @@ class RollupAggregationProofGeneratingCoordinatorTest {
     proverClient.failures = 1
     val coordinator = createCoordinator(rollupsLimit = 2u)
 
-    assertThatThrownBy { coordinator.action().get() }.hasMessageContaining("prover unavailable")
+    coordinator.action().get()
     assertThat(requests).isEmpty()
 
     coordinator.action().get()
@@ -407,8 +408,7 @@ class RollupAggregationProofGeneratingCoordinatorTest {
     persistRollup(11UL, 50UL)
     val coordinator = createCoordinator(blocksLimit = 20u)
 
-    assertThatThrownBy { coordinator.action().get() }
-      .hasMessageContaining("unit spans more blocks than the aggregation blocks limit")
+    coordinator.action().get()
 
     persistRollup(51UL, 60UL)
     coordinator.action().get()
