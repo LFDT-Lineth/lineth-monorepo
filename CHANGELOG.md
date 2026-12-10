@@ -68,6 +68,7 @@
 - *(coordinator)* Add the RISC-V rollup aggregation proof stage (#4733)
 - *(coordinator)* Wire the RISC-V rollup aggregation stage (#4764)
 - *(coordinator)* Read the aggregation program VK and the program VKs (#4767)
+- *(coordinator)* Add blob submission coordinator V2 and update risc… (#4759)
 
 ### 🐛 Bug Fixes
 
