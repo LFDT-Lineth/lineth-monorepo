@@ -9,6 +9,7 @@
 - *(misc)* Ci jvm test config fix (#4638)
 - *(misc)* Use the LINETH prefix for env vars (#4722)
 - *(sequencer)* Ask eth_estimateGas for a strict estimate (#4470)
+- *(docker,misc)* Rename linea to lineth in local stack config names (#4784)
 ## [3.0.0] - 2026-11-26
 
 ### 🚀 Features

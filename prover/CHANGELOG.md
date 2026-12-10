@@ -1,3 +1,8 @@
+## [unreleased]
+
+### ⚙️ Miscellaneous Tasks
+
+- *(docker,misc)* Rename linea to lineth in local stack config names (#4784)
 ## [2.0.0] - 2026-11-30
 
 ### 🚀 Features
