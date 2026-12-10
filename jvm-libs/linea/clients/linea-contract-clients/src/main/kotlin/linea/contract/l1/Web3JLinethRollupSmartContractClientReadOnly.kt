@@ -207,7 +207,7 @@ open class Web3JLinethRollupSmartContractClientReadOnly(
   }
 
   override fun dataRollingHashExists(blockParameter: BlockParameter, dataRollingHash: ByteArray): SafeFuture<Boolean> {
-    return getVersion()
+    return getVersion(blockParameter)
       .thenCompose { version ->
         when (version) {
           LinethRollupContractVersion.V6,
