@@ -1,6 +1,6 @@
 # prover-ray E2E service, mirroring the prover-v3 block in
 # compose-spec-l2-services.yml. Add this service to that spec (next to prover-v3)
-# so it joins the same `linea` network and `/data` mount, then bring it up with
+# so it joins the same `lineth` network and `/data` mount, then bring it up with
 # the `l2` profile.
 #
 # Coordinator side: configure the coordinator to write prover-ray requests to
@@ -28,5 +28,5 @@ services:
       - ./config/prover-ray/prover-ray-config.toml:/opt/lineth/prover-ray/config/config.toml:ro
       - ../tmp/local/prover-ray/guests:/opt/lineth/prover-ray/guests:ro
     # No network entry: prover-ray only shares files via the /data bind mount and
-    # logs to stdout, so nothing connects to it. Add `networks: [ linea ]` only if
+    # logs to stdout, so nothing connects to it. Add `networks: [ lineth ]` only if
     # your spec requires every service on that network.

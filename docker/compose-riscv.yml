@@ -53,7 +53,7 @@ services:
       # Guest ELFs by Program ID; dev-zkvm stages them (see start-env-with-riscv).
       - ../tmp/local/prover-ray/guests:/opt/lineth/prover-ray/guests:ro
     networks:
-      - linea
+      - lineth
 
   coordinator:
     # First release that reads guestOutput from the l2-execution and rollup proof responses.

@@ -23,7 +23,7 @@
 DOCKER_IMAGE_TAG ?= local
 # CI provisions a docker-container builder; do the same locally so that
 # multi-platform builds and registry cache import behave identically.
-DOCKER_BUILDER ?= linea-local
+DOCKER_BUILDER ?= lineth-local
 # Empty means: let the script pick the CI default (linux/amd64 for local builds).
 PLATFORMS ?=
 # Off by default so a local build needs neither network nor registry credentials.

@@ -51,9 +51,9 @@ services:
     ports:
       - "4000:4000"
     volumes:
-      - ./config/linea-local-dev-genesis-PoA-besu.json:/app/genesis.json:ro
+      - ./config/lineth-local-dev-genesis-PoA-besu.json:/app/genesis.json:ro
     networks:
-      - linea
+      - lineth
 
   ########################
   # Observability stack
@@ -68,7 +68,7 @@ services:
       - "3000:3000"
     restart: on-failure
     networks:
-      linea:
+      lineth:
         ipv4_address: 11.11.11.200
 
   loki:
@@ -82,7 +82,7 @@ services:
     volumes:
       - ./config/observability/loki-config.yaml:/etc/loki/loki-config.yaml
     networks:
-      - linea
+      - lineth
 
   promtail:
     container_name: promtail
@@ -94,7 +94,7 @@ services:
       - ./../tmp/logs/:/var/log/
     command: -config.file=/etc/promtail/promtail-config.yaml
     networks:
-      - linea
+      - lineth
 
   prometheus:
     container_name: prometheus
@@ -108,7 +108,7 @@ services:
     command:
       - '--config.file=/etc/prometheus/prometheus-config.yaml'
     networks:
-      - linea
+      - lineth
 
   grafana:
     container_name: grafana
@@ -123,4 +123,4 @@ services:
     depends_on:
       - loki
     networks:
-      - linea
+      - lineth
