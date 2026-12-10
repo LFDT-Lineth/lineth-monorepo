@@ -38,9 +38,9 @@ func bnRowPacked(api *circuit.KoalaBearAPI, row GnarkRowOpening) frontend.Variab
 func bnAuxPairGroupsPacked(
 	api *circuit.KoalaBearAPI, pair GnarkRowPair, groups []GroupShape, isOdd frontend.Variable,
 ) []frontend.Variable {
-	groups = sizeGroups(len(pair[0].Base), len(pair[0].Ext), groups) // nil means one group over the whole row
-	self := splitRowOpeningGnark(pair[0], groups)                    // queried row, cut into per-group column slices
-	sibling := splitRowOpeningGnark(pair[1], groups)                 // its sibling row, cut the same way
+	groups = pairGroupsGnark(pair, groups)           // nil means one group over the whole row; panics on a width mismatch
+	self := splitRowOpeningGnark(pair[0], groups)    // queried row, cut into per-group column slices
+	sibling := splitRowOpeningGnark(pair[1], groups) // its sibling row, cut the same way
 	res := make([]frontend.Variable, len(groups))
 	for i := range groups {
 		first := rowOpeningElementsGnark(self[i]) // flatten: base values, then 6 coordinates per ext value
