@@ -1,7 +1,7 @@
 data-queryable-window-since-rejected-timestamp="P7D"
 
 [database]
-schema="linea_transaction_exclusion"
+schema="lineth_transaction_exclusion"
 read_pool_size=10
 read_pipelining_limit=10
 transactional_pool_size=10

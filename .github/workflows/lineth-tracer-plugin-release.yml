@@ -1,6 +1,6 @@
 # The purpose of this workflow is to upload the necessary assets when
 # a release is made manually on github.
-name: Manual Linea Tracer Release Assets
+name: Manual Lineth Tracer Release Assets
 
 permissions:
   contents: write

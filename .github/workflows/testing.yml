@@ -138,7 +138,7 @@ jobs:
     secrets: inherit
 
   linea-sequencer:
-    uses: ./.github/workflows/linea-sequencer-plugin-testing.yml
+    uses: ./.github/workflows/lineth-sequencer-plugin-testing.yml
     if: ${{ inputs.linea_sequencer_changed == 'true' || inputs.tracer_changed == 'true' }}
     secrets: inherit
 

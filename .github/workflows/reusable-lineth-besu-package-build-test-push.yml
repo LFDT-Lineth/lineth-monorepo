@@ -1,4 +1,4 @@
-name: "Reusable: Linea-besu-package Build, Test, and Push"
+name: "Reusable: Lineth-besu-package Build, Test, and Push"
 
 permissions:
   contents: write
@@ -51,7 +51,7 @@ on:
 
 jobs:
   build-and-upload-artifact:
-    uses: ./.github/workflows/linea-besu-package-build-and-upload.yml
+    uses: ./.github/workflows/lineth-besu-package-build-and-upload.yml
     if: ${{ inputs.run_test || inputs.run_e2e_test }}
     with:
       release_version: ${{ inputs.release_version }}
@@ -63,7 +63,7 @@ jobs:
     concurrency:
       group: run-test-${{ github.workflow }}-${{ github.ref }}
       cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
-    uses: ./.github/workflows/reusable-linea-besu-package-run-test.yml
+    uses: ./.github/workflows/reusable-lineth-besu-package-run-test.yml
     with:
       dockerimage: ${{ needs.build-and-upload-artifact.outputs.dockerimage }}
 
@@ -77,7 +77,7 @@ jobs:
     concurrency:
       group: run-e2e-tests-${{ github.workflow }}-${{ github.ref }}
       cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
-    uses: ./.github/workflows/reusable-linea-besu-package-run-e2e-tests.yml
+    uses: ./.github/workflows/reusable-lineth-besu-package-run-e2e-tests.yml
     with:
       linea_besu_package_tag: ${{ needs.build-and-upload-artifact.outputs.linea_besu_package_tag }}
       e2e-tests-logs-dump: true

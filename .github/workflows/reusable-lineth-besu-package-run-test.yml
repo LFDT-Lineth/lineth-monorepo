@@ -1,4 +1,4 @@
-name: "Reusable Linea-besu-package Besu Profile Run Test"
+name: "Reusable Lineth-besu-package Besu Profile Run Test"
 
 on:
   workflow_call:

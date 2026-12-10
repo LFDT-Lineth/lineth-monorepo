@@ -26,7 +26,7 @@ clean-environment:
 		docker compose -p lineth down --remove-orphans --timeout 0 || true; # start-env stacks run as project "lineth"
 		$(MAKE) clean-local-folders;
 		$(MAKE) seed-deny-list; # truncate runtime deny-list and drop any stale lockfile from a crashed run
-		docker volume rm linea-local-dev linea-logs || true; # ignore failure if volumes do not exist already
+		docker volume rm lineth-local-dev lineth-logs || true; # ignore failure if volumes do not exist already
 		docker image prune -f || true;
 
 .PHONY: start-env-with-riscv
@@ -157,8 +157,8 @@ e2e-ci-test:
 # Also drop any stale lockfile from a crashed previous run, otherwise every
 # mutation in the next run would spin for 30s before timing out.
 seed-deny-list:
-		: > docker/config/linea-besu-sequencer/deny-list.txt
-		rm -f docker/config/linea-besu-sequencer/deny-list.txt.lock || true
+		: > docker/config/lineth-besu-sequencer/deny-list.txt
+		rm -f docker/config/lineth-besu-sequencer/deny-list.txt.lock || true
 
 start-env: COMPOSE_PROFILES:=l1,l2
 start-env: CLEAN_PREVIOUS_ENV:=true

@@ -100,7 +100,7 @@ Fans out to a set of per-component test workflows in parallel. Each receives a b
 | postman | `postman-testing.yml` |
 | smart-contracts | `run-smc-tests.yml` |
 | transaction-exclusion-api | `transaction-exclusion-api-testing.yml` |
-| linea-sequencer | `linea-sequencer-plugin-testing.yml` |
+| linea-sequencer | `lineth-sequencer-plugin-testing.yml` |
 | tracer-constraints | `tracer-constraints-check-compilation.yml` |
 | native-yield-automation-service | `native-yield-automation-service-testing.yml` |
 | lido-governance-monitor | `lido-governance-monitor-testing.yml` |

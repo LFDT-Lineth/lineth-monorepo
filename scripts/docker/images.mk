@@ -23,7 +23,7 @@
 DOCKER_IMAGE_TAG ?= local
 # CI provisions a docker-container builder; do the same locally so that
 # multi-platform builds and registry cache import behave identically.
-DOCKER_BUILDER ?= linea-local
+DOCKER_BUILDER ?= lineth-local
 # Empty means: let the script pick the CI default (linux/amd64 for local builds).
 PLATFORMS ?=
 # Off by default so a local build needs neither network nor registry credentials.
@@ -101,7 +101,7 @@ docker-build-%:
 # alltools needs no target of its own: its entry is built by the pattern rule above, as in
 # .github/workflows/all-tools.yml.
 
-# .github/workflows/reusable-linea-besu-package-build-test-push.yml
+# .github/workflows/reusable-lineth-besu-package-build-test-push.yml
 #
 # The image is the `linea-besu-package` entry of the registry. The pre-build chain is the same one CI
 # runs through .github/actions/linea-besu-package/build-plugins-and-assemble: compile Besu from

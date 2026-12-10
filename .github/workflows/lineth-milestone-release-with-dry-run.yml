@@ -1,7 +1,7 @@
-name: "Linea Milestone Release with dry run (branch from main)"
+name: "Lineth Milestone Release with dry run (branch from main)"
 
 # Creates a fresh branch off the latest origin/main and dispatches
-# linea-milestone-release.yml against that branch. Useful for testing the
+# lineth-milestone-release.yml against that branch. Useful for testing the
 # milestone release pipeline without running it directly on main.
 
 permissions:
@@ -87,7 +87,7 @@ jobs:
           git push origin "${BRANCH}"
           echo "branch=${BRANCH}" >> "$GITHUB_OUTPUT"
 
-      - name: Dispatch linea-milestone-release.yml on new branch with dry run release
+      - name: Dispatch lineth-milestone-release.yml on new branch with dry run release
         id: dispatch-release
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
@@ -98,7 +98,7 @@ jobs:
         run: |
           set -euo pipefail
           FULL_RELEASE_TAG_SUFFIX="${RELEASE_TAG_SUFFIX}-${TIMESTAMP}"
-          gh workflow run linea-milestone-release.yml \
+          gh workflow run lineth-milestone-release.yml \
             --ref "${BRANCH}" \
             -f release_tag_suffix="${FULL_RELEASE_TAG_SUFFIX}" \
             -f pre_release="${PRE_RELEASE}" \
@@ -116,7 +116,7 @@ jobs:
           # most recent run on the new branch and capture id + URL.
           for attempt in 1 2 3 4 5 6; do
             RUN_JSON=$(gh run list \
-              --workflow=linea-milestone-release.yml \
+              --workflow=lineth-milestone-release.yml \
               --branch "${BRANCH}" \
               --limit 1 \
               --json databaseId,url \
@@ -222,7 +222,7 @@ jobs:
           git fetch origin --tags --prune --prune-tags
 
           # Every tag created by this dry-run ends with the unique suffix
-          # "dry-run-<TIMESTAMP>" that was passed to linea-milestone-release.yml.
+          # "dry-run-<TIMESTAMP>" that was passed to lineth-milestone-release.yml.
           # Using the suffix is more precise than the merge-reachability diff
           # and doesn't require fetching the (potentially already-deleted) temp branch.
           NEW_TAGS=$(git tag --list "*${RELEASE_TAG_SUFFIX}" | sort -u)
@@ -278,7 +278,7 @@ jobs:
       contents: write
       packages: write
       pull-requests: write
-    uses: ./.github/workflows/linea-milestone-release.yml
+    uses: ./.github/workflows/lineth-milestone-release.yml
     with:
       pre_release: ${{ inputs.pre_release }}
     secrets: inherit

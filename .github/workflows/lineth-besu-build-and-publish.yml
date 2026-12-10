@@ -1,4 +1,4 @@
-name: Build and Publish Linea Besu
+name: Build and Publish Lineth Besu
 
 permissions:
   contents: write  # required to push update to the PR branch

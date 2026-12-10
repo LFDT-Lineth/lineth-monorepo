@@ -33,7 +33,7 @@ composite action, `make docker-build-<key>` calls it directly.
 | `dockerhub_oidc_var`, `qemu`, `save_artifact`, `artifact_name` | workflow only | Docker Hub login, QEMU setup, artifact upload |
 
 Entries for images that have their own workflow (`alltools` in `all-tools.yml`, `linea-besu-package` in
-`reusable-linea-besu-package-build-test-push.yml` and `linea-besu-package-build-and-upload.yml`) carry only the
+`reusable-lineth-besu-package-build-test-push.yml` and `lineth-besu-package-build-and-upload.yml`) carry only the
 recipe fields: those workflows call the composite action with `service: <key>` and keep their own triggers, tags,
 login and release steps. `reusable-docker-service-build.yml` rejects an entry without `dockerhub_oidc_var`.
 
@@ -91,7 +91,7 @@ root, with the same context override, and keeps its own `BESU_PACKAGE_TAG` / `PL
 | Variable | Default | Meaning |
 |----------|---------|---------|
 | `DOCKER_IMAGE_TAG` | `local` | Tag applied to the built image |
-| `DOCKER_BUILDER` | `linea-local` | Buildx builder to use; created on demand with the `docker-container` driver, matching CI. Set to empty to use your current builder |
+| `DOCKER_BUILDER` | `lineth-local` | Buildx builder to use; created on demand with the `docker-container` driver, matching CI. Set to empty to use your current builder |
 | `PLATFORMS` | *(empty)* | Comma-separated platforms; empty means `linux/amd64`, as in the CI test build |
 | `REGISTRY_CACHE` | `false` | `true` imports `<image>:buildcache-amd64` from Docker Hub like CI does. Off by default so local builds need no network or credentials |
 | `DRY_RUN` | `false` | `true` prints the commands instead of running them, and skips the pre-build step. A missing Dockerfile or build context is a warning rather than an error, so you can inspect the command before anything is assembled |
