@@ -37,7 +37,7 @@ type capCircuit struct {
 func (c *capCircuit) Define(api frontend.API) error {
 	f := circuit.NewAPI(api)
 	frontier := authenticateCapGnark(f, MerkleHashKoalaBear, c.Cap, c.capDepth, c.Root)
-	authenticateToCapGnark(f, MerkleHashKoalaBear, c.Branch, c.IdxBits, frontier)
+	authenticateToCapGnark(f, MerkleHashKoalaBear, c.Branch, c.IdxBits, newGnarkFrontier(f, MerkleHashKoalaBear, frontier))
 	return nil
 }
 

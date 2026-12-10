@@ -77,17 +77,24 @@ func bnFoldPacked(
 	return res
 }
 
-// bnAssertFrontier constrains the packed ancestor to equal frontier[idx], with
-// idx given by selBits. The frontier nodes are packed with the digest check,
-// so equal packed values mean equal octuplets.
-func bnAssertFrontier(
-	api *circuit.KoalaBearAPI, ancestor frontend.Variable, frontier []circuit.Octuplet, selBits []frontend.Variable,
-) {
+// bnPackFrontier packs each frontier node with the digest check, so equal
+// packed values mean equal octuplets. It runs once per tree, outside the query
+// loop: the packing does not depend on the query.
+func bnPackFrontier(api *circuit.KoalaBearAPI, frontier []circuit.Octuplet) []frontend.Variable {
 	f := api.Frontend()
 	packed := make([]frontend.Variable, len(frontier))
 	for i := range frontier {
 		packed[i] = poseidon2.BNPackDigestGnark(f, frontier[i])
 	}
+	return packed
+}
+
+// bnAssertFrontier constrains the packed ancestor to equal packed[idx], with
+// idx given by selBits. packed comes from [bnPackFrontier].
+func bnAssertFrontier(
+	api *circuit.KoalaBearAPI, ancestor frontend.Variable, packed []frontend.Variable, selBits []frontend.Variable,
+) {
+	f := api.Frontend()
 	if len(packed) == 1 { // no cap: the frontier is the root, nothing to select
 		f.AssertIsEqual(ancestor, packed[0])
 		return
@@ -100,7 +107,7 @@ func bnAssertFrontier(
 // the frontier node the index lands on.
 func bnAuthenticateInputToCap(
 	api *circuit.KoalaBearAPI, branch GnarkInputTreeOpening, idxBits []frontend.Variable,
-	frontier []circuit.Octuplet, depth int, levelGroups [][]GroupShape,
+	frontier []frontend.Variable, depth int, levelGroups [][]GroupShape,
 ) {
 	f := api.Frontend()
 	numLevels := len(branch.Leaves)      // tree height; level 0 is under the root, numLevels-1 the bottom
@@ -134,18 +141,20 @@ func bnAuthenticateInputToCap(
 		if level < len(levelGroups) {
 			groups = levelGroups[level] // the attached table's groups; nil means one leaf for the pair
 		}
-		sibling := poseidon2.BNPackSiblingGnark(f, branch.Siblings[level-depth]) // free input, only hashed: no canonical check
+		// The sibling is a free input, only hashed: no canonical check.
+		sibling := poseidon2.BNPackSiblingGnark(f, branch.Siblings[level-depth])
 		// The bit is this level's parity (height above the bottom): it orders the children and the aux rows.
 		ancestor = bnFoldPacked(api, ancestor, sibling, aux, groups, idxBits[numLevels-1-level])
 	}
-	bnAssertFrontier(api, ancestor, frontier, idxBits[numLevels-depth:numLevels]) // top bits pick the frontier node; none without a cap
+	// The top bits pick the frontier node; there are none without a cap.
+	bnAssertFrontier(api, ancestor, frontier, idxBits[numLevels-depth:numLevels])
 }
 
 // bnAuthenticateToCap mirrors [authenticateToCapGnark] for a FRI layer tree:
 // its leaf and bottom sibling are raw extension values. The leaf is packed with
 // the canonical check (its value is used by FRI); the sibling is free.
 func bnAuthenticateToCap(
-	api *circuit.KoalaBearAPI, branch GnarkBranch, idxBits []frontend.Variable, frontier []circuit.Octuplet,
+	api *circuit.KoalaBearAPI, branch GnarkBranch, idxBits []frontend.Variable, frontier []frontend.Variable,
 ) {
 	f := api.Frontend()
 	n := len(branch.Siblings)

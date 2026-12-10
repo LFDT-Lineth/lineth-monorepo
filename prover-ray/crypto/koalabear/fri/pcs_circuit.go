@@ -268,22 +268,25 @@ func (plan VerifierPlan) VerifyGnark(api frontend.API, in GnarkVerifyInputs, pro
 	}
 	// One cap authentication per input tree, outside the query loop. Mirrors
 	// the inputFrontiers block of [PCS.Verify].
-	inputFrontiers := make([][]circuit.Octuplet, len(plan.Trees))
+	// The frontiers are packed here too (BN-packed hash), not in every query.
+	inputFrontiers := make([]gnarkFrontier, len(plan.Trees))
 	for t, tree := range plan.Trees {
-		inputFrontiers[t] = authenticateInputCapGnark(
+		nodes := authenticateInputCapGnark(
 			kapi, pcs.Params.MerkleHash, plan.capInfos[t], proof.InputCaps[t], tree.Shape, in.Roots[tree.Batch],
 		)
+		inputFrontiers[t] = newGnarkFrontier(kapi, pcs.Params.MerkleHash, nodes)
 	}
 
 	// Authenticate each round's cap against its root once, outside the query
 	// loop: the frontier is shared by every query's branch, which is exactly
 	// what capping buys. Mirrors the runningFrontiers loop in [PCS.Verify].
-	runningFrontiers := make([][]circuit.Octuplet, pcs.Params.numRounds())
+	runningFrontiers := make([]gnarkFrontier, pcs.Params.numRounds())
 	for j := uint8(1); j < pcs.Params.numRounds(); j++ {
 		depth := pcs.Params.merkleCapDepth(int(pcs.Params.LogCodewordSize - j))
-		runningFrontiers[j] = authenticateCapGnark(
+		nodes := authenticateCapGnark(
 			kapi, pcs.Params.MerkleHash, proof.FRIProof.RoundCaps[j-1], depth, proof.FRIProof.RoundRoots[j-1],
 		)
+		runningFrontiers[j] = newGnarkFrontier(kapi, pcs.Params.MerkleHash, nodes)
 	}
 
 	levelPowers := pcs.levelPowersGnark(kapi, layout, in.FoldAlphas)
@@ -508,9 +511,9 @@ type gnarkVerifyQueryCtx struct {
 	pcs               *PCS
 	layout            layout
 	proof             GnarkOpeningProof
-	inputFrontiers    [][]circuit.Octuplet
+	inputFrontiers    []gnarkFrontier
 	inputCapInfos     []inputCapInfo
-	runningFrontiers  [][]circuit.Octuplet
+	runningFrontiers  []gnarkFrontier
 	inputIndexByBatch []int
 	orders            [][]int
 	shapes            []Shape
@@ -982,7 +985,7 @@ func gnarkRowMatchesShape(row GnarkRowOpening, sized SizedShape) bool {
 // each branch is folded up to its tree's frontier rather than to the root.
 func authenticateInputQueryGnark(
 	api *circuit.KoalaBearAPI, p Params, opening GnarkInputQuery,
-	frontiers [][]circuit.Octuplet, infos []inputCapInfo, posBits []frontend.Variable,
+	frontiers []gnarkFrontier, infos []inputCapInfo, posBits []frontend.Variable,
 ) {
 	if len(opening) != len(frontiers) {
 		panic(fmt.Sprintf("fri: pcs.VerifyGnark: input query has %d tree openings, want %d",
@@ -1018,10 +1021,10 @@ func authenticateInputQueryGnark(
 // at the bottom level select pair leaves, as in the native method.
 func authenticateInputToCapGnark(
 	api *circuit.KoalaBearAPI, hash MerkleHash, branch GnarkInputTreeOpening, idxBits []frontend.Variable,
-	frontier []circuit.Octuplet, depth int, levelGroups [][]GroupShape,
+	frontier gnarkFrontier, depth int, levelGroups [][]GroupShape,
 ) {
 	if hash == MerkleHashBNPacked { // cheaper path on packed BN254 nodes, see bn_native_circuit.go
-		bnAuthenticateInputToCap(api, branch, idxBits, frontier, depth, levelGroups)
+		bnAuthenticateInputToCap(api, branch, idxBits, frontier.Packed, depth, levelGroups)
 		return
 	}
 	numLevels := len(branch.Leaves)
@@ -1055,7 +1058,7 @@ func authenticateInputToCapGnark(
 		ancestor = foldOneLevelGnark(
 			api, hash, ancestor, branch.Siblings[level-depth], aux, groups, idxBits[numLevels-1-level], false)
 	}
-	assertOctupletEqual(api, ancestor, selectFrontierNodeGnark(api, frontier, idxBits[numLevels-depth:numLevels]))
+	assertOctupletEqual(api, ancestor, selectFrontierNodeGnark(api, frontier.Nodes, idxBits[numLevels-depth:numLevels]))
 }
 
 // foldOneLevelGnark mirrors [foldOneLevel]. isOdd is the current position bit:
