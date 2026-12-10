@@ -33,6 +33,10 @@ func BNCompressToPackedGnark(api frontend.API, left, right frontend.Variable) fr
 // binds only through the root, so the packed value may be any field element,
 // and an honest (canonical) sibling packs exactly as natively.
 //
+// The limb is packed as stored, without reduction: o must be a witness
+// octuplet (as Merkle siblings are), not a computed, lazily reduced one,
+// whose limb would pack differently than natively.
+//
 // Use it only for a value the verifier hashes and never reads. Without the
 // range checks the packing is not injective, so the root binds the packed
 // value but not the octuplet: a value that is also read (a leaf, or the raw
