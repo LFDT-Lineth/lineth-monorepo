@@ -3,8 +3,11 @@ name: "Reusable: Docker service image build"
 # Builds (and optionally publishes) the Docker image of one service. This replaces the eight
 # per-component `*-build-and-publish.yml` workflows. How each image is built (pre-build step,
 # Dockerfile, build contexts, platforms, Docker Hub OIDC connection) is in
-# .github/docker-services.json. The runner and the Docker Hub environment are set on the job below,
-# because GitHub resolves them before checkout. Adding a component means adding it in both places.
+# .github/docker-services.json. The image recipe is applied by scripts/docker/build-image.sh
+# --service, the same call `make docker-build-<component>` makes, so a local build matches CI; this
+# workflow only reads the CI-only fields. The runner and the Docker Hub environment are set on the job
+# below, because GitHub resolves them before checkout. Adding a component means adding it in both
+# places (see scripts/docker/README.md).
 #
 # Callers keep one job per component (the release and build orchestrators gate and order them
 # individually) but all point at this file:
@@ -114,38 +117,24 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Fields of .github/docker-services.json:
-      #   image_name          default image name; the image_name input overrides it
+      # Fields of .github/docker-services.json. The image recipe is applied by the docker-build-publish
+      # action (scripts/docker/build-image.sh --service) and is not read here:
+      #   image_name, docker_context, dockerfile_path, build_args, build_contexts, push_platforms,
+      #   node (true: NODE_VERSION build arg from .nvmrc)
+      # Read by this workflow only (CI plumbing):
       #   dockerhub_oidc_var  repository variable with the Docker Hub OIDC connection used to push
-      #   gradle_project      Gradle project whose `:app:installDist` must run first ("" = no JVM build)
-      #   node                true when the image needs NODE_VERSION (from .nvmrc) as a build arg
-      #   docker_context      docker-build-publish input
-      #   dockerfile_path     docker-build-publish input
-      #   build_args          docker-build-publish input, one array item per argument
-      #   build_contexts      docker-build-publish input, one array item per context
-      #   push_platforms      platforms to build when pushing
+      #   gradle_project      Gradle project whose `:app:installDist` must run first ("" = no JVM build);
+      #                       `make docker-build-<component>` runs the same pre-build
       #   qemu                set up QEMU when pushing (needed for multi-arch builds)
       #   save_artifact       keep the image as a workflow artifact on non-push builds (e2e consumes it)
       #   artifact_name       name of that artifact
-      # scripts/docker/images.mk repeats the build settings for local `make docker-build-<component>`.
-      # Change both together.
       - name: Read component configuration
         id: cfg
         shell: bash
         env:
           COMPONENT: ${{ inputs.component }}
-          IMAGE_NAME: ${{ inputs.image_name }}
         run: |
-          # Joins the three arrays into the strings docker-build-publish takes.
-          cfg=$(jq -ce --arg c "$COMPONENT" --arg image_name "$IMAGE_NAME" '
-            (.[$c] // error("unknown component: " + $c))
-            | . + {
-                image_name: (if $image_name != "" then $image_name else .image_name end),
-                build_args: (.build_args | join("\n")),
-                build_contexts: (.build_contexts | join("\n")),
-                push_platforms: (.push_platforms | join(","))
-              }
-          ' .github/docker-services.json)
+          cfg=$(jq -ce --arg c "$COMPONENT" '.[$c] // error("unknown component: " + $c)' .github/docker-services.json)
           echo "cfg=$cfg" >> "$GITHUB_OUTPUT"
 
       - name: Login to Docker Hub
@@ -163,37 +152,16 @@ jobs:
           GRADLE_PROJECT: ${{ fromJSON(steps.cfg.outputs.cfg).gradle_project }}
         run: ./gradlew "${GRADLE_PROJECT}:app:installDist"
 
-      - name: Get Node.js version
-        id: get-node-version
-        if: ${{ fromJSON(steps.cfg.outputs.cfg).node }}
-        uses: ./.github/actions/get-node-version
-
-      - name: Compose Docker build args
-        id: build-args
-        shell: bash
-        env:
-          BASE_ARGS: ${{ fromJSON(steps.cfg.outputs.cfg).build_args }}
-          NODE_VERSION: ${{ steps.get-node-version.outputs.node-version }}
-        run: |
-          {
-            echo "args<<BUILD_ARGS_EOF"
-            if [[ -n "$BASE_ARGS" ]]; then echo "$BASE_ARGS"; fi
-            if [[ -n "$NODE_VERSION" ]]; then echo "NODE_VERSION=$NODE_VERSION"; fi
-            echo "BUILD_ARGS_EOF"
-          } >> "$GITHUB_OUTPUT"
-
+      # Image name, Dockerfile, context, build args/contexts, NODE_VERSION and push platforms come from
+      # the registry entry (`service`); image_name is only passed when the caller overrides it.
       - name: Build and publish Docker image
         uses: ./.github/actions/docker-build-publish
         with:
-          image_name: ${{ fromJSON(steps.cfg.outputs.cfg).image_name }}
+          service: ${{ inputs.component }}
+          image_name: ${{ inputs.image_name }}
           image_tags: ${{ inputs.image_tag_with_suffix && format('{0},{1}', inputs.image_tag, inputs.image_tag_with_suffix) || inputs.image_tag }}
           develop_tag: ${{ inputs.develop_tag }}
           push_image: ${{ inputs.push_image }}
-          docker_context: ${{ fromJSON(steps.cfg.outputs.cfg).docker_context }}
-          dockerfile_path: ${{ fromJSON(steps.cfg.outputs.cfg).dockerfile_path }}
-          build_args: ${{ steps.build-args.outputs.args }}
-          build_contexts: ${{ fromJSON(steps.cfg.outputs.cfg).build_contexts }}
-          push_platforms: ${{ fromJSON(steps.cfg.outputs.cfg).push_platforms }}
           requires_qemu: ${{ fromJSON(steps.cfg.outputs.cfg).qemu && inputs.push_image }}
           save_artifact: ${{ fromJSON(steps.cfg.outputs.cfg).save_artifact && !inputs.push_image }}
           artifact_name: ${{ fromJSON(steps.cfg.outputs.cfg).artifact_name }}
@@ -207,5 +175,5 @@ jobs:
       - name: Smoke test the image
         if: ${{ inputs.component == 'prover-ray' && !inputs.push_image }}
         env:
-          IMAGE_NAME: ${{ fromJSON(steps.cfg.outputs.cfg).image_name }}
+          IMAGE_NAME: ${{ inputs.image_name || fromJSON(steps.cfg.outputs.cfg).image_name }}
         run: ./prover-ray/scripts/docker-smoke.sh "${IMAGE_NAME}:${IMAGE_TAG}"
