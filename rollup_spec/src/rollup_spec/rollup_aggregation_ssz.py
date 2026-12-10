@@ -106,7 +106,7 @@ class SszFinalizationPublicInput(Container):
     l2_l1_tree_depth: uint64
     l2_l1_roots: List[SszBytes32, MAX_L2_L1_ROOTS]
     filtered_addresses: List[SszAddress, MAX_FILTERED_ADDRESSES]
-    program_ids: List[SszBytes32, MAX_PROGRAM_VKS]
+    program_vks: List[SszBytes32, MAX_PROGRAM_VKS]
     l2_messaging_blocks_offsets: List[uint16, MAX_L2_MESSAGING_BLOCKS_OFFSETS]
 
 
@@ -194,7 +194,7 @@ def encode_aggregation_output(submission: FinalizationSubmission) -> bytes:
         fields[name] = bytes(fields[name])
     fields["l2_l1_roots"] = [bytes(root) for root in pi.l2_l1_roots]
     fields["filtered_addresses"] = [bytes(address) for address in pi.filtered_addresses]
-    fields["program_ids"] = [bytes(program_id) for program_id in pi.program_ids]
+    fields["program_vks"] = [bytes(program_vk) for program_vk in pi.program_vks]
     return compute_public_input(pi) + _frame(ROLLUP_AGGREGATION_OUTPUT_SCHEMA_ID, SszFinalizationPublicInput(**fields).encode_bytes())
 
 
@@ -225,7 +225,7 @@ def decode_aggregation_output_ssz(data: bytes) -> FinalizationSubmission:
         fields[name] = int(fields[name])
     fields["l2_l1_roots"] = [Hash32(bytes(root)) for root in view.l2_l1_roots]
     fields["filtered_addresses"] = [Address(bytes(address)) for address in view.filtered_addresses]
-    fields["program_ids"] = [Hash32(bytes(program_id)) for program_id in view.program_ids]
+    fields["program_vks"] = [Hash32(bytes(program_vk)) for program_vk in view.program_vks]
     fields["l2_messaging_blocks_offsets"] = [int(offset) for offset in view.l2_messaging_blocks_offsets]
     public_inputs = FinalizationPublicInput(**fields)
     if compute_public_input(public_inputs) != data[:32]:
