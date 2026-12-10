@@ -1,4 +1,4 @@
-name: "Linea Milestone Release"
+name: "Lineth Milestone Release"
 
 permissions:
   actions: read
@@ -129,7 +129,7 @@ jobs:
   build-local-linea-besu-package:
     needs: [component-release-metadata]
     if: ${{ fromJson(needs.component-release-metadata.outputs.linea-besu-package).tag_changed == 'true' }}
-    uses: ./.github/workflows/linea-besu-package-build-and-upload.yml
+    uses: ./.github/workflows/lineth-besu-package-build-and-upload.yml
     with:
       release_version: ${{ fromJson(needs.component-release-metadata.outputs.linea-besu-package).release_version }}
     secrets: inherit
@@ -276,7 +276,7 @@ jobs:
       always() && !cancelled() && 
       needs.run-e2e-tests.result == 'success' &&
       fromJson(needs.component-release-metadata.outputs.linea-besu-package).tag_changed == 'true'
-    uses: ./.github/workflows/reusable-linea-besu-package-gh-release.yml
+    uses: ./.github/workflows/reusable-lineth-besu-package-gh-release.yml
     with:
       image_tag_suffix: ${{ inputs.image_tag_suffix }}
       release_tag_suffix: ${{ inputs.release_tag_suffix }} # no release tag suffix should be allowed for milestone component release, only for dry run cases

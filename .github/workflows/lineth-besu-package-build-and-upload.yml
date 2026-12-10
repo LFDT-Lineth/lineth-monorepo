@@ -1,4 +1,4 @@
-name: linea-besu-package-build-and-upload
+name: lineth-besu-package-build-and-upload
 
 permissions:
   contents: read

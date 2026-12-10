@@ -118,7 +118,7 @@ Each component has its own release workflow. Run the one that matches the compon
 
 | Component        | Workflow                                         | Release tag pattern              |
 | ---------------- | ------------------------------------------------ | -------------------------------- |
-| linea-besu       | [.github/workflows/linea-besu-release.yml](https://github.com/LFDT-Lineth/lineth-monorepo/actions/workflows/linea-besu-release.yml)       | `releases/linea-besu-package/v[semver]` |
+| linea-besu       | [.github/workflows/lineth-besu-release.yml](https://github.com/LFDT-Lineth/lineth-monorepo/actions/workflows/lineth-besu-release.yml)       | `releases/linea-besu-package/v[semver]` |
 | coordinator      | [.github/workflows/coordinator-release.yml](https://github.com/LFDT-Lineth/lineth-monorepo/actions/workflows/coordinator-release.yml)      | `releases/coordinator/v[semver]`        |
 | maru             | [.github/workflows/maru-release-manual.yml](https://github.com/LFDT-Lineth/lineth-monorepo/actions/workflows/maru-release-manual.yml)      | `releases/maru/v[semver]`        |
 | postman          | [.github/workflows/postman-release.yml](https://github.com/LFDT-Lineth/lineth-monorepo/actions/workflows/postman-release.yml)          | `releases/postman/v[semver]`            |
@@ -136,7 +136,7 @@ Notes:
 
 Milestone releases bundle every component into a single Lineth release.
 
-- **Workflow:** [.github/workflows/linea-milestone-release-with-dry-run.yml](https://github.com/LFDT-Lineth/lineth-monorepo/actions/workflows/linea-milestone-release-with-dry-run.yml)
+- **Workflow:** [.github/workflows/lineth-milestone-release-with-dry-run.yml](https://github.com/LFDT-Lineth/lineth-monorepo/actions/workflows/lineth-milestone-release-with-dry-run.yml)
 - **Release tag pattern:** `releases/linea/v[semver]`
 - **Branch:** can only be run from `main`.
 
@@ -153,7 +153,7 @@ The milestone GitHub Release page aggregates the `CHANGELOG` entries from every 
 
 The milestone workflow defaults to running a **dry run on a temporary branch forked from the latest `main`** before touching `main` itself. This catches issues (e.g. failing e2e, docker push permission gaps, changelog generation errors) without leaving any artifacts on `main`. The job graph is:
 
-1. **`create-temp-branch-and-dispatch-release`** — forks a new branch `ci/milestone-dry-run-<timestamp>` from `origin/main` and dispatches the `linea-milestone-release.yml` workflow against it. All artifacts (i.e. tags and GitHub releases) produced in the dispatched run will be thrown away later in later workflow.
+1. **`create-temp-branch-and-dispatch-release`** — forks a new branch `ci/milestone-dry-run-<timestamp>` from `origin/main` and dispatches the `lineth-milestone-release.yml` workflow against it. All artifacts (i.e. tags and GitHub releases) produced in the dispatched run will be thrown away later in later workflow.
 2. **`manual-run-release-on-main`** — guarded by the `run-release-on-main` GitHub Environment, this job blocks on **manual approval** in the GitHub UI. Reviewers should:
    - Open the dispatched milestone run (URL is printed in the kickoff job's summary) and confirm every job (build, e2e, per-component gh-release, milestone gh-release) succeeded against the temp branch.
    - Spot-check the draft GitHub Releases that the dry run produced (they are clearly suffixed with `-dry-run-<timestamp>`).
@@ -162,7 +162,7 @@ The milestone workflow defaults to running a **dry run on a temporary branch for
    - **GitHub releases + git tags** — enumerates tags reachable from the temp branch but not from `origin/main` and removed all of them with their associated releases.
    - **Temp branch** — `git push origin --delete ci/milestone-dry-run-<timestamp>`.
    - **Please note that no images will be pushed to Docker Hub during dry run release.**
-4. **`milestone-release-on-main`** — only runs after the manual gate is approved. Calls `linea-milestone-release.yml` against `main`.
+4. **`milestone-release-on-main`** — only runs after the manual gate is approved. Calls `lineth-milestone-release.yml` against `main`.
 
 ## Looking for the Lineth code?
 

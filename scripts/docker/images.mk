@@ -101,7 +101,7 @@ docker-build-%:
 # alltools needs no target of its own: its entry is built by the pattern rule above, as in
 # .github/workflows/all-tools.yml.
 
-# .github/workflows/reusable-linea-besu-package-build-test-push.yml
+# .github/workflows/reusable-lineth-besu-package-build-test-push.yml
 #
 # The image is the `linea-besu-package` entry of the registry. The pre-build chain is the same one CI
 # runs through .github/actions/linea-besu-package/build-plugins-and-assemble: compile Besu from

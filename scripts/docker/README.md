@@ -33,7 +33,7 @@ composite action, `make docker-build-<key>` calls it directly.
 | `dockerhub_oidc_var`, `qemu`, `save_artifact`, `artifact_name` | workflow only | Docker Hub login, QEMU setup, artifact upload |
 
 Entries for images that have their own workflow (`alltools` in `all-tools.yml`, `linea-besu-package` in
-`reusable-linea-besu-package-build-test-push.yml` and `linea-besu-package-build-and-upload.yml`) carry only the
+`reusable-lineth-besu-package-build-test-push.yml` and `lineth-besu-package-build-and-upload.yml`) carry only the
 recipe fields: those workflows call the composite action with `service: <key>` and keep their own triggers, tags,
 login and release steps. `reusable-docker-service-build.yml` rejects an entry without `dockerhub_oidc_var`.
 
