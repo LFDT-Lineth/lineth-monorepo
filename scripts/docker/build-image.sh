@@ -9,6 +9,11 @@
 # Every option can be given as a flag or as an environment variable, so the
 # GitHub composite action can pass its (multiline) inputs straight through.
 #
+# `--service KEY` takes the per-image recipe (image name, Dockerfile, context,
+# build args, build contexts, Node version, push platforms) from the registry in
+# .github/docker-services.json instead of from flags. CI and `make
+# docker-build-<service>` both use it, so the recipe lives in exactly one place.
+#
 # Written for bash 3.2 so it also runs on stock macOS.
 
 set -euo pipefail
@@ -28,16 +33,30 @@ warn() {
 
 usage() {
   cat <<'EOF'
-Usage: scripts/docker/build-image.sh --image-name NAME --tags TAGS --dockerfile PATH [options]
+Usage: scripts/docker/build-image.sh --tags TAGS (--service KEY | --image-name NAME --dockerfile PATH) [options]
 
 Required:
-  --image-name NAME         Image repository, e.g. consensys/linea-coordinator   [env: IMAGE_NAME]
   --tags TAGS               Comma-separated tags. The first one is the primary   [env: IMAGE_TAGS]
                             tag: it is the only tag applied to a local (--load)
                             build and the one used by --save-to.
+  --image-name NAME         Image repository, e.g. consensys/linea-coordinator   [env: IMAGE_NAME]
   --dockerfile PATH         Path to the Dockerfile                               [env: DOCKERFILE_PATH]
+                            (--image-name and --dockerfile are not needed with --service)
 
 Options:
+  --service KEY             Take the image name, Dockerfile, context, build args,
+                            build contexts, NODE_VERSION build arg (services with
+                            "node": true) and push platforms from the entry KEY
+                            of .github/docker-services.json. Explicit flags win
+                            over the entry; --build-arg/--build-context items are
+                            added after the entry's. In this mode the image name,
+                            Dockerfile and context are read from --image-name /
+                            --dockerfile / --context only, never from the
+                            IMAGE_NAME / DOCKERFILE_PATH / DOCKER_CONTEXT env vars
+                            (DOCKER_CONTEXT is also the Docker CLI's context name).
+                            Needs jq and must run from the repository root.      [env: DOCKER_SERVICE]
+  --node-version V          Value of the NODE_VERSION build arg for --service
+                            entries that need it (default: contents of .nvmrc)   [env: LINETH_NODE_VERSION]
   --context PATH            Build context (default: .)                           [env: DOCKER_CONTEXT]
   --build-arg K=V           Repeatable                                           [env: BUILD_ARGS, one per line]
   --build-context NAME=PATH Repeatable named build context                       [env: BUILD_CONTEXTS, one per line]
@@ -90,6 +109,18 @@ PROVENANCE="${PROVENANCE:-}"
 # locally, so a local build needs neither network nor registry credentials.
 REGISTRY_CACHE="${REGISTRY_CACHE:-${GITHUB_ACTIONS:-false}}"
 
+# Service registry (see --service). DOCKER_SERVICES_FILE exists so tests can point at a fixture.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+DOCKER_SERVICE="${DOCKER_SERVICE:-}"
+DOCKER_SERVICES_FILE="${DOCKER_SERVICES_FILE:-${REPO_ROOT}/.github/docker-services.json}"
+LINETH_NODE_VERSION="${LINETH_NODE_VERSION:-}"
+# What was given as a flag, as opposed to inherited from the environment: with --service only
+# these may override the registry entry (see resolve_service).
+OPT_IMAGE_NAME=""
+OPT_DOCKERFILE_PATH=""
+OPT_DOCKER_CONTEXT=""
+
 BUILD_ARG_ITEMS=()
 BUILD_CONTEXT_ITEMS=()
 SECRET_ITEMS=()
@@ -104,10 +135,12 @@ trim() {
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --image-name) IMAGE_NAME="$2"; shift 2 ;;
+    --image-name) IMAGE_NAME="$2"; OPT_IMAGE_NAME="$2"; shift 2 ;;
     --tags) IMAGE_TAGS="${IMAGE_TAGS:+${IMAGE_TAGS},}$2"; shift 2 ;;
-    --dockerfile) DOCKERFILE_PATH="$2"; shift 2 ;;
-    --context) DOCKER_CONTEXT="$2"; shift 2 ;;
+    --dockerfile) DOCKERFILE_PATH="$2"; OPT_DOCKERFILE_PATH="$2"; shift 2 ;;
+    --context) DOCKER_CONTEXT="$2"; OPT_DOCKER_CONTEXT="$2"; shift 2 ;;
+    --service) DOCKER_SERVICE="$2"; shift 2 ;;
+    --node-version) LINETH_NODE_VERSION="$2"; shift 2 ;;
     --build-arg) BUILD_ARG_ITEMS+=("$2"); shift 2 ;;
     --build-context) BUILD_CONTEXT_ITEMS+=("$2"); shift 2 ;;
     --secret) SECRET_ITEMS+=("$2"); shift 2 ;;
@@ -127,8 +160,85 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-[[ -n "$IMAGE_NAME" ]] || { usage >&2; die "--image-name is required"; }
-[[ -n "$DOCKERFILE_PATH" ]] || { usage >&2; die "--dockerfile is required"; }
+# Append each non-empty, trimmed line of a multiline env var to an array.
+collect_lines() {
+  local target="$1" value="$2" line
+  [[ -n "$value" ]] || return 0
+  while IFS= read -r line; do
+    line="$(trim "$line")"
+    [[ -n "$line" ]] || continue
+    eval "${target}+=(\"\$line\")"
+  done <<< "$value"
+}
+
+# --- service registry -------------------------------------------------------
+# One field of the --service entry, as raw jq output (empty when absent). Called as
+# `x="$(service_field ...)"` so that a failure aborts the script under `set -e`.
+service_field() {
+  local out
+  out="$(jq -r --arg k "$DOCKER_SERVICE" ".[\$k] | $1" "$DOCKER_SERVICES_FILE")" \
+    || die "cannot read '$1' of service '${DOCKER_SERVICE}' in ${DOCKER_SERVICES_FILE}"
+  printf '%s' "$out"
+}
+
+# Fill the recipe from the registry entry. Per field: explicit flag > registry entry > default.
+# Image name, Dockerfile and context ignore IMAGE_NAME / DOCKERFILE_PATH / DOCKER_CONTEXT from the
+# environment here: those names are generic, and DOCKER_CONTEXT in particular is the Docker CLI's
+# context name (Colima, OrbStack and Rancher Desktop users export it), so an inherited value must
+# never become the build context. Callers that want to override the entry pass flags.
+resolve_service() {
+  command -v jq >/dev/null 2>&1 \
+    || die "--service needs jq (macOS: brew install jq; Debian/Ubuntu: apt-get install jq)"
+  [[ -f "$DOCKER_SERVICES_FILE" ]] || die "service registry not found: ${DOCKER_SERVICES_FILE}"
+
+  local known has image dockerfile context platforms node_flag node_version args contexts
+  known="$(jq -r 'keys | join(", ")' "$DOCKER_SERVICES_FILE")" \
+    || die "cannot parse the service registry ${DOCKER_SERVICES_FILE}"
+  has="$(jq -r --arg k "$DOCKER_SERVICE" 'has($k)' "$DOCKER_SERVICES_FILE")" \
+    || die "cannot parse the service registry ${DOCKER_SERVICES_FILE}"
+  [[ "$has" == "true" ]] || die "unknown service '${DOCKER_SERVICE}'. Known services: ${known}"
+
+  image="$(service_field '.image_name // ""')"
+  dockerfile="$(service_field '.dockerfile_path // ""')"
+  context="$(service_field '.docker_context // ""')"
+  platforms="$(service_field '(.push_platforms // []) | join(",")')"
+  node_flag="$(service_field '.node // false')"
+  args="$(service_field '(.build_args // [])[]')"
+  contexts="$(service_field '(.build_contexts // [])[]')"
+
+  IMAGE_NAME="${OPT_IMAGE_NAME:-$image}"
+  DOCKERFILE_PATH="${OPT_DOCKERFILE_PATH:-$dockerfile}"
+  DOCKER_CONTEXT="${OPT_DOCKER_CONTEXT:-${context:-.}}"
+
+  # Only a push builds for the entry's platforms; a local build keeps the single-platform default.
+  if [[ -z "$PLATFORMS" && "$PUSH_IMAGE" == "true" && -n "$platforms" ]]; then
+    PLATFORMS="$platforms"
+  fi
+
+  # The registry's build args and contexts come first and the caller's after, so that a caller
+  # --build-arg of the same name still wins (buildx takes the last occurrence).
+  local svc_args=() svc_contexts=()
+  collect_lines svc_args "$args"
+  collect_lines svc_contexts "$contexts"
+  if [[ "$node_flag" == "true" ]]; then
+    node_version="$LINETH_NODE_VERSION"
+    if [[ -z "$node_version" ]]; then
+      [[ -f "${REPO_ROOT}/.nvmrc" ]] || die "service '${DOCKER_SERVICE}' needs a Node.js version but ${REPO_ROOT}/.nvmrc is missing"
+      node_version="$(tr -d '[:space:]' < "${REPO_ROOT}/.nvmrc")"
+    fi
+    [[ -n "$node_version" ]] || die "service '${DOCKER_SERVICE}' needs a Node.js version but .nvmrc is empty"
+    svc_args+=("NODE_VERSION=${node_version}")
+  fi
+  BUILD_ARG_ITEMS=(${svc_args[@]+"${svc_args[@]}"} ${BUILD_ARG_ITEMS[@]+"${BUILD_ARG_ITEMS[@]}"})
+  BUILD_CONTEXT_ITEMS=(${svc_contexts[@]+"${svc_contexts[@]}"} ${BUILD_CONTEXT_ITEMS[@]+"${BUILD_CONTEXT_ITEMS[@]}"})
+}
+
+if [[ -n "$DOCKER_SERVICE" ]]; then
+  resolve_service
+fi
+
+[[ -n "$IMAGE_NAME" ]] || { usage >&2; die "--image-name is required (or --service)"; }
+[[ -n "$DOCKERFILE_PATH" ]] || { usage >&2; die "--dockerfile is required (or --service)"; }
 # Missing inputs are fatal for a real build, but only a warning under --dry-run:
 # a dry run is for showing the command, which is useful before the artefacts the
 # build context depends on have been assembled.
@@ -147,17 +257,6 @@ require_path() {
 
 require_path "Dockerfile" f "$DOCKERFILE_PATH"
 require_path "build context" d "$DOCKER_CONTEXT"
-
-# Append each non-empty, trimmed line of a multiline env var to an array.
-collect_lines() {
-  local target="$1" value="$2" line
-  [[ -n "$value" ]] || return 0
-  while IFS= read -r line; do
-    line="$(trim "$line")"
-    [[ -n "$line" ]] || continue
-    eval "${target}+=(\"\$line\")"
-  done <<< "$value"
-}
 
 collect_lines BUILD_ARG_ITEMS "${BUILD_ARGS:-}"
 collect_lines BUILD_CONTEXT_ITEMS "${BUILD_CONTEXTS:-}"
@@ -296,6 +395,7 @@ print_cmd() {
 }
 
 echo "Image:     ${PRIMARY_IMAGE}"
+[[ -z "$DOCKER_SERVICE" ]] || echo "Service:   ${DOCKER_SERVICE}"
 echo "Tags:      ${TAGS[*]}"
 echo "Platforms: ${PLATFORMS}"
 echo "Mode:      $([[ "$PUSH_IMAGE" == "true" ]] && echo push || echo local)"
