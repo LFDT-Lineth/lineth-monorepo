@@ -38,21 +38,21 @@ func bnRowPacked(api *circuit.KoalaBearAPI, row GnarkRowOpening) frontend.Variab
 func bnAuxPairGroupsPacked(
 	api *circuit.KoalaBearAPI, pair GnarkRowPair, groups []GroupShape, isOdd frontend.Variable,
 ) []frontend.Variable {
-	groups = sizeGroups(len(pair[0].Base), len(pair[0].Ext), groups)
-	self := splitRowOpeningGnark(pair[0], groups)
-	sibling := splitRowOpeningGnark(pair[1], groups)
+	groups = sizeGroups(len(pair[0].Base), len(pair[0].Ext), groups) // nil means one group over the whole row
+	self := splitRowOpeningGnark(pair[0], groups)                    // queried row, cut into per-group column slices
+	sibling := splitRowOpeningGnark(pair[1], groups)                 // its sibling row, cut the same way
 	res := make([]frontend.Variable, len(groups))
 	for i := range groups {
-		first := rowOpeningElementsGnark(self[i])
+		first := rowOpeningElementsGnark(self[i]) // flatten: base values, then 6 coordinates per ext value
 		second := rowOpeningElementsGnark(sibling[i])
-		seq := make([]circuit.Element, 0, 2*len(first))
+		seq := make([]circuit.Element, 0, 2*len(first)) // leaf input: both rows of the group
 		for k := range first {
-			seq = append(seq, api.Select(isOdd, second[k], first[k]))
+			seq = append(seq, api.Select(isOdd, second[k], first[k])) // even row (2j) first
 		}
 		for k := range second {
-			seq = append(seq, api.Select(isOdd, first[k], second[k]))
+			seq = append(seq, api.Select(isOdd, first[k], second[k])) // then odd row (2j+1)
 		}
-		res[i] = bnLeafPacked(api, len(self[i].Base), len(self[i].Ext), seq)
+		res[i] = bnLeafPacked(api, len(self[i].Base), len(self[i].Ext), seq) // header widths are per row, not per pair
 	}
 	return res
 }
