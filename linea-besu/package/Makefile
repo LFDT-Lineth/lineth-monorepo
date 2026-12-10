@@ -68,9 +68,9 @@ clean-build:
 	$(MAKE) clean-besu-and-maven-local
 	${MAKE} build
 
-# The image itself is built by the monorepo-wide target, which mirrors
-# .github/workflows/prover-build-and-publish.yml. PLATFORMS keeps the host-native
-# default this target had before it was routed through scripts/docker/build-image.sh.
+# The image itself is built by the monorepo-wide target in scripts/docker/images.mk.
+# PLATFORMS keeps the host-native default this target had before it was routed
+# through scripts/docker/build-image.sh.
 build-prover:
 	echo "Build prover image from source with tag=$(PROVER_TAG)"
 	cd ../../prover && echo "Build zkevm.bin for prover" && make zkevm/arithmetization/zkevm.bin

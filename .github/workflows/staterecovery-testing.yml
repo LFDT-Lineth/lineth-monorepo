@@ -20,7 +20,8 @@ jobs:
   run-tests:
     env:
       COMMIT_TAG: ${{ inputs.commit_tag }}
-      # CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      # Instrument the tests with JaCoCo (-PjacocoCoverage=true) for the coverage upload at the end
+      ORG_GRADLE_PROJECT_jacocoCoverage: 'true'
     # ~2.5 mins saved vs large
     runs-on: gha-lfdt-lineth-ss-ubuntu-24-amd64-large
     environment: dockerhub-pull
@@ -50,11 +51,11 @@ jobs:
         timeout-minutes: 15
         run: |
           ./gradlew linea-besu:plugins:state-recovery:test-cases:integrationTest
-      - name: Upload Jacoco execution data
-        if: always()
-        uses: ./.github/actions/upload-jacoco-exec
+      - name: Upload coverage
+        uses: ./.github/actions/upload-jvm-coverage
         with:
-          name: jacoco-staterecovery-exec
+          flag: staterecovery
+          token: ${{ secrets.CODECOV_TOKEN }}
 #      Stack fails to start in CI - Disable for now
 #      - name: Run E2E tests
 #        timeout-minutes: 15
@@ -62,26 +63,4 @@ jobs:
 #          mkdir -p tmp/local/
 #          chmod -R a+w tmp/local/
 #          ./gradlew linea-besu:plugins:state-recovery:test-cases:e2eTest
-# TMP disable as it conflicts with coordinator report
-#      - name: Run Jacoco Staterecovery
-#        run: |
-#          ./gradlew jacocoRootReport
-#      - name: Upload Jacoco report Staterecovery
-#        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-#        with:
-#          name: jacocoRootReport-${{ env.COMMIT_TAG }}.xml
-#          if-no-files-found: error
-#          path: |
-#            ${{ github.workspace }}/build/reports/jacoco/jacocoRootReport/jacocoRootReport.xml
-#      - name: Upload coverage to Codecov Staterecovery
-#        if: ${{ env.CODECOV_TOKEN != '' }}
-#        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-#        with:
-#          fail_ci_if_error: true
-#          files: ${{ github.workspace }}/build/reports/jacoco/jacocoRootReport/jacocoRootReport.xml
-#          flags: kotlin
-#          os: linux
-#          name: codecov-staterecovery
-#          verbose: true
-#          token: ${{ secrets.CODECOV_TOKEN }}
 
