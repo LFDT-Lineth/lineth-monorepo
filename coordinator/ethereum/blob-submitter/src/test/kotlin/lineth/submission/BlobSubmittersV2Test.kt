@@ -153,6 +153,32 @@ class BlobSubmittersV2Test {
   }
 
   @Test
+  fun `holds back a trailing underfilled transaction that does not end an aggregation`() {
+    val contract = FakeLinethRollupSmartContractClient()
+    // a tick capped at 3 blobs: [b0, b1] fills a transaction, [b2] neither does nor ends the aggregation
+    val blobsOfTick = toSubmit(setOf(30UL)).take(3)
+
+    val txHashes = eip4844Submitter(contract).submitBlobs(blobsOfTick).get()
+
+    assertThat(txHashes).hasSize(1)
+    assertThat(contract.submittedBlobs.single().blobs).containsExactly(blobs[0].blobBytes, blobs[1].blobBytes)
+    assertThat(contract.dataRollingHashExists(dataRollingHash = hashes[3]).get()).isFalse()
+    assertThat(submittedEvents).isEmpty()
+  }
+
+  @Test
+  fun `submits nothing, not even an eth_call, when the only transaction is held back`() {
+    val contract = FakeLinethRollupSmartContractClient()
+    val blobsOfTick = toSubmit(setOf(30UL)).take(1)
+
+    eip4844Submitter(contract).submitBlobCall(blobsOfTick).get()
+    assertThat(eip4844Submitter(contract).submitBlobs(blobsOfTick).get()).isEmpty()
+
+    assertThat(contract.ethCalledBlobs).isEmpty()
+    assertThat(contract.submittedBlobs).isEmpty()
+  }
+
+  @Test
   fun `eth_call checks only the first transaction`() {
     val contract = FakeLinethRollupSmartContractClient()
 

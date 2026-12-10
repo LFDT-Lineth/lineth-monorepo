@@ -16,7 +16,10 @@ interface BlobSubmitter {
 }
 
 interface BlobSubmitterV2 {
-  /** Submits [blobs], in stream order, in as few transactions as possible. */
+  /**
+   * Submits [blobs] in stream order and returns the hashes of the transactions sent. An implementation may hold back
+   * trailing blobs, to submit them on a later call packed with the blobs after them.
+   */
   fun submitBlobs(blobs: List<BlobToSubmit>): SafeFuture<List<String>>
 
   /** eth_calls the first transaction that [submitBlobs] would send for [blobs]. */

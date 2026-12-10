@@ -16,6 +16,9 @@ import kotlin.time.Clock
  * Submits blobs in stream order, packing up to [targetBlobsPerTransaction] blobs per transaction, across rollups.
  * A transaction ends at an aggregation's last blob: the contract stores only the data rolling hash of a transaction's
  * last blob, and the aggregation's end data rolling hash must be stored for it to finalize.
+ *
+ * Like `chunkBlobs` in V1, it holds back a trailing transaction with fewer than [targetBlobsPerTransaction] blobs that
+ * does not end an aggregation, so a later tick can fill it with the blobs that follow.
  */
 class BlobSubmitterAsEIP4844MultipleBlobsPerTxV2(
   private val contract: LinethRollupSmartContractClient,
@@ -27,7 +30,7 @@ class BlobSubmitterAsEIP4844MultipleBlobsPerTxV2(
   private val log: Logger = LogManager.getLogger(this::class.java)
 
   override fun submitBlobs(blobs: List<BlobToSubmit>): SafeFuture<List<String>> {
-    return groupIntoTransactions(blobs, targetBlobsPerTransaction.toInt())
+    return transactionsToSubmit(blobs)
       .fold(SafeFuture.completedFuture(emptyList())) { chainOfFutures, txBlobs ->
         chainOfFutures
           .thenCompose { listOfTxHashes ->
@@ -38,9 +41,33 @@ class BlobSubmitterAsEIP4844MultipleBlobsPerTxV2(
   }
 
   override fun submitBlobCall(blobs: List<BlobToSubmit>): SafeFuture<*> {
-    val firstTxBlobs = groupIntoTransactions(blobs, targetBlobsPerTransaction.toInt()).firstOrNull()
+    val firstTxBlobs = transactionsToSubmit(blobs).firstOrNull()
       ?: return SafeFuture.completedFuture(null)
     return submitBlobsInSingleTx(firstTxBlobs, isEthCall = true)
+  }
+
+  /**
+   * Groups [blobs] into transactions, leaving out the last one when it has fewer than [targetBlobsPerTransaction]
+   * blobs and does not end an aggregation. Such a transaction only arises when the blobs to submit on a tick are capped
+   * partway through an aggregation; its blobs are submitted on a later tick, packed with the blobs after them.
+   *
+   * This cannot stall submission: the blobs per tick are at least [targetBlobsPerTransaction], so the first transaction
+   * is either full or ends an aggregation, and is never left out.
+   */
+  private fun transactionsToSubmit(blobs: List<BlobToSubmit>): List<List<BlobToSubmit>> {
+    val transactions = groupIntoTransactions(blobs, targetBlobsPerTransaction.toInt())
+    val lastTxBlobs = transactions.lastOrNull() ?: return transactions
+    return if (lastTxBlobs.size < targetBlobsPerTransaction.toInt() && !lastTxBlobs.last().endsAggregation) {
+      log.debug(
+        "holding back underfilled transaction until a later tick: rollups={} blobs={} targetBlobsPerTransaction={}",
+        rollupsIntervalString(lastTxBlobs),
+        lastTxBlobs.size,
+        targetBlobsPerTransaction,
+      )
+      transactions.dropLast(1)
+    } else {
+      transactions
+    }
   }
 
   private fun submitBlobsInSingleTx(txBlobs: List<BlobToSubmit>, isEthCall: Boolean): SafeFuture<String> {
