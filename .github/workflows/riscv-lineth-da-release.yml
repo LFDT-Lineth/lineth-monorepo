@@ -87,14 +87,14 @@ jobs:
           persist-credentials: false
       - name: Setup guest toolchain
         uses: ./.github/actions/setup-riscv-guests
-      - name: Build library asset
+      - name: Build library assets
         env:
           RELEASE_VERSION: ${{ needs.push-tag-and-changelog.outputs.release_version }}
           RELEASE_DIR: ${{ github.workspace }}/release-assets
         run: |
           test -n "$RELEASE_VERSION"
           make -C riscv-guests/lineth_da host-lib-asset RELEASE_VERSION="$RELEASE_VERSION" RELEASE_DIR="$RELEASE_DIR"
-      - name: Upload library asset
+      - name: Upload library assets
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lineth-da-${{ matrix.target }}
@@ -143,18 +143,18 @@ jobs:
         env:
           CHANGELOG: ${{ needs.push-tag-and-changelog.outputs.changelog }}
           TAG: ${{ needs.push-tag-and-changelog.outputs.release_tag }}
-          FILENAME: ${{ steps.bundle.outputs.filename }}
+          BUNDLES: ${{ steps.bundle.outputs.bundles }}
           DICTIONARIES: ${{ steps.bundle.outputs.dictionaries }}
         run: |
           printf '%s\n' "$CHANGELOG" > "$RUNNER_TEMP/lineth-da-release-notes.md"
-          printf '\n### Native libraries\n\nBundle: `%s`\n\nDictionaries (name sha256): `%s`\n\nSource tag: `%s`\n' "$FILENAME" "$DICTIONARIES" "$TAG" >> "$RUNNER_TEMP/lineth-da-release-notes.md"
+          printf '\n### Native libraries\n\nBundles: %s\n\nDictionaries (name sha256): `%s`\n\nSource tag: `%s`\n' "$BUNDLES" "$DICTIONARIES" "$TAG" >> "$RUNNER_TEMP/lineth-da-release-notes.md"
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           name: RISC-V lineth-da v${{ needs.push-tag-and-changelog.outputs.release_version }}
           tag_name: ${{ needs.push-tag-and-changelog.outputs.release_tag }}
           body_path: ${{ runner.temp }}/lineth-da-release-notes.md
-          files: ${{ steps.bundle.outputs.asset }}
+          files: ${{ steps.bundle.outputs.assets }}
           draft: ${{ !inputs.pre_release }}
           prerelease: ${{ inputs.pre_release }}
           generate_release_notes: false

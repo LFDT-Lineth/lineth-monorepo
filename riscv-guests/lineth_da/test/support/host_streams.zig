@@ -8,6 +8,7 @@ const host = @import("host");
 const lineth_da = @import("lineth_da");
 const support = @import("support");
 
+const truncation = lineth_da.encoding.truncation;
 const stream = host.stream;
 const Allocator = std.mem.Allocator;
 const SealedBlob = stream.SealedBlob;
@@ -68,21 +69,60 @@ pub fn freeSynthetic(allocator: Allocator, conflations: []const Conflation) void
     allocator.free(conflations);
 }
 
-/// Six conflations of random payloads, which `arena` holds along with their frames, flushed at
-/// random and after the last.
+/// The conflation of one block, ending at block `number`, whose only transaction is `transaction`;
+/// `arena` holds its canonical payload and its frame.
+fn blockConflation(arena: Allocator, number: u64, transaction: []const u8) !Conflation {
+    const transactions = try arena.dupe([]const u8, &.{transaction});
+    const froms = try arena.dupe(truncation.Address, &.{@splat(0x11)});
+    const blocks = [_]truncation.TruncatedBlock{.{
+        .timestamp = number,
+        .block_hash = @splat(@truncate(number)),
+        .parent_hash = @splat(0),
+        .prev_randao = @splat(0x5a),
+        .transactions = transactions,
+        .froms = froms,
+    }};
+    const payload = try truncation.encodeBlocks(arena, arena, &blocks);
+    return .{ .frame = try da_chunks.packageFrame(arena, payload), .end_block = number, .payload = payload };
+}
+
+/// Six conflations of one block each, whose transactions are random or patterned bytes, flushed at
+/// random and after the last; `arena` holds their payloads, which are canonical payloads, and their
+/// frames.
 pub fn randomConflations(arena: Allocator, random: std.Random) ![]Conflation {
     const conflations = try arena.alloc(Conflation, 6);
     for (conflations, 1..) |*conflation, number| {
-        const payload = try randomPayload(arena, random);
-        conflation.* = .{
-            .frame = try da_chunks.packageFrame(arena, payload),
-            .end_block = number,
-            .flush = random.uintLessThan(u8, 6) == 0,
-            .payload = payload,
-        };
+        conflation.* = try blockConflation(arena, number, try randomTransaction(arena, random));
+        conflation.flush = random.uintLessThan(u8, 6) == 0;
     }
     conflations[conflations.len - 1].flush = true;
     return conflations;
+}
+
+/// Conflations of one block each, ending at blocks 1, 2, …, whose only transaction is
+/// `transaction_lens[i]` random bytes; `arena` holds their canonical payloads and their frames.
+pub fn blockConflations(arena: Allocator, random: std.Random, transaction_lens: []const usize) ![]Conflation {
+    const conflations = try arena.alloc(Conflation, transaction_lens.len);
+    for (conflations, transaction_lens, 1..) |*conflation, transaction_len, number| {
+        const transaction = try arena.alloc(u8, transaction_len);
+        random.bytes(transaction);
+        conflation.* = try blockConflation(arena, number, transaction);
+    }
+    return conflations;
+}
+
+/// The blobs of `sealed`, one after the other.
+pub fn blobBytes(allocator: Allocator, sealed: []const SealedBlob) ![][stream.blob_len]u8 {
+    const bytes = try allocator.alloc([stream.blob_len]u8, sealed.len);
+    for (sealed, bytes) |*blob, *out| out.* = blob.blob;
+    return bytes;
+}
+
+/// The encodings of the blocks of `conflations`, in order, which `arena` holds.
+pub fn blockRlps(arena: Allocator, conflations: []const Conflation) ![]const []const u8 {
+    var blocks: std.ArrayList([]const u8) = .empty;
+    for (conflations) |conflation| try blocks.appendSlice(arena, try truncation.payloadBlocks(arena, conflation.payload.?));
+    return blocks.items;
 }
 
 /// A stream of random conflations: where rollups may end, and the blobs the stream seals.
@@ -189,13 +229,13 @@ pub fn expectSameBlob(expected: *const SealedBlob, actual: *const SealedBlob) !v
     try std.testing.expectEqualDeep(expected.segmentEnds(), actual.segmentEnds());
 }
 
-fn randomPayload(arena: Allocator, random: std.Random) ![]u8 {
-    const payload = try arena.alloc(u8, 1 + random.uintLessThan(usize, 150_000));
+fn randomTransaction(arena: Allocator, random: std.Random) ![]u8 {
+    const transaction = try arena.alloc(u8, 1 + random.uintLessThan(usize, 150_000));
     switch (random.uintLessThan(u8, 4)) {
-        0 => for (payload, 0..) |*byte, i| {
+        0 => for (transaction, 0..) |*byte, i| {
             byte.* = @truncate(i / (1 + random.uintLessThan(usize, 5)));
         },
-        else => random.bytes(payload),
+        else => random.bytes(transaction),
     }
-    return payload;
+    return transaction;
 }

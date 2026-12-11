@@ -45,6 +45,24 @@ test "a frame decodes to the payload the encoder was given" {
     }
 }
 
+test "the content size of a frame is the one its header declares" {
+    const incompressible = try randomBytes(500_000, 7);
+    defer gpa.free(incompressible);
+    for ([_][]const u8{ "", sample, incompressible }) |bytes| {
+        const frame = try encode(bytes);
+        defer gpa.free(frame);
+        try std.testing.expectEqual(bytes.len, try zstd_decoder.contentSize(frame));
+    }
+
+    const no_content_size = try variant(sample, .{ .dictionary = dictionary, .content_size = false });
+    defer gpa.free(no_content_size);
+    try std.testing.expectError(error.MissingContentSize, zstd_decoder.contentSize(no_content_size));
+    const frame = try encode(sample);
+    defer gpa.free(frame);
+    try std.testing.expectError(error.TruncatedFrame, zstd_decoder.contentSize(frame[0..2]));
+    try std.testing.expectError(error.MalformedFrame, zstd_decoder.contentSize("not a zstd frame"));
+}
+
 test "a frame that breaks a rule of the form is rejected under that rule" {
     const decoder = try zstd_decoder.Decoder.init(gpa, dictionary);
     defer decoder.deinit();
