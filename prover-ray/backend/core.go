@@ -612,7 +612,7 @@ func checkGuestOutputFrame(hash, framed []byte, schema uint16) error {
 		if err != nil {
 			return fmt.Errorf("decoding the public inputs: %w", err)
 		}
-		if !bytes.Equal(hash, aggregationPublicInputHash(pi)) {
+		if !bytes.Equal(hash, AggregationPublicInputHash(pi)) {
 			return errors.New("hash does not match the L1 public-input hash of the public inputs")
 		}
 		return nil

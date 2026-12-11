@@ -2,12 +2,12 @@ package jobadapter
 
 import "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend"
 
-// aggregationResponse is the getZkRollupAggregationProofV1 success body.
+// AggregationResponse is the getZkRollupAggregationProofV1 success body.
 // programVk is the VK of the aggregation guest, from the result: the L1
 // verifier takes it as its second public input, after the public-input hash.
 // It is not one of publicInputs.programVks, the VKs of the proofs verified
 // beneath this one.
-type aggregationResponse struct {
+type AggregationResponse struct {
 	ProverVersion    string                          `json:"proverVersion"`
 	ProgramVk        string                          `json:"programVk"`
 	ProofHex         string                          `json:"proof"`
@@ -39,10 +39,10 @@ type aggregationResponsePublicInputs struct {
 	L2MessagingBlocksOffsets              []uint16 `json:"l2MessagingBlocksOffsets"`
 }
 
-func newAggregationResponse(
+func NewAggregationResponse(
 	result backend.Result, startBlockNumber uint64, proverVersion string,
-) aggregationResponse {
-	return aggregationResponse{
+) AggregationResponse {
+	return AggregationResponse{
 		ProverVersion:    proverVersion,
 		ProgramVk:        hexHash(result.ProgramVK),
 		ProofHex:         hexBytes(result.ProofBytes),
