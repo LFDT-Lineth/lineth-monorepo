@@ -12,7 +12,6 @@ import io.vertx.core.json.JsonArray
 import io.vertx.core.json.JsonObject
 import linea.domain.BlockParameter
 import linea.domain.toBesu
-import linea.domain.toLinethBesu
 import linea.kotlin.decodeHex
 import linea.kotlin.encodeHex
 import linea.rlp.RLP
@@ -170,7 +169,7 @@ class Web3jExecutionPayloadClientTest {
   }
 
   @Test
-  fun `an Osaka block keeps the header its node hashes through Lineth RLP encoding`() {
+  fun `an Osaka block keeps the header its node hashes through RLP encoding`() {
     val header = BlockHeaderBuilder.fromHeader(block.header).blockHeaderFunctions(MainnetBlockHeaderFunctions())
       .slotNumber(null).balHash(null).buildBlockHeader()
     val osaka = Block(header, block.body)
@@ -180,8 +179,8 @@ class Web3jExecutionPayloadClientTest {
 
     val acquired = requireNotNull(ethClient.ethFindBlockByNumberFullTxs(BlockParameter.fromNumber(20UL)).get())
     assertThat(acquired.slotNumber).isNull()
-    assertThat(RLP.encodeBlock(acquired.toLinethBesu())).isEqualTo(RLP.encodeBlock(osaka))
-    assertThat(acquired.toLinethBesu().header.hash.bytes.toArray()).isEqualTo(acquired.hash)
+    assertThat(RLP.encodeBlock(acquired.toBesu())).isEqualTo(RLP.encodeBlock(osaka))
+    assertThat(acquired.toBesu().header.hash.bytes.toArray()).isEqualTo(acquired.hash)
   }
 
   @Test

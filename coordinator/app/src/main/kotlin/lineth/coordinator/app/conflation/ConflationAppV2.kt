@@ -37,7 +37,7 @@ import lineth.coordinator.config.v2.CoordinatorConfig
 import lineth.coordinator.config.v2.RiscvProverConfig
 import lineth.da.DaCodecVersion
 import lineth.da.ZigDaFactory
-import lineth.encoding.LinethBlockRLPEncoder
+import lineth.encoding.BlockRLPEncoder
 import lineth.persistence.BatchesRepository
 import lineth.persistence.ForcedTransactionsDao
 import lineth.persistence.RiscvRollupsDao
@@ -201,7 +201,7 @@ class ConflationAppV2(
         timestampBasedHardForks = configs.conflation.proofAggregation.timestampBasedHardForks,
       ),
       rollupTriggers = ConflationAppHelper.rollupTriggers(rollupConfig, aggregationTargetEndBlockNumbers),
-      blockEncoder = LinethBlockRLPEncoder::encode,
+      blockEncoder = BlockRLPEncoder::encode,
       config = RollupProofGeneratingCoordinator.Config(
         pollingInterval = rollupConfig.pollingInterval,
         daCodecVersion = daCodecVersion,
@@ -234,7 +234,7 @@ class ConflationAppV2(
   private var firstBlockSeen = false
 
   private fun encodeBlock(block: Block): SafeFuture<ByteArray> =
-    vertx.executeBlocking(Callable { LinethBlockRLPEncoder.encode(block) }).toSafeFutureNonNull()
+    vertx.executeBlocking(Callable { BlockRLPEncoder.encode(block) }).toSafeFutureNonNull()
 
   private val blockCreationListener: BlockCreationListener = BlockCreationListener { blockCreated: BlockCreated ->
     val block = blockCreated.block
