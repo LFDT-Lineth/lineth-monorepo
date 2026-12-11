@@ -16,6 +16,12 @@ import (
 // It is the first element of every leaf hash, before the widths; it is
 // exported for verifiers written in another proof system, which hash leaves
 // as fri does.
+//
+// With [MerkleHashBNPacked] the tag also separates leaves from internal
+// nodes: it is reduced mod p to 1667989395 >= 2^30, so the first packed block
+// of a leaf has a 31-bit slot that no packed digest has (digest limbs are
+// range-checked to 30 bits), and that block can never be read as a child
+// digest. A new tag must keep this property (TestLeafDomainTagIsNotADigestLimb).
 const LeafDomainTag uint64 = 0x4c66_7269_5f6c_6631 // "Lfri_lf1"
 
 // absorbLeafHeader writes the domain tag and (baseWidth, extWidth) into h
