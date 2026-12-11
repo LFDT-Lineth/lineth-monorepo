@@ -23,6 +23,11 @@ import {
   MultiMessageSenderAbiBytecode,
 } from "./generated";
 
+// The V9 gateway enforces a flat MIN_GAS_LIMIT sized to the worst-case intrinsic gas of an accepted transaction
+// (70000 on the local stack; derivation in contracts/docs/deployment/l1/forced-transaction-gateway.md). Plain
+// transfers are sent with that limit and are still only charged the 21000 gas they use.
+const FORCED_TRANSACTION_TRANSFER_GAS_LIMIT = 70_000n;
+
 const context = createTestContext();
 const l1AccountManager = context.getL1AccountManager();
 const l2AccountManager = context.getL2AccountManager();
@@ -73,7 +78,7 @@ describe.skip("Forced transaction test suite", () => {
         to: "0x8D97689C9818892B700e27F316cc3E41e17fBeb9" as Address,
         nonce: 0n,
         value: etherToWei("0.1"),
-        gasLimit: 21_000n,
+        gasLimit: FORCED_TRANSACTION_TRANSFER_GAS_LIMIT,
         maxFeePerGas: 1_000_000_000n,
         maxPriorityFeePerGas: 100_000_000n,
       });
@@ -195,7 +200,7 @@ describe.skip("Forced transaction test suite", () => {
         to: "0x8D97689C9818892B700e27F316cc3E41e17fBeb9" as Address,
         nonce: 1_000_000n, // HIGH NONCE TO ENSURE THE L2 TX REVERTS ON L2.
         value: etherToWei("0.1"),
-        gasLimit: 21_000n,
+        gasLimit: FORCED_TRANSACTION_TRANSFER_GAS_LIMIT,
         maxFeePerGas: 1_000_000_000n,
         maxPriorityFeePerGas: 100_000_000n,
       });
@@ -637,7 +642,7 @@ describe.skip("Forced transaction test suite", () => {
         to: l2Recipient.address,
         nonce: 0n,
         value: etherToWei("0.1"),
-        gasLimit: 21_000n,
+        gasLimit: FORCED_TRANSACTION_TRANSFER_GAS_LIMIT,
         maxFeePerGas: 1_000_000_000n,
         maxPriorityFeePerGas: 100_000_000n,
       });
@@ -777,7 +782,7 @@ describe.skip("Forced transaction test suite", () => {
         to: l2DeniedRecipient.address,
         nonce: 0n,
         value: etherToWei("0.1"),
-        gasLimit: 21_000n,
+        gasLimit: FORCED_TRANSACTION_TRANSFER_GAS_LIMIT,
         maxFeePerGas: 1_000_000_000n,
         maxPriorityFeePerGas: 100_000_000n,
       });

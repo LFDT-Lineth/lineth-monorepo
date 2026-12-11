@@ -34,6 +34,8 @@ deploy-upgradeable-predeploys:
 deploy-lineth-rollup: L1_CONTRACT_VERSION:=8
 deploy-lineth-rollup:
 		# WARNING: FOR LOCAL DEV ONLY - DO NOT REUSE THESE KEYS ELSEWHERE
+		# V8 and earlier deploy the legacy (Mimc-linked) ForcedTransactionGateway: its transaction struct carries an
+		# access list and its minimum gas limit is fixed in the bytecode, so no MIN_GAS_LIMIT is passed here.
 		export FORK_TIMESTAMP=$$(cat docker/config/l2-genesis-initialization/fork-timestamp.txt 2>/dev/null || true) && \
 		cd $(contracts_package_dir); \
 		DEPLOYER_PRIVATE_KEY=$${DEPLOYMENT_PRIVATE_KEY:-0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80} \
@@ -67,11 +69,22 @@ deploy-lineth-rollup-v7: deploy-lineth-rollup-v7_1
 deploy-lineth-rollup-v8:
 		$(MAKE) deploy-lineth-rollup L1_CONTRACT_VERSION=8
 
+# Lets the default LINETH_L1_CONTRACT_DEPLOYMENT_TARGET (deploy-lineth-rollup-v$(L1_CONTRACT_VERSION)) resolve for
+# L1_CONTRACT_VERSION=9 until a non-stub V9 local deployment exists.
+deploy-lineth-rollup-v9: deploy-lineth-rollup-v9-stub
+
 deploy-lineth-rollup-v9-stub:
 		# WARNING: FOR LOCAL DEV ONLY - DO NOT REUSE THESE KEYS ELSEWHERE
+		# Deploys the V9 ForcedTransactionGateway (10-field transaction struct, no access list).
+		# FORCED_TRANSACTION_GATEWAY_MIN_GAS_LIMIT=70000 is the worst-case intrinsic gas of a transaction the gateway
+		# accepts, rounded up. With L = FORCED_TRANSACTION_GATEWAY_MAX_INPUT_LENGTH_BUFFER = 1000 input bytes:
+		#   contract creation (to == 0): 21000 base + 32000 create + 16 x L + 2 x ceil(L / 32) = 69064
+		#   calldata floor (EIP-7623):   21000 base + 40 x L                                   = 61000
+		#   MIN_GAS_LIMIT >= max(69064, 61000) = 69064, rounded up to 70000.
+		# Recompute if the max input length changes. See docs/deployment/l1/forced-transaction-gateway.md.
 		# Deploys LinethRollupV9Stub, a temporary placeholder rollup implementation whose
 		# submitBlobs/finalizeBlocks are no-ops. No PlonkVerifier is deployed and guest-program
-		# verifier keys are randomly generated, since neither is exercised by this stub.
+		# program keys are randomly generated, since neither is exercised by this stub.
 		export FORK_TIMESTAMP=$$(cat docker/config/l2-genesis-initialization/fork-timestamp.txt 2>/dev/null || true) && \
 		cd $(contracts_package_dir); \
 		DEPLOYER_PRIVATE_KEY=$${DEPLOYMENT_PRIVATE_KEY:-0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80} \
@@ -85,6 +98,7 @@ deploy-lineth-rollup-v9-stub:
 		LINETH_ROLLUP_RATE_LIMIT_AMOUNT=1000000000000000000000 \
 		FORCED_TRANSACTION_GATEWAY_L2_CHAIN_ID=1337 \
 		FORCED_TRANSACTION_GATEWAY_L2_BLOCK_BUFFER=2000 \
+		FORCED_TRANSACTION_GATEWAY_MIN_GAS_LIMIT=70000 \
 		FORCED_TRANSACTION_GATEWAY_MAX_GAS_LIMIT=300000 \
 		FORCED_TRANSACTION_GATEWAY_MAX_INPUT_LENGTH_BUFFER=1000 \
 		FORCED_TRANSACTION_L2_BLOCK_DURATION_SECONDS=2 \
@@ -117,9 +131,11 @@ deploy-validium-v2:
 
 deploy-validium-v3-stub:
 		# WARNING: FOR LOCAL DEV ONLY - DO NOT REUSE THESE KEYS ELSEWHERE
+		# FORCED_TRANSACTION_GATEWAY_MIN_GAS_LIMIT=70000 is derived as in deploy-lineth-rollup-v9-stub above
+		# (worst-case intrinsic gas for 1000 input bytes, rounded up).
 		# Deploys ValidiumV3Stub, a temporary placeholder Validium implementation whose
 		# acceptDataRollingHash/finalizeBlocks are no-ops. No PlonkVerifier is deployed and guest-program
-		# verifier keys are randomly generated, since neither is exercised by this stub.
+		# program keys are randomly generated, since neither is exercised by this stub.
 		export FORK_TIMESTAMP=$$(cat docker/config/l2-genesis-initialization/fork-timestamp.txt 2>/dev/null || true) && \
 		cd $(contracts_package_dir); \
 		DEPLOYER_PRIVATE_KEY=$${DEPLOYMENT_PRIVATE_KEY:-0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80} \
@@ -133,6 +149,7 @@ deploy-validium-v3-stub:
 		VALIDIUM_RATE_LIMIT_AMOUNT=1000000000000000000000 \
 		FORCED_TRANSACTION_GATEWAY_L2_CHAIN_ID=1337 \
 		FORCED_TRANSACTION_GATEWAY_L2_BLOCK_BUFFER=2000 \
+		FORCED_TRANSACTION_GATEWAY_MIN_GAS_LIMIT=70000 \
 		FORCED_TRANSACTION_GATEWAY_MAX_GAS_LIMIT=300000 \
 		FORCED_TRANSACTION_GATEWAY_MAX_INPUT_LENGTH_BUFFER=1000 \
 		FORCED_TRANSACTION_L2_BLOCK_DURATION_SECONDS=2 \
@@ -205,8 +222,8 @@ deploy-contracts: LINETH_PROTOCOL_CONTRACTS_ONLY:=false
 deploy-contracts: LINETH_L1_CONTRACT_DEPLOYMENT_TARGET:=deploy-lineth-rollup-v$(L1_CONTRACT_VERSION)
 deploy-contracts:
 	cd $(contracts_package_dir); \
-	export L1_NONCE=$$(pnpm exec ts-node local-deployments-artifacts/get-wallet-nonce.ts --wallet-priv-key 0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80 --rpc-url http://localhost:8445) && \
-	export L2_NONCE=$$(pnpm exec ts-node local-deployments-artifacts/get-wallet-nonce.ts --wallet-priv-key 0x1dd171cec7e2995408b5513004e8207fe88d6820aeff0d82463b3e41df251aae --rpc-url http://localhost:8545) && \
+	export L1_NONCE=$$(pnpm exec ts-node local-deployments-artifacts/get-wallet-nonce.ts --wallet-priv-key 0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80 --rpc-url http://localhost:8445 | tail -n 1) && \
+	export L2_NONCE=$$(pnpm exec ts-node local-deployments-artifacts/get-wallet-nonce.ts --wallet-priv-key 0x1dd171cec7e2995408b5513004e8207fe88d6820aeff0d82463b3e41df251aae --rpc-url http://localhost:8545 | tail -n 1) && \
 	cd .. && \
 	if [ "$(LINETH_PROTOCOL_CONTRACTS_ONLY)" = "false" ]; then \
 		$(MAKE) -j7 $(LINETH_L1_CONTRACT_DEPLOYMENT_TARGET) deploy-token-bridge-l1 deploy-l1-test-erc20 deploy-l2messageservice deploy-token-bridge-l2 deploy-l2-test-erc20 deploy-l2-evm-opcode-tester; \

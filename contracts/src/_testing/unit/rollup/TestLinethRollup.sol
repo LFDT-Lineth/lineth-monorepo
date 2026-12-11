@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0
-pragma solidity 0.8.33;
+pragma solidity 0.8.39;
 
 import { LinethRollup } from "../../../rollup/LinethRollup.sol";
 import { FinalizedStateHashing } from "../../../libraries/FinalizedStateHashing.sol";
-import { LinethRollupBase } from "../../../rollup/LinethRollupBase.sol";
 import { CalldataBlobAcceptor } from "../../../rollup/dataAvailability/CalldataBlobAcceptor.sol";
 import { AccessControlUpgradeable } from "@openzeppelin/contracts-upgradeable/access/AccessControlUpgradeable.sol";
 import { EfficientLeftRightKeccak } from "../../../libraries/EfficientLeftRightKeccak.sol";
@@ -21,48 +20,83 @@ contract TestLinethRollup is LinethRollup, CalldataBlobAcceptor {
     rollingHashes[_messageNumber] = _rollingHash;
   }
 
-  function validateL2ComputedRollingHash(uint256 _rollingHashMessageNumber, bytes32 _rollingHash) external view {
-    _validateL2ComputedRollingHash(_rollingHashMessageNumber, _rollingHash);
+  function validateAndGetL1RollingHash(
+    uint64 _rollingHashMessageNumber,
+    uint64 _lastFinalizedRollingHashMessageNumber
+  ) external view returns (bytes32) {
+    return _validateAndGetL1RollingHash(_rollingHashMessageNumber, _lastFinalizedRollingHashMessageNumber);
   }
 
-  function calculateY(bytes calldata _data, bytes32 _x) external pure returns (bytes32 y) {
-    return _calculateY(_data, _x);
+  function validateLastFinalizedState(
+    uint64 _timestamp,
+    uint64 _messageNumber,
+    uint64 _forcedTransactionNumber
+  ) external view {
+    _validateLastFinalizedState(_timestamp, _messageNumber, _forcedTransactionNumber);
   }
 
-  function setupParentShnarf(bytes32 _shnarf) external {
-    _blobShnarfExists[_shnarf] = 1;
+  function setupParentDataRollingHash(bytes32 _dataRollingHash) external {
+    _dataRollingHashExists[_dataRollingHash] = DATA_ROLLING_HASH_EXISTS_DEFAULT_VALUE;
   }
 
   function setLastFinalizedBlock(uint256 _blockNumber) external {
     currentL2BlockNumber = _blockNumber;
   }
 
-  function setLastFinalizedShnarf(bytes32 _lastFinalizedShnarf) external {
-    currentFinalizedShnarf = _lastFinalizedShnarf;
+  function setStateRootHash(uint256 _blockNumber, bytes32 _stateRootHash) external {
+    stateRootHashes[_blockNumber] = _stateRootHash;
   }
 
-  function setShnarfFinalBlockNumber(bytes32 _shnarf, uint256 _finalBlockNumber) external {
-    _blobShnarfExists[_shnarf] = _finalBlockNumber;
+  function setBlockHash(uint256 _blockNumber, bytes32 _blockHash) external {
+    blockHashes[_blockNumber] = _blockHash;
   }
 
-  function setLastFinalizedStateV6(uint256 _messageNumber, bytes32 _rollingHash, uint256 _timestamp) external {
-    currentFinalizedState = FinalizedStateHashing._computeLastFinalizedState(_messageNumber, _rollingHash, _timestamp);
+  function setLegacyFinalizedShnarf(bytes32 _legacyShnarf) external {
+    currentFinalizedShnarf_DEPRECATED = _legacyShnarf;
   }
 
-  function setLastFinalizedState(
+  function setCurrentDataPosition(bytes32 _dataRollingHash, uint256 _dataTailBytes) external {
+    currentDataRollingHash = _dataRollingHash;
+    currentDataTailBytes = _dataTailBytes;
+  }
+
+  function setDataRollingHashExistenceValue(bytes32 _dataRollingHash, uint256 _value) external {
+    _dataRollingHashExists[_dataRollingHash] = _value;
+  }
+
+  function computeDataRollingHash(bytes32 _parentDataRollingHash, bytes32 _chunkHash) external pure returns (bytes32) {
+    return EfficientLeftRightKeccak._efficientKeccak(_parentDataRollingHash, _chunkHash);
+  }
+
+  function setLastFinalizedState(uint64 _timestamp, uint64 _messageNumber, uint64 _forcedTransactionNumber) external {
+    currentFinalizedTimestamp = _timestamp;
+    currentFinalizedL1RollingHashMessageNumber = _messageNumber;
+    currentFinalizedForcedTransactionNumber = _forcedTransactionNumber;
+  }
+
+  function getRawFinalizedStateSlot() external view returns (bytes32 rawSlot) {
+    assembly {
+      rawSlot := sload(currentFinalizedTimestamp.slot)
+    }
+  }
+
+  function setLegacyLastFinalizedState(
     uint256 _messageNumber,
     bytes32 _rollingHash,
     uint256 _forcedTransactionNumber,
     bytes32 _forcedTransactionRollingHash,
     uint256 _timestamp
   ) external {
-    currentFinalizedState = FinalizedStateHashing._computeLastFinalizedState(
+    bytes32 legacyState = FinalizedStateHashing._computeLastFinalizedState(
       _messageNumber,
       _rollingHash,
       _forcedTransactionNumber,
       _forcedTransactionRollingHash,
       _timestamp
     );
+    assembly {
+      sstore(currentFinalizedTimestamp.slot, legacyState)
+    }
   }
 
   function setForcedTransactionBlockNumber(uint256 _blockNumber) external {

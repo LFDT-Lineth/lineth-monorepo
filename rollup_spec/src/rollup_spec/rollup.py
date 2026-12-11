@@ -36,7 +36,6 @@ from .l2_execution import (
     VerifiableL2ExecutionProof,
     hash_address_list,
     last_non_zero_pair,
-    merge_filtered_addresses,
 )
 from .l2_execution_ssz import hash_l2_execution_public_inputs
 from .messaging_offsets import rebase_messaging_offsets
@@ -440,9 +439,15 @@ class RollupPublicInput:
     paired with `parent_data_rolling_hash` / `end_data_rolling_hash` at the proof
     boundaries. The final count is derived from parsed segments.
 
-    `program_vks` is the set of guest program VKs verified beneath this proof,
-    encoded as a distinct list sorted ascending by byte value; `filtered_addresses`
-    is encoded the same way.
+    `program_vks` is the set of ALL guest program VKs verified beneath this proof
+    (§ProgramVK anchoring), checked against L1's single combined `verifierKeys`
+    set. It is semantically a SET, encoded as a distinct list sorted ascending by
+    byte value, so the guest and L1 agree by canonicalizing rather than relying on
+    incidental order. L1 does not distinguish exec vs rollup VKs, so the PI
+    carries ONE list. `filtered_addresses` is a plain concatenation of each
+    verified execution proof's filtered-address list (order preserved,
+    duplicates allowed); L1's membership check (§5) does not require dedup or
+    sort order.
     """
     end_block_number: U64
     end_block_timestamp: U64
@@ -592,9 +597,9 @@ def run_rollup_guest(rollup_input: RollupProofPrivateInput) -> RollupProof:
     for verifiable_proof in rollup_input.l2_execution_proofs:
         verify_l2_execution_proof(verifiable_proof.program_vk, verifiable_proof.proof)
 
-    filtered_addresses = merge_filtered_addresses(
-        proof.public_inputs.filtered_addresses for proof in l2_execution_proofs
-    )
+    filtered_addresses: List[Address] = [
+        address for proof in l2_execution_proofs for address in proof.public_inputs.filtered_addresses
+    ]
 
     concatenated_l2_l1_messages = collect_l2_l1_messages(
         [proof.public_inputs.l2_l1_messages for proof in l2_execution_proofs]

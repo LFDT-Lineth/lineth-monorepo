@@ -1,7 +1,7 @@
 const useViaIR = process.env.ENABLE_VIA_IR === "true";
 
 const lineaOverride = {
-  version: "0.8.33",
+  version: "0.8.39",
   settings: {
     viaIR: useViaIR,
     optimizer: {
@@ -36,7 +36,7 @@ const lineaOverridePaths = [
 export const overrides = {
   ...Object.fromEntries(lineaOverridePaths.map((path) => [path, lineaOverride])),
   "src/yield/YieldManager.sol": {
-    version: "0.8.33",
+    version: "0.8.39",
     settings: {
       viaIR: useViaIR,
       optimizer: {
@@ -47,7 +47,7 @@ export const overrides = {
     },
   },
   "src/_testing/unit/yield/TestYieldManager.sol": {
-    version: "0.8.33",
+    version: "0.8.39",
     settings: {
       viaIR: useViaIR,
       optimizer: {
@@ -58,7 +58,7 @@ export const overrides = {
     },
   },
   "src/_testing/unit/rollup/TestLinethRollup.sol": {
-    version: "0.8.33",
+    version: "0.8.39",
     settings: {
       viaIR: useViaIR,
       optimizer: {
@@ -69,7 +69,7 @@ export const overrides = {
     },
   },
   "src/_testing/unit/yield/TestLidoStVaultYieldProviderFactory.sol": {
-    version: "0.8.33",
+    version: "0.8.39",
     settings: {
       viaIR: useViaIR,
       optimizer: {
@@ -80,7 +80,40 @@ export const overrides = {
     },
   },
   "src/rollup/LinethRollup.sol": {
-    version: "0.8.33",
+    version: "0.8.39",
+    settings: {
+      viaIR: useViaIR,
+      optimizer: {
+        enabled: true,
+        runs: 200,
+      },
+      evmVersion: "osaka",
+    },
+  },
+  "src/rollup/Validium.sol": {
+    version: "0.8.39",
+    settings: {
+      viaIR: useViaIR,
+      optimizer: {
+        enabled: true,
+        runs: 200,
+      },
+      evmVersion: "osaka",
+    },
+  },
+  "src/rollup/LinethRollupV9Stub.sol": {
+    version: "0.8.39",
+    settings: {
+      viaIR: useViaIR,
+      optimizer: {
+        enabled: true,
+        runs: 200,
+      },
+      evmVersion: "osaka",
+    },
+  },
+  "src/rollup/ValidiumV3Stub.sol": {
+    version: "0.8.39",
     settings: {
       viaIR: useViaIR,
       optimizer: {

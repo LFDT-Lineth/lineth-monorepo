@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0
-pragma solidity 0.8.33;
+pragma solidity 0.8.39;
 import { IGenericErrors } from "../../interfaces/IGenericErrors.sol";
 import { IAcceptForcedTransactions } from "./interfaces/IAcceptForcedTransactions.sol";
 import { IForcedTransactionGateway } from "./interfaces/IForcedTransactionGateway.sol";
 import { IAddressFilter } from "./interfaces/IAddressFilter.sol";
-import { Mimc } from "../../libraries/Mimc.sol";
-import { FinalizedStateHashing } from "../../libraries/FinalizedStateHashing.sol";
+import { ErrorUtils } from "../../libraries/ErrorUtils.sol";
 import { AccessControl } from "@openzeppelin/contracts/access/AccessControl.sol";
 
 import { LibRLP } from "solady/src/utils/LibRLP.sol";
@@ -17,12 +16,21 @@ import { ECDSA } from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
  * @custom:security-contact security-report@linea.build
  */
 contract ForcedTransactionGateway is AccessControl, IForcedTransactionGateway {
-  using Mimc for *;
   using LibRLP for *;
-  using FinalizedStateHashing for *;
 
   /// @notice Contains the minimum gas allowed for a forced transaction.
-  uint256 private constant MIN_GAS_LIMIT = 21000;
+  /// @dev A flat floor set at deployment; execution gas is bounded separately by `MAX_GAS_LIMIT`. The contract does
+  ///   not compute intrinsic gas per transaction, so the deployer must size the floor to the worst-case intrinsic gas
+  ///   of any transaction the gateway accepts, because a transaction accepted with a gas limit below its intrinsic
+  ///   gas cannot be included on L2.
+  /// @dev With L = `MAX_INPUT_LENGTH_LIMIT` and every input byte non-zero, the worst case is the larger of:
+  ///   - contract creation (`to == address(0)`): 21000 + 32000 + 16 * L + 2 * ceil(L / 32);
+  ///   - the EIP-7623 calldata floor: 21000 + 40 * L.
+  ///   Example for L = 1000: max(69064, 61000) = 69064, deployed as 70000.
+  ///   Access lists are not supported (the encoded access list is always empty), so they add no intrinsic gas.
+  /// @dev Configurable at deployment so it can be raised for future L2 gas cost increases.
+  ///   TODO(Glamsterdam): raise by ~189k gas ahead of that fork.
+  uint256 public immutable MIN_GAS_LIMIT;
 
   /// @notice Contains the destination address to store the forced transactions on.
   IAcceptForcedTransactions public immutable LINEA_ROLLUP;
@@ -60,6 +68,7 @@ contract ForcedTransactionGateway is AccessControl, IForcedTransactionGateway {
     address _rollup,
     uint256 _destinationChainId,
     uint256 _l2BlockBuffer,
+    uint256 _minGasLimit,
     uint256 _maxGasLimit,
     uint256 _maxInputLengthBuffer,
     address _defaultAdmin,
@@ -67,19 +76,22 @@ contract ForcedTransactionGateway is AccessControl, IForcedTransactionGateway {
     uint256 _l2BlockDurationSeconds,
     uint256 _blockNumberDeadlineBuffer
   ) {
-    require(_rollup != address(0), IGenericErrors.ZeroAddressNotAllowed());
+    ErrorUtils.revertIfZeroAddress(_rollup);
     require(_destinationChainId != 0, IGenericErrors.ZeroValueNotAllowed());
     require(_l2BlockBuffer != 0, IGenericErrors.ZeroValueNotAllowed());
+    require(_minGasLimit != 0, IGenericErrors.ZeroValueNotAllowed());
     require(_maxGasLimit != 0, IGenericErrors.ZeroValueNotAllowed());
+    require(_minGasLimit <= _maxGasLimit, MinGasLimitExceedsMaxGasLimit(_minGasLimit, _maxGasLimit));
     require(_maxInputLengthBuffer != 0, IGenericErrors.ZeroValueNotAllowed());
-    require(_defaultAdmin != address(0), IGenericErrors.ZeroAddressNotAllowed());
-    require(_addressFilter != address(0), IGenericErrors.ZeroAddressNotAllowed());
+    ErrorUtils.revertIfZeroAddress(_defaultAdmin);
+    ErrorUtils.revertIfZeroAddress(_addressFilter);
     require(_l2BlockDurationSeconds != 0, IGenericErrors.ZeroValueNotAllowed());
     require(_blockNumberDeadlineBuffer != 0, IGenericErrors.ZeroValueNotAllowed());
 
     LINEA_ROLLUP = IAcceptForcedTransactions(_rollup);
     DESTINATION_CHAIN_ID = _destinationChainId;
     L2_BLOCK_BUFFER = _l2BlockBuffer;
+    MIN_GAS_LIMIT = _minGasLimit;
     MAX_GAS_LIMIT = _maxGasLimit;
     MAX_INPUT_LENGTH_LIMIT = _maxInputLengthBuffer;
     ADDRESS_FILTER = IAddressFilter(_addressFilter);
@@ -91,6 +103,8 @@ contract ForcedTransactionGateway is AccessControl, IForcedTransactionGateway {
 
   /**
    * @notice Function to submit forced transactions.
+   * @dev Access lists are not supported: the transaction is always RLP encoded (and must be signed) with an
+   *   empty access list.
    * @param _forcedTransaction The fields required for the transaction excluding chainId.
    * @param _lastFinalizedState The last finalized state validated to use the timestamp in block number calculation.
    */
@@ -115,37 +129,19 @@ contract ForcedTransactionGateway is AccessControl, IForcedTransactionGateway {
 
     require(block.number > lastSubmissionBlock, ForcedTransactionAlreadySubmittedInBlock(block.number));
 
+    /// @dev Reverts with `FinalizationStateIncorrect` if `_lastFinalizedState` is not current.
     (
-      bytes32 currentFinalizedState,
       bytes32 previousForcedTransactionRollingHash,
       uint256 previousForcedTransactionBlockDeadline,
       uint256 currentFinalizedL2BlockNumber,
       uint256 forcedTransactionFeeAmount
-    ) = LINEA_ROLLUP.getRequiredForcedTransactionFields();
+    ) = LINEA_ROLLUP.getRequiredForcedTransactionFields(
+        _lastFinalizedState.timestamp,
+        _lastFinalizedState.messageNumber,
+        _lastFinalizedState.forcedTransactionNumber
+      );
 
     require(msg.value == forcedTransactionFeeAmount, ForcedTransactionFeeNotMet(forcedTransactionFeeAmount, msg.value));
-
-    if (
-      currentFinalizedState !=
-      FinalizedStateHashing._computeLastFinalizedState(
-        _lastFinalizedState.messageNumber,
-        _lastFinalizedState.messageRollingHash,
-        _lastFinalizedState.forcedTransactionNumber,
-        _lastFinalizedState.forcedTransactionRollingHash,
-        _lastFinalizedState.timestamp
-      )
-    ) {
-      revert FinalizationStateIncorrect(
-        currentFinalizedState,
-        FinalizedStateHashing._computeLastFinalizedState(
-          _lastFinalizedState.messageNumber,
-          _lastFinalizedState.messageRollingHash,
-          _lastFinalizedState.forcedTransactionNumber,
-          _lastFinalizedState.forcedTransactionRollingHash,
-          _lastFinalizedState.timestamp
-        )
-      );
-    }
 
     LibRLP.List memory transactionFieldList = LibRLP.p(DESTINATION_CHAIN_ID);
     transactionFieldList = LibRLP.p(transactionFieldList, _forcedTransaction.nonce);
@@ -160,7 +156,9 @@ contract ForcedTransactionGateway is AccessControl, IForcedTransactionGateway {
     }
     transactionFieldList = LibRLP.p(transactionFieldList, _forcedTransaction.value);
     transactionFieldList = LibRLP.p(transactionFieldList, _forcedTransaction.input);
-    transactionFieldList = LibRLP.p(transactionFieldList, _buildAccessList(_forcedTransaction.accessList));
+    /// @dev Access lists are not supported; the access list field is always the empty list.
+    LibRLP.List memory emptyAccessList;
+    transactionFieldList = LibRLP.p(transactionFieldList, emptyAccessList);
 
     bytes32 hashedPayload = keccak256(abi.encodePacked(hex"02", LibRLP.encode(transactionFieldList)));
 
@@ -194,30 +192,28 @@ contract ForcedTransactionGateway is AccessControl, IForcedTransactionGateway {
       blockNumberDeadline = previousForcedTransactionBlockDeadline + BLOCK_NUMBER_DEADLINE_BUFFER;
     }
 
-    bytes32 hashedPayloadMsb;
-    bytes32 hashedPayloadLsb;
-    assembly {
-      hashedPayloadMsb := shr(128, hashedPayload)
-      hashedPayloadLsb := and(hashedPayload, 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF)
-    }
-
     transactionFieldList = LibRLP.p(transactionFieldList, _forcedTransaction.yParity);
     transactionFieldList = LibRLP.p(transactionFieldList, _forcedTransaction.r);
     transactionFieldList = LibRLP.p(transactionFieldList, _forcedTransaction.s);
 
+    bytes memory rlpEncodedSignedTransaction = abi.encodePacked(hex"02", LibRLP.encode(transactionFieldList));
+
+    /// @dev Rolling hash formula per the rollup spec (§6.3): keccak256(prev ‖ txHash ‖ deadline ‖ from),
+    /// where txHash is the standard EIP-2718 transaction hash keccak256(signedTxRlp).
+    bytes32 forcedTransactionRollingHash = keccak256(
+      abi.encodePacked(
+        previousForcedTransactionRollingHash,
+        keccak256(rlpEncodedSignedTransaction),
+        blockNumberDeadline,
+        signer
+      )
+    );
+
     LINEA_ROLLUP.storeForcedTransaction{ value: msg.value }(
-      Mimc.hash(
-        abi.encode(
-          previousForcedTransactionRollingHash,
-          hashedPayloadMsb,
-          hashedPayloadLsb,
-          blockNumberDeadline,
-          signer
-        )
-      ),
+      forcedTransactionRollingHash,
       signer,
       blockNumberDeadline,
-      abi.encodePacked(hex"02", LibRLP.encode(transactionFieldList))
+      rlpEncodedSignedTransaction
     );
 
     lastSubmissionBlock = block.number;
@@ -232,29 +228,5 @@ contract ForcedTransactionGateway is AccessControl, IForcedTransactionGateway {
     require(useAddressFilter != _useAddressFilter, AddressFilterAlreadySet(_useAddressFilter));
     useAddressFilter = _useAddressFilter;
     emit AddressFilterSet(_useAddressFilter);
-  }
-
-  /**
-   * @notice Function to convert the transaction access list to a LibRLP.List.
-   * @param _accessList The transaction access list to convert.
-   * @return list The List object.
-   */
-  function _buildAccessList(AccessList[] memory _accessList) internal pure returns (LibRLP.List memory list) {
-    unchecked {
-      for (uint256 i; i < _accessList.length; ++i) {
-        LibRLP.List memory keys;
-        bytes32[] memory ks = _accessList[i].storageKeys;
-        for (uint256 j; j < ks.length; ++j) {
-          bytes memory b = new bytes(32);
-          assembly {
-            mstore(add(b, 0x20), mload(add(ks, add(0x20, shl(5, j)))))
-          }
-          keys = LibRLP.p(keys, b);
-        }
-        LibRLP.List memory acct = LibRLP.p(_accessList[i].contractAddress);
-        acct = LibRLP.p(acct, keys);
-        list = LibRLP.p(list, acct);
-      }
-    }
   }
 }

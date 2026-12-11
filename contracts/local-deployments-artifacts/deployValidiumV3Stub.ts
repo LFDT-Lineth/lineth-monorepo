@@ -12,11 +12,6 @@ import {
   bytecode as ForcedTransactionGatewayBytecode,
 } from "./static-artifacts/ForcedTransactionGateway.json";
 import {
-  contractName as MimcAddressContractName,
-  abi as MimcAddressAbi,
-  bytecode as MimcAddressFilterBytecode,
-} from "./static-artifacts/Mimc.json";
-import {
   contractName as ProxyAdminContractName,
   abi as ProxyAdminAbi,
   bytecode as ProxyAdminBytecode,
@@ -82,10 +77,10 @@ async function main() {
   ];
   const roleAddresses = getEnvVarOrDefault("VALIDIUM_ROLE_ADDRESSES", defaultRoleAddresses);
 
-  // No real RISC-V guest-program verifier keys exist yet. acceptDataRollingHash/finalizeBlocks are
+  // No real RISC-V guest-program keys exist yet. acceptDataRollingHash/finalizeBlocks are
   // no-op stubs on this contract, so a key is never actually checked against a proof - a randomly
   // generated placeholder is enough to satisfy initialization.
-  const verifierKeys = [ethers.hexlify(ethers.randomBytes(32))];
+  const programKeys = [ethers.hexlify(ethers.randomBytes(32))];
 
   const provider = new ethers.JsonRpcProvider(process.env.RPC_URL);
 
@@ -140,7 +135,7 @@ async function main() {
       roleAddresses,
       pauseTypeRoles,
       unpauseTypeRoles,
-      verifierKeys,
+      programKeys,
       defaultAdmin: validiumSecurityCouncil,
       dataRollingHashProvider: ADDRESS_ZERO,
       addressFilter: addressFilterAddress,
@@ -166,28 +161,18 @@ async function main() {
   if (deployForcedTransactionGateway) {
     const destinationChainId = getRequiredEnvVar("FORCED_TRANSACTION_GATEWAY_L2_CHAIN_ID");
     const l2BlockBuffer = getRequiredEnvVar("FORCED_TRANSACTION_GATEWAY_L2_BLOCK_BUFFER");
+    const minGasLimit = getRequiredEnvVar("FORCED_TRANSACTION_GATEWAY_MIN_GAS_LIMIT");
     const maxGasLimit = getRequiredEnvVar("FORCED_TRANSACTION_GATEWAY_MAX_GAS_LIMIT");
     const maxInputLengthBuffer = getRequiredEnvVar("FORCED_TRANSACTION_GATEWAY_MAX_INPUT_LENGTH_BUFFER");
     const l2BlockDurationSeconds = getRequiredEnvVar("FORCED_TRANSACTION_L2_BLOCK_DURATION_SECONDS");
     const blockNumberDeadlineBuffer = getRequiredEnvVar("FORCED_TRANSACTION_BLOCK_NUMBER_DEADLINE_BUFFER");
     const securityCouncilPrivateKey = getRequiredEnvVar("SECURITY_COUNCIL_PRIVATE_KEY");
 
-    const mimc = await deployContractFromArtifacts(
-      MimcAddressContractName,
-      MimcAddressAbi,
-      MimcAddressFilterBytecode,
-      wallet,
-      {
-        nonce: walletNonce + 4,
-        ...feeOverrides,
-      },
-    );
-    const mimcAddress = await mimc.getAddress();
-
     const args = [
       validiumAddress,
       destinationChainId,
       l2BlockBuffer,
+      minGasLimit,
       maxGasLimit,
       maxInputLengthBuffer,
       validiumSecurityCouncil,
@@ -201,10 +186,9 @@ async function main() {
       ForcedTransactionGatewayAbi,
       ForcedTransactionGatewayBytecode,
       wallet,
-      { libraries: { "src/libraries/Mimc.sol:Mimc": mimcAddress } },
       ...args,
       {
-        nonce: walletNonce + 5,
+        nonce: walletNonce + 4,
         ...feeOverrides,
       },
     );
@@ -225,7 +209,7 @@ async function main() {
     console.log(`FORCED_TRANSACTION_SENDER_ROLE granted to ForcedTransactionGateway`);
   } else {
     console.log(
-      "DEPLOY_FORCED_TRANSACTION_GATEWAY=false; skipping Mimc and ForcedTransactionGateway deploy. " +
+      "DEPLOY_FORCED_TRANSACTION_GATEWAY=false; skipping ForcedTransactionGateway deploy. " +
         "The next L1 deploy starts after the Validium proxy nonce.",
     );
   }

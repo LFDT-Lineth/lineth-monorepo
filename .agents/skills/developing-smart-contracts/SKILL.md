@@ -30,7 +30,7 @@ Reference these guidelines when:
 
 ## Solidity Pragma
 
-- Contracts: `0.8.33` (exact)
+- Contracts: `0.8.39` (exact)
 - Interfaces, abstract contracts, libraries: `^0.8.33` (caret)
 
 ## Rule Categories by Priority

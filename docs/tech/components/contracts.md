@@ -167,14 +167,14 @@ contracts/
 
 ### LinethRollup (L1)
 
-The main L1 contract managing state submissions and finalization.
+The main L1 contract managing state submissions and finalization (ABI `"9.0"`). Continuity is anchored on `blockHashes`; shnarf is `keccak256(parentShnarf, finalBlockHash, dataHash)`.
 
 **Key Functions:**
 
 ```solidity
-// Submit blob data via EIP-4844
+// Submit EIP-4844 blobs (final L2 block hash per blob; no L1 KZG point-eval)
 function submitBlobs(
-    BlobSubmission[] calldata _blobSubmissions,
+    bytes32[] calldata _blobFinalBlockHashes,
     bytes32 _parentShnarf,
     bytes32 _finalBlobShnarf
 ) public whenTypeAndGeneralNotPaused(PauseType.STATE_DATA_SUBMISSION) onlyRole(OPERATOR_ROLE);
@@ -183,8 +183,14 @@ function submitBlobs(
 function finalizeBlocks(
     bytes calldata _aggregatedProof,
     uint256 _proofType,
-    FinalizationDataV3 calldata _finalizationData
+    FinalizationDataV5 calldata _finalizationData
 ) public whenTypeAndGeneralNotPaused(PauseType.FINALIZATION) onlyRole(OPERATOR_ROLE);
+// - The finalized state is three uint64 public variables (currentFinalizedTimestamp, currentFinalizedL1RollingHashMessageNumber,
+//   currentFinalizedForcedTransactionNumber) auto-packed into one slot; meaningless until the first finalization after an upgrade.
+// - FinalizationDataV5 carries only the previous timestamp, message number and forced transaction number;
+//   the L1 / forced transaction rolling hashes are looked up from storage by number (message number 0 = no transition, no lookup).
+// - Temporary migration branch: while the slot's upper 64 bits are non-zero it holds the legacy 5-field keccak state,
+//   which is then checked instead (until the first finalization on this version); removed afterwards.
 
 // Send message to L2
 function sendMessage(
@@ -214,18 +220,18 @@ function claimMessageWithProof(
 **Events:**
 
 ```solidity
-event DataSubmittedV3(
+event DataSubmittedV4(
     bytes32 parentShnarf,
     bytes32 indexed shnarf,
-    bytes32 finalStateRootHash
+    bytes32 finalBlockHash
 );
 
-event DataFinalizedV3(
+event DataFinalizedV4(
     uint256 indexed startBlockNumber,
     uint256 indexed endBlockNumber,
     bytes32 indexed shnarf,
-    bytes32 parentStateRootHash,
-    bytes32 finalStateRootHash
+    bytes32 parentBlockHash,
+    bytes32 finalBlockHash
 );
 
 event MessageSent(

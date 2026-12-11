@@ -14,7 +14,6 @@ from rollup_spec.l2_execution import (
     L2ExecutionProofPublicInput,
     VerifiableL2ExecutionProof,
     hash_address_list,
-    merge_filtered_addresses,
 )
 from rollup_spec.rollup import (
     ConflationWitness,
@@ -76,12 +75,6 @@ def test_derived_conflation_lists_block_hash_and_parent_hash():
 
     assert derived.block_hashes == [block.hash]
     assert derived.parent_hashes == [FIRST_PARENT_HASH]
-
-
-def test_merge_filtered_addresses_is_distinct_and_byte_ascending():
-    low, mid, high = (Address(bytes([n]) * 20) for n in (0x01, 0x02, 0xFF))
-    assert merge_filtered_addresses([[high, low, low], [], [mid, high], [low]]) == [low, mid, high]
-    assert merge_filtered_addresses([[], []]) == []
 
 
 def test_tx_froms_hash_omitting_the_block_sender_is_rejected():

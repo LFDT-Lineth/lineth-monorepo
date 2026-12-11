@@ -1,39 +1,64 @@
 // SPDX-License-Identifier: AGPL-3.0
-pragma solidity 0.8.33;
+pragma solidity 0.8.39;
 import { LinethRollupBase } from "./LinethRollupBase.sol";
-import { ShnarfDataAcceptor } from "./dataAvailability/ShnarfDataAcceptor.sol";
-import { LocalShnarfProvider } from "./dataAvailability/LocalShnarfProvider.sol";
+import { DataRollingHashAcceptor } from "./dataAvailability/DataRollingHashAcceptor.sol";
+import { LocalDataRollingHashProvider } from "./dataAvailability/LocalDataRollingHashProvider.sol";
+import { InitializationVersionCheck } from "../common/InitializationVersionCheck.sol";
+import { ErrorUtils } from "../libraries/ErrorUtils.sol";
 
 /**
  * @title Contract to manage Validium cross-chain messaging on L1 and proof verification.
  * @author Consensys Incorporated
  * @custom:security-contact security-report@linea.build
  */
-contract Validium is LinethRollupBase, LocalShnarfProvider, ShnarfDataAcceptor {
+contract Validium is
+  InitializationVersionCheck,
+  LinethRollupBase,
+  LocalDataRollingHashProvider,
+  DataRollingHashAcceptor
+{
+  /// @notice This is the ABI version and not the reinitialize version.
+  string private constant _VALIDIUM_CONTRACT_VERSION = "3.0";
+
   /// @custom:oz-upgrades-unsafe-allow constructor
   constructor() {
     _disableInitializers();
   }
 
   /**
-   * @notice Initializes LinethRollup and underlying service dependencies - used for new networks only.
+   * @notice Initializes Validium and underlying service dependencies - used for new networks only.
    * @dev DEFAULT_ADMIN_ROLE is set for the security council.
    * @dev OPERATOR_ROLE is set for operators.
    * @dev Note: This is used for new testnets and local/CI testing, and will not replace existing proxy based contracts.
+   * @dev Only callable on a fresh proxy (initialized version 0). It consumes the latest reinitializer version (3) so
+   *   `reinitializeValidiumV3` can never run on a freshly initialized proxy.
    * @param _initializationData The initial data used for proof verification.
    */
-  function initialize(BaseInitializationData calldata _initializationData) external initializer {
-    bytes32 genesisShnarf = _computeShnarf(
-      EMPTY_HASH,
-      EMPTY_HASH,
-      _initializationData.initialStateRootHash,
-      EMPTY_HASH,
-      EMPTY_HASH
-    );
+  function initialize(
+    BaseInitializationData calldata _initializationData
+  ) external onlyInitializedVersion(0) reinitializer(3) {
+    __LinethRollup_init(_initializationData);
+  }
 
-    _blobShnarfExists[genesisShnarf] = SHNARF_EXISTS_DEFAULT_VALUE;
+  /**
+   * @notice Reinitializer for v3: migrates the legacy shnarf into the blob-spanning dataRollingHash model.
+   * @dev For in-place upgrades of Validium 2.0 proxies; call via upgradeAndCall on the ProxyAdmin. `reinitializer(3)`
+   *   is also consumed by `initialize`, so this runs at most once and never on a freshly initialized proxy.
+   * @dev Sets and anchors the legacy finalized shnarf (a proven value) as `currentDataRollingHash`, then wipes the
+   *   deprecated slot. `currentDataTailBytes` stays 0, as legacy finalizations ended on chunk boundaries.
+   * @dev The zero check prevents anchoring EMPTY_HASH as a valid parent; legacy shnarfs are never zero.
+   */
+  function reinitializeValidiumV3() external reinitializer(3) {
+    bytes32 migratedDataRollingHash = currentFinalizedShnarf_DEPRECATED;
+    ErrorUtils.revertIfZeroHash(migratedDataRollingHash);
 
-    __LinethRollup_init(_initializationData, genesisShnarf);
+    currentDataRollingHash = migratedDataRollingHash;
+    _dataRollingHashExists[migratedDataRollingHash] = DATA_ROLLING_HASH_EXISTS_DEFAULT_VALUE;
+    currentFinalizedShnarf_DEPRECATED = EMPTY_HASH;
+
+    emit LegacyShnarfMigrated(migratedDataRollingHash);
+
+    emit LineaRollupVersionChanged(bytes8("2.0"), bytes8(bytes(CONTRACT_VERSION())));
   }
 
   /**
@@ -41,6 +66,6 @@ contract Validium is LinethRollupBase, LocalShnarfProvider, ShnarfDataAcceptor {
    * @return contractVersion The contract ABI version.
    */
   function CONTRACT_VERSION() public view virtual override returns (string memory contractVersion) {
-    contractVersion = "2.0";
+    contractVersion = _VALIDIUM_CONTRACT_VERSION;
   }
 }

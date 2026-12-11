@@ -69,7 +69,7 @@ const config: HardhatUserConfig = {
     /// @dev Please see the overrides file for a list of files not targetting the default EVM version of Prague.
     compilers: [
       {
-        version: "0.8.33",
+        version: "0.8.39",
         settings: {
           viaIR: useViaIR,
           optimizer: {
@@ -184,6 +184,8 @@ const config: HardhatUserConfig = {
       "security/reentrancy/TransientStorageReentrancyGuardUpgradeable.sol",
       "tokens",
       "verifiers",
+      // solidity-docgen cannot parse @return tags for `$`/`$$` return names (\w+ only)
+      "yield/YieldManagerStorageLayout.sol",
     ],
     pages: "files",
     outputDir: "docs/api/",

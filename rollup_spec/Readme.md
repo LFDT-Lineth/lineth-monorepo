@@ -72,7 +72,7 @@ The system is organized around three concurrent, independent streams that conver
 
 **Stream 3 — rollup-aggregation.** Once all rollup proofs for a target finalization range are available, they are assembled, aggregated, and wrapped for L1 by one rollup-aggregation prover request:
 
-- **rollup-aggregation + emulation** — a single rollup-aggregation prover request runs one guest invocation that recursively verifies all `M` rollup proofs, asserts inter-rollup-proof continuity in software, builds message roots over the full range, merges filtered-address lists, and then performs the STARK-to-SNARK emulation wrap (Groth16/Plonk) for L1 submission. The rollup-aggregation topology is flat across the `M` rollup proofs; hierarchical / k-ary aggregation is a future option. There is no separate emulation prover invocation.
+- **rollup-aggregation + emulation** — a single rollup-aggregation prover request runs one guest invocation that recursively verifies all `M` rollup proofs, asserts inter-rollup-proof continuity in software, builds message roots over the full range, concatenates filtered-address lists, and then performs the STARK-to-SNARK emulation wrap (Groth16/Plonk) for L1 submission. The rollup-aggregation topology is flat across the `M` rollup proofs; hierarchical / k-ary aggregation is a future option. There is no separate emulation prover invocation.
 
 ```
 l2-exec₁ ┐
@@ -146,7 +146,7 @@ declared outcome is one of the allowed outcomes in §6.5.
 | `parentFtxNumber` | Sequence number of the last forced transaction handled before this range; enables L1 continuity verification at finalization (§6.7) |
 | `endFtxRollingHash` | Forced-transaction rolling hash at the end of this range |
 | `endProcessedFtxNumber` | Sequence number of the last forced transaction handled in this range |
-| `filteredAddresses` | Addresses named by the forced transactions refused in this range (§6.5) — the recovered sender (`fromAddress = recover_sender(signedTxRlp, chainID)`) for `FILTERED_ADDRESS_FROM`, the decoded recipient (`toAddress`) for `FILTERED_ADDRESS_TO` — encoded as a distinct list sorted ascending by byte value; empty if none |
+| `filteredAddresses` | Addresses named by the forced transactions refused in this range (§6.5) — the recovered sender (`fromAddress = recover_sender(signedTxRlp, chainID)`) for `FILTERED_ADDRESS_FROM`, the decoded recipient (`toAddress`) for `FILTERED_ADDRESS_TO` — encoded as a plain list in block-then-refusal order (duplicates allowed); empty if none |
 | `txFromsHash` | `keccak256(abi.encodePacked(address[]))` of the sender addresses for all transactions in this range, in block-then-transaction order |
 | `blockCount` | Number of execution-validated blocks covered by this proof |
 | `l2MessagingBlocksOffsets` | Strictly increasing uint16 offsets of blocks with matching validated L2MessageService receipt logs, relative to the parent block (first = 1) |
@@ -202,7 +202,7 @@ The **l2-execution proof's PI** (§2.1) is *input* to this guest (private witnes
 | `parentFtxNumber` | From `PI_E₁` |
 | `endFtxRollingHash` | From `PI_Eₙ` |
 | `endProcessedFtxNumber` | From `PI_Eₙ` |
-| `filteredAddresses` | Distinct union of `PI_E_c.filteredAddresses`, sorted ascending by byte value (step 8) |
+| `filteredAddresses` | Plain concatenation of `PI_E_c.filteredAddresses` in conflation order (step 8) |
 | `parentDataRollingHash` | Public input (`R₀`) |
 | `endDataRollingHash` | Computed in step 2 (dataRollingHash chain fold) |
 | `parentBlockHash` | From `PI_E₁` |
@@ -283,7 +283,7 @@ For each conflation `c ∈ [1, N]`, derive its canonical truncated-block RLP (st
    ```
    These checks are agnostic to chunk boundaries — they apply uniformly whether or not a conflation pair happens to share a chunk.
 
-8. **Collect forced-transaction outputs and emit PI.** Merge the recursively verified `PI_E_e.filteredAddresses` lists for `e ∈ [1, N]` into one distinct list sorted ascending by byte value and emit it as `filteredAddresses`. Take `parentFtxRollingHash` and `parentFtxNumber` from `PI_E₁` and `endFtxRollingHash` / `endProcessedFtxNumber` / `endBlockTimestamp` from `PI_Eₙ`. Output the public-input tuple covering the entire `N`-conflation, `T`-chunk range.
+8. **Collect forced-transaction outputs and emit PI.** Concatenate the recursively verified `PI_E_e.filteredAddresses` lists for `e ∈ [1, N]`, in conflation order, and emit the result as `filteredAddresses`. Take `parentFtxRollingHash` and `parentFtxNumber` from `PI_E₁` and `endFtxRollingHash` / `endProcessedFtxNumber` / `endBlockTimestamp` from `PI_Eₙ`. Output the public-input tuple covering the entire `N`-conflation, `T`-chunk range.
 
 9. **Emit `programVks`.** Canonicalize the recursively-verified `programVk_e` for `e ∈ [1, N]` (step 4) into `programVks`: deduplicate and sort ascending by byte value. The aggregation guest folds these verified VKs into the final PI's `programVks` (§2.6).
 
@@ -301,7 +301,7 @@ The final `programVks` are the verified inner guest VKs (§2.6).
 
 - The `M` rollup proofs `B₁ … Bₘ`, ordered by range. Each `Bᵢ` has:
   - `proof` — the recursive STARK artifact, verified against `Bᵢ.programVk` (step 1).
-  - `publicInputs` (`PI_Bᵢ`) — the rollup PI (§2.2), including the ordered `l2L1Messages` list and the canonical `filteredAddresses` list.
+  - `publicInputs` (`PI_Bᵢ`) — the rollup PI (§2.2), including the ordered `l2L1Messages` list and the ordered `filteredAddresses` list.
   - `programVk` (`programVk_i`) — the 32-byte verifying key of the rollup guest that produced `Bᵢ` — the key the recursive verifier checks `Bᵢ` against (step 1). As at the rollup level, a guest cannot attest its own VK, so it is carried on the proof.
   - `startBlockNumber` — first block number of `Bᵢ`'s range — used to verify proof tiling.
 
@@ -322,7 +322,7 @@ The final `programVks` are the verified inner guest VKs (§2.6).
 
 3. **Build the L2→L1 roots.** Concatenate the recursively verified `PI_Bᵢ.l2L1Messages` lists in proof order, partition the full finalization's messages into groups of 32 leaves, and zero-pad only the final incomplete group. Hash adjacent pairs as `keccak256(left ‖ right)` to depth 5. Emit the ordered roots and `l2L1TreeDepth = 5`; empty messages emit empty roots.
 
-4. **Merge filtered address lists.** Merge the `PI_Bᵢ.filteredAddresses` arrays into one distinct list sorted ascending by byte value and emit the result in the public inputs.
+4. **Concatenate filtered address lists.** Concatenate the `PI_Bᵢ.filteredAddresses` arrays in proof order and emit the result in the public inputs.
 
 5. **Commit `programVks`.** Collect each `PI_Bᵢ.programVks` (§2.2) and the rollup proof's own `programVk_i` across `i ∈ [1, M]`, then canonicalize them (deduplicate, sort ascending by byte value) into `programVks` (§2.6). The set holds the VKs of the l2-execution and rollup guests only: the aggregation guest's own VK reaches L1 outside the PI (§2.6).
 
@@ -359,7 +359,9 @@ The rollup-aggregation proof's root exposes the following values to the L1 contr
 | 19 | `programVks` |
 | 20 | `l2MessagingBlocksOffsets` |
 
-Note: The variable-length public-input lists include `l2L1Roots`, `filteredAddresses`, `programVks`, and `l2MessagingBlocksOffsets`. `filteredAddresses` and `programVks` are encoded canonically as distinct, sorted-ascending arrays (§6.5, §2.6); the other lists preserve their order. The prover hashes **each list field internally** when constructing its recursive and on-chain public-input commitment. The Coordinator receives and supplies the lists as contract-facing data; L1's `_computePublicInput` independently hashes the submitted root, filtered-address, and program-VK lists (§5, §5.3). The frame of the guest output carries the lists; the commitment of the aggregation output is the public-input hash of §5.3.
+Note: The variable-length public-input lists include `l2L1Roots`, `filteredAddresses`, `programVks`, and `l2MessagingBlocksOffsets`. `programVks` is encoded canonically as a distinct, sorted-ascending array (§2.6); `filteredAddresses` is a plain concatenation that preserves proof order and may contain duplicates (§6.5) — L1's membership check does not require dedup or sort order. The prover hashes **each list field internally** when constructing its recursive and on-chain public-input commitment. The Coordinator receives and supplies the lists as contract-facing data; L1's `_computePublicInput` independently hashes the submitted root, filtered-address, program-VK, and offset lists (§5, §5.3). The frame of the guest output carries the lists; the commitment of the aggregation output is the public-input hash of §5.3.
+
+These twenty fields are the **guest PI tuple** — the logical values the rollup-aggregation proof attests to. They are *not* the on-chain public input byte-for-byte: the L1 contract repacks them (in a different order, with the variable-length lists replaced by their keccak hashes) into the public-input hash of §5.3, mirrored by `l1_rollup.compute_public_input`.
 
 Note: `parentBlockHash` and `endBlockHash` carry execution continuity explicitly. This is a deliberate change from the earlier 3-input shnarf formula, which folded the last block hash into the DA accumulator itself: under shared chunks (§3.1), "the last block completing in a given chunk" can depend on two adjacent proofs' witnesses, so a single proof can no longer always compute that value alone. The Data Rolling Hash (`parentDataRollingHash`/`endDataRollingHash`) is therefore a pure DA accumulator — `Hash(prevDataRollingHash, chunkHash)` — and execution continuity travels as its own pair of fields, checked independently by the L1 contract (§5).
 
@@ -466,9 +468,9 @@ The **dataRollingHash** is a cumulative on-chain accumulator over the ordered se
 dataRollingHash_i = Hash(dataRollingHash_{i-1}, chunkHash_i)
 ```
 
-where `chunkHash` is the blob's versioned hash, or `keccak256(compressedData)` for calldata. This is a 2-input fold, replacing the earlier 3-input `Hash(parentShnarf, lastBlockHash, blobHash)`: under shared chunks, "the last block completing in chunk `i`" can depend on two adjacent proofs' witnesses, so a single proof can no longer always compute a 3-input chain unassisted. Execution continuity (§2.4's `parentBlockHash`/`endBlockHash`) is carried as its own explicit public-input field instead.
+where `chunkHash` is the blob's versioned hash, or `keccak256(compressedData)` for calldata. This is a 2-input fold, replacing the legacy 5-input shnarf `keccak256(parentShnarf, snarkHash, finalStateRootHash, dataEvaluationPoint, dataEvaluationClaim)`: under shared chunks, "the last block completing in chunk `i`" can depend on two adjacent proofs' witnesses, so a single proof can no longer always compute an execution-carrying chain unassisted. Execution continuity (§2.4's `parentBlockHash`/`endBlockHash`) is carried as its own explicit public-input field instead.
 
-A **stream boundary** is the pair `(R, c)`. At a chunk boundary, `R` is the dataRollingHash after folding that chunk and `c = 0`; this is the canonical encoding for the end of every calldata or blob chunk. Inside a shared blob, `R` is the dataRollingHash after folding that blob and `c` is the number of unconsumed unpacked payload bytes left for the next proof. The previous proof’s `finalSharedBlobCarryOverTailBytes` equals the next proof’s `parentSharedBlobCarryOverTailBytes`, which reads precisely those final `c` bytes. Positive counts are only valid for blob boundaries and are strictly smaller than the actual unpacked blob payload length (and at most 130046). Because the blob KZG proofs are verified inside the zkVM, the commitment, proof, evaluation point `X` and claim `Y` never appear on-chain — the L1 contract only checks `chunkHash` against the transaction's `VERSIONED_HASH` (or `keccak256(compressedData)` on the calldata path).
+A **stream boundary** is the pair `(R, c)`. At a chunk boundary, `R` is the dataRollingHash after folding that chunk and `c = 0`; this is the canonical encoding for the end of every calldata or blob chunk. Inside a shared blob, `R` is the dataRollingHash after folding that blob and `c` is the number of unconsumed unpacked payload bytes left for the next proof. The previous proof’s `finalSharedBlobCarryOverTailBytes` equals the next proof’s `parentSharedBlobCarryOverTailBytes`, which reads precisely those final `c` bytes. Positive counts are only valid for blob boundaries and are strictly smaller than the actual unpacked blob payload length (and at most 130046). On-chain, the live boundary is stored as the plain pair `currentDataRollingHash` / `currentDataTailBytes` (§5). Because the blob KZG proofs are verified inside the zkVM, the commitment, proof, evaluation point `X` and claim `Y` never appear on-chain — the L1 contract only checks `chunkHash` against the transaction's `VERSIONED_HASH` (or `keccak256(compressedData)` on the calldata path).
 
 ### 3.2 DA Payload
 
@@ -550,7 +552,7 @@ The L2→L1 bridge state is tracked through an ordered list of fixed-depth Merkl
 
 **Leaf position within a finalization.** Withdrawal messages are assigned monotonically increasing message numbers. For a message at zero-based offset `k` among the ordered L2→L1 messages in its finalization, `treeIndex = k / 2^D` and `leafIndex = k mod 2^D`. The L1→L2 rolling-hash message-number fields refer to deposits, not withdrawals. Off-chain claim builders obtain the ordered withdrawal message hashes for the finalized block range and reconstruct the trees in finalization order.
 
-**`l2MessagingBlocksOffsets`.** The execution guest derives one strictly increasing uint16 offset for each block containing a L2MessageService MessageSent receipt log. Offsets are relative to the parent block (first block is 1); the execution and rollup PIs also carry `blockCount`. Rollup and aggregation validate ranges and rebase the verified offsets into their own block ranges. The final offset list lives inside the aggregation PI and L1 emits its exact values as big-endian uint16 bytes for `L2MessagingBlockAnchored` events.
+**`l2MessagingBlocksOffsets`.** The execution guest derives one strictly increasing uint16 offset for each block containing a L2MessageService MessageSent receipt log. Offsets are relative to the parent block (first block is 1); the execution and rollup PIs also carry `blockCount`. Rollup and aggregation validate ranges and rebase the verified offsets into their own block ranges. The final offset list lives inside the aggregation PI; L1 hashes the submitted list into the public input as `keccak256(l2MessagingBlocksOffsets)` (§5.3), so the calldata preimage cannot be swapped without invalidating the proof, and emits its exact values as big-endian uint16 bytes for `L2MessagingBlockAnchored` events.
 
 **Comparison with the current approach:** The structure is identical to today — fixed-depth, zero-padded trees, one depth for all, roots stored per finalization in `l2MerkleRootsDepths`. The rollup-aggregation guest builds the trees and emits their roots; the prover commits to the list internally, while L1 retains its existing root-list hashing.
 
@@ -566,16 +568,17 @@ separate from the l2-execution, rollup, and rollup-aggregation guest programs.
 
 1. **On chunk submission:** compute `endDataRollingHash = keccak256(parentDataRollingHash, chunkHash)` and anchor it in storage (§5).
 2. **On finalization:** use the Coordinator-submitted lists in `_computePublicInput` (`keccak256(roots)`, `keccak256(filteredAddresses)`, and program-VK list hashing), assert every VK in the proof's `programVks` set is a member of `approvedProgramVks` and the submitted `aggregationProgramVk` is a member of `approvedAggregationProgramVks` (guest-program anchoring; revert otherwise, see §2.6 for the management policy), verify the STARK-to-SNARK proof against two public inputs, that commitment and the submitted `aggregationProgramVk` (§2.4, §2.6, §5.3), then:
-   - Open the boundary commitment: assert `keccak256(calldata.parentDataRollingHash || encodeCarryOverTailBytes(calldata.parentSharedBlobCarryOverTailBytes)) == currentFinalizedPositionCommitment`, where the calldata pair is the previously-finalized end boundary (§5)
-   - Assert `PI.parentDataRollingHash == calldata.parentDataRollingHash` (DA continuity) and `PI.parentSharedBlobCarryOverTailBytes == calldata.parentSharedBlobCarryOverTailBytes` (canonical tail-count continuity — §3.1)
+   - Assert `PI.parentDataRollingHash == currentDataRollingHash` (DA continuity) and `PI.parentSharedBlobCarryOverTailBytes == currentDataTailBytes` (canonical tail-count continuity — §3.1). The live DA stream boundary is tracked directly and readably on-chain as the plain `currentDataRollingHash` / `currentDataTailBytes` pair — there is no opaque position commitment to open, and the coordinator reads the live boundary off the contract to build the next submission/finalization. The same dataRollingHash can recur at different tail counts, so both must match exactly.
+   - Assert both `parentSharedBlobCarryOverTailBytes` and `finalSharedBlobCarryOverTailBytes` lie within a single blob chunk: `0 ≤ count ≤ MAX_DATA_TAIL_BYTES` (`MAX_DATA_TAIL_BYTES = 130046`, the blob's usable payload length minus one). Calldata-based submissions are open-ended in length (not bound to a fixed blob size), so they always carry tail count 0 and satisfy this trivially.
+   - If `parentDataRollingHash == endDataRollingHash` (no new chunk anchored), assert `parentSharedBlobCarryOverTailBytes > finalSharedBlobCarryOverTailBytes`: both counts measure bytes from the same chunk's tail, so forward progress is required.
    - Assert `endDataRollingHash` was anchored by a prior chunk submission (DA anchoring — `l1_rollup.py` rejects an un-anchored `endDataRollingHash`)
-   - Assert `parentBlockHash == currentFinalizedLastBlockHash` (execution rooting — explicit now that block-hash continuity no longer folds into the DA accumulator; see §3.1)
-   - Validate the L1→L2 rolling hash pair (deposit bridge authenticity, mirroring `_validateL2ComputedRollingHash`): if `endL1L2BridgeRollingHashMessageNumber == 0`, assert `endL1L2BridgeRollingHash == 0`; otherwise assert `endL1L2BridgeRollingHashMessageNumber > currentFinalizedL1L2BridgeRollingHashMessageNumber` and `endL1L2BridgeRollingHash == l1RollingHash[endL1L2BridgeRollingHashMessageNumber]`, so the proof's claimed rolling hash matches L1's authoritative chain
+   - Assert `parentBlockHash == blockHashes[lastFinalizedBlockNumber]` (execution rooting — explicit now that block-hash continuity no longer folds into the DA accumulator; see §3.1). On the one-time migration path (no block hash stored) the contract instead requires `parentBlockHash == EMPTY_HASH` — see §5.4.
+   - Validate the L1→L2 rolling hash pair (deposit bridge authenticity, mirroring `_validateL2ComputedRollingHash`): if `endL1L2BridgeRollingHashMessageNumber == 0`, assert `endL1L2BridgeRollingHash == 0` ("no transition"); otherwise assert `endL1L2BridgeRollingHashMessageNumber > lastFinalizedL1RollingHashMessageNumber` and `endL1L2BridgeRollingHash == rollingHashes[endL1L2BridgeRollingHashMessageNumber]`, so the proof's claimed rolling hash matches L1's authoritative chain. The guest only emits a non-zero pair when anchoring advanced (§2.1), so a valid proof never carries a stale pair; the explicit monotonicity check is an additional on-chain safeguard for finalization paths that do not rely on a zk proof (e.g. signed attestations). `lastFinalizedL1RollingHashMessageNumber` arrives in calldata and is validated against `currentFinalizedState` in the same call.
    - Assert `parentFtxRollingHash == currentFinalizedFtxRollingHash` and `parentFtxNumber == currentFinalizedProcessedFtxNumber` (FTX transition continuity — these two values together describe the forced-transaction state at the start of this finalization range and must match what was stored at the end of the previous one; this is the FTX analogue of the `_computeLastFinalizedState` check that covers rolling hash, message number, and timestamp)
    - Assert the proof's `dynamicChainConfigHash` matches what the verifier was deployed with: `pi.dynamicChainConfigHash == IPlonkVerifier(verifier).getChainConfiguration()`. The verifier holds this digest as an immutable `bytes32` (`CHAIN_CONFIGURATION`); its preimage — the nine `ChainConfigurationParameter` entries of the §2.1 `dynamicChainConfigHash` formula, in that order (only the order is hashed, not the names) — is bound at verifier deploy time and emitted in the `ChainConfigurationSet` event, so the values are auditable on-chain via the deploy log + the verifier's verified constructor args. Changing any of the nine values means deploying a new verifier and re-pointing the rollup at it via `setVerifierAddress`; there is no separate L1 storage slot for the chain-config preimage that could fall out of sync.
-    - Store every public-input `l2L1Roots` entry via `l2MerkleRootsDepths[root] = D`; assert every public-input `filteredAddresses` entry is sanctioned
-    - Encode the proven `publicInputs.l2MessagingBlocksOffsets` as big-endian uint16 bytes to emit `L2MessagingBlockAnchored` events
-   - Update storage: `blockHashes[endBlockNumber] = finalBlockHash`, `currentFinalizedPositionCommitment = keccak256(endDataRollingHash || encodeCarryOverTailBytes(finalSharedBlobCarryOverTailBytes))`, `currentFinalizedLastBlockHash = endBlockHash`, `currentL2BlockNumber`, `currentFinalizedState = keccak256(l1RollingHashMessageNumber, l1RollingHash, finalForcedTransactionNumber, finalForcedTransactionRollingHash, finalTimestamp)`; the L1→L2 pair (`l1RollingHashMessageNumber`, `l1RollingHash`) is updated only when `endL1L2BridgeRollingHashMessageNumber` is non-zero and otherwise keeps its stored value
+   - Store every public-input `l2L1Roots` entry via `l2MerkleRootsDepths[root] = D`; assert every public-input `filteredAddresses` entry is sanctioned
+   - Encode the proven `publicInputs.l2MessagingBlocksOffsets` as big-endian uint16 bytes to emit `L2MessagingBlockAnchored` events; the list is bound into the public input (§5.3) so it cannot be swapped without invalidating the proof
+   - Update storage: `blockHashes[endBlockNumber] = finalBlockHash`, `currentDataRollingHash = endDataRollingHash`, `currentDataTailBytes = finalSharedBlobCarryOverTailBytes`, `currentL2BlockNumber`, `currentFinalizedState = keccak256(l1RollingHashMessageNumber, l1RollingHash, finalForcedTransactionNumber, finalForcedTransactionRollingHash, finalTimestamp)`; the L1→L2 pair (`l1RollingHashMessageNumber`, `l1RollingHash`) is updated only when `endL1L2BridgeRollingHashMessageNumber` is non-zero and otherwise keeps its stored value
    - Emit `DataFinalizedV4(startBlockNumber, endBlockNumber, endDataRollingHash, finalSharedBlobCarryOverTailBytes, parentBlockHash, finalBlockHash)` — see §5.4, carrying the end position so the Coordinator and state-recovery tooling can read it from logs rather than replaying finalization calldata
 
 3. **Guest-program approval (security-council managed):** maintains `approvedProgramVks`, a combined set of approved program VKs of the inner guests, which the proof surfaces as `programVks` (§2.4), and `approvedAggregationProgramVks`, the approved program VKs of the aggregation guest, one of which is the proof's second public input. The security council manages membership under the same trust model as `setVerifierAddress` (§2.6).
@@ -609,7 +612,7 @@ if K == 0: revert BlobSubmissionDataIsMissing()
 computedDataRollingHash = _parentDataRollingHash
 
 for i in [0, K):
-  computedDataRollingHash = _computeDataRollingHash(
+  computedDataRollingHash = EfficientLeftRightKeccak._efficientKeccak(
     computedDataRollingHash,      // prevDataRollingHash (dataRollingHash_{i-1}; dataRollingHash_0 = _parentDataRollingHash)
     blobhash(i)       // chunkHash of blob i (from the EIP-4844 opcode)
   )
@@ -641,7 +644,7 @@ function submitDataAsCalldata(
 if _compressedData.length == 0: revert EmptySubmissionData()
 
 currentChunkHash = keccak256(_compressedData)
-computedDataRollingHash = _computeDataRollingHash(
+computedDataRollingHash = EfficientLeftRightKeccak._efficientKeccak(
   _parentDataRollingHash,           // prevDataRollingHash
   currentChunkHash      // chunkHash (keccak256 of compressedData — plays the role of the blob's versioned hash on the calldata path)
 )
@@ -650,6 +653,8 @@ if computedDataRollingHash != _expectedDataRollingHash: revert FinalDataRollingH
 ```
 
 After the computation the contract anchors `(_parentDataRollingHash, _expectedDataRollingHash)` via `_acceptDataRollingHashData`, which emits `DataSubmittedV4(parentDataRollingHash, dataRollingHash)` and marks `_expectedDataRollingHash` in the anchor set. The contract never runs the Horner-method polynomial evaluation, never reduces modulo the BLS scalar field, and never reads a `dataEvaluationPoint` or `dataEvaluationClaim` — those obligations have moved into the compression proof.
+
+**Tail counts on the calldata path.** A calldata submission is a single logical chunk of *open-ended* length (no fixed blob byte size), so the shared-blob tail model does not apply: calldata chunks are range-aligned and finalizations over calldata-submitted data always carry tail count `0` at the calldata boundary. The `[0, MAX_DATA_TAIL_BYTES]` bounds check at finalization (§5) therefore admits them trivially.
 
 **Removed from the submission struct.** The previous `CompressedCalldataSubmissionV2` struct carried `blockHash` and `compressedData`; `blockHash` is now deleted (execution continuity is a rollup-proof PI field, not tied to submission — §5.1), leaving `compressedData` as the sole parameter, passed directly rather than wrapped in a single-field struct.
 
@@ -707,19 +712,20 @@ This checks approval of the committed guest programs and of the guest that produ
 
 ### 5.4 Migration: State-Root-Hash to Block-Hash Finalization
 
-The initial deployment of the new contract must transition existing state that was committed under the old 5-argument shnarf formula (`keccak256(parentShnarf, snarkHash, stateRootHash, evaluationPoint, evaluationClaim)`) to the new 3-argument formula (`keccak256(parentShnarf, lastBlockHash, blobHash)`).
+The initial deployment of the new contract must transition existing execution-continuity state that was committed under the old state-root-hash model to the new block-hash model. This is independent of the DA-accumulator change (shnarf → dataRollingHash, §5.5) — the two transitions ship together but are governed separately.
 
-**`FinalizationDataV5` parent fields.** The struct places both parent continuity fields together at the top (offsets `0x000` and `0x020`) to make the path-selection intent visible at the calldata level:
+**`FinalizationDataV5` parent field.** Continuity is anchored by a single parent field; the migration is signalled by the value, not by a separate struct field:
 
 ```solidity
-bytes32 parentStateRootHash;  // migration path: expected starting state root hash
-bytes32 parentBlockHash;      // new path:       expected starting block hash
+bytes32 parentBlockHash;      // expected starting block hash (EMPTY_HASH on the migration path)
 ```
 
 **How it works.** The contract stores a `blockHashes` mapping keyed by L2 block number. At initialization, the genesis block hash is written. On each finalization, the contract checks whether `blockHashes[lastFinalizedBlockNumber]` is set:
 
-- **Migration path (empty — no block hash stored):** The parent was committed under the old state-root-hash model. The contract asserts `stateRootHashes[lastFinalizedBlockNumber] == finalizationData.parentStateRootHash` (revert: `StartingRootHashDoesNotMatch`), uses the legacy 5-argument `_computeShnarf`, and writes `stateRootHashes[endBlockNumber]` as before. After this path runs, it writes `blockHashes[endBlockNumber] = finalBlockHash`, which moves the *next* finalization round onto the new path.
-- **New path (non-empty):** The parent was committed under the block-hash model. The contract asserts `blockHashes[lastFinalizedBlockNumber] == finalizationData.parentBlockHash` (revert: `StartingBlockHashDoesNotMatch`) as a soft continuity check — the on-chain mapping is authoritative, but the caller must declare which parent they are building from. The contract then uses the 3-argument `_computeShnarf(shnarfData.parentShnarf, finalBlockHash, finalBlobHash)`.
+- **Migration path (empty — no block hash stored):** The parent was committed under the old state-root-hash model, so there is no parent block hash to soft-check against. The contract requires `finalizationData.parentBlockHash == EMPTY_HASH` (revert: `StartingBlockHashDoesNotMatch`) and proceeds on that signal alone. After this path runs, it writes `blockHashes[endBlockNumber] = finalBlockHash`, which moves the *next* finalization round onto the new path. This path runs exactly once.
+- **New path (non-empty):** The parent was committed under the block-hash model. The contract asserts `blockHashes[lastFinalizedBlockNumber] == finalizationData.parentBlockHash` (revert: `StartingBlockHashDoesNotMatch`) as a soft continuity check — the on-chain mapping is authoritative, but the caller must declare which parent they are building from.
+
+Note that no shnarf is computed on either path anymore: DA continuity is bound directly from the plain `parentDataRollingHash`/`endDataRollingHash`/`parentSharedBlobCarryOverTailBytes`/`finalSharedBlobCarryOverTailBytes` fields via the 2-argument `EfficientLeftRightKeccak._efficientKeccak` fold, and execution continuity via the explicit `parentBlockHash`/`finalBlockHash` pair (§3.1, §5).
 
 On the very first post-upgrade finalization the new path is not yet active (migration path runs instead); the `parentBlockHash` in the emitted `DataFinalizedV4` event will be `EMPTY_HASH` — indexers should treat this as the transition marker.
 
@@ -738,7 +744,12 @@ event DataFinalizedV4(
 
 `DataFinalizedV3` is retired and no longer emitted after this upgrade.
 
-**A second migration is needed for the dataRollingHash transition.** This section describes the already-specified state-root-hash → 3-argument-shnarf bridge. Moving from that 3-argument shnarf (`Hash(parentShnarf, lastBlockHash, blobHash)`) to the 2-argument dataRollingHash (`Hash(parentDataRollingHash, chunkHash)`, §3.1) is a second, analogous transition that is not yet designed: it needs its own path-selection rule (e.g., keyed off whether `currentFinalizedPositionCommitment` is set). TBA
+### 5.5 Migration: Legacy Shnarf to Data Rolling Hash
+
+Separately from the execution-continuity transition above (§5.4), the DA accumulator itself changes. On the live (pre-upgrade) chain, `currentFinalizedShnarf` holds the 5-argument shnarf `keccak256(parentShnarf, snarkHash, finalStateRootHash, dataEvaluationPoint, dataEvaluationClaim)`. The new model replaces this with the 2-argument dataRollingHash (`Hash(parentDataRollingHash, chunkHash)`, §3.1). The transition is implemented by the parameterless `reinitializeLineaRollupV10()` bridge on `LinethRollup` with the following path-selection rule:
+
+- **Fresh-genesis networks** (new testnets / local / CI): `initialize` seeds the genesis DA stream position directly — `currentDataRollingHash = keccak256(EMPTY_HASH || initialBlockHash)` (the genesis dataRollingHash, no chunks folded yet) and `currentDataTailBytes = 0` (fresh-start). The genesis dataRollingHash is anchored into `_dataRollingHashExists` so the first submission can chain from it, and the genesis block hash is written to `blockHashes[initialL2BlockNumber]`. `currentFinalizedShnarf_DEPRECATED` is left at `EMPTY_HASH` — fresh networks have no legacy shnarf to migrate.
+- **Live chains (in-place upgrade):** the bridge reinterprets the slot that held the plain finalized shnarf (`currentFinalizedShnarf_DEPRECATED`) as the previous end dataRollingHash and adopts it directly as the live position: `currentDataRollingHash = currentFinalizedShnarf_DEPRECATED`, anchored into `_dataRollingHashExists` so post-upgrade submissions chain from it, with `currentDataTailBytes` left at `0`. The legacy slot is then wiped to `EMPTY_HASH` (never written again) and `LegacyShnarfMigrated(migratedDataRollingHash)` is emitted. The bridge is parameterless — it trusts the on-chain slot directly (that value was itself the proven output of the prior contract version's `finalizeBlocks`), so there is no caller-supplied value to drift; `reinitializer(10)` guarantees it runs exactly once per proxy. The first post-upgrade finalization then supplies `parentDataRollingHash = migratedShnarf` and `parentSharedBlobCarryOverTailBytes = 0`, matching the stored position exactly.
 
 ---
 
@@ -772,7 +783,7 @@ Five FTX fields are part of the l2-execution proof public input tuple (see §2.1
 | `parentFtxNumber` | Sequence number of the last FTX handled before this range |
 | `endFtxRollingHash` | FTX rolling hash after all FTXs handled in this range |
 | `endProcessedFtxNumber` | Sequence number of the last FTX handled in this range |
-| `filteredAddresses` | Distinct, sorted-ascending list of addresses named by FTXs refused in this range (§6.5) |
+| `filteredAddresses` | Plain list of addresses named by FTXs refused in this range, in refusal order (duplicates allowed) (§6.5) |
 
 These propagate through the proof tree: the rollup proof chains `endFtxRollingHash == parentFtxRollingHash` and `endProcessedFtxNumber == parentFtxNumber` across consecutive l2-execution proofs (and implicitly across chunk boundaries within a rollup proof); the rollup-aggregation proof adds the same assertions across consecutive rollup proofs; the final public inputs expose all five (§2.4).
 
@@ -804,14 +815,14 @@ where `txHash = keccak256(signedTxRlp)` is the standard Ethereum transaction has
   - `FILTERED_ADDRESS_FROM`: sender on the sanction list; `fromAddress` is appended to the filtered address list.
   - `FILTERED_ADDRESS_TO`: recipient on the sanction list; `toAddress` (decoded from `signedTxRlp`; rejected if the FTX is a contract-creation transaction with `to == None`) is appended instead.
 
-After the loop the guest asserts `rollingHash == endFtxRollingHash` and emits the appended addresses as `filteredAddresses`, encoded as a distinct list sorted ascending by byte value.
+After the loop the guest asserts `rollingHash == endFtxRollingHash` and emits the appended addresses as `filteredAddresses`, in refusal order, with duplicates allowed.
 
-`filteredAddresses` is a set. L1 checks each entry against its sanction list (§6.7); every refusal in the range names a listed address exactly when every distinct named address is listed. The canonical encoding makes the list a pure function of that set: the rollup and rollup-aggregation proofs merge their inputs' lists into the same form (§2.2 step 8, §2.3 step 4), the public-input commitment binds the exact list, and L1 hashes the Coordinator-submitted list in `_computePublicInput` (§5.3).
+`filteredAddresses` is a plain list, not a canonical set. L1 checks each entry against its sanction list (§6.7); every refusal in the range names a listed address, so the check accepts duplicates and any order. The rollup and rollup-aggregation proofs concatenate their inputs' lists in proof order (§2.2 step 8, §2.3 step 4), the public-input commitment binds the exact list, and L1 hashes the Coordinator-submitted list in `_computePublicInput` (§5.3).
 
 ### 6.6 Propagation Through the Proof Tree
 
-- **rollup proof:** asserts `PI_Eᵢ.endFtxRollingHash == PI_Eᵢ₊₁.parentFtxRollingHash` and `PI_Eᵢ.endProcessedFtxNumber == PI_Eᵢ₊₁.parentFtxNumber` across consecutive l2-execution proofs (§2.2 step 7); merges the l2-execution `filteredAddresses` lists into the canonical public-input list (§2.2 step 8).
-- **rollup-aggregation proof:** adds `assert_eq!(PI_Bᵢ.endFtxRollingHash, PI_Bᵢ₊₁.parentFtxRollingHash)` and `assert_eq!(PI_Bᵢ.endProcessedFtxNumber, PI_Bᵢ₊₁.parentFtxNumber)` to the continuity block (§2.3 step 2); merges public-input filtered-address lists across all `M` rollup proofs (canonical merge, §2.3 step 4).
+- **rollup proof:** asserts `PI_Eᵢ.endFtxRollingHash == PI_Eᵢ₊₁.parentFtxRollingHash` and `PI_Eᵢ.endProcessedFtxNumber == PI_Eᵢ₊₁.parentFtxNumber` across consecutive l2-execution proofs (§2.2 step 7); concatenates the l2-execution `filteredAddresses` lists into the public-input list (§2.2 step 8).
+- **rollup-aggregation proof:** adds `assert_eq!(PI_Bᵢ.endFtxRollingHash, PI_Bᵢ₊₁.parentFtxRollingHash)` and `assert_eq!(PI_Bᵢ.endProcessedFtxNumber, PI_Bᵢ₊₁.parentFtxNumber)` to the continuity block (§2.3 step 2); concatenates public-input filtered-address lists across all `M` rollup proofs (§2.3 step 4).
 - **Final public inputs:** exposes `parentFtxRollingHash`, `parentFtxNumber`, `endFtxRollingHash`, `endProcessedFtxNumber`, and `filteredAddresses` (§2.4).
 
 ### 6.7 L1 Contract Changes
@@ -833,18 +844,17 @@ After the loop the guest asserts `rollingHash == endFtxRollingHash` and emits th
 
 | Component | Current (Type-2)                                                                                                      | New (Type-1 RISC-V) |
 |---|-----------------------------------------------------------------------------------------------------------------------|---|
-| **Shnarf / dataRollingHash formula** | `keccak256(parent, snarkHash, stateRoot, X, Y)` — 5 inputs; `snarkHash` must be computed in-circuit                   | `keccak256(parentDataRollingHash, chunkHash)` — 2 standard inputs; renamed dataRollingHash, a pure DA accumulator. Execution continuity (formerly the 3-input shnarf's `lastBlockHash`) moves to explicit `parentBlockHash`/`endBlockHash` public-input fields (§2.4, §3.1) |
+| **Shnarf / dataRollingHash formula** | `keccak256(parent, snarkHash, stateRoot, X, Y)` — 5 inputs; `snarkHash` must be computed in-circuit                   | `keccak256(parentDataRollingHash, chunkHash)` — 2 standard inputs; renamed dataRollingHash, a pure DA accumulator. Execution continuity (formerly folded into the shnarf as the state root) moves to explicit `parentBlockHash`/`endBlockHash` public-input fields (§2.4, §3.1) |
 | **KZG verification** | L1 contract calls `0x0A` precompile; `X` and `Y` exposed on-chain                                                     | Blob KZG proofs verified inside the zkVM guest as one EIP-4844 `verify_blob_kzg_proof_batch` against witnessed commitments; `kzgCommitment`, `kzgProof`, `X`, and `Y` never appear on-chain |
 | **Blob submission interface** | `submitBlobs(BlobSubmission[] calldata, bytes32, bytes32)` — per-blob struct carries `kzgCommitment`, `kzgProof`, `dataEvaluationClaim`, `finalStateRootHash`, `snarkHash`; contract calls `0x0A` precompile per blob | `submitBlobs(bytes32 _parentDataRollingHash, bytes32 _finalDataRollingHash)` — no per-blob calldata at all; KZG verification moved into the compression proof, no precompile call, and execution continuity moved off submission entirely (it's a rollup-proof PI field, §5.1) |
 | **Calldata submission interface** | `submitDataAsCalldata(CompressedCalldataSubmission calldata, bytes32, bytes32)` — struct carries `finalStateRootHash`, `snarkHash`, `compressedData`; contract runs in-contract Horner-method polynomial evaluation (`_calculateY`) over 32-byte chunks mod BLS scalar field | `submitDataAsCalldata(CompressedCalldataSubmissionV2 calldata, bytes32, bytes32)` — new struct `CompressedCalldataSubmissionV2` carries `blockHash` + `compressedData`; polynomial evaluation moved into the compression proof; Horner method, `BytesLengthNotMultipleOf32`, and `FirstByteIsNotZero` deleted |
 | **Compression** | Custom SNARK-friendly LZSS; arithmetization-constrained compression ratio                                             | Standard zstd compiled into RISC-V guest; unconstrained ratio |
 | **Proof interconnection** | Bespoke pi-interconnection circuit in Go/Gnark; gate-level array mapping                                              | rollup proof: recursively verifies N l2-execution proofs across T ≥ 1 mixed chunks and chains them with `assert_eq!` in the RISC-V guest. rollup-aggregation proof: flat recursion over M rollup proofs, same continuity assertions across rollup-proof boundaries |
-
 | **l2-execution public inputs** | Type-2 parameters (timestamps, batch indices, conflation data, dynamic arrays)                                    | See §2.1. Drops state roots (block-hash chain anchors continuity); keeps `endBlockTimestamp`; adds FTX fields (`parent`/`endFtxRollingHash`, `parent`/`endProcessedFtxNumber`, `filteredAddresses`) and `txFromsHash` |
 | **L2→L1 tree construction** | l2-execution proof outputs flat hash of message list; pi-interconnection organizes into fixed-depth Merkle trees | Execution and rollup proofs emit ordered message lists; aggregation concatenates verified PI lists and builds fixed-depth zero-padded trees once over the full finalization; guest outputs commit to the entire PI and L1 hashes submitted roots in `_computePublicInput` |
-| **l2MessagingBlocksOffsets** | Unproven sequencer hint; L1 emits `L2MessagingBlockAnchored` events for off-chain indexing | Offsets are proven from receipt logs, rebased across proofs, and bound in the final PI |
+| **l2MessagingBlocksOffsets** | Unproven sequencer hint; L1 emits `L2MessagingBlockAnchored` events for off-chain indexing | Offsets are proven from receipt logs, rebased across proofs, and bound in the final PI; L1 hashes the list into `_computePublicInput` (`keccak256(l2MessagingBlocksOffsets)`) and emits its exact values |
 | **DA payload — intermediate roots** | `blockHash`, `timestamp` and transaction RLP without signature + From                                                 | adding `prevRandao` |
-| **L1 contract** | Complex: precompile calls, dynamic Type-2 input formatting, SNARK-friendly hash routing                               | Verify proof against the finalization commitment, hashing submitted root, filtered-address, and program-VK lists in `_computePublicInput`, and against the aggregation guest's program VK as a second public input; check continuity against stored state and update storage slots |
+| **L1 contract** | Complex: precompile calls, dynamic Type-2 input formatting, SNARK-friendly hash routing                               | Verify proof against the finalization commitment, hashing submitted root, filtered-address, program-VK, and offset lists in `_computePublicInput`, and against the aggregation guest's program VK as a second public input; check continuity against stored state (including the plain `currentDataRollingHash` / `currentDataTailBytes` boundary) and update storage slots |
 | **Final aggregated public inputs** | Shnarfs, timestamps, block numbers, rolling hashes, Merkle roots…                                      | See §2.4 |
 | **Guest program anchoring** | The aggregation circuit's own verifying key is deployed via `setVerifierAddress` | Inner proofs are recursively verified using their `programVk`s; the final PI commits them as `programVks`, checked against council-managed `approvedProgramVks` at finalization. The aggregation guest's own `programVk` is the second public input of the final proof, checked against `approvedAggregationProgramVks` (§2.6, §5). |
 | **rollup-proof granularity** | n/a (no rollup proof existed; compression was a separate proof per blob)                                                | Configurable: one rollup proof can cover `K ≥ 1` mixed chunks (analogous to today's M-block conflation inside an l2-execution proof). `K = 1` is the simplest case; `K > 1` amortizes recursion overhead |

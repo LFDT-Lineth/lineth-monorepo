@@ -2,9 +2,10 @@ from dataclasses import dataclass
 from typing import List, Sequence, Set
 
 from ethereum.crypto.hash import Hash32
+from ethereum.state import Address
 
 from .l1_rollup import FinalizationPublicInput, FinalizationSubmission
-from .l2_execution import last_non_zero_pair, merge_filtered_addresses
+from .l2_execution import last_non_zero_pair
 from .messaging_offsets import rebase_messaging_offsets
 from .rollup import (
     L2_L1_TREE_DEPTH,
@@ -52,6 +53,12 @@ def run_rollup_aggregation_guest(
     first_proof = rollup_proofs[0]
     last_proof = rollup_proofs[-1]
     messaging_offsets: List[int] = []
+
+    # §ProgramVK anchoring: emit ONE `program_vks` set as a CANONICAL sorted,
+    # distinct list — L1 does not distinguish exec vs rollup VKs (single combined
+    # `verifierKeys` set). The set is the union of every rollup proof's bubbled
+    # `public_inputs.program_vks` (the exec VKs it verified) and each proof's own
+    # `program_vk`.
     program_vk_set: Set[Hash32] = set()
 
     for vp in aggregation_input.rollup_proofs:
@@ -64,9 +71,9 @@ def run_rollup_aggregation_guest(
         program_vk_set.update(proof.public_inputs.program_vks)
         program_vk_set.add(vp.program_vk)
 
-    filtered_addresses = merge_filtered_addresses(
-        proof.public_inputs.filtered_addresses for proof in rollup_proofs
-    )
+    filtered_addresses: List[Address] = [
+        address for proof in rollup_proofs for address in proof.public_inputs.filtered_addresses
+    ]
 
     # CANONICAL sorted, distinct list (§2.6): the VKs these proofs were verified against, and the
     # VKs they report for the l2-execution proofs beneath them.

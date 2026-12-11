@@ -825,6 +825,36 @@ FinalizationDataV3
   bytes l2MessagingBlocksOffsets;
 ```
 
+Current release (`FinalizationDataV5`):
+```
+finalizeBlocks(
+  aggregatedProof bytes
+  proofType uint256
+  finalizationData FinalizationDataV5
+)
+
+FinalizationDataV5
+  parentBlockHash bytes32;
+  endBlockNumber uint256;
+  lastFinalizedTimestamp uint64;
+  finalTimestamp uint64;
+  lastFinalizedL1RollingHashMessageNumber uint64;
+  l1RollingHashMessageNumber uint64;
+  l2MerkleTreesDepth uint256;
+  lastFinalizedForcedTransactionNumber uint64;
+  finalForcedTransactionNumber uint64;
+  finalBlockHash bytes32;
+  parentDataRollingHash bytes32;
+  endDataRollingHash bytes32;
+  parentDataTailTakeBytes uint256;
+  finalDataTailDiscardBytes uint256;
+  l2MerkleRoots bytes32[];
+  filteredAddresses address[];
+  programKeys bytes32[];
+  l2MessagingBlocksOffsets bytes;
+```
+The L1 rolling hash and the forced transaction rolling hashes are no longer supplied: L1 looks them up by message number / forced transaction number (message number 0 means no transition and no lookup; forced transaction number 0 is read as-is and yields the zero hash). The contract stores the last finalized state as three consecutive uint64 public variables (`currentFinalizedTimestamp`, `currentFinalizedL1RollingHashMessageNumber`, `currentFinalizedForcedTransactionNumber`) that the compiler packs into one storage slot. Until the first finalization after an in-place upgrade that slot still holds the legacy state hash, so the getters are meaningless then; a temporary migration branch (selected by the slot's non-zero upper 64 bits) validates the supplied state against the legacy keccak of the 5-field state, rebuilt from storage lookups. It will be removed once all networks have finalized once on this version.
+
 ## L1 -> L2 messages
 
 Cross-chain operations happen when a user triggers a transaction on L1 by calling the `L1MessageService.sendMessage` method of message service smart contract, where L1MessageService is inherited by the deployed LinethRollup smart contract.
@@ -901,7 +931,7 @@ emit MessageClaimed(messageHash)
 ```
 
 
-On finalization the value of the final (last in rollup data being finalized) RollingHashUpdated event on the L2 Service Message is validated against the expected value on L1 exists (using` l1RollingHash bytes32` and `l1RollingHashMessageNumber uint256`). A successful finalization guarantees that no message can be claimed on L2 that did not exist on L1, and that no messages were excluded on anchoring message hashes.
+On finalization the value of the final (last in rollup data being finalized) RollingHashUpdated event on the L2 Service Message is validated against the expected value on L1 exists (L1 looks up the rolling hash stored for `l1RollingHashMessageNumber uint64` and binds it into the proof's public input). A successful finalization guarantees that no message can be claimed on L2 that did not exist on L1, and that no messages were excluded on anchoring message hashes.
 
 
 ## L2 -> L1

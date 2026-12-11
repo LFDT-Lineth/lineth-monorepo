@@ -55,7 +55,7 @@ Enforces backwards compatibility for public APIs and versioned assets (ABIs, con
 - [ ] NatSpec: `@notice`, `@param` (in order), `@return` on all public/external items
 - [ ] Named imports only
 - [ ] License header: `Apache-2.0` for interfaces, `AGPL-3.0` for contracts
-- [ ] Pragma: exact `0.8.33` for contracts, caret `^0.8.33` for interfaces/abstract/libraries
+- [ ] Pragma: exact `0.8.39` for contracts, caret `^0.8.33` for interfaces/abstract/libraries
 - [ ] Custom errors preferred over revert strings
 - [ ] Storage layout: no slot collisions in upgradeable contracts
 - [ ] `reinitializer(N)` pattern (never `initializer`)
