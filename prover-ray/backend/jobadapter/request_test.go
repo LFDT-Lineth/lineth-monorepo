@@ -74,14 +74,22 @@ func TestDecodeL2ExecutionRequest_SingleBlock(t *testing.T) {
 		"framed SSZ must equal the reference encoder output")
 }
 
-// Compare against a guest-owned fixture to detect encoder/decoder drift.
+// Compare against the guest-owned fixture of each fork to detect encoder/decoder drift.
 func TestDecodeL2ExecutionRequest_Regression_GuestFixture(t *testing.T) {
-	req, err := DecodeL2ExecutionRequest(readFixture(t, "request_guest_fixture.json"))
-	require.NoError(t, err, "decode the guest fixture's JSON request")
-	want, err := os.ReadFile("../../../riscv-guests/l2_execution/test/testdata/stateless_input.ssz")
-	require.NoError(t, err, "read the guest's executable SSZ fixture")
-	assert.Equal(t, want, ssz.EncodeExtendedInput(buildExtendedInput(req)),
-		"JSON requests must encode exactly the input accepted by the pinned guest")
+	for _, tc := range []struct{ fork, request, guestInput string }{
+		{"Osaka", "request_guest_fixture.json", "stateless_input.ssz"},
+		{"Amsterdam", "request_guest_fixture_amsterdam.json", "stateless_input_amsterdam.ssz"},
+	} {
+		t.Run(tc.fork, func(t *testing.T) {
+			req, err := DecodeL2ExecutionRequest(readFixture(t, tc.request))
+			require.NoError(t, err, "decode the guest fixture's JSON request")
+			assert.Equal(t, tc.fork, req.ForkName)
+			want, err := os.ReadFile("../../../riscv-guests/l2_execution/test/testdata/" + tc.guestInput)
+			require.NoError(t, err, "read the guest's executable SSZ fixture")
+			assert.Equal(t, want, ssz.EncodeExtendedInput(buildExtendedInput(req)),
+				"JSON requests must encode exactly the input accepted by the guest of their fork")
+		})
+	}
 }
 
 // TestDecodeL2ExecutionRequest_MultiBlock verifies that a request with M > 1 payloads

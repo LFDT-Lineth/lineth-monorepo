@@ -4,7 +4,8 @@
 (`src/stateless/stateless/ssz.zig`) at the commit pinned by
 `riscv-guests/l2_execution/build.zig.zon`:
 
-- Inner schema `0x1501`: Amsterdam fork index `0x15`, revision `1`.
+- Inner schema: the fork index of the request's `forkName` (Osaka `0x12`, Amsterdam `0x15`), then
+  revision `1`. The golden vectors are Amsterdam inputs (`0x1501`).
 - A 16-byte fixed section: payload offset, witness offset, inline uint64 chain ID.
   There is no public-keys field.
 - Witness items are bounded per item: 1 KiB per state node and header, 64 KiB
@@ -75,8 +76,9 @@ serialization, not valid block execution.
 ## Executable guest fixture
 
 `backend/jobadapter/testdata/request_guest_fixture.json` is the JSON form of
-`riscv-guests/l2_execution/test/testdata/stateless_input.ssz`, including its real
-witness data.
+`riscv-guests/l2_execution/test/testdata/stateless_input.ssz` (Osaka), and
+`request_guest_fixture_amsterdam.json` that of `stateless_input_amsterdam.ssz`,
+including their real witness data.
 `TestDecodeL2ExecutionRequest_Regression_GuestFixture` checks that the entire
 JSON-to-SSZ path reproduces the guest fixture byte for byte, independently of the
 Python-generated golden vectors.

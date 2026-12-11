@@ -169,6 +169,21 @@ class Web3jExecutionPayloadClientTest {
   }
 
   @Test
+  fun `an Osaka block keeps the header its node hashes through RLP encoding`() {
+    val header = BlockHeaderBuilder.fromHeader(block.header).blockHeaderFunctions(MainnetBlockHeaderFunctions())
+      .slotNumber(null).balHash(null).buildBlockHeader()
+    val osaka = Block(header, block.body)
+    val json = rpcBlock.copy().put("hash", header.hash.bytes.toHexString())
+    listOf("slotNumber", "blockAccessListHash").forEach { json.remove(it) }
+    stub("eth_getBlockByNumber", json)
+
+    val acquired = requireNotNull(ethClient.ethFindBlockByNumberFullTxs(BlockParameter.fromNumber(20UL)).get())
+    assertThat(acquired.slotNumber).isNull()
+    assertThat(RLP.encodeBlock(acquired.toBesu())).isEqualTo(RLP.encodeBlock(osaka))
+    assertThat(acquired.toBesu().header.hash.bytes.toArray()).isEqualTo(acquired.hash)
+  }
+
+  @Test
   fun `preserves parent beacon block root through RPC acquisition and RLP encoding`() {
     val root = ByteArray(32) { 0x42 }
     val header = BlockHeaderBuilder.fromHeader(block.header).blockHeaderFunctions(MainnetBlockHeaderFunctions())

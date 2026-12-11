@@ -30,6 +30,11 @@ data class BlockData<TxData>(
   val slotNumber: ULong? = null,
   val blockAccessListHash: ByteArray? = null,
   val parentBeaconBlockRoot: ByteArray? = null,
+  // The header fields of later forks, present when the block's fork has them.
+  val withdrawalsRoot: ByteArray? = null,
+  val blobGasUsed: ULong? = null,
+  val excessBlobGas: ULong? = null,
+  val requestsHash: ByteArray? = null,
 ) {
   companion object {
     // companion object to allow static extension functions
@@ -45,6 +50,8 @@ data class BlockData<TxData>(
     require(blockAccessListHash == null || blockAccessListHash.size == 32) {
       "blockAccessListHash must be 32 bytes"
     }
+    require(withdrawalsRoot == null || withdrawalsRoot.size == 32) { "withdrawalsRoot must be 32 bytes" }
+    require(requestsHash == null || requestsHash.size == 32) { "requestsHash must be 32 bytes" }
     if (transactions.isNotEmpty()) {
       require(transactions.first() is Transaction || transactions.first() is ByteArray) {
         "Invalid transaction type ${transactions.first()!!::class.java}. Supported types Transaction or ByteArray."
@@ -95,6 +102,10 @@ data class BlockData<TxData>(
     if (!parentBeaconBlockRoot.contentEquals(other.parentBeaconBlockRoot)) return false
     if (slotNumber != other.slotNumber) return false
     if (!blockAccessListHash.contentEquals(other.blockAccessListHash)) return false
+    if (!withdrawalsRoot.contentEquals(other.withdrawalsRoot)) return false
+    if (blobGasUsed != other.blobGasUsed) return false
+    if (excessBlobGas != other.excessBlobGas) return false
+    if (!requestsHash.contentEquals(other.requestsHash)) return false
 
     return true
   }
@@ -130,6 +141,10 @@ data class BlockData<TxData>(
     result = 31 * result + slotNumber.hashCode()
     result = 31 * result + blockAccessListHash.contentHashCode()
     result = 31 * result + parentBeaconBlockRoot.contentHashCode()
+    result = 31 * result + withdrawalsRoot.contentHashCode()
+    result = 31 * result + blobGasUsed.hashCode()
+    result = 31 * result + excessBlobGas.hashCode()
+    result = 31 * result + requestsHash.contentHashCode()
     return result
   }
 
@@ -162,6 +177,10 @@ data class BlockData<TxData>(
       "parentBeaconBlockRoot=${parentBeaconBlockRoot?.encodeHex()}, " +
       "slotNumber=$slotNumber, " +
       "blockAccessListHash=${blockAccessListHash?.encodeHex()}, " +
+      "withdrawalsRoot=${withdrawalsRoot?.encodeHex()}, " +
+      "blobGasUsed=$blobGasUsed, " +
+      "excessBlobGas=$excessBlobGas, " +
+      "requestsHash=${requestsHash?.encodeHex()}, " +
       "size=$size" + ")"
   }
 }
