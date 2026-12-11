@@ -141,6 +141,8 @@ class RollupProofGeneratingCoordinator(
     return loadNextProvenConflations()
       .thenApply { conflations -> feed(conflations) }
       .thenCompose { submitPendingRollups() }
+      // The DA pipeline error that stopped the stage is already logged.
+      .exceptionally { error -> if (error.unwrapped() === failure) Unit else throw error }
   }
 
   override fun stop(): SafeFuture<Unit> {
@@ -168,7 +170,7 @@ class RollupProofGeneratingCoordinator(
     if (!resumePoint.isDone) return false
     pendingResumePoint = null
     val known = runCatching { resumePoint.join() }.getOrElse { error ->
-      val cause = (error as? CompletionException)?.cause ?: error
+      val cause = error.unwrapped()
       log.error("rollup stage not started, resume point failed, retrying: errorMessage={}", cause.message)
       return false
     }
@@ -277,19 +279,21 @@ class RollupProofGeneratingCoordinator(
 
   private fun submitPendingRollups(): SafeFuture<Unit> {
     val next = synchronized(this) { pendingRollups.firstOrNull() } ?: return SafeFuture.completedFuture(Unit)
-    return submitRollup(next)
-      .whenException { th ->
+    return submitRollup(next).handleComposed { _, error ->
+      if (error != null) {
+        // Logged here and retried on the next tick, before the rollups after it.
         log.warn(
           "rollup proof request failed, will retry: rollup={}..{} errorMessage={}",
           next.startBlockNumber,
           next.endBlockNumber,
-          th.message,
+          error.message,
         )
-      }
-      .thenCompose {
+        SafeFuture.completedFuture(Unit)
+      } else {
         synchronized(this) { check(pendingRollups.removeFirst() === next) }
         submitPendingRollups()
       }
+    }
   }
 
   private fun submitRollup(rollup: Rollup): SafeFuture<Unit> {
@@ -389,3 +393,5 @@ class RollupProofGeneratingCoordinator(
  */
 private fun RollupDaWitness.midBlobStartParentBlobDataRollingHash(): ByteArray? =
   parentBlobDataRollingHash.takeIf { parentSharedBlobCarryOverTailBytes > 0u }
+
+private fun Throwable.unwrapped(): Throwable = (this as? CompletionException)?.cause ?: this
