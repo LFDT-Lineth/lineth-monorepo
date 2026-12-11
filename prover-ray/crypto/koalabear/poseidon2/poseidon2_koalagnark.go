@@ -161,10 +161,8 @@ func NewKoalagnarkPermutation() koalagnarkPermutation {
 
 // sBox applies the sBox on buffer[index]
 func (p *koalagnarkPermutation) sBox(api *circuit.KoalaBearAPI, index int, input []circuit.Element) {
-	// sbox degree is 3: x^3
-	tmp := input[index]
-	input[index] = api.Mul(input[index], input[index])
-	input[index] = api.Mul(tmp, input[index])
+	// sbox degree is 3: x^3, with one reduction (see KoalaBearAPI.Cube)
+	input[index] = api.Cube(input[index])
 }
 
 // matMulM4InPlace computes s <- M4*s
