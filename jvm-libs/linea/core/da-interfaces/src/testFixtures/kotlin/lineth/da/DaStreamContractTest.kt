@@ -1,7 +1,6 @@
 package lineth.da
 
 import org.assertj.core.api.Assertions.assertThat
-import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 
 /**
@@ -81,11 +80,6 @@ abstract class DaStreamContractTest(
     } else {
       DaStreamPosition(blob.dataRollingHash, blob.parentDataRollingHash, tail, blob.blob)
     }
-  }
-
-  private fun expectError(type: DaStreamErrorType, call: () -> Unit) {
-    assertThatThrownBy(call)
-      .isInstanceOfSatisfying(DaStreamException::class.java) { assertThat(it.errorType).isEqualTo(type) }
   }
 
   @Test
