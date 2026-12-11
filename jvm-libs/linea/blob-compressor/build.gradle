@@ -20,6 +20,10 @@ dependencies {
   testImplementation platform("io.vertx:vertx-stack-depchain:${libs.versions.vertx.get()}")
   testImplementation "io.vertx:vertx-core"
   testFixturesImplementation project(':jvm-libs:linea:besu-libs')
+  testFixturesImplementation platform("io.vertx:vertx-stack-depchain:${libs.versions.vertx.get()}")
+  testFixturesImplementation "io.vertx:vertx-core"
+  testFixturesImplementation platform("org.junit:junit-bom:${libs.versions.junit.get()}")
+  testFixturesImplementation "org.junit.jupiter:junit-jupiter-api"
   testFixturesImplementation project(':jvm-libs:linea:besu-rlp-and-mappers')
   testFixturesImplementation(project(":jvm-libs:linea:testing:file-system"))
 }
