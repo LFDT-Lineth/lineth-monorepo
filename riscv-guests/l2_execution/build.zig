@@ -190,7 +190,6 @@ fn addRunnerSteps(b: *std.Build, tools: Tools) void {
     b.getInstallStep().dependOn(&install.step);
     b.step("install-runner", "Install the native runner for the prover image").dependOn(&install.step);
     addRunStep(b, runner, "l2-execution-runner", "Run the native l2_execution_runner (SSZ extended-input file -> SSZ/JSON output on stdout)");
-    addRunStep(b, tools.get("refork_input").?, "refork-input", "Rewrite an extended input into one of this build's fork (input.ssz output.ssz)");
 }
 
 /// A named step running `exe` with the arguments after `--`.

@@ -48,7 +48,7 @@ pub const GUEST_SPEC: primitives.SpecId = switch (@import("guest_fork").fork) {
     .amsterdam => .amsterdam,
 };
 /// `GUEST_SPEC` under the name a stateless input declares it by.
-pub const GUEST_FORK: []const u8 = hardfork.specName(GUEST_SPEC);
+const GUEST_FORK: []const u8 = hardfork.specName(GUEST_SPEC);
 
 /// L2MessageService's `MessageSent` event topic0 (the L2->L1 bridge message signature).
 const BRIDGE_L2L1_MESSAGE_SENT_TOPIC_0: [32]u8 = .{
@@ -118,7 +118,7 @@ fn checkFixedSystemContracts(sc: l2_execution_ssz.SystemContracts) !void {
 }
 
 /// The range-level system contracts in zesu's own type (same fields, same order).
-pub fn zesuSystemContracts(sc: l2_execution_ssz.SystemContracts) input.SystemContracts {
+fn zesuSystemContracts(sc: l2_execution_ssz.SystemContracts) input.SystemContracts {
     var out: input.SystemContracts = .{};
     inline for (comptime std.meta.fieldNames(l2_execution_ssz.SystemContracts)) |field_name| {
         @field(out, field_name) = @field(sc, field_name);
