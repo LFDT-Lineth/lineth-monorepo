@@ -1,0 +1,62 @@
+name: lineth-sequencer-plugin-testing
+
+permissions:
+  contents: read
+  actions: read
+
+on:
+  workflow_call:
+
+concurrency:
+  group: linea-sequencer-plugin-testing-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  run-linea-sequencer-plugins-tests:
+    name: "Sequencer Plugin Unit + Acceptance Tests"
+    env:
+      # Instrument the tests with JaCoCo (-PjacocoCoverage=true) for the coverage upload at the end
+      ORG_GRADLE_PROJECT_jacocoCoverage: 'true'
+    runs-on: gha-lfdt-lineth-ss-ubuntu-24-amd64-large
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Tracer Environment and Besu
+        uses: ./.github/actions/setup-jvm-with-besu
+        with:
+          tracer-environment: 'true'
+
+      - name: spotless
+        run: ./gradlew --parallel linea-besu:plugins:linea-sequencer:spotlessCheck
+
+      - name: Build
+        run: ./gradlew linea-besu:plugins:linea-sequencer:build
+
+      - name: Run unit tests
+        run: ./gradlew linea-besu:plugins:linea-sequencer:sequencer:test
+
+      - name: Upload unit test report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unit-test-report
+          path: linea-besu/plugins/linea-sequencer/sequencer/build/reports/tests/test/
+
+      - name: Run acceptance tests
+        run: ./gradlew linea-besu:plugins:linea-sequencer:acceptance-tests:acceptanceTests
+        env:
+          JAVA_OPTS: -Xmx10g -Xms2g
+
+      - name: Upload acceptance test report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: acceptance-test-report
+          path: linea-besu/plugins/linea-sequencer/acceptance-tests/build/reports/tests/
+
+      - name: Upload coverage
+        uses: ./.github/actions/upload-jvm-coverage
+        with:
+          flag: linea-sequencer
+          token: ${{ secrets.CODECOV_TOKEN }}

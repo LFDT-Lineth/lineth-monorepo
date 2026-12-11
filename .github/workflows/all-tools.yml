@@ -12,6 +12,8 @@ on:
     paths:
       - "operations/cli/**"
       - ".github/workflows/all-tools.yml"
+      # How the image is built (Dockerfile, build args, platforms) is the `alltools` entry of this file.
+      - ".github/docker-services.json"
       - ".nvmrc"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -20,6 +22,7 @@ on:
     paths:
       - "operations/cli/**"
       - ".github/workflows/all-tools.yml"
+      - ".github/docker-services.json"
       - ".nvmrc"
 
 jobs:
@@ -55,6 +58,7 @@ jobs:
               - 'operations/cli/**'
               - '.github/workflows/all-tools.yml'
               - '.github/workflows/reusable-*.yml'
+              - '.github/docker-services.json'
               - '.nvmrc'
 
   check_image_tags_exist:
@@ -112,20 +116,15 @@ jobs:
     env:
       COMMIT_TAG: ${{ needs.changes.outputs.commit_tag }}
       DEVELOP_TAG: ${{ needs.changes.outputs.develop_tag }}
-      IMAGE_NAME: consensys/linea-alltools
     name: All tools build and push
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Login to Docker Hub
-        if: ${{ github.event.pull_request.head.repo.fork != true }}
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
-        env:
-          DOCKERHUB_OIDC_CONNECTIONID: ${{ github.event_name != 'pull_request' && vars.DOCKERHUB_OIDC_CONNECTIONID_LINEA_ALLTOOLS || vars.DOCKERHUB_OIDC_CONNECTIONID_PULL }}
-          DOCKERHUB_OIDC_EXPIREIN: 1800
+        uses: ./.github/actions/dockerhub-login
         with:
-          username: consensys
+          connection-id: ${{ github.event_name != 'pull_request' && vars.DOCKERHUB_OIDC_CONNECTIONID_LINEA_ALLTOOLS || vars.DOCKERHUB_OIDC_CONNECTIONID_PULL }}
       # Note: Building arm* images on QEMU emulator can get extremely slow
       # when downloading large packages with npm / yarn. Arm* based docker
       # images are not necessarily needed as we run amd64 machines for most
@@ -135,22 +134,17 @@ jobs:
       #   uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
       #   with:
       #     platforms: 'arm64,arm'
-      - name: "Get Node.js version"
-        id: get-node-version
-        uses: ./.github/actions/get-node-version
-
       # Buildx setup, empty-tag validation and the registry build cache all come
-      # from the shared action; see scripts/docker/README.md.
+      # from the shared action. The image itself (name, Dockerfile, context, the
+      # NODE_VERSION build arg from .nvmrc, amd64 only) is the `alltools` entry of
+      # .github/docker-services.json, which `make docker-build-alltools` builds
+      # from too; see scripts/docker/README.md.
       - name: Build and push all tools image
         uses: ./.github/actions/docker-build-publish
         with:
-          image_name: ${{ env.IMAGE_NAME }}
+          service: alltools
           image_tags: ${{ env.COMMIT_TAG }}
           push_image: ${{ github.event_name != 'pull_request' }}
-          dockerfile_path: ./operations/cli/Dockerfile
-          docker_context: .
-          push_platforms: linux/amd64 # Note: Build amd64 image only
-          build_args: NODE_VERSION=${{ steps.get-node-version.outputs.node-version }}
 
   notify:
     needs:
@@ -165,7 +159,5 @@ jobs:
     with:
       title: "All tools workflow failed"
       run_id: ${{ github.run_id }}
-    secrets:
-      channel_id: ${{ secrets.SLACK_ENGINEERING_ALERTS_CHANNEL_ID }}
-      slack_bot_token: ${{ secrets.SLACK_GITHUB_ACTIONS_ALERTS_BOT_TOKEN }}
+    secrets: inherit
 

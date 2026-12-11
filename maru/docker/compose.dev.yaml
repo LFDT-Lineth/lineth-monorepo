@@ -31,7 +31,7 @@ services:
       - "8080:8080"
       - "9191:9090"
     networks:
-      - linea
+      - lineth
 
   prometheus:
     container_name: prometheus
@@ -44,7 +44,7 @@ services:
     command:
       - '--config.file=/etc/prometheus/prometheus.yaml'
     networks:
-      - linea
+      - lineth
 
   grafana:
     container_name: grafana
@@ -58,4 +58,4 @@ services:
     depends_on:
       - prometheus
     networks:
-      - linea
+      - lineth

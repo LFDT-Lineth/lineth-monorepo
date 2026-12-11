@@ -33,6 +33,11 @@ object RiscvProverClientTestFixtures {
   const val L2_EXECUTION_PROGRAM_ID = "0x17d2e0660946012c80c5fe6bbecc2076a6f6f5aa58606efe66a14426d2ffe46f"
   const val ROLLUP_PROGRAM_ID = "0x31139b3eaece046f5675fe237c36246e7bb2a5acc4cf4b358aef65c6d3771f4d"
   const val ROLLUP_AGGREGATION_PROGRAM_ID = "0x8a5fdb137ddae03b9bad034500c0fcee76e1c61d70faca5f32bb7418d73392e1"
+
+  /** Program VKs come back on responses. A Program ID only selects the guest in a request. */
+  const val L2_EXECUTION_PROGRAM_VK = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  const val ROLLUP_PROGRAM_VK = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  const val ROLLUP_AGGREGATION_PROGRAM_VK = "0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
   const val L2_MESSAGE_SERVICE_ADDRESS = "0x508ca82df566dcd1b0019d2dedf7e3d6f7ad6dde"
   const val COINBASE = "0x0000000000000000000000000000000000000000"
   val SYSTEM_CONTRACTS = SystemContracts(
@@ -189,14 +194,14 @@ object RiscvProverClientTestFixtures {
     startBlockNumber = startBlockNumber,
     proof = "0xabcd",
     guestOutput = L2_EXECUTION_GUEST_OUTPUT,
-    programVk = L2_EXECUTION_PROGRAM_ID,
+    programVk = L2_EXECUTION_PROGRAM_VK,
   )
 
   fun rollupProofResponseDto(
     startBlockNumber: Long,
   ): RollupProofResponseDto = RollupProofResponseDto(
     proverVersion = PROVER_VERSION,
-    programVk = ROLLUP_PROGRAM_ID,
+    programVk = ROLLUP_PROGRAM_VK,
     proof = "0xabcd",
     startBlockNumber = startBlockNumber,
     guestOutput = ROLLUP_GUEST_OUTPUT,
@@ -223,7 +228,7 @@ object RiscvProverClientTestFixtures {
     l2L1Roots = listOf("0xaa"),
     l2L1TreeDepth = 5,
     filteredAddresses = listOf("0xbb"),
-    programIds = listOf(L2_EXECUTION_PROGRAM_ID, ROLLUP_PROGRAM_ID),
+    programVks = listOf(L2_EXECUTION_PROGRAM_VK, ROLLUP_PROGRAM_VK),
     l2MessagingBlocksOffsets = listOf(1, 20, 100),
   )
 
@@ -232,6 +237,7 @@ object RiscvProverClientTestFixtures {
     endBlockNumber: Long,
   ): RollupAggregationProofResponseDto = RollupAggregationProofResponseDto(
     proverVersion = PROVER_VERSION,
+    programVk = ROLLUP_AGGREGATION_PROGRAM_VK,
     proof = "0xabcd",
     startBlockNumber = startBlockNumber,
     publicInputs = finalizationPublicInputsDto(endBlockNumber),

@@ -2,9 +2,19 @@ name: Docker Build and Publish
 description: Build and publish Docker images with caching support
 
 inputs:
+  service:
+    description: >-
+      Key of an entry in .github/docker-services.json. The entry supplies the image name, Dockerfile,
+      context, build args, build contexts, Node version and push platforms (scripts/docker/build-image.sh
+      --service), so CI builds exactly what `make docker-build-<service>` builds. image_name,
+      dockerfile_path, docker_context and push_platforms then only override the entry when non-empty;
+      build_args and build_contexts are added after the entry's.
+    required: false
+    default: ''
   image_name:
-    description: 'Docker image name (e.g., consensys/linea-coordinator)'
-    required: true
+    description: 'Docker image name (e.g., consensys/linea-coordinator). Required unless service is set.'
+    required: false
+    default: ''
   image_tags:
     description: 'Comma-separated list of docker image tags to apply (e.g. "0.3.4-20260511-935ef04,0.3.4-20260511-935ef04-rc1"). The first entry is treated as the primary tag; all entries are pushed when push_image is true. Duplicates and empty entries will be dropped.'
     required: true
@@ -17,12 +27,13 @@ inputs:
     required: false
     default: 'false'
   dockerfile_path:
-    description: 'Path to Dockerfile'
-    required: true
-  docker_context:
-    description: 'Docker build context'
+    description: 'Path to Dockerfile. Required unless service is set.'
     required: false
-    default: '.'
+    default: ''
+  docker_context:
+    description: 'Docker build context (default: "." without service, the entry''s context with service)'
+    required: false
+    default: ''
   build_args:
     description: 'Docker build arguments (multiline)'
     required: false
@@ -36,7 +47,7 @@ inputs:
     required: false
     default: ''
   provenance:
-    description: 'Buildx provenance attestation setting (e.g. "false"). Leave empty for the buildx default.'
+    description: 'Buildx provenance attestation setting (e.g. "false"). Leave empty for the service entry''s setting, or the buildx default.'
     required: false
     default: ''
   requires_qemu:
@@ -44,9 +55,9 @@ inputs:
     required: false
     default: 'false'
   push_platforms:
-    description: 'Platforms to build for when pushing'
+    description: 'Platforms to build for when pushing (default: the service entry''s, else linux/amd64,linux/arm64)'
     required: false
-    default: 'linux/amd64,linux/arm64'
+    default: ''
   save_artifact:
     description: 'Whether to save and upload the Docker image as an artifact (only applies when push_image is false)'
     required: false
@@ -74,13 +85,16 @@ runs:
     - name: Build image
       shell: bash
       env:
+        DOCKER_SERVICE: ${{ inputs.service }}
         IMAGE_NAME: ${{ inputs.image_name }}
         RAW_IMAGE_TAGS: ${{ inputs.image_tags }}
         DEVELOP_TAG: ${{ inputs.develop_tag }}
         IS_MAIN_REF: ${{ github.ref == 'refs/heads/main' }}
         PUSH_IMAGE: ${{ inputs.push_image }}
         DOCKERFILE_PATH: ${{ inputs.dockerfile_path }}
-        DOCKER_CONTEXT: ${{ inputs.docker_context }}
+        # Not DOCKER_CONTEXT: that is the Docker CLI's context-name variable, and this env is inherited
+        # by the `docker buildx` the script runs.
+        LINETH_BUILD_CONTEXT_DIR: ${{ inputs.docker_context }}
         BUILD_ARGS: ${{ inputs.build_args }}
         BUILD_CONTEXTS: ${{ inputs.build_contexts }}
         BUILD_SECRETS: ${{ inputs.build_secrets }}
@@ -104,8 +118,18 @@ runs:
         export IMAGE_TAGS
 
         ARGS=()
+        if [[ -n "${DOCKER_SERVICE}" ]]; then
+          # The registry entry is the recipe. In this mode the script reads the image name,
+          # Dockerfile and context from flags only (not from the environment), so the inputs that
+          # override the entry are forwarded as flags.
+          ARGS+=(--service "${DOCKER_SERVICE}")
+          if [[ -n "${IMAGE_NAME}" ]]; then ARGS+=(--image-name "${IMAGE_NAME}"); fi
+          if [[ -n "${DOCKERFILE_PATH}" ]]; then ARGS+=(--dockerfile "${DOCKERFILE_PATH}"); fi
+          if [[ -n "${LINETH_BUILD_CONTEXT_DIR}" ]]; then ARGS+=(--context "${LINETH_BUILD_CONTEXT_DIR}"); fi
+        fi
         if [[ "${PUSH_IMAGE}" == "true" ]]; then
-          ARGS+=(--push --platforms "${PUSH_PLATFORMS}")
+          ARGS+=(--push)
+          if [[ -n "${PUSH_PLATFORMS}" ]]; then ARGS+=(--platforms "${PUSH_PLATFORMS}"); fi
         fi
         if [[ "${SAVE_ARTIFACT}" == "true" ]]; then
           ARGS+=(--save-to "${ARTIFACT_NAME}-docker-image.tar.gz")

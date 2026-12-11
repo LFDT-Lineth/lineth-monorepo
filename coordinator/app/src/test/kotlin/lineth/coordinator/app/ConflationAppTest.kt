@@ -110,30 +110,46 @@ class ConflationAppTest {
     return l2EthClient
   }
 
+  /** An aggregations repository whose consecutive aggregations from the finalized block + 1 end at [highestEnd]. */
+  private fun aggregationsRepositoryEndingAt(highestEnd: Long?): AggregationsRepository =
+    mock<AggregationsRepository>().also {
+      whenever(it.findHighestConsecutiveEndBlockNumber(101L)).thenReturn(SafeFuture.completedFuture(highestEnd))
+    }
+
   @Test
-  fun `riscv pipeline resumes after the consecutive batches and rollup rows, aggregating from the finalized block`() {
+  fun `riscv pipeline resumes after the consecutive batches, rollup rows and aggregations`() {
     val batchesRepository = mock<BatchesRepository>()
     val rollupsDao = rollupsDaoWith(101uL to 120uL, 121uL to 140uL)
     whenever(batchesRepository.findHighestConsecutiveEndBlockNumberFromBlockNumber(101L))
       .thenReturn(SafeFuture.completedFuture(150L))
 
-    val lastProcessedBlocks =
-      getLastRiscvProcessedBlocks(100uL, batchesRepository, rollupsDao, l2ClientReturningBlocks()).get()
+    val lastProcessedBlocks = getLastRiscvProcessedBlocks(
+      100uL,
+      batchesRepository,
+      rollupsDao,
+      aggregationsRepositoryEndingAt(120L),
+      l2ClientReturningBlocks(),
+    ).get()
 
     assertThat(lastProcessedBlocks.lastConflatedBlock.number).isEqualTo(150uL)
     assertThat(lastProcessedBlocks.lastRollupEndBlockNumber).isEqualTo(140uL)
-    assertThat(lastProcessedBlocks.lastAggregatedBlock.number).isEqualTo(100uL)
+    assertThat(lastProcessedBlocks.lastAggregatedBlock.number).isEqualTo(120uL)
   }
 
   @Test
-  fun `riscv pipeline resumes at the finalized block when no batch or rollup row follows it`() {
+  fun `riscv pipeline resumes at the finalized block when no batch, rollup row or aggregation follows it`() {
     val batchesRepository = mock<BatchesRepository>()
     val rollupsDao = FakeRiscvRollupsDao()
     whenever(batchesRepository.findHighestConsecutiveEndBlockNumberFromBlockNumber(101L))
       .thenReturn(SafeFuture.completedFuture(null))
 
-    val lastProcessedBlocks =
-      getLastRiscvProcessedBlocks(100uL, batchesRepository, rollupsDao, l2ClientReturningBlocks()).get()
+    val lastProcessedBlocks = getLastRiscvProcessedBlocks(
+      100uL,
+      batchesRepository,
+      rollupsDao,
+      aggregationsRepositoryEndingAt(null),
+      l2ClientReturningBlocks(),
+    ).get()
 
     assertThat(lastProcessedBlocks.lastConflatedBlock.number).isEqualTo(100uL)
     assertThat(lastProcessedBlocks.lastRollupEndBlockNumber).isEqualTo(100uL)
@@ -175,7 +191,7 @@ class ConflationAppTest {
   @Test
   fun `riscv pipeline without rollup tables resumes rollups at the finalized block and deletes no rollup rows`() {
     val batchesRepository = mock<BatchesRepository>()
-    val aggregationsRepository = mock<AggregationsRepository>()
+    val aggregationsRepository = aggregationsRepositoryEndingAt(null)
     whenever(batchesRepository.findHighestConsecutiveEndBlockNumberFromBlockNumber(101L))
       .thenReturn(SafeFuture.completedFuture(150L))
     whenever(batchesRepository.deleteBatchesAfterBlockNumber(anyLong()))
@@ -183,8 +199,13 @@ class ConflationAppTest {
     whenever(aggregationsRepository.deleteAggregationsAfterBlockNumber(anyLong()))
       .thenReturn(SafeFuture.completedFuture(0))
 
-    val lastProcessedBlocks =
-      getLastRiscvProcessedBlocks(100uL, batchesRepository, rollupsDao = null, l2ClientReturningBlocks()).get()
+    val lastProcessedBlocks = getLastRiscvProcessedBlocks(
+      100uL,
+      batchesRepository,
+      rollupsDao = null,
+      aggregationsRepository = aggregationsRepository,
+      l2EthClient = l2ClientReturningBlocks(),
+    ).get()
     assertThat(lastProcessedBlocks.lastConflatedBlock.number).isEqualTo(150uL)
     assertThat(lastProcessedBlocks.lastRollupEndBlockNumber).isEqualTo(100uL)
     assertThat(lastProcessedBlocks.lastAggregatedBlock.number).isEqualTo(100uL)

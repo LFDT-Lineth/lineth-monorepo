@@ -4,7 +4,7 @@
 name: maru
 
 networks:
-  linea:
+  lineth:
     driver: bridge
     ipam:
       config:
@@ -53,7 +53,7 @@ services:
       - "8551:8551"
       - "30303:30303"
     networks:
-      linea:
+      lineth:
         ipv4_address: 11.11.11.101
 
   follower-geth:
@@ -74,7 +74,7 @@ services:
       - "8555:8545"
       - "8561:8551"
     networks:
-      - linea
+      - lineth
 
   follower-geth-2:
     depends_on:
@@ -99,7 +99,7 @@ services:
       - "8565:8545"
       - "8571:8551"
     networks:
-      - linea
+      - lineth
 
   follower-besu:
     depends_on:
@@ -130,7 +130,7 @@ services:
       - "9545:8545"
       - "9550:8550"
     networks:
-      - linea
+      - lineth
 
   follower-nethermind:
     depends_on:
@@ -149,7 +149,7 @@ services:
       - "10545:8545"
       - "10550:8550"
     networks:
-      - linea
+      - lineth
 
   follower-erigon:
     depends_on:
@@ -174,4 +174,4 @@ services:
       - ./erigon/config.toml:/config.toml:ro
       - ./initialization/:/initialization/:ro
     networks:
-      - linea
+      - lineth

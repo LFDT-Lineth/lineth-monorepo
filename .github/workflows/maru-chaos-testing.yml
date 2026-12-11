@@ -57,13 +57,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Login to Docker Hub
-        if: ${{ github.event.pull_request.head.repo.fork != true }}
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
-        env:
-          DOCKERHUB_OIDC_CONNECTIONID: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID_PULL }}
-          DOCKERHUB_OIDC_EXPIREIN: 1800
+        uses: ./.github/actions/dockerhub-login
         with:
-          username: consensys
+          connection-id: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID_PULL }}
       - name: Setup Java and Gradle
         uses: ./.github/actions/setup-java-and-gradle
       - name: Install helm
@@ -71,14 +67,6 @@ jobs:
         with:
           version: 'v3.18.3'
         id: install
-
-      # SSH debugging session - before tests (if explicitly requested)
-      - name: Setup upterm session (pre-test)
-        if: ${{ inputs.enable_ssh_debug }}
-        uses: lhotari/action-upterm@b0357f23233f5ea6d58947c0c402e0631bab7334 # v1
-        with:
-          ## If no one connects shut down ssh server after timeout.
-          wait-timeout-minutes: 20
 
       - name: Run chaos tests
         id: chaos-tests
@@ -141,12 +129,3 @@ jobs:
             maru/chaos-testing/tmp/pod-logs/
             maru/chaos-testing/tmp/pf/
             maru/chaos-testing/tmp/port-forward-*.txt
-
-      # SSH debugging session - on failure (if requested)
-      - name: Setup upterm session after failure
-        if: ${{ (failure() || steps.chaos-tests.outcome == 'failure') && inputs.ssh_debug_on_failure == true }}
-        uses: lhotari/action-upterm@b0357f23233f5ea6d58947c0c402e0631bab7334 # v1
-        with:
-          ## If no one connects shut down ssh server after timeout.
-          wait-timeout-minutes: 20
-

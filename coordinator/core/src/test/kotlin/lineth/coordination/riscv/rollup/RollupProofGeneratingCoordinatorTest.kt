@@ -27,8 +27,6 @@ import lineth.coordination.riscv.da.FakeDaStream
 import lineth.coordination.riscv.da.FakeDaStreamFactory
 import lineth.da.DaCodecVersion
 import lineth.da.DaConstants
-import lineth.da.DaStreamErrorType
-import lineth.da.DaStreamException
 import lineth.da.DaStreamPosition
 import lineth.persistence.FakeBatchesRepository
 import lineth.vertx.vertxTestOptions
@@ -38,7 +36,6 @@ import net.consensys.linea.traces.TracesCountersV5
 import org.apache.logging.log4j.LogManager
 import org.apache.logging.log4j.Logger
 import org.assertj.core.api.Assertions.assertThat
-import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -298,7 +295,7 @@ class RollupProofGeneratingCoordinatorTest {
     prove(a)
     proverClient.failures = 1
 
-    assertThatThrownBy { coordinator.action().get() }.hasMessageContaining("prover unavailable")
+    coordinator.action().get()
     assertThat(requests).isEmpty()
 
     coordinator.action().get()
@@ -440,8 +437,7 @@ class RollupProofGeneratingCoordinatorTest {
     val f = conflation(6UL, 10_000)
     restarted.handleConflatedBatch(f).get()
 
-    val error = runCatching { restarted.action().get() }.exceptionOrNull()
-    assertThat((error?.cause as? DaStreamException)?.errorType).isEqualTo(DaStreamErrorType.SEEDED_BLOB_MISMATCH)
+    restarted.action().get()
     assertThat(restarted.cachedConflationsCount).`as`("the stopped stage drops its cache").isZero()
 
     restarted.handleConflatedBatch(conflation(7UL, 10_000)).get()

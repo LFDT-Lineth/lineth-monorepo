@@ -105,7 +105,7 @@ type Rollup = { startBlockNumber: number; endBlockNumber: number };
 async function queryCoordinatorDb(sql: string): Promise<number[][]> {
   const { stdout } = await execFileAsync(
     "docker",
-    ["exec", "postgres", "psql", "-U", "postgres", "-d", "linea_coordinator", "-tAF,", "-c", sql],
+    ["exec", "postgres", "psql", "-U", "postgres", "-d", "lineth_coordinator", "-tAF,", "-c", sql],
     { timeout: 10_000 },
   );
   return stdout
