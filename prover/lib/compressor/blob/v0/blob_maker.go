@@ -440,9 +440,12 @@ func UnpackAlign(r []byte) ([]byte, error) {
 	// this is a cheap sanity check; we could also just resize the output buffer
 	// to the correct size.
 	cpt := 0
-	for out.Bytes()[out.Len()-1] == 0 {
+	for out.Len() > 0 && out.Bytes()[out.Len()-1] == 0 {
 		out.Truncate(out.Len() - 1)
 		cpt++
+	}
+	if out.Len() == 0 {
+		return nil, errors.New("invalid padding length")
 	}
 	// last byte should be equal to cpt
 	lastNonZero := out.Bytes()[out.Len()-1]
