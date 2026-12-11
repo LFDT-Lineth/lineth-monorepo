@@ -103,25 +103,30 @@ func TestBNPackedHasherInjective(t *testing.T) {
 	require.False(t, a.Equal(&b))
 }
 
-// TestBNPackedVsEmulatedConstraints prints the PLONK constraint counts of the
-// emulated KoalaBear Poseidon2 hasher vs the BN-packed one.
+// TestBNPackedVsEmulatedConstraints logs the PLONK constraints of a circuit
+// hashing n KoalaBear elements: emulated KoalaBear Poseidon2 vs the BN-packed
+// hasher. The counts are whole-circuit totals. The BN-packed compressions
+// are proven by one GKR sub-protocol, whose verifier grows with log2 of their
+// number (see bnCompressorGnark), so BN-packed costs more for short inputs
+// and less for long ones. The test checks that BN-packed is cheaper at the
+// largest n.
 func TestBNPackedVsEmulatedConstraints(t *testing.T) {
 	if testing.Short() {
 		t.Skip("compiles circuits")
 	}
-	for _, n := range []int{8, 64, 512} {
-		emu := &KoalagnarkMDHasherCircuit{Inputs: make([]kbcircuit.Element, n)}
-		csEmu, err := frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder, emu)
+	var emu, packed int
+	for _, n := range []int{8, 64, 512, 2048} {
+		csEmu, err := frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder,
+			&KoalagnarkMDHasherCircuit{Inputs: make([]kbcircuit.Element, n)})
 		require.NoError(t, err)
-
-		packed := &bnPackedCircuit{Inputs: make([]kbcircuit.Element, n)}
-		csPacked, err := frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder, packed)
+		csPacked, err := frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder,
+			&bnPackedCircuit{Inputs: make([]kbcircuit.Element, n)})
 		require.NoError(t, err)
-
-		t.Logf("n=%4d  emulated=%9d  bn-packed=%9d  ratio=%.1fx",
-			n, csEmu.GetNbConstraints(), csPacked.GetNbConstraints(),
-			float64(csEmu.GetNbConstraints())/float64(csPacked.GetNbConstraints()))
+		emu, packed = csEmu.GetNbConstraints(), csPacked.GetNbConstraints()
+		t.Logf("n=%4d  emulated=%9d  bn-packed=%9d  (emulated/bn-packed = %.2fx)",
+			n, emu, packed, float64(emu)/float64(packed))
 	}
+	require.Less(t, packed, emu, "with many inputs, the BN-packed hasher should be cheaper than the emulated one")
 }
 
 // TestBNPackedCanonicalSoundness replaces the canonical-split hint with

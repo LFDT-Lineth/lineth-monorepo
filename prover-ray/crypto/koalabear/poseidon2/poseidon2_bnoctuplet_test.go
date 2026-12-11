@@ -37,8 +37,8 @@ func TestBNCompressOctupletRejectsNonDigest(t *testing.T) {
 	require.ErrorContains(t, test.IsSolved(&bnCompressOctCircuit{}, w, ecc.BN254.ScalarField()), "rangecheck")
 }
 
-// bnChainCircuit chains N node compressions, to measure the marginal cost of
-// one node without the range checker's fixed cost.
+// bnChainCircuit chains N node compressions, to measure the cost of N Merkle
+// nodes in one circuit.
 type bnChainCircuit struct {
 	Start, Sib kbcircuit.Octuplet
 	N          int  `gnark:"-"`
@@ -138,8 +138,13 @@ func TestBNOctupletLeafCircuit(t *testing.T) {
 	}
 }
 
-// TestBNCompressOctupletConstraints compares one Merkle node in the circuit:
-// emulated KoalaBear compression vs the BN-packed one on octuplet digests.
+// TestBNCompressOctupletConstraints logs the PLONK constraints of a chain of
+// N Merkle node compressions: emulated KoalaBear vs BN-packed on octuplet
+// digests. The BN-packed compressions are proven by one GKR sub-protocol,
+// whose verifier grows with log2 N (see bnCompressorGnark), so there is no
+// constant cost per node: BN-packed costs more for a few nodes and less for
+// many. N starts at 2 because gnark solves a single compression without GKR.
+// The test checks that BN-packed is cheaper at the largest N.
 func TestBNCompressOctupletConstraints(t *testing.T) {
 	if testing.Short() {
 		t.Skip("compiles circuits")
@@ -149,11 +154,13 @@ func TestBNCompressOctupletConstraints(t *testing.T) {
 		require.NoError(t, err)
 		return cs.GetNbConstraints()
 	}
-	marginal := func(emulated bool) int {
-		return (count(&bnChainCircuit{N: 9, Emulated: emulated}) - count(&bnChainCircuit{N: 1, Emulated: emulated})) / 8
+	var emu, bn int
+	for _, n := range []int{2, 16, 128, 256} {
+		emu, bn = count(&bnChainCircuit{N: n, Emulated: true}), count(&bnChainCircuit{N: n})
+		t.Logf("N=%4d nodes: emulated=%9d  bn-octuplet=%9d  (emulated/bn-octuplet = %.2fx)",
+			n, emu, bn, float64(emu)/float64(bn))
 	}
-	emu, bn := marginal(true), marginal(false)
-	t.Logf("node compress (marginal per node): emulated=%d  bn-octuplet=%d  (%.1fx)", emu, bn, float64(emu)/float64(bn))
+	require.Less(t, bn, emu, "with many nodes, the BN-packed compression should be cheaper than the emulated one")
 }
 
 type bnDigestSplitCircuit struct {
