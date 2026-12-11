@@ -18,8 +18,8 @@ enum class RollupTrigger {
   TARGET_BLOCK_NUMBER,
 
   /**
-   * Adding the next conflation would exceed the DA bytes a rollup proof may parse: the conflations' segments, length
-   * prefixes included. Bounds the rollup guest's blob decompression and parsing work.
+   * Adding the next conflation would exceed the uncompressed bytes a rollup may hold: the RLP of its blocks, which the
+   * rollup proof request carries. Bounds the block data the rollup guest decodes.
    */
   DATA_LIMIT,
 

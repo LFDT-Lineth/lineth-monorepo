@@ -43,21 +43,27 @@ interface BlobTriggerCalculator {
   fun reset()
 }
 
-/** A conflation together with the frame [lineth.da.DaCompressor.compress] made of it. */
+/**
+ * A conflation together with the frame [lineth.da.DaCompressor.compress] made of it.
+ *
+ * @param blockRlpBytes the uncompressed size of the conflation: the summed RLP bytes of its blocks.
+ */
 data class CompressedBlocksConflation(
   val conflation: BlocksConflation,
   val frame: ByteArray,
+  val blockRlpBytes: ULong,
 ) {
   override fun equals(other: Any?): Boolean {
     if (this === other) return true
     if (other !is CompressedBlocksConflation) return false
-    return conflation == other.conflation && frame.contentEquals(other.frame)
+    return conflation == other.conflation && frame.contentEquals(other.frame) && blockRlpBytes == other.blockRlpBytes
   }
 
-  override fun hashCode(): Int = 31 * conflation.hashCode() + frame.contentHashCode()
+  override fun hashCode(): Int = 31 * (31 * conflation.hashCode() + frame.contentHashCode()) + blockRlpBytes.hashCode()
 
   override fun toString(): String =
-    "CompressedBlocksConflation(conflation=${conflation.intervalString()}, frame.size=${frame.size})"
+    "CompressedBlocksConflation(conflation=${conflation.intervalString()}, frame.size=${frame.size}, " +
+      "blockRlpBytes=$blockRlpBytes)"
 }
 
 /** A compressed conflation together with where its segment ends in a sealed blob. */

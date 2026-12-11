@@ -18,21 +18,30 @@ class RollupTriggerCalculatorsTest {
     txsPerBlock: Int = 0,
   ): CompressedBlocksConflation {
     val conflation = conflation(startNumber, endNumber, segmentSize, gasUsed = gasUsed, txsPerBlock = txsPerBlock)
-    return CompressedBlocksConflation(conflation, compressor.compress(conflation.blocks.map(encoder::encode)))
+    val blockRlps = conflation.blocks.map(encoder::encode)
+    return CompressedBlocksConflation(
+      conflation,
+      compressor.compress(blockRlps),
+      blockRlpBytes = blockRlps.sumOf { it.size.toULong() },
+    )
   }
 
-  @Test
-  fun `data limit sums segments across conflations, allows reaching the limit, and resets`() {
-    val calculator = RollupTriggerCalculatorByDataLimit(60_000UL)
-    calculator.appendConflation(compressed(1UL, 3UL, segmentSize = 20_000))
-    calculator.appendConflation(compressed(4UL, 5UL, segmentSize = 25_000))
+  /** A conflation whose uncompressed size is [blockRlpBytes] while its frame is a single byte. */
+  private fun withBlockRlpBytes(startNumber: ULong, endNumber: ULong, blockRlpBytes: ULong) =
+    compressed(startNumber, endNumber).copy(frame = ByteArray(1), blockRlpBytes = blockRlpBytes)
 
-    // 45k so far: 15k reaches the limit exactly, 15k + 1 byte exceeds it.
-    assertThat(calculator.checkOverflow(compressed(6UL, 8UL, segmentSize = 15_000))).isNull()
-    assertThat(calculator.checkOverflow(compressed(6UL, 8UL, segmentSize = 15_001))).isEqualTo(RollupTrigger.DATA_LIMIT)
+  @Test
+  fun `data limit sums the block RLP bytes across conflations, allows reaching the limit, and resets`() {
+    val calculator = RollupTriggerCalculatorByDataLimit(60_000UL)
+    calculator.appendConflation(withBlockRlpBytes(1UL, 3UL, 20_000UL))
+    calculator.appendConflation(withBlockRlpBytes(4UL, 5UL, 25_000UL))
+
+    // 45k so far: 15k reaches the limit exactly, 15k + 1 byte exceeds it, although every frame is a single byte.
+    assertThat(calculator.checkOverflow(withBlockRlpBytes(6UL, 8UL, 15_000UL))).isNull()
+    assertThat(calculator.checkOverflow(withBlockRlpBytes(6UL, 8UL, 15_001UL))).isEqualTo(RollupTrigger.DATA_LIMIT)
     assertThat(calculator.checkTrigger(compressed(6UL, 8UL).conflation)).isNull()
     calculator.reset()
-    assertThat(calculator.checkOverflow(compressed(6UL, 8UL, segmentSize = 60_000))).isNull()
+    assertThat(calculator.checkOverflow(withBlockRlpBytes(6UL, 8UL, 60_000UL))).isNull()
   }
 
   @Test

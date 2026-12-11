@@ -58,8 +58,9 @@ class GlobalBlobCalculator(
   fun newConflation(conflation: BlocksConflation) {
     triggers.firstNotNullOfOrNull { it.checkOverflow(conflation) }?.let { tryFlush(it) }
 
-    val frame = compressor.compress(conflation.blocks.map(blockEncoder::encode))
-    appended += CompressedBlocksConflation(conflation, frame)
+    val blockRlps = conflation.blocks.map(blockEncoder::encode)
+    val frame = compressor.compress(blockRlps)
+    appended += CompressedBlocksConflation(conflation, frame, blockRlpBytes = blockRlps.sumOf { it.size.toULong() })
     val sealed = try {
       daStream.append(frame, conflation.endBlockNumber)
     } catch (e: Exception) {
