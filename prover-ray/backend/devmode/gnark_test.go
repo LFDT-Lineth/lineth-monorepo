@@ -119,3 +119,32 @@ func TestGnarkCircuit_PLONKProve(t *testing.T) {
 	_, err = plonk.Prove(ccs, pk, badW)
 	require.ErrorContains(t, err, "is not satisfied")
 }
+
+// TestGnarkPublicInputs checks that the cells pack to the two numbers L1
+// passes to the verifier (rollup_spec l1_rollup.snark_public_inputs): the
+// public-input hash and the aggregation program VK, each read big-endian and
+// reduced mod r. A VK limb at or above the KoalaBear modulus is rejected,
+// because its cell would pack to a different VK.
+func TestGnarkPublicInputs(t *testing.T) {
+	r := ecc.BN254.ScalarField()
+	var hash, vk [32]byte
+	for i := range hash {
+		hash[i] = byte(0xff - i) // exceeds r, so the reduction is exercised
+	}
+	for i := range devmode.NumProgramVKCells {
+		binary.BigEndian.PutUint32(vk[4*i:], uint32(0x7f000000-i))
+	}
+
+	pub, err := devmode.GnarkPublicInputs(hash, vk)
+	require.NoError(t, err)
+	cells := asBase(pub)
+
+	wantHash := new(big.Int).SetBytes(hash[:])
+	wantVK := new(big.Int).SetBytes(vk[:])
+	require.Equal(t, wantHash.Mod(wantHash, r), devmode.PackGuestOutput(cells[:devmode.NumGuestOutputCells]))
+	require.Equal(t, wantVK.Mod(wantVK, r), devmode.PackProgramVK(cells[devmode.NumGuestOutputCells:]))
+
+	binary.BigEndian.PutUint32(vk[0:], uint32(field.Modulus().Uint64()))
+	_, err = devmode.GnarkPublicInputs(hash, vk)
+	require.ErrorContains(t, err, "not below the KoalaBear modulus")
+}
