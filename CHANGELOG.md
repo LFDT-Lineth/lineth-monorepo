@@ -159,6 +159,7 @@
 - *(coordinator, prover-ray, riscv-guest)* Rename the DA carry-over fields to match DaStreamPosition (#4556)
 - *(coordinator)* Rename the per-blob prevDataRollingHash to parentDataRollingHash (#4602)
 - *(postman)* Pollers, shutdown, metrics, RPC load (#4751)
+- *(postman)* Single direction pipeline, status table (#4771)
 
 ### ⚡ Performance
 
