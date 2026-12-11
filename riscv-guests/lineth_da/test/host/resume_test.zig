@@ -19,7 +19,7 @@ fn checkSeed(seed: u64) !void {
         var resumed = try host_streams.run(&host_streams.positionAfter(blobs, end), scenario.conflations[cut + 1 ..]);
         defer host_streams.release(&resumed);
 
-        const first = if (end.tail > 0) end.blob else end.blob + 1;
+        const first = host_streams.firstBlobAfter(end);
         try std.testing.expectEqual(blobs.len - first, resumed.items.len);
         for (blobs[first..], resumed.items, 0..) |*expected, *actual, index| {
             try host_streams.expectSameBlobBytes(expected, actual);

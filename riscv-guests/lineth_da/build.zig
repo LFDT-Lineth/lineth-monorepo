@@ -263,7 +263,8 @@ fn addHostBuild(
     const test_step = b.step("test", "Run native Zig unit tests for the lineth_da package");
     const tests = common.addTests(b, test_step, native, .{});
 
-    const host = hostModule(b, target, optimize, host_package, encoder, kzg_prover);
+    const c_export = cExportModule(b, target, optimize);
+    const host = hostModule(b, target, optimize, host_package, encoder, kzg_prover, c_export);
     const host_streams = b.createModule(.{
         .root_source_file = b.path("test/support/host_streams.zig"),
         .target = target,
@@ -271,6 +272,7 @@ fn addHostBuild(
         .imports = &.{
             .{ .name = "da_chunks", .module = host_readers.da_chunks },
             .{ .name = "host", .module = host },
+            .{ .name = "lineth_da", .module = host_package },
             .{ .name = "support", .module = support },
         },
     });
@@ -436,6 +438,15 @@ fn addPackageSources(b: *std.Build, package: *std.Build.Module, zstd: Zstd, c_fl
     package.addCSourceFiles(.{ .root = zstd.source.path("lib"), .files = &decoder_sources, .flags = flags });
 }
 
+/// The conventions of the C ABI of a shared library, as a module for one native target.
+fn cExportModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Module {
+    return b.createModule(.{
+        .root_source_file = b.path("c_export/root.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+}
+
 /// The host layer for one native target: the module that is the root of the shared library, over a
 /// package, an encoder and a KZG prover of that target.
 fn hostModule(
@@ -445,6 +456,7 @@ fn hostModule(
     package: *std.Build.Module,
     encoder: *std.Build.Module,
     kzg_prover: *std.Build.Module,
+    c_export: *std.Build.Module,
 ) *std.Build.Module {
     return b.createModule(.{
         .root_source_file = b.path("host/root.zig"),
@@ -455,6 +467,7 @@ fn hostModule(
             .{ .name = "lineth_da", .module = package },
             .{ .name = "zstd_encoder", .module = encoder },
             .{ .name = "kzg_prover", .module = kzg_prover },
+            .{ .name = "c_export", .module = c_export },
         },
     });
 }
@@ -492,7 +505,7 @@ fn addHostLib(b: *std.Build) void {
     const zstd = Zstd.init(b, target, optimize);
     const package = hostPackage(b, target, optimize, zstd, .{ .c_flags = &hidden_flags, .keccak_memo = false });
     const encoder = addEncoder(b, false, target, optimize, zstd, &hidden_flags);
-    const library = hostModule(b, target, optimize, package, encoder, kzgProverModule(b, target, optimize, crypto));
+    const library = hostModule(b, target, optimize, package, encoder, kzgProverModule(b, target, optimize, crypto), cExportModule(b, target, optimize));
     library.strip = true;
     const lib = b.addLibrary(.{ .name = "lineth_da", .linkage = .dynamic, .root_module = library });
     crypto.link(lib);

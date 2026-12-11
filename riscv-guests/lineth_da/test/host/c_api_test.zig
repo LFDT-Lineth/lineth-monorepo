@@ -6,7 +6,9 @@ const ef_fixtures = @import("ef_fixtures");
 const host = @import("host");
 const host_streams = @import("host_streams");
 const lineth_da = @import("lineth_da");
+const support = @import("support");
 
+const c_header = support.c_header;
 const c_api = host.c_api;
 const compressor = host.compressor;
 const stream = host.stream;
@@ -18,26 +20,13 @@ const dictionary = lineth_da.dictionary_v2025_04_21;
 
 // ---- the header and the exports agree ----------------------------------------------------------
 
-fn expectSameLayout(comptime C: type, comptime Z: type) !void {
-    try std.testing.expectEqual(@sizeOf(C), @sizeOf(Z));
-    try std.testing.expectEqual(@alignOf(C), @alignOf(Z));
-    const c_info = @typeInfo(C).@"struct";
-    const z_info = @typeInfo(Z).@"struct";
-    try std.testing.expectEqual(c_info.field_names.len, z_info.field_names.len);
-    inline for (c_info.field_names, c_info.field_types, z_info.field_names, z_info.field_types) |c_name, c_type, z_name, z_type| {
-        try std.testing.expectEqualStrings(c_name, z_name);
-        try std.testing.expectEqual(@offsetOf(C, c_name), @offsetOf(Z, z_name));
-        try std.testing.expectEqual(@sizeOf(c_type), @sizeOf(z_type));
-    }
-}
-
 test "the header and the exports declare their structs with one layout" {
-    try expectSameLayout(c.lineth_da_bytes, c_api.Bytes);
-    try expectSameLayout(c.lineth_da_compressed, c_api.Compressed);
-    try expectSameLayout(c.lineth_da_segment_end, stream.SegmentEnd);
-    try expectSameLayout(c.lineth_da_sealed_blob, stream.SealedBlob);
-    try expectSameLayout(c.lineth_da_sealed_blobs, c_api.SealedBlobs);
-    try expectSameLayout(c.lineth_da_stream_position, stream.Position);
+    try c_header.expectSameLayout(c.lineth_da_bytes, c_api.Bytes);
+    try c_header.expectSameLayout(c.lineth_da_compressed, c_api.Compressed);
+    try c_header.expectSameLayout(c.lineth_da_segment_end, stream.SegmentEnd);
+    try c_header.expectSameLayout(c.lineth_da_sealed_blob, stream.SealedBlob);
+    try c_header.expectSameLayout(c.lineth_da_sealed_blobs, c_api.SealedBlobs);
+    try c_header.expectSameLayout(c.lineth_da_stream_position, stream.Position);
     try std.testing.expectEqual(@sizeOf(c.lineth_da_status), @sizeOf(Status));
 }
 
@@ -57,38 +46,8 @@ test "the header and the library agree on the constants and the statuses" {
     inline for (statuses) |pair| try std.testing.expectEqual(pair[0], @backingInt(pair[1]));
 }
 
-fn expectSameSignature(comptime name: []const u8) !void {
-    const c_fn = @typeInfo(@TypeOf(@field(c, name))).@"fn";
-    const z_fn = @typeInfo(@TypeOf(@field(c_api, name))).@"fn";
-    try std.testing.expectEqual(c_fn.param_types.len, z_fn.param_types.len);
-    inline for (c_fn.param_types, z_fn.param_types) |c_param, z_param| {
-        try std.testing.expectEqual(@sizeOf(c_param.?), @sizeOf(z_param.?));
-    }
-    try std.testing.expectEqual(@sizeOf(c_fn.return_type orelse void), @sizeOf(z_fn.return_type orelse void));
-}
-
-fn isFunction(comptime T: type, comptime name: []const u8) bool {
-    return std.mem.startsWith(u8, name, "lineth_da_") and @typeInfo(@TypeOf(@field(T, name))) == .@"fn";
-}
-
 test "the header declares every function the library exports, with its signature" {
-    @setEvalBranchQuota(1_000_000);
-    var declared: usize = 0;
-    inline for (@typeInfo(c).@"struct".decl_names) |name| {
-        if (comptime isFunction(c, name)) {
-            try expectSameSignature(name);
-            declared += 1;
-        }
-    }
-    var exported: usize = 0;
-    inline for (@typeInfo(c_api).@"struct".decl_names) |name| {
-        if (comptime isFunction(c_api, name)) {
-            try std.testing.expect(@hasDecl(c, name));
-            exported += 1;
-        }
-    }
-    try std.testing.expectEqual(10, declared);
-    try std.testing.expectEqual(declared, exported);
+    try c_header.expectDeclaresEveryExport(c, c_api, "lineth_da_", 10);
 }
 
 // ---- the calls --------------------------------------------------------------------------------
