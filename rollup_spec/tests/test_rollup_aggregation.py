@@ -16,7 +16,6 @@ import pytest
 from ethereum.crypto.hash import Hash32
 from ethereum_types.numeric import U64
 
-import rollup_spec.rollup_aggregation as aggregation_module
 from rollup_spec.rollup import RollupProof, RollupPublicInput, VerifiableRollupProof, merkle_root_fixed_depth
 from rollup_spec.rollup_aggregation import (
     RollupAggregationProofPrivateInput,
@@ -104,8 +103,7 @@ def test_pack_l2_l1_messages_matches_finalization_fixture_root() -> None:
     ]
 
 
-def test_aggregation_rebases_messaging_block_offsets(monkeypatch) -> None:
-    monkeypatch.setattr(aggregation_module, "_program_ids_from_verified_vks", lambda _: [])
+def test_aggregation_rebases_messaging_block_offsets() -> None:
     left = RollupProof(_left_pi(l2_messaging_blocks_offsets=[1, 10]), U64(1000501))
     right = RollupProof(_right_pi(end_block_number=U64(1000520), l2_messaging_blocks_offsets=[2]), U64(1000511))
     result = run_rollup_aggregation_guest(RollupAggregationProofPrivateInput(rollup_proofs=[
@@ -115,11 +113,16 @@ def test_aggregation_rebases_messaging_block_offsets(monkeypatch) -> None:
     assert result.public_inputs.l2_messaging_blocks_offsets == [1, 10, 12]
 
 
-def test_aggregation_requires_verified_program_id_correspondence() -> None:
-    with pytest.raises(NotImplementedError, match="VK-to-program-ID conversion"):
-        run_rollup_aggregation_guest(RollupAggregationProofPrivateInput(rollup_proofs=[
-            VerifiableRollupProof(_proof(_left_pi()), Hash32(bytes(32))),
-        ]))
+def test_aggregation_commits_every_program_vk_verified_beneath_it() -> None:
+    # The set holds the VK each rollup proof was verified against and the VKs that proof reports
+    # for its l2-execution proofs, distinct and sorted by byte value.
+    exec_a, exec_b = Hash32(bytes([0xAA]) * 32), Hash32(bytes([0xA1]) * 32)
+    rollup_a, rollup_b = Hash32(bytes([0xBB]) * 32), Hash32(bytes([0xB1]) * 32)
+    result = run_rollup_aggregation_guest(RollupAggregationProofPrivateInput(rollup_proofs=[
+        VerifiableRollupProof(RollupProof(_left_pi(program_vks=[exec_b, exec_a]), U64(1000501)), rollup_a),
+        VerifiableRollupProof(RollupProof(_right_pi(end_block_number=U64(1000520), program_vks=[exec_a]), U64(1000511)), rollup_b),
+    ]))
+    assert result.public_inputs.program_vks == [exec_b, exec_a, rollup_b, rollup_a]
 
 
 def test_aggregation_rejects_offset_past_proven_block_range() -> None:

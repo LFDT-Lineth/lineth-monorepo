@@ -7,7 +7,7 @@ import {
   TEST_L2_SIGNER_PRIVATE_KEY,
   TEST_RPC_URL,
 } from "../../../../utils/testing/constants";
-import { getConfig, validateEventsFiltersConfig } from "../config/utils";
+import { getConfig } from "../config/utils";
 
 const baseOptions = {
   l1Options: {
@@ -32,24 +32,29 @@ describe("PostmanApp config", () => {
     expect(() => getConfig(baseOptions)).not.toThrow();
   });
 
+  const withL1Filters = (eventFilters: object) => ({
+    ...baseOptions,
+    l1Options: { ...baseOptions.l1Options, listener: { eventFilters } },
+  });
+
   it("should throw for invalid fromAddressFilter", () => {
-    expect(() => validateEventsFiltersConfig({ fromAddressFilter: "0x123" })).toThrow(
-      "Invalid fromAddressFilter: 0x123",
-    );
+    expect(() => getConfig(withL1Filters({ fromAddressFilter: "0x123" }))).toThrow("fromAddressFilter");
   });
 
   it("should throw for invalid toAddressFilter", () => {
-    expect(() => validateEventsFiltersConfig({ toAddressFilter: "0x123" })).toThrow("Invalid toAddressFilter: 0x123");
+    expect(() => getConfig(withL1Filters({ toAddressFilter: "0x123" }))).toThrow("toAddressFilter");
   });
 
   it("should throw for invalid calldataFunctionInterface", () => {
     expect(() =>
-      validateEventsFiltersConfig({
-        calldataFilter: {
-          criteriaExpression: "calldata.amount > 0",
-          calldataFunctionInterface: "not a valid function interface",
-        },
-      }),
-    ).toThrow("Invalid calldataFunctionInterface");
+      getConfig(
+        withL1Filters({
+          calldataFilter: {
+            criteriaExpression: "calldata.amount > 0",
+            calldataFunctionInterface: "not a valid function interface",
+          },
+        }),
+      ),
+    ).toThrow("Invalid Solidity function interface");
   });
 });

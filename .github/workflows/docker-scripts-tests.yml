@@ -1,0 +1,56 @@
+name: "Docker scripts tests"
+
+# Lints and unit-tests scripts/docker/build-image.sh, the one buildx invocation shared by CI
+# (.github/actions/docker-build-publish) and `make docker-build-<image>`. The tests run it against a
+# stub `docker`, so they need neither a Docker daemon nor a registry. Path-triggered rather than part
+# of main.yml so that it only costs a runner when the script or its tests change.
+
+permissions:
+  contents: read
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "scripts/docker/**"
+      - ".github/workflows/docker-scripts-tests.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "scripts/docker/**"
+      - ".github/workflows/docker-scripts-tests.yml"
+
+concurrency:
+  group: docker-scripts-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-image:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: gha-lfdt-lineth-ss-ubuntu-24-amd64-small
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout monorepo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install shellcheck, bats-core and jq
+        run: |
+          set -euo pipefail
+          sudo apt-get update -y
+          sudo apt-get install -y shellcheck bats jq
+
+      - name: shellcheck
+        run: shellcheck -x scripts/docker/build-image.sh
+
+      - name: bats
+        run: |
+          set -euo pipefail
+          mapfile -t suites < <(find scripts/docker/tests -type f -name '*.bats' | sort)
+          if [[ "${#suites[@]}" -eq 0 ]]; then
+            echo "::error::No bats suites found to run"
+            exit 1
+          fi
+          printf '%s\n' "${suites[@]}"
+          bats "${suites[@]}"

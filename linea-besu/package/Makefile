@@ -45,12 +45,15 @@ BUILD_IMAGE_PLATFORM ?= $(if $(PLATFORM),$(PLATFORM),$(DOCKER_HOST_PLATFORM))
 
 # Delegates to the monorepo-wide build script, which is also what CI and
 # `make docker-build-linea-besu-package` use. See scripts/docker/README.md.
+#
+# Run from the repo root, as `--service` requires, so that the image name and Dockerfile come from
+# the `linea-besu-package` entry of .github/docker-services.json. Only the context is overridden:
+# tmp/, as assembled by `make assemble`, instead of the entry's linea-besu/package/linea-besu.
 build-image:
-	../../scripts/docker/build-image.sh \
-		--image-name consensys/linea-besu-package \
+	cd ../.. && scripts/docker/build-image.sh \
+		--service linea-besu-package \
 		--tags $(BESU_PACKAGE_TAG) \
-		--dockerfile linea-besu/Dockerfile \
-		--context ./tmp \
+		--context linea-besu/package/tmp \
 		$(if $(BUILD_IMAGE_PLATFORM),--platforms $(BUILD_IMAGE_PLATFORM)) \
 		--no-registry-cache \
 		--no-cache \
@@ -68,9 +71,9 @@ clean-build:
 	$(MAKE) clean-besu-and-maven-local
 	${MAKE} build
 
-# The image itself is built by the monorepo-wide target, which mirrors
-# .github/workflows/prover-build-and-publish.yml. PLATFORMS keeps the host-native
-# default this target had before it was routed through scripts/docker/build-image.sh.
+# The image itself is built by the monorepo-wide target in scripts/docker/images.mk.
+# PLATFORMS keeps the host-native default this target had before it was routed
+# through scripts/docker/build-image.sh.
 build-prover:
 	echo "Build prover image from source with tag=$(PROVER_TAG)"
 	cd ../../prover && echo "Build zkevm.bin for prover" && make zkevm/arithmetization/zkevm.bin

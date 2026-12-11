@@ -107,4 +107,22 @@ class Web3JLineaValidiumSmartContractClientReadOnlyTest {
         )
     }
   }
+
+  @Test
+  fun `dataRollingHashExists is not supported before V3`() {
+    listOf(LineaValidiumContractVersion.V1, LineaValidiumContractVersion.V2).forEach { version ->
+      val fakeClient = object : Web3JLineaValidiumSmartContractClientReadOnly(
+        web3j = mock<Web3j>(),
+        contractAddress = contractAddress,
+      ) {
+        override fun fetchSmartContractVersion(
+          blockParameter: BlockParameter,
+        ): SafeFuture<LineaValidiumContractVersion> = SafeFuture.completedFuture(version)
+      }
+
+      assertThatThrownBy { fakeClient.dataRollingHashExists(dataRollingHash = ByteArray(32)).get() }
+        .hasCauseInstanceOf(UnsupportedOperationException::class.java)
+        .hasMessageContaining("dataRollingHashExists is only supported from V3: version=$version")
+    }
+  }
 }

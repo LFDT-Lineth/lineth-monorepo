@@ -17,7 +17,8 @@ import { ITransactionRetrier } from "../../../core/services/ITransactionRetrier"
 import { ITransactionValidationService } from "../../../core/services/ITransactionValidationService";
 import { IPoller } from "../../../core/services/pollers/IPoller";
 import { IL2ClaimTransactionSizeCalculator } from "../../../core/services/processors/IL2ClaimTransactionSizeCalculator";
-import { IntervalPoller, MessageSentEventPoller } from "../../../services/pollers";
+import { Address } from "../../../core/types";
+import { IntervalPoller } from "../../../services/pollers";
 import {
   L2ClaimMessageTransactionSizeProcessor,
   MessageAnchoringProcessor,
@@ -33,6 +34,7 @@ export type L1ToL2Deps = {
   l1Provider: IProvider;
   l2MessageServiceClient: IL2MessageServiceClient;
   l2Provider: ILineaProvider;
+  l2SignerAddress: Address;
   l2NonceManager: INonceManager;
   l2TransactionRetrier: ITransactionRetrier;
   l2ReceiptPoller: IReceiptPoller;
@@ -57,6 +59,7 @@ export class L1ToL2App {
       l1Provider,
       l2MessageServiceClient,
       l2Provider,
+      l2SignerAddress,
       l2NonceManager,
       l2TransactionRetrier,
       l2ReceiptPoller,
@@ -81,6 +84,8 @@ export class L1ToL2App {
       calldataDecoder,
       {
         direction: Direction.L1_TO_L2,
+        initialFromBlock: l1Config.listener.initialFromBlock,
+        originContractAddress: l1Config.messageServiceContractAddress,
         maxBlocksToFetchLogs: l1Config.listener.maxBlocksToFetchLogs,
         blockConfirmation: l1Config.listener.blockConfirmation,
         isEOAEnabled: l1Config.isEOAEnabled,
@@ -90,17 +95,10 @@ export class L1ToL2App {
       log(`L1${MessageSentEventProcessor.name}`),
     );
 
-    const sentEventPoller = new MessageSentEventPoller(
+    const sentEventPoller = new IntervalPoller(
       sentEventProcessor,
-      l1Provider,
-      messageRepository,
-      {
-        direction: Direction.L1_TO_L2,
-        pollingInterval: l1Config.listener.pollingInterval,
-        initialFromBlock: l1Config.listener.initialFromBlock,
-        originContractAddress: l1Config.messageServiceContractAddress,
-      },
-      log(`L1${MessageSentEventPoller.name}`),
+      { pollingInterval: l1Config.listener.pollingInterval },
+      log("L1MessageSentEventPoller"),
     );
 
     const anchoringProcessor = new MessageAnchoringProcessor(
@@ -162,6 +160,7 @@ export class L1ToL2App {
       l2ReceiptPoller,
       messageRepository,
       {
+        signerAddress: l2SignerAddress,
         receiptPollingTimeout: l2Config.claiming.messageSubmissionTimeout,
         receiptPollingInterval: l2Config.listener.receiptPollingInterval,
       },
@@ -202,7 +201,11 @@ export class L1ToL2App {
       messageRepository,
       l2MessageServiceClient,
       transactionSizeCalculator,
-      { direction: Direction.L1_TO_L2, originContractAddress: l1Config.messageServiceContractAddress },
+      {
+        direction: Direction.L1_TO_L2,
+        originContractAddress: l1Config.messageServiceContractAddress,
+        maxFetchMessagesFromDb: l2Config.listener.maxFetchMessagesFromDb,
+      },
       log(`${L2ClaimMessageTransactionSizeProcessor.name}`),
       errorParser,
     );
@@ -220,7 +223,7 @@ export class L1ToL2App {
     this.pollers.forEach((p) => p.start());
   }
 
-  public stop(): void {
-    this.pollers.forEach((p) => p.stop());
+  public async stop(): Promise<void> {
+    await Promise.all(this.pollers.map((p) => p.stop()));
   }
 }

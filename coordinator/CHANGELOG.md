@@ -2,6 +2,19 @@
 
 ### 🚀 Features
 
+- *(coordinator)* Generalize the aggregation calculator over its units (#4726)
+- *(coordinator)* Add the RISC-V rollup aggregation proof stage (#4733)
+- *(coordinator)* Wire the RISC-V rollup aggregation stage (#4764)
+- *(coordinator)* Read the aggregation program VK and the program VKs (#4767)
+- *(coordinator)* Add blob submission coordinator V2 and update risc… (#4759)
+
+### ⚙️ Miscellaneous Tasks
+
+- *(docker,misc)* Rename linea to lineth in local stack config names (#4784)
+## [3.3.0] - 2026-12-08
+
+### 🚀 Features
+
 - *(coordinator)* Add the RISC-V rollup aggregation config (#4727)
 
 ### 🐛 Bug Fixes

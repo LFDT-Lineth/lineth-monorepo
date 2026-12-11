@@ -14,4 +14,6 @@ dependencies {
   //api project(':maru:core')
 
   testFixturesImplementation project(':jvm-libs:linea:metrics:micrometer')
+  // read-only contract client fakes, which the writable fakes read through
+  testFixturesApi(testFixtures(project(':jvm-libs:linea:clients:linea-contract-clients')))
 }

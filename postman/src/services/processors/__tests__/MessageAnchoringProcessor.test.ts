@@ -6,7 +6,7 @@ import { IMessageRepository } from "../../../core/persistence/IMessageRepository
 import { IMessageStatusReader } from "../../../core/services/contracts/IMessageServiceContract";
 import { IMessageAnchoringProcessor } from "../../../core/services/processors/IMessageAnchoringProcessor";
 import { testL1NetworkConfig, testL2NetworkConfig, testMessage } from "../../../utils/testing/constants";
-import { TestLogger } from "../../../utils/testing/helpers";
+import { generateMessage, TestLogger } from "../../../utils/testing/helpers";
 import { MessageAnchoringProcessor } from "../MessageAnchoringProcessor";
 
 describe("TestMessageAnchoringProcessor", () => {
@@ -46,7 +46,12 @@ describe("TestMessageAnchoringProcessor", () => {
       const maxFetchMessagesFromDb = testL2NetworkConfig.listener.maxFetchMessagesFromDb;
       jest
         .spyOn(messageRepository, "getNFirstMessagesByStatus")
-        .mockResolvedValue(Array(maxFetchMessagesFromDb).map(() => testMessage));
+        .mockResolvedValue(
+          Array.from({ length: maxFetchMessagesFromDb }, (_, i) =>
+            generateMessage({ id: i + 1, status: MessageStatus.SENT }),
+          ),
+        );
+      jest.spyOn(l2ContractClientMock, "getMessageStatus").mockResolvedValue(OnChainMessageStatus.UNKNOWN);
 
       await anchoringProcessor.process();
 
@@ -92,6 +97,57 @@ describe("TestMessageAnchoringProcessor", () => {
       expect(testMessageEditSpy).toHaveBeenCalledWith({ status: MessageStatus.CLAIMED_SUCCESS });
       expect(messageRepositoryMockSaveSpy).toHaveBeenCalledTimes(1);
       expect(messageRepositoryMockSaveSpy).toHaveBeenCalledWith([testMessage]);
+    });
+
+    it("Should only look up messages at or below the last claimable block", async () => {
+      const loggerWarnSpy = jest.spyOn(logger, "warn");
+      const processor = new MessageAnchoringProcessor(
+        l2ContractClientMock,
+        messageRepository,
+        {
+          direction: Direction.L2_TO_L1,
+          maxFetchMessagesFromDb: 4,
+          originContractAddress: testL2NetworkConfig.messageServiceContractAddress,
+        },
+        logger,
+        async () => 20n,
+      );
+      const messages = [10, 20, 21, 30].map((sentBlockNumber, i) =>
+        generateMessage({ id: i + 1, sentBlockNumber, status: MessageStatus.SENT }),
+      );
+      jest.spyOn(messageRepository, "getNFirstMessagesByStatus").mockResolvedValue(messages);
+      jest.spyOn(l2ContractClientMock, "getMessageStatus").mockResolvedValue(OnChainMessageStatus.CLAIMABLE);
+
+      await processor.process();
+
+      expect(l2ContractClientMock.getMessageStatus).toHaveBeenCalledTimes(2);
+      expect(messages.map((m) => m.status)).toEqual([
+        MessageStatus.ANCHORED,
+        MessageStatus.ANCHORED,
+        MessageStatus.SENT,
+        MessageStatus.SENT,
+      ]);
+      // A full batch cut by the finalization window is not a backlog.
+      expect(loggerWarnSpy).not.toHaveBeenCalled();
+    });
+
+    it("Should save the rest of the batch when one status lookup throws", async () => {
+      const messages = [1, 2, 3].map((id) => generateMessage({ id, status: MessageStatus.SENT }));
+      jest.spyOn(messageRepository, "getNFirstMessagesByStatus").mockResolvedValue(messages);
+      jest
+        .spyOn(l2ContractClientMock, "getMessageStatus")
+        .mockResolvedValueOnce(OnChainMessageStatus.CLAIMABLE)
+        .mockRejectedValueOnce(new Error("rpc down"))
+        .mockResolvedValueOnce(OnChainMessageStatus.CLAIMED);
+
+      await anchoringProcessor.process();
+
+      expect(messageRepository.saveMessages).toHaveBeenCalledTimes(1);
+      expect(messages.map((m) => m.status)).toEqual([
+        MessageStatus.ANCHORED,
+        MessageStatus.SENT,
+        MessageStatus.CLAIMED_SUCCESS,
+      ]);
     });
   });
 });

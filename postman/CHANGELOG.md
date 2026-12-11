@@ -4,6 +4,15 @@
 
 - *(docker,misc)* [**breaking**] Harden Dockerfiles — non-root users, digest pinning, re-enable KICS (#4471)
 
+### 🐛 Bug Fixes
+
+- *(postman)* Claim recovery, L1 fee cap, blocked claims (#4583)
+- *(postman)* Dead code, config defaults, linea estimate gas default (#4762)
+
+### 🚜 Refactor
+
+- *(postman)* Pollers, shutdown, metrics, RPC load (#4751)
+
 ### ⚙️ Miscellaneous Tasks
 
 - *(misc)* Use the LINETH prefix for env vars (#4722)

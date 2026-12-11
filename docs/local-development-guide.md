@@ -141,7 +141,7 @@ If the coordinator has trouble connecting to other services:
 
 2. Verify network connectivity between containers:
    ```bash
-   docker run --rm -it --network=docker_linea weibeld/ubuntu-networking bash
+   docker run --rm -it --network=lineth_lineth weibeld/ubuntu-networking bash
    ping coordinator
    ping postgres
    ping l1-el-node

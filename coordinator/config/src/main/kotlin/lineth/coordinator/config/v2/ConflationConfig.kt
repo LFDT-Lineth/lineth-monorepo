@@ -62,25 +62,21 @@ data class ConflationConfig(
    */
   data class RollupAggregation(
     val pollingInterval: Duration = 1.seconds,
-    val maxRollupsToFeedPerTick: UInt = 100u,
-    val proofsLimit: UInt = MAX_PROOFS_LIMIT,
+    val rollupsLimit: UInt = MAX_ROLLUPS_LIMIT,
     val blocksLimit: UInt = MAX_BLOCKS_LIMIT,
-    val dataLimit: ULong? = null,
     val deadline: Duration? = null,
     val waitForNoL2ActivityToTriggerAggregation: Boolean = false,
   ) {
     init {
       require(pollingInterval.isPositive()) { "pollingInterval must be > 0" }
-      require(maxRollupsToFeedPerTick > 0u) { "maxRollupsToFeedPerTick must be > 0" }
-      require(proofsLimit in 1u..MAX_PROOFS_LIMIT) { "proofsLimit must be in 1..$MAX_PROOFS_LIMIT" }
+      require(rollupsLimit in 1u..MAX_ROLLUPS_LIMIT) { "rollupsLimit must be in 1..$MAX_ROLLUPS_LIMIT" }
       require(blocksLimit in 1u..MAX_BLOCKS_LIMIT) { "blocksLimit must be in 1..$MAX_BLOCKS_LIMIT" }
-      require(dataLimit == null || dataLimit > 0UL) { "dataLimit must be > 0" }
       require(deadline == null || deadline.isPositive()) { "deadline must be > 0" }
     }
 
     companion object {
       /** Rollup proofs one aggregation proof can verify. */
-      const val MAX_PROOFS_LIMIT: UInt = 1024u
+      const val MAX_ROLLUPS_LIMIT: UInt = 1024u
 
       /** Blocks one aggregation can span: its L2 messaging block offsets, from its first block, are uint16. */
       const val MAX_BLOCKS_LIMIT: UInt = 65_535u
