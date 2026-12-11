@@ -15,10 +15,11 @@ import net.consensys.linea.vertx.VertxFactory.createVertx
 import org.apache.logging.log4j.LogManager
 import org.apache.logging.log4j.Logger
 import org.hyperledger.besu.plugin.BesuPlugin
-import org.hyperledger.besu.plugin.ServiceManager
+import org.hyperledger.besu.plugin.RegistrationContext
+import org.hyperledger.besu.plugin.RunningContext
+import org.hyperledger.besu.plugin.StartContext
 import org.hyperledger.besu.plugin.services.BesuConfiguration
 import org.hyperledger.besu.plugin.services.BesuEvents
-import org.hyperledger.besu.plugin.services.BesuService
 import org.hyperledger.besu.plugin.services.BlockSimulationService
 import org.hyperledger.besu.plugin.services.BlockchainService
 import org.hyperledger.besu.plugin.services.PicoCLIOptions
@@ -26,11 +27,6 @@ import org.hyperledger.besu.plugin.services.mining.MiningService
 import org.hyperledger.besu.plugin.services.p2p.P2PService
 import org.hyperledger.besu.plugin.services.sync.SynchronizationService
 import kotlin.time.Duration.Companion.minutes
-
-fun <T : BesuService> ServiceManager.getServiceOrThrow(clazz: Class<T>): T {
-  return this.getService(clazz)
-    .orElseThrow { IllegalStateException("${clazz.name} is not present in BesuContext") }
-}
 
 open class LineaStateRecoveryPlugin : BesuPlugin {
   private val log: Logger = LogManager.getLogger(LineaStateRecoveryPlugin::class.java)
@@ -44,24 +40,24 @@ open class LineaStateRecoveryPlugin : BesuPlugin {
       preferNativeTransport = false,
     )
   private val cliOptions = PluginCliOptions()
-  private lateinit var serviceManager: ServiceManager
+  private lateinit var config: PluginConfig
+  private lateinit var blockHeaderStaticFields: BlockHeaderStaticFields
   private lateinit var recoveryModeManager: RecoveryModeManager
   private lateinit var recoveryStatusPersistence: RecoveryStatusPersistence
   private lateinit var stateRecoverApp: StateRecoveryApp
 
-  override fun register(serviceManager: ServiceManager) {
-    log.debug("registering")
-    this.serviceManager = serviceManager
-    serviceManager
-      .getServiceOrThrow(PicoCLIOptions::class.java)
-      .addPicoCLIOptions(PluginCliOptions.cliPluginPrefixName, cliOptions)
+  override fun defineOptions(options: PicoCLIOptions) {
+    options.addPicoCLIOptions(PluginCliOptions.cliPluginPrefixName, cliOptions)
+  }
+
+  override fun register(context: RegistrationContext) {
     log.debug("registered")
   }
 
-  override fun start() {
-    val config = cliOptions.getConfig()
-    val blockchainService = serviceManager.getServiceOrThrow(BlockchainService::class.java)
-    val blockHeaderStaticFields =
+  override fun start(context: StartContext) {
+    config = cliOptions.getConfig()
+    val blockchainService = context.getBesuService(BlockchainService::class.java)
+    blockHeaderStaticFields =
       BlockHeaderStaticFields(
         coinbase = config.lineaSequencerBeneficiaryAddress.bytes.toArray(),
         gasLimit = config.lineaBlockGasLimit,
@@ -69,28 +65,36 @@ open class LineaStateRecoveryPlugin : BesuPlugin {
       )
     this.recoveryStatusPersistence =
       FileBasedRecoveryStatusPersistence(
-        serviceManager.getServiceOrThrow(BesuConfiguration::class.java)
+        context.getBesuService(BesuConfiguration::class.java)
           .dataPath
           .resolve("plugin-staterecovery-status.json"),
       )
     log.info(
-      "starting: config={} blockHeaderStaticFields={} previousRecoveryStartBlockNumber={}",
+      "starting: config={} blockHeaderStaticFields={} previousRecoveryStartBlockNumber={} headBlockNumber={}",
       config,
       blockHeaderStaticFields,
       this.recoveryStatusPersistence.getRecoveryStartBlockNumber(),
+      blockchainService.chainHeadHeader.number,
     )
+  }
 
-    val synchronizationService = serviceManager.getServiceOrThrow(SynchronizationService::class.java)
+  /**
+   * Builds the recovery machinery once the main loop is up: the synchronization, P2P and mining
+   * services it controls are running-phase services, so they are available only here.
+   */
+  override fun afterMainLoop(context: RunningContext) {
+    val blockchainService = context.getBesuService(BlockchainService::class.java)
+    val synchronizationService = context.getBesuService(SynchronizationService::class.java)
     this.recoveryModeManager =
       RecoveryModeManager(
-        p2pService = serviceManager.getServiceOrThrow(P2PService::class.java),
-        miningService = serviceManager.getServiceOrThrow(MiningService::class.java),
+        p2pService = context.getBesuService(P2PService::class.java),
+        miningService = context.getBesuService(MiningService::class.java),
         recoveryStatePersistence = this.recoveryStatusPersistence,
         synchronizationService = synchronizationService,
         headBlockNumber = blockchainService.chainHeadHeader.number.toULong(),
         debugForceSyncStopBlockNumber = config.debugForceSyncStopBlockNumber,
       )
-    val simulatorService = serviceManager.getServiceOrThrow(BlockSimulationService::class.java)
+    val simulatorService = context.getBesuService(BlockSimulationService::class.java)
     val executionLayerClient =
       ExecutionLayerInProcessClient.create(
         blockchainService = blockchainService,
@@ -127,16 +131,14 @@ open class LineaStateRecoveryPlugin : BesuPlugin {
           ),
         )
       }
-    // add recoverty mode manager as listener to block added events
+    // add recovery mode manager as listener to block added events
     // so it stops P2P sync when it got target block
-    serviceManager
-      .getServiceOrThrow(BesuEvents::class.java)
+    context
+      .getBesuService(BesuEvents::class.java)
       .addBlockAddedListener(recoveryModeManager)
-  }
 
-  override fun afterExternalServicePostMainLoop() {
-    // we need to recall this again because Sync and Mining services
-    // may have been started after the plugin start
+    // the manager's constructor checked the head against the target; re-check now that sync and
+    // mining are running, as the previous lifecycle did in its post-main-loop hook
     this.recoveryModeManager.enableRecoveryModeIfNecessary()
     log.info(
       "started: recoveryStartBlockNumber={}",
@@ -146,6 +148,12 @@ open class LineaStateRecoveryPlugin : BesuPlugin {
   }
 
   override fun stop() {
+    // stop() runs for every plugin whose start() returned, also when the node failed before
+    // afterMainLoop(), in which case the app was never built
+    if (!this::stateRecoverApp.isInitialized) {
+      vertx.close().get()
+      return
+    }
     stateRecoverApp.stop()
       .whenComplete { _, throwable ->
         vertx.close().get()

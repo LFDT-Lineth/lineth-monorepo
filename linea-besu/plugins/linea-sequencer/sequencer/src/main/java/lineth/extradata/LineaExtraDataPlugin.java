@@ -17,7 +17,8 @@ import lineth.AbstractLineaRequiredPlugin;
 import lineth.config.LineaProfitabilityConfiguration;
 import lombok.extern.slf4j.Slf4j;
 import org.hyperledger.besu.plugin.BesuPlugin;
-import org.hyperledger.besu.plugin.ServiceManager;
+import org.hyperledger.besu.plugin.RegistrationContext;
+import org.hyperledger.besu.plugin.StartContext;
 import org.hyperledger.besu.plugin.data.AddedBlockContext;
 import org.hyperledger.besu.plugin.services.BesuEvents;
 
@@ -26,13 +27,14 @@ import org.hyperledger.besu.plugin.services.BesuEvents;
 @AutoService(BesuPlugin.class)
 @SuppressWarnings("deprecation")
 public class LineaExtraDataPlugin extends AbstractLineaRequiredPlugin {
-  private ServiceManager serviceManager;
+  @Override
+  public void doRegister(final RegistrationContext context) {
+    metricCategoryRegistry.addMetricCategory(PRICING_CONF);
+  }
 
   @Override
-  public void doRegister(final ServiceManager context) {
-    serviceManager = context;
-
-    metricCategoryRegistry.addMetricCategory(PRICING_CONF);
+  protected boolean usesInProcessRpc() {
+    return true;
   }
 
   /**
@@ -41,14 +43,9 @@ public class LineaExtraDataPlugin extends AbstractLineaRequiredPlugin {
    * imported block, in order to update the extra data pricing on every incoming block.
    */
   @Override
-  public void doStart() {
+  public void doStart(final StartContext context) {
     if (profitabilityConfiguration().extraDataPricingEnabled()) {
-      final var besuEventsService =
-          serviceManager
-              .getService(BesuEvents.class)
-              .orElseThrow(
-                  () ->
-                      new RuntimeException("Failed to obtain BesuEvents from the ServiceManager."));
+      final var besuEventsService = context.getBesuService(BesuEvents.class);
 
       // assume that we are in sync by default to support reading extra data at genesis
       final AtomicBoolean inSync = new AtomicBoolean(true);
@@ -99,7 +96,7 @@ public class LineaExtraDataPlugin extends AbstractLineaRequiredPlugin {
       final BesuEvents besuEventsService, final AtomicBoolean inSync) {
 
     final var extraDataHandler =
-        new LineaExtraDataHandler(rpcEndpointService, profitabilityConfiguration());
+        new LineaExtraDataHandler(inProcessRpcService, profitabilityConfiguration());
 
     if (inSync.get()) {
       final var chainHeadHeader = blockchainService.getChainHeadHeader();

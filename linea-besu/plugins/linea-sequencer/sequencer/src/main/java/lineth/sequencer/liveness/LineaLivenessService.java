@@ -19,8 +19,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.tuweni.bytes.Bytes32;
 import org.hyperledger.besu.datatypes.Hash;
 import org.hyperledger.besu.ethereum.core.Transaction;
+import org.hyperledger.besu.plugin.services.InProcessRpcService;
 import org.hyperledger.besu.plugin.services.MetricsSystem;
-import org.hyperledger.besu.plugin.services.RpcEndpointService;
 import org.hyperledger.besu.plugin.services.metrics.Counter;
 import org.hyperledger.besu.plugin.services.metrics.MetricCategoryRegistry;
 import org.hyperledger.besu.plugin.services.rpc.RpcResponseType;
@@ -48,19 +48,19 @@ public class LineaLivenessService implements LivenessService {
   private final AtomicLong uptimeTransactionUpCount = new AtomicLong(0);
 
   private final LineaLivenessServiceConfiguration lineaLivenessServiceConfiguration;
-  private final RpcEndpointService rpcEndpointService;
+  private final InProcessRpcService inProcessRpcService;
   private final LivenessTxBuilder livenessTxBuilder;
   private final MetricCategoryRegistry metricCategoryRegistry;
   private final MetricsSystem metricsSystem;
 
   public LineaLivenessService(
       final LineaLivenessServiceConfiguration lineaLivenessServiceConfiguration,
-      final RpcEndpointService rpcEndpointService,
+      final InProcessRpcService inProcessRpcService,
       final LivenessTxBuilder livenessTxBuilder,
       final MetricCategoryRegistry metricCategoryRegistry,
       final MetricsSystem metricsSystem) {
     this.lineaLivenessServiceConfiguration = lineaLivenessServiceConfiguration;
-    this.rpcEndpointService = rpcEndpointService;
+    this.inProcessRpcService = inProcessRpcService;
     this.livenessTxBuilder = livenessTxBuilder;
     this.metricCategoryRegistry = metricCategoryRegistry;
     this.metricsSystem = metricsSystem;
@@ -109,7 +109,7 @@ public class LineaLivenessService implements LivenessService {
       String signerAddress = lineaLivenessServiceConfiguration.signerAddress();
 
       final var resp =
-          rpcEndpointService.call(
+          inProcessRpcService.call(
               "eth_getTransactionCount", new Object[] {signerAddress, "latest"});
 
       if (!resp.getType().equals(RpcResponseType.SUCCESS)) {

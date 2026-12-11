@@ -15,7 +15,8 @@ import lineth.AbstractLineaRequiredPlugin;
 import lineth.config.LineaTransactionValidatorConfiguration;
 import lombok.extern.slf4j.Slf4j;
 import org.hyperledger.besu.plugin.BesuPlugin;
-import org.hyperledger.besu.plugin.ServiceManager;
+import org.hyperledger.besu.plugin.RegistrationContext;
+import org.hyperledger.besu.plugin.StartContext;
 import org.hyperledger.besu.plugin.services.TransactionValidatorService;
 
 /**
@@ -45,34 +46,20 @@ public class LineaBlockTransactionValidatorPlugin extends AbstractLineaRequiredP
    */
   public static final AtomicBoolean registered = new AtomicBoolean(false);
 
-  private TransactionValidatorService transactionValidatorService;
   private LineaTransactionValidatorConfiguration config;
 
   @Override
-  public void doRegister(final ServiceManager serviceManager) {
+  public void doRegister(final RegistrationContext context) {
     registered.set(true);
-    transactionValidatorService =
-        serviceManager
-            .getService(TransactionValidatorService.class)
-            .orElseThrow(
-                () ->
-                    new RuntimeException(
-                        "Failed to obtain TransactionValidatorService from the ServiceManager."));
-  }
-
-  // CLI config is not available in doRegister
-  // 'registerTransactionValidatorRule' does not do anything if done in doStart
-  // Therefore we must use beforeExternalServices hook
-  @Override
-  public void beforeExternalServices() {
-    super.beforeExternalServices();
+    // option values are bound when registration runs, and rules are accepted only during it
     this.config = transactionValidatorConfiguration();
-    this.transactionValidatorService.registerTransactionValidatorRule(
-        (tx) -> TransactionTypeValidation.validate(tx, config));
+    context
+        .getBesuService(TransactionValidatorService.class)
+        .registerTransactionValidatorRule((tx) -> TransactionTypeValidation.validate(tx, config));
   }
 
   @Override
-  public void doStart() {}
+  public void doStart(final StartContext context) {}
 
   @Override
   public void stop() {

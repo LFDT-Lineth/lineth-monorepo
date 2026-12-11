@@ -21,7 +21,9 @@ import lineth.sequencer.txvalidation.LineaBlockTransactionValidatorPlugin;
 import lombok.extern.slf4j.Slf4j;
 import net.consensys.linea.plugins.config.LineaL1L2BridgeSharedConfiguration;
 import org.hyperledger.besu.plugin.BesuPlugin;
-import org.hyperledger.besu.plugin.ServiceManager;
+import org.hyperledger.besu.plugin.RegistrationContext;
+import org.hyperledger.besu.plugin.RunningContext;
+import org.hyperledger.besu.plugin.StartContext;
 import org.hyperledger.besu.plugin.services.BesuEvents;
 import org.hyperledger.besu.plugin.services.TransactionPoolValidatorService;
 import org.hyperledger.besu.plugin.services.TransactionSimulationService;
@@ -38,41 +40,30 @@ import org.hyperledger.besu.plugin.services.transactionpool.TransactionPoolServi
 @SuppressWarnings("deprecation")
 public class LineaTransactionPoolValidatorPlugin extends AbstractLineaRequiredPlugin {
 
-  private ServiceManager serviceManager;
-  private TransactionPoolValidatorService transactionPoolValidatorService;
-  private TransactionSimulationService transactionSimulationService;
+  private final ForwardingTransactionPoolValidatorFactory validatorFactory =
+      new ForwardingTransactionPoolValidatorFactory(
+          LineaTransactionPoolValidatorFactory.class.getSimpleName());
   private Optional<JsonRpcManager> rejectedTxJsonRpcManager = Optional.empty();
-  private Optional<LineaTransactionPoolValidatorFactory> lineaTransactionPoolValidatorFactory =
-      Optional.empty();
 
   @Override
-  public void doRegister(final ServiceManager serviceManager) {
-    this.serviceManager = serviceManager;
+  public void doRegister(final RegistrationContext context) {
+    // option values are bound when registration runs: a missing configuration is rejected here,
+    // before the database is opened
+    if (l1L2BridgeSharedConfiguration().equals(LineaL1L2BridgeSharedConfiguration.TEST_DEFAULT)) {
+      throw new IllegalArgumentException("L1L2 bridge settings have not been defined.");
+    }
 
-    transactionPoolValidatorService =
-        serviceManager
-            .getService(TransactionPoolValidatorService.class)
-            .orElseThrow(
-                () ->
-                    new RuntimeException(
-                        "Failed to obtain TransactionPoolValidationService from the ServiceManager."));
-    transactionSimulationService =
-        serviceManager
-            .getService(TransactionSimulationService.class)
-            .orElseThrow(
-                () ->
-                    new RuntimeException(
-                        "Failed to obtain TransactionSimulatorService from the ServiceManager."));
+    // Besu accepts the factory only during registration, while the real factory is built from
+    // start-phase services: the forwarder is registered here and given its target in doStart()
+    context
+        .getBesuService(TransactionPoolValidatorService.class)
+        .registerPluginTransactionValidatorFactory(validatorFactory);
 
     metricCategoryRegistry.addMetricCategory(TX_POOL_PROFITABILITY);
   }
 
   @Override
-  public void doStart() {
-    if (l1L2BridgeSharedConfiguration().equals(LineaL1L2BridgeSharedConfiguration.TEST_DEFAULT)) {
-      throw new IllegalArgumentException("L1L2 bridge settings have not been defined.");
-    }
-
+  public void doStart(final StartContext context) {
     try {
       // start the optional json rpc manager for rejected tx reporting
       final LineaRejectedTxReportingConfiguration lineaRejectedTxReportingConfiguration =
@@ -86,69 +77,62 @@ public class LineaTransactionPoolValidatorPlugin extends AbstractLineaRequiredPl
                               besuConfiguration.getDataPath(),
                               lineaRejectedTxReportingConfiguration)
                           .start());
-      lineaTransactionPoolValidatorFactory =
-          Optional.of(
-              new LineaTransactionPoolValidatorFactory(
-                  besuConfiguration,
-                  blockchainService,
-                  worldStateService,
-                  transactionSimulationService,
-                  transactionPoolValidatorConfiguration(),
-                  transactionValidatorConfiguration(),
-                  profitabilityConfiguration(),
-                  tracerConfiguration(),
-                  l1L2BridgeSharedConfiguration(),
-                  rejectedTxJsonRpcManager,
-                  getInvalidTransactionByLineCountCache(),
-                  transactionProfitabilityCalculator,
-                  sharedDeniedAddresses,
-                  LineaBlockTransactionValidatorPlugin.registered.get()));
-      transactionPoolValidatorService.registerPluginTransactionValidatorFactory(
-          lineaTransactionPoolValidatorFactory.get());
 
-      if (metricCategoryRegistry.isMetricCategoryEnabled(TX_POOL_PROFITABILITY)) {
-        final var besuEventsService =
-            serviceManager
-                .getService(BesuEvents.class)
-                .orElseThrow(
-                    () ->
-                        new RuntimeException(
-                            "Failed to obtain BesuEvents from the ServiceManager."));
-
-        final var transactionPoolService =
-            serviceManager
-                .getService(TransactionPoolService.class)
-                .orElseThrow(
-                    () ->
-                        new RuntimeException(
-                            "Failed to obtain TransactionPoolService from the ServiceManager."));
-
-        final var transactionPoolProfitabilityMetrics =
-            new TransactionPoolProfitabilityMetrics(
-                besuConfiguration,
-                metricsSystem,
-                profitabilityConfiguration(),
-                transactionPoolService,
-                blockchainService,
-                transactionProfitabilityCalculator);
-
-        besuEventsService.addBlockAddedListener(
-            addedBlockContext -> {
-              try {
-                // on new block let's calculate profitability for every txs in the pool
-                transactionPoolProfitabilityMetrics.update();
-              } catch (final Exception e) {
-                log.warn(
-                    "Error calculating transaction profitability for block {}({})",
-                    addedBlockContext.getBlockHeader().getNumber(),
-                    addedBlockContext.getBlockHeader().getBlockHash(),
-                    e);
-              }
-            });
-      }
-
+      validatorFactory.setTarget(
+          new LineaTransactionPoolValidatorFactory(
+              besuConfiguration,
+              blockchainService,
+              worldStateService,
+              context.getBesuService(TransactionSimulationService.class),
+              transactionPoolValidatorConfiguration(),
+              transactionValidatorConfiguration(),
+              profitabilityConfiguration(),
+              tracerConfiguration(),
+              l1L2BridgeSharedConfiguration(),
+              rejectedTxJsonRpcManager,
+              getInvalidTransactionByLineCountCache(),
+              transactionProfitabilityCalculator,
+              sharedDeniedAddresses,
+              LineaBlockTransactionValidatorPlugin.registered.get()));
     } catch (Exception e) {
       throw new RuntimeException(e);
+    }
+  }
+
+  /**
+   * Wires the pool profitability metrics. {@link TransactionPoolService} is a running-phase
+   * service, so this runs once the main loop is up; the first update comes with the next block.
+   *
+   * @param context the running-phase context
+   */
+  @Override
+  public void afterMainLoop(final RunningContext context) {
+    if (metricCategoryRegistry.isMetricCategoryEnabled(TX_POOL_PROFITABILITY)) {
+      final var besuEventsService = context.getBesuService(BesuEvents.class);
+      final var transactionPoolService = context.getBesuService(TransactionPoolService.class);
+
+      final var transactionPoolProfitabilityMetrics =
+          new TransactionPoolProfitabilityMetrics(
+              besuConfiguration,
+              metricsSystem,
+              profitabilityConfiguration(),
+              transactionPoolService,
+              blockchainService,
+              transactionProfitabilityCalculator);
+
+      besuEventsService.addBlockAddedListener(
+          addedBlockContext -> {
+            try {
+              // on new block let's calculate profitability for every txs in the pool
+              transactionPoolProfitabilityMetrics.update();
+            } catch (final Exception e) {
+              log.warn(
+                  "Error calculating transaction profitability for block {}({})",
+                  addedBlockContext.getBlockHeader().getNumber(),
+                  addedBlockContext.getBlockHeader().getBlockHash(),
+                  e);
+            }
+          });
     }
   }
 

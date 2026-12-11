@@ -21,7 +21,8 @@ import lineth.sequencer.txpoolvalidation.validators.DeniedAddressValidator;
 import lineth.sequencer.txpoolvalidation.validators.GasLimitValidator;
 import lineth.sequencer.txpoolvalidation.validators.PrecompileAddressValidator;
 import org.hyperledger.besu.plugin.BesuPlugin;
-import org.hyperledger.besu.plugin.ServiceManager;
+import org.hyperledger.besu.plugin.RegistrationContext;
+import org.hyperledger.besu.plugin.StartContext;
 import org.hyperledger.besu.plugin.services.txvalidator.PluginTransactionPoolValidator;
 
 @AutoService(BesuPlugin.class)
@@ -32,20 +33,20 @@ public class LineaBundleEndpointsPlugin extends AbstractLineaRequiredPlugin {
   /**
    * Register the bundle RPC service.
    *
-   * @param serviceManager the ServiceManager to be used.
+   * @param context the registration-phase context
    */
   @Override
-  public void doRegister(final ServiceManager serviceManager) {
-    lineaSendBundleMethod = new LineaSendBundle(blockchainService);
+  public void doRegister(final RegistrationContext context) {
+    lineaSendBundleMethod = new LineaSendBundle();
 
-    rpcEndpointService.registerRPCEndpoint(
+    rpcEndpointRegistry.registerRPCEndpoint(
         lineaSendBundleMethod.getNamespace(),
         lineaSendBundleMethod.getName(),
         lineaSendBundleMethod::execute);
 
     lineaCancelBundleMethod = new LineaCancelBundle();
 
-    rpcEndpointService.registerRPCEndpoint(
+    rpcEndpointRegistry.registerRPCEndpoint(
         lineaCancelBundleMethod.getNamespace(),
         lineaCancelBundleMethod.getName(),
         lineaCancelBundleMethod::execute);
@@ -76,9 +77,9 @@ public class LineaBundleEndpointsPlugin extends AbstractLineaRequiredPlugin {
    * imported block, in order to update the extra data pricing on every incoming block.
    */
   @Override
-  public void doStart() {
+  public void doStart(final StartContext context) {
     // set the pool
-    lineaSendBundleMethod.init(bundlePoolService, createTransactionValidator());
+    lineaSendBundleMethod.init(blockchainService, bundlePoolService, createTransactionValidator());
     lineaCancelBundleMethod.init(bundlePoolService);
   }
 

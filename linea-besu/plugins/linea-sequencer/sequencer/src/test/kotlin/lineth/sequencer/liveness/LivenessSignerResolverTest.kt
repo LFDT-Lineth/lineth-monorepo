@@ -12,7 +12,8 @@ import lineth.config.LineaLivenessServiceConfiguration.SignerType
 import lineth.signing.SignerService
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
-import org.hyperledger.besu.plugin.ServiceManager
+import org.hyperledger.besu.plugin.StartContext
+import org.hyperledger.besu.plugin.StartService
 import org.hyperledger.besu.plugin.services.BesuService
 import org.junit.jupiter.api.Test
 import org.web3j.crypto.ECKeyPair
@@ -25,10 +26,10 @@ import java.util.Optional
 class LivenessSignerResolverTest {
   @Test
   fun `rejects missing custom signer service`() {
-    val serviceManager = FakeServiceManager()
+    val context = FakeStartContext()
 
     assertThatThrownBy {
-      LivenessSignerResolver(serviceManager).resolve(customConfig(SIGNER_ADDRESS))
+      LivenessSignerResolver(context).resolve(customConfig(SIGNER_ADDRESS))
     }
       .isInstanceOf(IllegalStateException::class.java)
       .hasMessageContaining("No SignerService")
@@ -36,10 +37,10 @@ class LivenessSignerResolverTest {
 
   @Test
   fun `rejects signer address mismatch`() {
-    val serviceManager = serviceManagerReturning(signer(PUBLIC_KEY))
+    val context = contextPublishing(signer(PUBLIC_KEY))
 
     assertThatThrownBy {
-      LivenessSignerResolver(serviceManager)
+      LivenessSignerResolver(context)
         .resolve(customConfig("0x0000000000000000000000000000000000000000"))
     }
       .isInstanceOf(IllegalArgumentException::class.java)
@@ -48,10 +49,10 @@ class LivenessSignerResolverTest {
 
   @Test
   fun `rejects non-canonical public key encoding`() {
-    val serviceManager = serviceManagerReturning(signer(ByteArray(65)))
+    val context = contextPublishing(signer(ByteArray(65)))
 
     assertThatThrownBy {
-      LivenessSignerResolver(serviceManager).resolve(customConfig(SIGNER_ADDRESS))
+      LivenessSignerResolver(context).resolve(customConfig(SIGNER_ADDRESS))
     }
       .isInstanceOf(IllegalArgumentException::class.java)
       .hasMessageContaining("must be 64-byte secp256k1 coordinates")
@@ -61,10 +62,10 @@ class LivenessSignerResolverTest {
   @Test
   fun `resolves custom signer when address matches public key`() {
     val expectedSigner = signer(PUBLIC_KEY)
-    val serviceManager = serviceManagerReturning(expectedSigner)
+    val context = contextPublishing(expectedSigner)
 
     assertThat(
-      LivenessSignerResolver(serviceManager).resolve(customConfig(SIGNER_ADDRESS)),
+      LivenessSignerResolver(context).resolve(customConfig(SIGNER_ADDRESS)),
     )
       .isSameAs(expectedSigner)
   }
@@ -75,11 +76,11 @@ class LivenessSignerResolverTest {
       .signerAddress(address)
       .build()
 
-  private fun serviceManagerReturning(
+  private fun contextPublishing(
     signer: SignerService,
-  ): ServiceManager =
-    FakeServiceManager()
-      .withService(
+  ): StartContext =
+    FakeStartContext()
+      .withPluginService(
         SignerService::class.java,
         signer,
       )
@@ -92,20 +93,20 @@ class LivenessSignerResolverTest {
         SafeFuture.failedFuture(UnsupportedOperationException())
     }
 
-  private class FakeServiceManager : ServiceManager {
-    private val services = mutableMapOf<Class<*>, BesuService>()
+  /** A start-phase context that offers plugin-provided services only. */
+  private class FakeStartContext : StartContext {
+    private val pluginServices = mutableMapOf<Class<*>, BesuService>()
 
-    fun <T : BesuService> withService(
+    fun <T : BesuService> withPluginService(
       serviceType: Class<T>,
       service: T,
-    ): FakeServiceManager = apply { services[serviceType] = service }
+    ): FakeStartContext = apply { pluginServices[serviceType] = service }
 
-    override fun <T : BesuService> addService(serviceType: Class<T>, service: T) {
-      services[serviceType] = service
-    }
+    override fun <T : StartService> getBesuService(type: Class<T>): T =
+      throw IllegalStateException("${type.simpleName} is not provided by this fake")
 
-    override fun <T : BesuService> getService(serviceType: Class<T>): Optional<T> =
-      Optional.ofNullable(services[serviceType]).map(serviceType::cast)
+    override fun <T : BesuService> getPluginService(type: Class<T>): Optional<T> =
+      Optional.ofNullable(pluginServices[type]).map(type::cast)
   }
 
   private companion object {
