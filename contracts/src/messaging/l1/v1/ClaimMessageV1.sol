@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0
-pragma solidity ^0.8.33;
+pragma solidity ^0.8.39;
 
 import { L1MessageServiceBase } from "../L1MessageServiceBase.sol";
 import { IClaimMessageV1 } from "../../l1/v1/interfaces/IClaimMessageV1.sol";

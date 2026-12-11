@@ -102,7 +102,7 @@ import "../interfaces/IMessageService.sol";
 
 ```solidity
 // SPDX-License-Identifier: Apache-2.0
-pragma solidity ^0.8.33;
+pragma solidity ^0.8.39;
 
 import { ImportType } from "../ImportType.sol";
 
@@ -124,7 +124,7 @@ interface ISampleContract {
 
 ```solidity
 // SPDX-License-Identifier: AGPL-3.0
-pragma solidity ^0.8.33;
+pragma solidity ^0.8.39;
 
 import { ISampleContract } from "./interfaces/ISampleContract.sol";
 

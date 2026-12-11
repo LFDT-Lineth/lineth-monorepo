@@ -70,7 +70,7 @@ const (
 // LineaVerifierExportOptions returns the Solidity export options for generating
 // the Lineth verifier contract with chain configuration support. These options
 // configure gnark's Solidity template with:
-//   - Pragma version 0.8.33
+//   - Pragma version 0.8.39
 //   - Imports for Mimc library and IPlonkVerifier interface
 //   - IPlonkVerifier interface implementation declaration
 //   - CHAIN_CONFIGURATION immutable variable

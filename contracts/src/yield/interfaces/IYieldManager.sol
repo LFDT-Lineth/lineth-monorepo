@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-pragma solidity ^0.8.33;
+pragma solidity ^0.8.39;
 
 import { YieldManagerStorageLayout } from "../YieldManagerStorageLayout.sol";
 import { IPauseManager } from "../../security/pausing/interfaces/IPauseManager.sol";

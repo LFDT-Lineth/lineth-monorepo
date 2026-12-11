@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0
-pragma solidity ^0.8.33;
+pragma solidity ^0.8.39;
 
 import { TokenBridge } from "../../../bridging/token/TokenBridge.sol";
 

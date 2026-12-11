@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0
-pragma solidity 0.8.33;
+pragma solidity 0.8.39;
 import { IAddressFilter } from "./interfaces/IAddressFilter.sol";
 import { ErrorUtils } from "../../libraries/ErrorUtils.sol";
 import { AccessControl } from "@openzeppelin/contracts/access/AccessControl.sol";

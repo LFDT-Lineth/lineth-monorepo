@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-pragma solidity ^0.8.33;
+pragma solidity ^0.8.39;
 
 /**
  * @title Interface declaring pre-existing cross-chain messaging on L2 functions, events and errors.

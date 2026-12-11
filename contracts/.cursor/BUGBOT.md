@@ -36,7 +36,7 @@ All files in `contracts/src/**/*.sol` and `contracts/test/**`. Skip `contracts/l
 - Verify constants are `internal` unless explicitly needed public
 - Check for magic numbers (should use named constants)
 - Verify correct file ordering: Using statements -> Constants -> State -> Structs -> Enums -> Events -> Errors -> Modifiers -> Functions
-- Pragma: exact `0.8.33` for contracts, caret `^0.8.33` for interfaces/abstract/libraries
+- Pragma: exact `0.8.39` for contracts, caret `^0.8.39` for interfaces/abstract/libraries
 
 ## Security Checks
 

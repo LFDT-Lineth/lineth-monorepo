@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
-pragma solidity ^0.8.33;
+pragma solidity ^0.8.39;
 
 /**
  * @title Minimal interface for a multisig Safe.
