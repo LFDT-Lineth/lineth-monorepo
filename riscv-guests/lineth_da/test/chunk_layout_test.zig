@@ -76,7 +76,7 @@ test "a positive tail starts the range at the last bytes of the first chunk" {
 }
 
 test "a tail as long as the first blob's contribution, or any tail after calldata, is rejected" {
-    var blob = try joinedOf(&.{ .{ .blob, 50 } });
+    var blob = try joinedOf(&.{.{ .blob, 50 }});
     defer blob.deinit(gpa);
     try std.testing.expectEqual(49, (try blob.range(49, null)).parent_tail);
     try std.testing.expectError(error.InvalidParentCarryOverTail, blob.range(50, null));
