@@ -37,7 +37,7 @@ const l2ExecutionBlockCountPos = 272
 // default stateless_input.ssz):
 //
 //	make -C riscv-guests/l2_execution compile
-//	REAL_GUEST_TESTS=1 DEV_PARTIAL_BLOCKS=stateless_input.ssz,block_amsterdam_175k.ssz \
+//	REAL_GUEST_TESTS=1 DEV_PARTIAL_BLOCKS=stateless_input.ssz,devnet7/block_amsterdam_200k.ssz \
 //		go test ./backend -run TestDevPartial_Integration -v -timeout 0
 func TestDevPartial_Integration(t *testing.T) {
 	core, id, blocks := realGuestCore(t)
@@ -115,7 +115,7 @@ func realGuestCore(t *testing.T) (*Core, [32]byte, []string) {
 // be assigned. It only traces, it checks nothing. Same settings as
 // [TestDevPartial_Integration]; SHARD_ROWS_FIRST=1 stops after shard 0:
 //
-//	REAL_GUEST_TESTS=1 DEV_PARTIAL_BLOCKS=block_amsterdam_175k.ssz \
+//	REAL_GUEST_TESTS=1 DEV_PARTIAL_BLOCKS=devnet7/block_amsterdam_200k.ssz \
 //		go test ./backend -run TestDevPartial_ShardRows -v -timeout 0
 func TestDevPartial_ShardRows(t *testing.T) {
 	core, id, blocks := realGuestCore(t)
