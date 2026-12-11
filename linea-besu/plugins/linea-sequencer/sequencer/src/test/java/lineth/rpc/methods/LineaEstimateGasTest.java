@@ -15,15 +15,24 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
+import lineth.bl.TransactionProfitabilityCalculator;
+import lineth.config.LineaProfitabilityConfiguration;
+import lineth.config.LineaRpcConfiguration;
+import lineth.config.LineaTracerConfiguration;
+import lineth.config.LineaTransactionPoolValidatorConfiguration;
+import net.consensys.linea.plugins.config.LineaL1L2BridgeSharedConfiguration;
 import org.hyperledger.besu.datatypes.Address;
 import org.hyperledger.besu.datatypes.StateOverrideMap;
 import org.hyperledger.besu.ethereum.transaction.CallParameter;
 import org.hyperledger.besu.ethereum.transaction.ImmutableCallParameter;
 import org.hyperledger.besu.plugin.services.BesuConfiguration;
 import org.hyperledger.besu.plugin.services.BlockchainService;
-import org.hyperledger.besu.plugin.services.RpcEndpointService;
+import org.hyperledger.besu.plugin.services.InProcessRpcService;
 import org.hyperledger.besu.plugin.services.TransactionSimulationService;
+import org.hyperledger.besu.plugin.services.WorldStateService;
 import org.hyperledger.besu.plugin.services.rpc.PluginRpcResponse;
 import org.hyperledger.besu.plugin.services.rpc.RpcResponseType;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,23 +45,30 @@ class LineaEstimateGasTest {
   private static final Address RECIPIENT =
       Address.fromHexString("0x2222222222222222222222222222222222222222");
 
-  private RpcEndpointService rpcEndpointService;
+  private InProcessRpcService inProcessRpcService;
   private LineaEstimateGas lineaEstimateGas;
 
   @BeforeEach
   void setUp() {
-    rpcEndpointService = mock(RpcEndpointService.class);
+    inProcessRpcService = mock(InProcessRpcService.class);
     final PluginRpcResponse response = mock(PluginRpcResponse.class);
     when(response.getType()).thenReturn(RpcResponseType.SUCCESS);
     when(response.getResult()).thenReturn("0x5208");
-    when(rpcEndpointService.call(eq("eth_estimateGas"), any())).thenReturn(response);
+    when(inProcessRpcService.call(eq("eth_estimateGas"), any())).thenReturn(response);
 
-    lineaEstimateGas =
-        new LineaEstimateGas(
-            mock(BesuConfiguration.class),
-            mock(TransactionSimulationService.class),
-            mock(BlockchainService.class),
-            rpcEndpointService);
+    // the Besu services reach the method through init(...), as the plugin's start phase does
+    lineaEstimateGas = new LineaEstimateGas(mock(BesuConfiguration.class));
+    lineaEstimateGas.init(
+        mock(TransactionSimulationService.class),
+        mock(BlockchainService.class),
+        inProcessRpcService,
+        mock(LineaRpcConfiguration.class),
+        mock(LineaTransactionPoolValidatorConfiguration.class),
+        mock(LineaProfitabilityConfiguration.class),
+        LineaL1L2BridgeSharedConfiguration.builder().build(),
+        new LineaTracerConfiguration("", Map.of(), false, OptionalLong.empty()),
+        mock(WorldStateService.class),
+        mock(TransactionProfitabilityCalculator.class));
   }
 
   @Test
@@ -109,7 +125,7 @@ class LineaEstimateGasTest {
 
   private Object[] capturedEstimateGasParams() {
     final ArgumentCaptor<Object[]> params = ArgumentCaptor.forClass(Object[].class);
-    verify(rpcEndpointService).call(eq("eth_estimateGas"), params.capture());
+    verify(inProcessRpcService).call(eq("eth_estimateGas"), params.capture());
     return params.getValue();
   }
 }
