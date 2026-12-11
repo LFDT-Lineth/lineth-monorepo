@@ -130,7 +130,7 @@ func TestRunner_RunAggregation(t *testing.T) {
 	assert.Equal(t, uint64(10), job.StartBlock)
 	assert.Zero(t, job.EndBlock, "the guest computes the end block")
 
-	resp, ok := result.ResponseBody.(aggregationResponse)
+	resp, ok := result.ResponseBody.(AggregationResponse)
 	require.True(t, ok)
 	assert.Equal(t, testProverVersion, resp.ProverVersion)
 	assert.Equal(t, "0xabcd", resp.ProofHex)
