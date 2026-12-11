@@ -115,9 +115,13 @@ export class Message {
     return this.fee === 0n;
   }
 
+  public canTransitionTo(status: MessageStatus): boolean {
+    return MESSAGE_STATUS_TRANSITIONS[this.status].includes(status);
+  }
+
   public edit(newMessage: Partial<EditableMessageProps>) {
     if (newMessage.status !== undefined) {
-      if (!MESSAGE_STATUS_TRANSITIONS[this.status].includes(newMessage.status)) {
+      if (!this.canTransitionTo(newMessage.status)) {
         throw new Error(`Invalid message status transition: ${this.status} -> ${newMessage.status}`);
       }
       this.status = newMessage.status;

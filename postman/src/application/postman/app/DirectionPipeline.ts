@@ -35,6 +35,18 @@ import {
 } from "../../../services/processors";
 
 type Layer = "L1" | "L2";
+type ClaimClient = IMessageStatusReader & IMessageClaimer & IRateLimitChecker;
+
+type Target<TClient extends ClaimClient> = {
+  layer: Layer;
+  config: L1NetworkConfig;
+  messageServiceClient: TClient;
+  provider: IProvider;
+  signerAddress: Address;
+  nonceManager: INonceManager;
+  transactionRetrier: ITransactionRetrier;
+  receiptPoller: IReceiptPoller;
+};
 
 export type DirectionPipelineDeps = {
   direction: Direction;
@@ -44,16 +56,6 @@ export type DirectionPipelineDeps = {
     config: L1NetworkConfig;
     logClient: IMessageSentEventLogClient;
     provider: IBlockProvider;
-  };
-  target: {
-    layer: Layer;
-    config: L1NetworkConfig;
-    messageServiceClient: IMessageStatusReader & IMessageClaimer & IRateLimitChecker;
-    provider: IProvider;
-    signerAddress: Address;
-    nonceManager: INonceManager;
-    transactionRetrier: ITransactionRetrier;
-    receiptPoller: IReceiptPoller;
   };
   messageRepository: IMessageRepository;
   calldataDecoder: ICalldataDecoder;
@@ -66,13 +68,13 @@ export type DirectionPipelineDeps = {
   anchoringMaxFetchMessagesFromDb: number;
   // L2 → L1 only: messages above the last finalized L2 block are not claimable yet.
   getLastClaimableBlockNumber?: () => Promise<bigint>;
-  // L1 → L2 only: computes the claim tx size before claiming.
-  sizeStep?: {
-    l2MessageServiceClient: IL2MessageServiceClient;
-    transactionSizeCalculator: IL2ClaimTransactionSizeCalculator;
-  };
   loggerOptions?: LoggerOptions;
-};
+} &
+  // L1 → L2 only: the size step computes the claim tx size before claiming, and needs the L2 client as target.
+  (
+    | { target: Target<IL2MessageServiceClient>; transactionSizeCalculator: IL2ClaimTransactionSizeCalculator }
+    | { target: Target<ClaimClient>; transactionSizeCalculator?: undefined }
+  );
 
 export type DirectionPipeline = {
   pollers: IPoller[];
@@ -184,11 +186,11 @@ export function buildDirectionPipeline(deps: DirectionPipelineDeps): DirectionPi
     poll(claimingPersister, receiptPollingInterval, `${target.layer}MessagePersistingPoller`),
   ];
 
-  if (deps.sizeStep) {
+  if (deps.transactionSizeCalculator) {
     const sizeProcessor = new L2ClaimMessageTransactionSizeProcessor(
       messageRepository,
-      deps.sizeStep.l2MessageServiceClient,
-      deps.sizeStep.transactionSizeCalculator,
+      deps.target.messageServiceClient,
+      deps.transactionSizeCalculator,
       {
         direction,
         originContractAddress,

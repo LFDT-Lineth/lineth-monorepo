@@ -2,11 +2,7 @@ import { describe, it, expect, afterEach } from "@jest/globals";
 
 import { Direction } from "../../../../core/enums";
 import { buildDirectionPipelineDeps } from "../../../../utils/testing/fixtures";
-import {
-  mockL2ClaimTransactionSizeCalculator,
-  mockL2MessageServiceClient,
-  mockLinethRollupClient,
-} from "../../../../utils/testing/mocks";
+import { mockL2ClaimTransactionSizeCalculator, mockLinethRollupClient } from "../../../../utils/testing/mocks";
 import { buildDirectionPipeline, DirectionPipelineDeps } from "../DirectionPipeline";
 
 jest.mock("@lfdt-lineth/shared-utils", () => {
@@ -25,21 +21,22 @@ jest.mock("@lfdt-lineth/shared-utils", () => {
   return { WinstonLogger: jest.fn().mockImplementation(() => buildLoggerMock()) };
 });
 
-const cases: { name: string; pollerCount: number; deps: () => DirectionPipelineDeps }[] = [
+const cases: {
+  name: string;
+  pollerCount: number;
+  claimableBlockLimit: "undefined" | "function";
+  deps: () => DirectionPipelineDeps;
+}[] = [
   {
     name: "L1 → L2 (with size step)",
     pollerCount: 5,
-    deps: () =>
-      buildDirectionPipelineDeps({
-        sizeStep: {
-          l2MessageServiceClient: mockL2MessageServiceClient(),
-          transactionSizeCalculator: mockL2ClaimTransactionSizeCalculator(),
-        },
-      }),
+    claimableBlockLimit: "undefined",
+    deps: () => buildDirectionPipelineDeps({ transactionSizeCalculator: mockL2ClaimTransactionSizeCalculator() }),
   },
   {
     name: "L2 → L1 (with claimable block limit)",
     pollerCount: 4,
+    claimableBlockLimit: "function",
     deps: () => {
       const base = buildDirectionPipelineDeps();
       return {
@@ -47,13 +44,14 @@ const cases: { name: string; pollerCount: number; deps: () => DirectionPipelineD
         direction: Direction.L2_TO_L1,
         source: { ...base.source, layer: "L2" },
         target: { ...base.target, layer: "L1", messageServiceClient: mockLinethRollupClient() },
+        transactionSizeCalculator: undefined,
         getLastClaimableBlockNumber: async () => 100n,
       };
     },
   },
 ];
 
-describe.each(cases)("buildDirectionPipeline: $name", ({ pollerCount, deps }) => {
+describe.each(cases)("buildDirectionPipeline: $name", ({ pollerCount, claimableBlockLimit, deps }) => {
   afterEach(() => {
     jest.restoreAllMocks();
   });
@@ -79,6 +77,7 @@ describe.each(cases)("buildDirectionPipeline: $name", ({ pollerCount, deps }) =>
     const pollers = buildDirectionPipeline(d).pollers as unknown as { processor: Record<string, unknown> }[];
 
     // Poller order: sent events, anchoring, claiming, persisting[, size].
+    expect(typeof pollers[1].processor.getLastClaimableBlockNumber).toBe(claimableBlockLimit);
     expect(pollers[1].processor.getLastClaimableBlockNumber).toBe(d.getLastClaimableBlockNumber);
     expect(pollers[2].processor.getNextMessageToClaim).toBe(d.getNextMessageToClaim);
   });

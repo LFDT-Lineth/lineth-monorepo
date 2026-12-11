@@ -197,13 +197,10 @@ async function buildL1ToL2Pipeline(
         l2Config.claiming.retryDelayInSeconds,
       ),
     anchoringMaxFetchMessagesFromDb: l1Config.listener.maxFetchMessagesFromDb,
-    sizeStep: {
+    transactionSizeCalculator: new L2ClaimTransactionSizeCalculator(
       l2MessageServiceClient,
-      transactionSizeCalculator: new L2ClaimTransactionSizeCalculator(
-        l2MessageServiceClient,
-        new ViemTransactionSigner(l2.signer, l2.chainId),
-      ),
-    },
+      new ViemTransactionSigner(l2.signer, l2.chainId),
+    ),
     loggerOptions,
   });
 }

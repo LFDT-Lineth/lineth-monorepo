@@ -309,6 +309,26 @@ describe("TestMessageClaimingProcessor", () => {
       expect(nonceManager.rollbackNonce).toHaveBeenCalledWith(101);
     });
 
+    it("Should not acquire a nonce or submit a claim when the message cannot move to PENDING", async () => {
+      const message = testAnchoredMessage();
+      message.status = MessageStatus.PENDING;
+      jest
+        .spyOn(gasProvider, "getGasFees")
+        .mockResolvedValue({ maxFeePerGas: 1000000000n, maxPriorityFeePerGas: 1000000000n });
+      getNextMessageToClaim.mockResolvedValue(message);
+      jest.spyOn(linethRollupContractMock, "getMessageStatus").mockResolvedValue(OnChainMessageStatus.CLAIMABLE);
+      jest.spyOn(linethRollupContractMock, "estimateClaimGas").mockResolvedValue(100_000n);
+      jest.spyOn(linethRollupContractMock, "isRateLimitExceeded").mockResolvedValue(false);
+      const loggerErrorSpy = jest.spyOn(logger, "error");
+
+      await messageClaimingProcessor.process();
+
+      expect(nonceManager.acquireNonce).not.toHaveBeenCalled();
+      expect(linethRollupContractMock.claim).not.toHaveBeenCalled();
+      expect(message.status).toBe(MessageStatus.PENDING);
+      expect(loggerErrorSpy).toHaveBeenCalledTimes(1);
+    });
+
     it("Should log 'underpriced will retry later' when message is already FEE_UNDERPRICED", async () => {
       const loggerWarnSpy = jest.spyOn(logger, "warn");
       jest
