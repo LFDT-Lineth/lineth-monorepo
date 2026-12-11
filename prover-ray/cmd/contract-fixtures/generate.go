@@ -135,6 +135,17 @@ func (g *generator) finalize(f Finalize) (Fixture, error) {
 	if f.Blocks == 0 {
 		return Fixture{}, fmt.Errorf("a finalization must cover at least one block")
 	}
+	// L1 finalize_rollup rejects offsets that are not strictly increasing in
+	// [1, blocks].
+	previous := uint16(0)
+	for _, o := range f.MessagingBlocksOffsets {
+		if o <= previous || uint64(o) > f.Blocks {
+			return Fixture{}, fmt.Errorf(
+				"messaging block offsets %v: not increasing in [1, %d]",
+				f.MessagingBlocksOffsets, f.Blocks)
+		}
+		previous = o
+	}
 	parent := g.finalized
 	end := StartState{
 		BlockNumber:        parent.BlockNumber + f.Blocks,

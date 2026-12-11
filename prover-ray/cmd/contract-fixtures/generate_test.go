@@ -118,3 +118,15 @@ func withoutProof(t *testing.T, body any) string {
 	return string(b)
 }
 
+// TestFinalizeRejectsOffsetsL1Rejects stops a scenario from producing a
+// finalization that L1 finalize_rollup would revert on before the proof is
+// even checked: offsets must be strictly increasing in [1, blocks].
+func TestFinalizeRejectsOffsetsL1Rejects(t *testing.T) {
+	for _, offsets := range [][]uint16{{0}, {3, 3}, {5, 2}, {47}} {
+		s, err := readScenario(singleBlobScenario)
+		require.NoError(t, err)
+		s.Steps[1].Finalize.MessagingBlocksOffsets = offsets
+		_, err = generate(s)
+		require.Error(t, err, "offsets %v", offsets)
+	}
+}
