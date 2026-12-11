@@ -66,15 +66,16 @@ describe("LineaTransactionValidationService", () => {
       const estimatedGasLimit = 50_000n;
       setup(estimatedGasLimit, true);
 
-      await expect(lineaTransactionValidationService.evaluateTransaction(testMessage)).rejects.toThrow("No extra data");
+      await expect(lineaTransactionValidationService.evaluateTransaction(testMessage())).rejects.toThrow(
+        "No extra data",
+      );
     });
 
     it("Should return transaction evaluation criteria with hasZeroFee = true", async () => {
       const estimatedGasLimit = 50_000n;
       setup(estimatedGasLimit);
-      testMessage.fee = 0n;
 
-      const criteria = await lineaTransactionValidationService.evaluateTransaction(testMessage);
+      const criteria = await lineaTransactionValidationService.evaluateTransaction(testMessage({ fee: 0n }));
 
       expect(criteria).toStrictEqual({
         estimatedGasLimit: estimatedGasLimit,
@@ -91,9 +92,8 @@ describe("LineaTransactionValidationService", () => {
     it("Should return transaction evaluation criteria with isUnderPriced = true", async () => {
       const estimatedGasLimit = 50_000n;
       setup(estimatedGasLimit);
-      testMessage.fee = 1n;
 
-      const criteria = await lineaTransactionValidationService.evaluateTransaction(testMessage);
+      const criteria = await lineaTransactionValidationService.evaluateTransaction(testMessage({ fee: 1n }));
 
       expect(criteria).toStrictEqual({
         estimatedGasLimit: estimatedGasLimit,
@@ -111,7 +111,7 @@ describe("LineaTransactionValidationService", () => {
       const estimatedGasLimit = DEFAULT_MAX_CLAIM_GAS_LIMIT + 1n;
       setup(estimatedGasLimit);
 
-      const criteria = await lineaTransactionValidationService.evaluateTransaction(testMessage);
+      const criteria = await lineaTransactionValidationService.evaluateTransaction(testMessage({ fee: 1n }));
 
       expect(criteria).toStrictEqual({
         estimatedGasLimit: null,
@@ -128,9 +128,10 @@ describe("LineaTransactionValidationService", () => {
     it("Should return transaction evaluation criteria for a valid message", async () => {
       const estimatedGasLimit = 50_000n;
       setup(estimatedGasLimit);
-      testMessage.fee = 100000000000000000000n;
 
-      const criteria = await lineaTransactionValidationService.evaluateTransaction(testMessage);
+      const criteria = await lineaTransactionValidationService.evaluateTransaction(
+        testMessage({ fee: 100000000000000000000n }),
+      );
 
       expect(criteria).toStrictEqual({
         estimatedGasLimit: estimatedGasLimit,
@@ -147,9 +148,8 @@ describe("LineaTransactionValidationService", () => {
     it("When isPostmanSponsorshipEnabled is false, should return transaction evaluation criteria with isForSponsorship = false", async () => {
       const estimatedGasLimit = 50_000n;
       setup(estimatedGasLimit);
-      testMessage.fee = 0n;
 
-      const criteria = await lineaTransactionValidationService.evaluateTransaction(testMessage);
+      const criteria = await lineaTransactionValidationService.evaluateTransaction(testMessage({ fee: 0n }));
 
       expect(criteria.isForSponsorship).toBe(false);
     });
@@ -185,9 +185,8 @@ describe("LineaTransactionValidationService", () => {
       it("When gas limit < sponsor threshold, should return transaction evaluation criteria with isForSponsorship = true", async () => {
         const estimatedGasLimit = DEFAULT_MAX_POSTMAN_SPONSOR_GAS_LIMIT - 1n;
         setup(estimatedGasLimit);
-        testMessage.fee = 0n;
 
-        const criteria = await lineaTransactionValidationService.evaluateTransaction(testMessage);
+        const criteria = await lineaTransactionValidationService.evaluateTransaction(testMessage({ fee: 0n }));
 
         expect(criteria.isForSponsorship).toBe(true);
       });
@@ -195,9 +194,8 @@ describe("LineaTransactionValidationService", () => {
       it("When gas limit > sponsor threshold, should return transaction evaluation criteria with isForSponsorship = false", async () => {
         const estimatedGasLimit = DEFAULT_MAX_POSTMAN_SPONSOR_GAS_LIMIT + 1n;
         setup(estimatedGasLimit);
-        testMessage.fee = 0n;
 
-        const criteria = await lineaTransactionValidationService.evaluateTransaction(testMessage);
+        const criteria = await lineaTransactionValidationService.evaluateTransaction(testMessage({ fee: 0n }));
 
         expect(criteria.isForSponsorship).toBe(false);
       });

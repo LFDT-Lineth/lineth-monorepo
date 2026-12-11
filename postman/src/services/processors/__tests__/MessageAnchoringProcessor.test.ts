@@ -63,40 +63,42 @@ describe("TestMessageAnchoringProcessor", () => {
 
     it("Should log as info and call saveMessages if returned messageStatus is CLAIMABLE", async () => {
       const loggerInfoSpy = jest.spyOn(logger, "info");
-      jest.spyOn(messageRepository, "getNFirstMessagesByStatus").mockResolvedValue([testMessage]);
+      const message = testMessage();
+      jest.spyOn(messageRepository, "getNFirstMessagesByStatus").mockResolvedValue([message]);
       jest.spyOn(l2ContractClientMock, "getMessageStatus").mockResolvedValue(OnChainMessageStatus.CLAIMABLE);
-      const testMessageEditSpy = jest.spyOn(testMessage, "edit");
+      const messageEditSpy = jest.spyOn(message, "edit");
       const messageRepositoryMockSaveSpy = jest.spyOn(messageRepository, "saveMessages");
 
       await anchoringProcessor.process();
 
       expect(loggerInfoSpy).toHaveBeenCalledTimes(1);
       expect(loggerInfoSpy).toHaveBeenCalledWith("Message has been anchored.", {
-        messageHash: testMessage.messageHash,
+        messageHash: message.messageHash,
       });
-      expect(testMessageEditSpy).toHaveBeenCalledTimes(1);
-      expect(testMessageEditSpy).toHaveBeenCalledWith({ status: MessageStatus.ANCHORED });
+      expect(messageEditSpy).toHaveBeenCalledTimes(1);
+      expect(messageEditSpy).toHaveBeenCalledWith({ status: MessageStatus.ANCHORED });
       expect(messageRepositoryMockSaveSpy).toHaveBeenCalledTimes(1);
-      expect(messageRepositoryMockSaveSpy).toHaveBeenCalledWith([testMessage]);
+      expect(messageRepositoryMockSaveSpy).toHaveBeenCalledWith([message]);
     });
 
     it("Should log as info and call saveMessages if returned messageStatus is CLAIMED", async () => {
       const loggerInfoSpy = jest.spyOn(logger, "info");
-      jest.spyOn(messageRepository, "getNFirstMessagesByStatus").mockResolvedValue([testMessage]);
+      const message = testMessage();
+      jest.spyOn(messageRepository, "getNFirstMessagesByStatus").mockResolvedValue([message]);
       jest.spyOn(l2ContractClientMock, "getMessageStatus").mockResolvedValue(OnChainMessageStatus.CLAIMED);
-      const testMessageEditSpy = jest.spyOn(testMessage, "edit");
+      const messageEditSpy = jest.spyOn(message, "edit");
       const messageRepositoryMockSaveSpy = jest.spyOn(messageRepository, "saveMessages");
 
       await anchoringProcessor.process();
 
       expect(loggerInfoSpy).toHaveBeenCalledTimes(1);
       expect(loggerInfoSpy).toHaveBeenCalledWith("Message has already been claimed.", {
-        messageHash: testMessage.messageHash,
+        messageHash: message.messageHash,
       });
-      expect(testMessageEditSpy).toHaveBeenCalledTimes(1);
-      expect(testMessageEditSpy).toHaveBeenCalledWith({ status: MessageStatus.CLAIMED_SUCCESS });
+      expect(messageEditSpy).toHaveBeenCalledTimes(1);
+      expect(messageEditSpy).toHaveBeenCalledWith({ status: MessageStatus.CLAIMED_SUCCESS });
       expect(messageRepositoryMockSaveSpy).toHaveBeenCalledTimes(1);
-      expect(messageRepositoryMockSaveSpy).toHaveBeenCalledWith([testMessage]);
+      expect(messageRepositoryMockSaveSpy).toHaveBeenCalledWith([message]);
     });
 
     it("Should only look up messages at or below the last claimable block", async () => {
