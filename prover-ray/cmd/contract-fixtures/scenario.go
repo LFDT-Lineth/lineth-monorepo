@@ -61,8 +61,8 @@ type Step struct {
 
 // SubmitBlobs posts one blob per payload size, in one transaction.
 type SubmitBlobs struct {
-	// PayloadSizes are the bytes of random data in each blob, the rest of the
-	// blob being zero.
+	// PayloadSizes are the bytes of random payload in each blob, at most
+	// 130047; each blob is the payload packed as rollup_spec pack_blob_payload.
 	PayloadSizes []int `json:"payloadSizes"`
 }
 

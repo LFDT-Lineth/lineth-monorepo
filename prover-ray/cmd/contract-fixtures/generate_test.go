@@ -27,8 +27,8 @@ func generateScenario(t *testing.T, path string) (Scenario, []Fixture) {
 
 // TestSubmissionMatchesWhatL1Computes replays the contract's submitBlobs
 // check on the fixture: blobhash(i) is 0x01 || sha256(commitment)[1:], the
-// commitment is the blob's (its KZG proof verifies against the zero-padded
-// payload), and folding the blob hashes into the parent data rolling hash
+// commitment is the blob's (its KZG proof verifies against the blob, which
+// is the payload packed as the spec packs it), and folding the blob hashes into the parent data rolling hash
 // gives the claimed end value. A test that loads this fixture can only pass
 // if the contract folds the same way.
 func TestSubmissionMatchesWhatL1Computes(t *testing.T) {
@@ -45,8 +45,11 @@ func TestSubmissionMatchesWhatL1Computes(t *testing.T) {
 		require.Equal(t, byte(0x01), b.VersionedHash[0], "blob %d: version byte", i)
 		require.Equal(t, digest[1:], b.VersionedHash[1:], "blob %d: versioned hash", i)
 
+		packed, err := packBlobPayload(b.Payload)
+		require.NoError(t, err)
+		require.Equal(t, packed[:], []byte(b.Blob), "blob %d: packing", i)
 		var blob goethkzg.Blob
-		copy(blob[:], b.Payload)
+		copy(blob[:], b.Blob)
 		require.NoError(t, kzg.VerifyBlobKZGProof(&blob,
 			goethkzg.KZGCommitment(b.KZGCommitment), goethkzg.KZGProof(b.KZGProof)),
 			"blob %d: KZG proof", i)
@@ -114,3 +117,4 @@ func withoutProof(t *testing.T, body any) string {
 	require.NoError(t, err)
 	return string(b)
 }
+
