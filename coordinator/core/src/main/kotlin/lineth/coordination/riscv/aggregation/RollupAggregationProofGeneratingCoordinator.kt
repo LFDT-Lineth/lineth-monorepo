@@ -102,10 +102,8 @@ class RollupAggregationProofGeneratingCoordinator(
   }
 
   override fun action(): SafeFuture<*> {
-    failure?.let {
-      log.error("rollup aggregation stage stopped after a calculator error: errorMessage={}", it.message)
-      return SafeFuture.completedFuture(Unit)
-    }
+    // A stopped stage does nothing more: the calculator error that stopped it was logged once, when it happened.
+    if (failure != null) return SafeFuture.completedFuture(Unit)
     val calculators = ensureInitialized() ?: return SafeFuture.completedFuture(Unit)
     return loadNextRollups()
       .thenApply { rollups -> feed(calculators, rollups) }

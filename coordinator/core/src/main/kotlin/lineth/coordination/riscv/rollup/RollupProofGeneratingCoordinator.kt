@@ -133,10 +133,8 @@ class RollupProofGeneratingCoordinator(
   }
 
   override fun action(): SafeFuture<*> {
-    failure?.let {
-      log.error("rollup stage stopped after a DA pipeline error: errorMessage={}", it.message)
-      return SafeFuture.completedFuture(Unit)
-    }
+    // A stopped stage does nothing more: the DA pipeline error that stopped it was logged once, when it happened.
+    if (failure != null) return SafeFuture.completedFuture(Unit)
     if (!ensureInitialized()) return SafeFuture.completedFuture(Unit)
     return loadNextProvenConflations()
       .thenApply { conflations -> feed(conflations) }
@@ -301,13 +299,9 @@ class RollupProofGeneratingCoordinator(
       val request = buildRequest(rollup, l2Executions)
       val proofIndex = rollupProverClient.getProofIndex(request)
       // A request rebuilt after a restart is byte-identical, so its proof may already exist.
-      rollupProverClient.findProofResponse(proofIndex)
-        .thenCompose { existing ->
-          if (existing != null) {
-            SafeFuture.completedFuture(proofIndex)
-          } else {
-            rollupProverClient.createProofRequest(request)
-          }
+      rollupProverClient.isProofAlreadyDone(proofIndex)
+        .thenCompose { done ->
+          if (done) SafeFuture.completedFuture(proofIndex) else rollupProverClient.createProofRequest(request)
         }
         .thenApply { trackProofInProgress(it, rollup) }
     }
