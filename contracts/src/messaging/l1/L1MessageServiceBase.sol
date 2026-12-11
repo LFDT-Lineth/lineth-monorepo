@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0
-pragma solidity ^0.8.39;
+pragma solidity ^0.8.33;
 
 import { LinethRollupPauseManager } from "../../security/pausing/LinethRollupPauseManager.sol";
 import { RateLimiter } from "../../security/limiting/RateLimiter.sol";

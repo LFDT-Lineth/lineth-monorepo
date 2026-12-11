@@ -74,7 +74,7 @@ Always insert a blank line between the import block and the contract/interface d
 
 ```solidity
 // SPDX-License-Identifier: AGPL-3.0
-pragma solidity ^0.8.39;
+pragma solidity ^0.8.33;
 
 import { IMessageService } from "../interfaces/IMessageService.sol";
 import { Ownable } from "@openzeppelin/contracts/access/Ownable.sol";
@@ -90,7 +90,7 @@ contract MessageService is IMessageService, Ownable {
 
 ```solidity
 // SPDX-License-Identifier: AGPL-3.0
-pragma solidity ^0.8.39;
+pragma solidity ^0.8.33;
 
 import { IMessageService } from "../interfaces/IMessageService.sol";
 import { Ownable } from "@openzeppelin/contracts/access/Ownable.sol";

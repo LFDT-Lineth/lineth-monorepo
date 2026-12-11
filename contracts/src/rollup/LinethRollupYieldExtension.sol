@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-pragma solidity ^0.8.39;
+pragma solidity ^0.8.33;
 
 import { LinethRollupBase } from "./LinethRollupBase.sol";
 import { ILinethRollupYieldExtension } from "../yield/interfaces/ILinethRollupYieldExtension.sol";

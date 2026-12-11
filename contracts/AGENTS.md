@@ -47,7 +47,7 @@ pnpm -F contracts run solidity:docgen
 
 ### Compiler and EVM
 
-- Solidity version: `0.8.39` (exact for contracts, caret `^0.8.39` for interfaces/abstract/libraries)
+- Solidity version: `0.8.39` (exact for contracts, caret `^0.8.33` for interfaces/abstract/libraries)
 - EVM version: osaka (Hardhat and Foundry)
 - OpenZeppelin contracts: 4.9.6
 
