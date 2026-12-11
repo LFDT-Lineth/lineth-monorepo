@@ -14,14 +14,12 @@ const kzg_prover = @import("kzg_prover");
 const blob_kzg = lineth_da.encoding.blob_kzg;
 const blob_payload = lineth_da.encoding.blob_payload;
 const rolling_hash = lineth_da.encoding.rolling_hash;
+const segment = lineth_da.encoding.segment;
 const Allocator = std.mem.Allocator;
 
 pub const Hash = [32]u8;
 pub const blob_len = blob_payload.blob_len;
 pub const payload_capacity = blob_payload.payload_capacity;
-pub const length_prefix_len = 4;
-/// The longest frame whose segment length fits the four-byte prefix of the stream.
-pub const max_frame_len = std.math.maxInt(u32) - length_prefix_len;
 
 pub const Error = kzg_prover.Error || error{
     OutOfMemory,
@@ -187,19 +185,17 @@ pub const Stream = struct {
     /// stream as it was.
     pub fn append(self: *Stream, frame: []const u8, conflation_end_block: u64) Error![]SealedBlob {
         if (frame.len == 0) return error.EmptyFrame;
-        if (frame.len > max_frame_len) return error.FrameTooLong;
-        const segment = try self.allocator.alloc(u8, length_prefix_len + frame.len);
-        defer self.allocator.free(segment);
-        std.mem.writeInt(u32, segment[0..length_prefix_len], @intCast(frame.len), .big);
-        @memcpy(segment[length_prefix_len..], frame);
+        if (frame.len > segment.max_frame_len) return error.FrameTooLong;
+        const prefixed = try segment.encode(self.allocator, frame);
+        defer self.allocator.free(prefixed);
 
         if (self.current) |blob| if (blob.isReproducing()) {
-            const count = @min(segment.len, blob.capacity - blob.used);
-            if (!std.mem.eql(u8, segment[0..count], blob.payload[blob.used..][0..count])) return error.SeededBlobMismatch;
+            const count = @min(prefixed.len, blob.capacity - blob.used);
+            if (!std.mem.eql(u8, prefixed[0..count], blob.payload[blob.used..][0..count])) return error.SeededBlobMismatch;
         };
 
         const room = if (self.current) |blob| blob.capacity - blob.used else payload_capacity;
-        const seals = if (segment.len <= room) 0 else 1 + (segment.len - room - 1) / payload_capacity;
+        const seals = if (prefixed.len <= room) 0 else 1 + (prefixed.len - room - 1) / payload_capacity;
         const sealed = try self.allocator.alloc(SealedBlob, seals);
         var built: usize = 0;
         errdefer {
@@ -212,14 +208,14 @@ pub const Stream = struct {
         try work.ends.ensureUnusedCapacity(self.allocator, 1);
 
         var written: usize = 0;
-        while (written < segment.len) {
+        while (written < prefixed.len) {
             if (work.used == work.capacity) {
                 try seal(self.allocator, &sealed[built], &work);
                 work.restart(sealed[built].data_rolling_hash);
                 built += 1;
             }
-            const count = @min(segment.len - written, work.capacity - work.used);
-            @memcpy(work.payload[work.used..][0..count], segment[written..][0..count]);
+            const count = @min(prefixed.len - written, work.capacity - work.used);
+            @memcpy(work.payload[work.used..][0..count], prefixed[written..][0..count]);
             work.used += count;
             written += count;
         }
