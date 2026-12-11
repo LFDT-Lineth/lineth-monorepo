@@ -18,10 +18,20 @@ import (
 // as fri does.
 //
 // With [MerkleHashBNPacked] the tag also separates leaves from internal
-// nodes: it is reduced mod p to 1667989395 >= 2^30, so the first packed block
-// of a leaf has a 31-bit slot that no packed digest has (digest limbs are
-// range-checked to 30 bits), and that block can never be read as a child
-// digest. A new tag must keep this property (TestLeafDomainTagIsNotADigestLimb).
+// nodes in the trees fri builds: it is reduced mod p to 1667989395 >= 2^30,
+// so the first packed block of a leaf has a 31-bit slot that no digest has
+// (the limbs of a digest are below 2^30 by construction), and that block can
+// never be read as a child digest. A new tag must keep this property
+// (TestLeafDomainTagIsNotADigestLimb).
+//
+// The gnark verifier does not preserve this separation and does not need it.
+// Only its cap nodes are range-checked ([poseidon2.BNPackDigestGnark]); it
+// packs Merkle siblings without the check ([poseidon2.BNPackSiblingGnark]),
+// so a sibling may pack to any value, including the first block of a leaf.
+// The circuit fixes the tree's shape instead (the length of every path and
+// the level of every leaf), so a path that reaches the committed cap matches
+// the honest one at every position, by collision resistance of the
+// compression.
 const LeafDomainTag uint64 = 0x4c66_7269_5f6c_6631 // "Lfri_lf1"
 
 // absorbLeafHeader writes the domain tag and (baseWidth, extWidth) into h
