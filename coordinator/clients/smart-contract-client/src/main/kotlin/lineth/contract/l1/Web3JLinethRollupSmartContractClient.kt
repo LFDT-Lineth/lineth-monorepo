@@ -4,7 +4,7 @@ import linea.EthLogsSearcher
 import linea.contract.LinethRollupV6
 import linea.contract.l1.BlobsSubmissionV9
 import linea.contract.l1.BlockAndNonce
-import linea.contract.l1.FinalizationDataV9
+import linea.contract.l1.FinalizationDataV5
 import linea.contract.l1.LinethRollupContractVersion
 import linea.contract.l1.LinethRollupSmartContractClient
 import linea.contract.l1.Web3JLinethRollupSmartContractClientReadOnly
@@ -250,7 +250,7 @@ class Web3JLinethRollupSmartContractClient internal constructor(
   }
 
   override fun finalizeBlocksV9(
-    data: FinalizationDataV9,
+    data: FinalizationDataV5,
     gasPriceCaps: GasPriceCaps?,
     preflightWithEthCall: Boolean,
   ): SafeFuture<String> {

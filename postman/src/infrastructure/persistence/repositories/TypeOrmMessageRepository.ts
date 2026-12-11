@@ -9,34 +9,21 @@ import { subtractSeconds } from "../../../core/utils/shared";
 import { MessageEntity } from "../entities/Message.entity";
 import { mapMessageEntityToMessage, mapMessageToMessageEntity } from "../mappers/messageMappers";
 
-export class TypeOrmMessageRepository extends Repository<MessageEntity> implements IMessageRepository {
-  constructor(readonly dataSource: DataSource) {
-    super(MessageEntity, dataSource.createEntityManager());
-  }
+export class TypeOrmMessageRepository implements IMessageRepository {
+  private readonly repository: Repository<MessageEntity>;
 
-  async findByMessageHash(message: Message, direction: Direction): Promise<Message | null> {
-    try {
-      const messageInDb = await this.findOneBy({
-        messageHash: message.messageHash,
-        direction,
-      });
-      if (!messageInDb) {
-        return null;
-      }
-      return mapMessageEntityToMessage(messageInDb);
-    } catch (err: any) {
-      throw new DatabaseAccessError(DatabaseRepoName.MessageRepository, DatabaseErrorType.Read, err, message);
-    }
+  constructor(dataSource: DataSource) {
+    this.repository = dataSource.getRepository(MessageEntity);
   }
 
   async insertMessage(message: Message): Promise<void> {
     try {
-      const messageInDb = await this.findOneBy({
+      const messageInDb = await this.repository.findOneBy({
         messageHash: message.messageHash,
         direction: message.direction,
       });
       if (!messageInDb) {
-        await this.manager.save(MessageEntity, mapMessageToMessageEntity(message));
+        await this.repository.save(mapMessageToMessageEntity(message));
       }
     } catch (err: any) {
       throw new DatabaseAccessError(DatabaseRepoName.MessageRepository, DatabaseErrorType.Insert, err, message);
@@ -45,35 +32,21 @@ export class TypeOrmMessageRepository extends Repository<MessageEntity> implemen
 
   async updateMessage(message: Message): Promise<void> {
     try {
-      const messageInDb = await this.findOneBy({
+      const messageInDb = await this.repository.findOneBy({
         messageHash: message.messageHash,
         direction: message.direction,
       });
       if (messageInDb) {
-        await this.manager.save(MessageEntity, mapMessageToMessageEntity(message));
+        await this.repository.save(mapMessageToMessageEntity(message));
       }
     } catch (err: any) {
       throw new DatabaseAccessError(DatabaseRepoName.MessageRepository, DatabaseErrorType.Update, err, message);
     }
   }
 
-  async updateMessageByTransactionHash(transactionHash: string, direction: Direction, message: Message): Promise<void> {
-    try {
-      const messageInDb = await this.findOneBy({
-        claimTxHash: transactionHash,
-        direction,
-      });
-      if (messageInDb) {
-        await this.manager.save(MessageEntity, mapMessageToMessageEntity(message));
-      }
-    } catch (err: any) {
-      throw new DatabaseAccessError(DatabaseRepoName.MessageRepository, DatabaseErrorType.Update, err);
-    }
-  }
-
   async saveMessages(messages: Message[]): Promise<void> {
     try {
-      await this.manager.save(MessageEntity, messages.map(mapMessageToMessageEntity));
+      await this.repository.save(messages.map(mapMessageToMessageEntity));
     } catch (err: any) {
       throw new DatabaseAccessError(DatabaseRepoName.MessageRepository, DatabaseErrorType.Insert, err);
     }
@@ -84,7 +57,8 @@ export class TypeOrmMessageRepository extends Repository<MessageEntity> implemen
       const d = new Date();
       d.setTime(d.getTime() - msBeforeNowToDelete);
       const formattedDateStr = d.toISOString().replace("T", " ").replace("Z", "");
-      const deleteResult = await this.createQueryBuilder("message")
+      const deleteResult = await this.repository
+        .createQueryBuilder("message")
         .delete()
         .where("message.status IN(:...statuses)", {
           statuses: [
@@ -112,7 +86,8 @@ export class TypeOrmMessageRepository extends Repository<MessageEntity> implemen
     retryDelay: number,
   ): Promise<Message | null> {
     try {
-      const message = await this.createQueryBuilder("message")
+      const message = await this.repository
+        .createQueryBuilder("message")
         .where("message.direction = :direction", { direction })
         .andWhere("message.messageContractAddress = :contractAddress", { contractAddress })
         .andWhere("message.status IN(:...statuses)", {
@@ -152,7 +127,8 @@ export class TypeOrmMessageRepository extends Repository<MessageEntity> implemen
     retryDelay: number,
   ): Promise<Message | null> {
     try {
-      const message = await this.createQueryBuilder("message")
+      const message = await this.repository
+        .createQueryBuilder("message")
         .where("message.direction = :direction", { direction })
         .andWhere("message.messageContractAddress = :contractAddress", { contractAddress })
         .andWhere("message.status IN(:...statuses)", {
@@ -179,7 +155,7 @@ export class TypeOrmMessageRepository extends Repository<MessageEntity> implemen
 
   async getLatestMessageSent(direction: Direction, contractAddress: string): Promise<Message | null> {
     try {
-      const pendingMessages = await this.find({
+      const pendingMessages = await this.repository.find({
         where: {
           direction,
           messageContractAddress: contractAddress,
@@ -205,7 +181,7 @@ export class TypeOrmMessageRepository extends Repository<MessageEntity> implemen
     contractAddress: string,
   ): Promise<Message[]> {
     try {
-      const messages = await this.find({
+      const messages = await this.repository.find({
         where: {
           direction,
           status,
@@ -222,24 +198,10 @@ export class TypeOrmMessageRepository extends Repository<MessageEntity> implemen
     }
   }
 
-  async getMessageSent(direction: Direction, contractAddress: string): Promise<Message | null> {
-    try {
-      const message = await this.findOne({
-        where: {
-          direction,
-          status: MessageStatus.SENT,
-          messageContractAddress: contractAddress,
-        },
-      });
-      return message ? mapMessageEntityToMessage(message) : null;
-    } catch (err: any) {
-      throw new DatabaseAccessError(DatabaseRepoName.MessageRepository, DatabaseErrorType.Read, err);
-    }
-  }
-
   async getFirstPendingMessage(direction: Direction): Promise<Message | null> {
     try {
-      const message = await this.createQueryBuilder("message")
+      const message = await this.repository
+        .createQueryBuilder("message")
         .where("message.direction = :direction", { direction })
         .andWhere("message.status = :status", { status: MessageStatus.PENDING })
         .orderBy("message.claimTxNonce", "ASC")
@@ -253,7 +215,8 @@ export class TypeOrmMessageRepository extends Repository<MessageEntity> implemen
 
   async getMaxPendingNonce(direction: Direction): Promise<number | null> {
     try {
-      const result = await this.createQueryBuilder("message")
+      const result = await this.repository
+        .createQueryBuilder("message")
         .select("MAX(message.claimTxNonce)", "maxNonce")
         .where("message.direction = :direction", { direction })
         .andWhere("message.status = :status", { status: MessageStatus.PENDING })

@@ -13,13 +13,16 @@ import kotlin.time.Instant
  * finalization public inputs, as stored in the `aggregations.aggregation_proof` column. The RISC-V counterpart of
  * [ProofToFinalizeJsonResponse].
  *
- * Flat: [startBlockNumber] and [proof], then the [FinalizationPublicInputs] fields under their domain names.
+ * Flat: [startBlockNumber], [programVk] and [proof], then the [FinalizationPublicInputs] fields under their domain names.
  * [endBlockNumber] is stored once and restores both `RollupAggregationProofResponseV1.endBlockNumber` and
  * `publicInputs.endBlockNumber`, which [RollupAggregationProofResponseV1] requires to be equal.
  */
 data class RollupAggregationProofResponseV1JsonResponse(
   val startBlockNumber: Long,
   val endBlockNumber: Long,
+  @JsonSerialize(using = ByteArraySerializer::class)
+  @JsonDeserialize(using = ByteArrayDeserializer::class)
+  val programVk: ByteArray,
   @JsonSerialize(using = ByteArraySerializer::class)
   @JsonDeserialize(using = ByteArrayDeserializer::class)
   val proof: ByteArray,
@@ -62,7 +65,7 @@ data class RollupAggregationProofResponseV1JsonResponse(
   val filteredAddresses: List<ByteArray>,
   @JsonSerialize(contentUsing = ByteArraySerializer::class)
   @JsonDeserialize(contentUsing = ByteArrayDeserializer::class)
-  val programIds: List<ByteArray>,
+  val programVks: List<ByteArray>,
   val l2MessagingBlocksOffsets: List<Long>,
 ) {
 
@@ -70,6 +73,7 @@ data class RollupAggregationProofResponseV1JsonResponse(
     return RollupAggregationProofResponseV1(
       startBlockNumber = startBlockNumber.toULong(),
       endBlockNumber = endBlockNumber.toULong(),
+      programVk = programVk,
       proof = proof,
       publicInputs = FinalizationPublicInputs(
         endBlockNumber = endBlockNumber.toULong(),
@@ -90,7 +94,7 @@ data class RollupAggregationProofResponseV1JsonResponse(
         l2L1Roots = l2L1Roots,
         l2L1TreeDepth = l2L1TreeDepth.toULong(),
         filteredAddresses = filteredAddresses,
-        programIds = programIds,
+        programVks = programVks,
         l2MessagingBlocksOffsets = l2MessagingBlocksOffsets.map { it.toULong() },
       ),
     )
@@ -108,6 +112,7 @@ data class RollupAggregationProofResponseV1JsonResponse(
 
     if (startBlockNumber != other.startBlockNumber) return false
     if (endBlockNumber != other.endBlockNumber) return false
+    if (!programVk.contentEquals(other.programVk)) return false
     if (!proof.contentEquals(other.proof)) return false
     if (endBlockTimestamp != other.endBlockTimestamp) return false
     if (!endL1L2BridgeMessageRollingHash.contentEquals(other.endL1L2BridgeMessageRollingHash)) return false
@@ -126,7 +131,7 @@ data class RollupAggregationProofResponseV1JsonResponse(
     if (!l2L1Roots.byteArrayListEquals(other.l2L1Roots)) return false
     if (l2L1TreeDepth != other.l2L1TreeDepth) return false
     if (!filteredAddresses.byteArrayListEquals(other.filteredAddresses)) return false
-    if (!programIds.byteArrayListEquals(other.programIds)) return false
+    if (!programVks.byteArrayListEquals(other.programVks)) return false
     if (l2MessagingBlocksOffsets != other.l2MessagingBlocksOffsets) return false
 
     return true
@@ -135,6 +140,7 @@ data class RollupAggregationProofResponseV1JsonResponse(
   override fun hashCode(): Int {
     var result = startBlockNumber.hashCode()
     result = 31 * result + endBlockNumber.hashCode()
+    result = 31 * result + programVk.contentHashCode()
     result = 31 * result + proof.contentHashCode()
     result = 31 * result + endBlockTimestamp.hashCode()
     result = 31 * result + endL1L2BridgeMessageRollingHash.contentHashCode()
@@ -153,7 +159,7 @@ data class RollupAggregationProofResponseV1JsonResponse(
     result = 31 * result + l2L1Roots.byteArrayListHashCode()
     result = 31 * result + l2L1TreeDepth.hashCode()
     result = 31 * result + filteredAddresses.byteArrayListHashCode()
-    result = 31 * result + programIds.byteArrayListHashCode()
+    result = 31 * result + programVks.byteArrayListHashCode()
     result = 31 * result + l2MessagingBlocksOffsets.hashCode()
     return result
   }
@@ -171,6 +177,7 @@ data class RollupAggregationProofResponseV1JsonResponse(
       return RollupAggregationProofResponseV1JsonResponse(
         startBlockNumber = response.startBlockNumber.toLong(),
         endBlockNumber = response.endBlockNumber.toLong(),
+        programVk = response.programVk,
         proof = response.proof,
         endBlockTimestamp = pi.endBlockTimestamp.epochSeconds,
         endL1L2BridgeMessageRollingHash = pi.endL1L2BridgeMessageRollingHash,
@@ -189,7 +196,7 @@ data class RollupAggregationProofResponseV1JsonResponse(
         l2L1Roots = pi.l2L1Roots,
         l2L1TreeDepth = pi.l2L1TreeDepth.toLong(),
         filteredAddresses = pi.filteredAddresses,
-        programIds = pi.programIds,
+        programVks = pi.programVks,
         l2MessagingBlocksOffsets = pi.l2MessagingBlocksOffsets.map { it.toLong() },
       )
     }

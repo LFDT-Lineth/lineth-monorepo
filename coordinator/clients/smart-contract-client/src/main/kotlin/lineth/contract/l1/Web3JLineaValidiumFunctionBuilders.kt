@@ -3,7 +3,7 @@ package lineth.contract.l1
 import linea.contract.ValidiumV1
 import linea.contract.ValidiumV2
 import linea.contract.ValidiumV3
-import linea.contract.l1.FinalizationDataV9
+import linea.contract.l1.FinalizationDataV5
 import linea.contract.l1.LineaValidiumContractVersion
 import linea.domain.BlobRecord
 import linea.domain.ProofToFinalize
@@ -273,7 +273,7 @@ internal object Web3JLineaValidiumFunctionBuilders {
 
   fun buildFinalizeBlocksFunctionV9(
     version: LineaValidiumContractVersion,
-    finalization: FinalizationDataV9,
+    finalization: FinalizationDataV5,
   ): Function {
     return when (version) {
       LineaValidiumContractVersion.V1 -> {
@@ -299,7 +299,7 @@ internal object Web3JLineaValidiumFunctionBuilders {
    * )
    */
   fun buildFinalizeBlocksFunctionV3(
-    finalization: FinalizationDataV9,
+    finalization: FinalizationDataV5,
   ): Function {
     val finalizationData =
       ValidiumV3.FinalizationDataV5(

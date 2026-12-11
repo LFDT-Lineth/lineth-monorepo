@@ -2,6 +2,7 @@ package linea.contract.l1
 
 import linea.contract.FAKE_READ_ONLY_CREDENTIALS
 import linea.contract.ValidiumV1
+import linea.contract.ValidiumV3
 import linea.domain.BlockParameter
 import linea.kotlin.toBigInteger
 import linea.kotlin.toULong
@@ -28,6 +29,17 @@ open class Web3JLineaValidiumSmartContractClientReadOnly(
 ) : LineaValidiumSmartContractClientReadOnly, FinalizedStateDataClientReadOnly {
   protected fun contractClientAtBlock(blockParameter: BlockParameter): ValidiumV1 {
     return ValidiumV1.load(
+      contractAddress,
+      web3j,
+      FAKE_READ_ONLY_CREDENTIALS,
+      StaticGasProvider(BigInteger.ZERO, BigInteger.ZERO),
+    ).apply {
+      this.setDefaultBlockParameter(blockParameter.toWeb3j())
+    }
+  }
+
+  protected fun contractClientV3AtBlock(blockParameter: BlockParameter): ValidiumV3 {
+    return ValidiumV3.load(
       contractAddress,
       web3j,
       FAKE_READ_ONLY_CREDENTIALS,
@@ -161,8 +173,35 @@ open class Web3JLineaValidiumSmartContractClientReadOnly(
       .toSafeFuture()
   }
 
-  /** Validium has no data rolling hash yet: its finalized shnarf plays that role. */
+  /** Before V3, Validium has no data rolling hash: its finalized shnarf plays that role. */
   override fun currentDataRollingHash(blockParameter: BlockParameter): SafeFuture<ByteArray> {
-    return contractClientAtBlock(blockParameter).currentFinalizedShnarf().sendAsync().toSafeFuture()
+    return getVersion()
+      .thenCompose { version ->
+        when (version) {
+          LineaValidiumContractVersion.V1,
+          LineaValidiumContractVersion.V2,
+          -> contractClientAtBlock(blockParameter).currentFinalizedShnarf()
+          LineaValidiumContractVersion.V3 -> contractClientV3AtBlock(blockParameter).currentDataRollingHash()
+        }
+          .sendAsync()
+          .toSafeFuture()
+      }
+  }
+
+  override fun dataRollingHashExists(blockParameter: BlockParameter, dataRollingHash: ByteArray): SafeFuture<Boolean> {
+    return getVersion()
+      .thenCompose { version ->
+        when (version) {
+          LineaValidiumContractVersion.V1,
+          LineaValidiumContractVersion.V2,
+          -> throw UnsupportedOperationException("dataRollingHashExists is only supported from V3: version=$version")
+          LineaValidiumContractVersion.V3 -> contractClientV3AtBlock(
+            blockParameter,
+          ).dataRollingHashExists(dataRollingHash)
+        }
+          .sendAsync()
+          .thenApply { it != BigInteger.ZERO }
+          .toSafeFuture()
+      }
   }
 }

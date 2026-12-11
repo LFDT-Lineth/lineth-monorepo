@@ -71,8 +71,10 @@ class RiscvProofResponseDtoMapperTest {
 
   @Test
   fun `RollupAggregationProofResponseDtoMapper decodes every field`() {
+    val programVkHex = "0x" + "cc".repeat(32)
     val dto = RollupAggregationProofResponseDto(
       proverVersion = "4.0.0-riscv",
+      programVk = programVkHex,
       proof = "0xabcd",
       startBlockNumber = 1000500L,
       publicInputs = FinalizationPublicInputsDto(
@@ -94,7 +96,7 @@ class RiscvProofResponseDtoMapperTest {
         l2L1Roots = listOf("0xaa", "0xcc"),
         l2L1TreeDepth = 5,
         filteredAddresses = listOf("0xbb", "0xdd"),
-        programIds = listOf("0xee"),
+        programVks = listOf("0xee"),
         l2MessagingBlocksOffsets = listOf(1, 20, 100),
       ),
     )
@@ -105,6 +107,7 @@ class RiscvProofResponseDtoMapperTest {
       RollupAggregationProofResponseV1(
         startBlockNumber = 1000500UL,
         endBlockNumber = 1000520UL,
+        programVk = programVkHex.decodeHex(),
         proof = "0xabcd".decodeHex(),
         publicInputs = FinalizationPublicInputs(
           endBlockNumber = 1000520UL,
@@ -125,7 +128,7 @@ class RiscvProofResponseDtoMapperTest {
           l2L1Roots = listOf("0xaa".decodeHex(), "0xcc".decodeHex()),
           l2L1TreeDepth = 5UL,
           filteredAddresses = listOf("0xbb".decodeHex(), "0xdd".decodeHex()),
-          programIds = listOf("0xee".decodeHex()),
+          programVks = listOf("0xee".decodeHex()),
           l2MessagingBlocksOffsets = listOf(1UL, 20UL, 100UL),
         ),
       ),

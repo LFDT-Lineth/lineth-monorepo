@@ -77,6 +77,7 @@ object RollupAggregationProofResponseDtoMapper :
     return RollupAggregationProofResponseV1(
       startBlockNumber = responseDto.startBlockNumber.toULong(),
       endBlockNumber = responseDto.publicInputs.endBlockNumber.toULong(),
+      programVk = responseDto.programVk.decodeHex(),
       proof = responseDto.proof.decodeHex(),
       publicInputs = responseDto.publicInputs.toDomainObject(),
     )

@@ -82,6 +82,22 @@ jobs:
           echo "❌ Non-main branch must have non-empty custom tag suffix"
           exit 1
 
+      # Fail before anything is pushed. Both suffixes end up in the release tag and in the docker
+      # image tag, so allow only the characters a docker tag accepts. The values are read from env
+      # (not interpolated into the script) and only the variable name is echoed back.
+      - name: Validate custom tag suffixes
+        env:
+          RELEASE_TAG_SUFFIX: ${{ inputs.release_tag_suffix }}
+          IMAGE_TAG_SUFFIX: ${{ inputs.image_tag_suffix }}
+        run: |
+          for var in RELEASE_TAG_SUFFIX IMAGE_TAG_SUFFIX; do
+            value="${!var}"
+            if [[ ! "${value}" =~ ^[A-Za-z0-9._-]*$ ]]; then
+              echo "❌ ${var} may only contain letters, digits, '.', '_' and '-'"
+              exit 1
+            fi
+          done
+
   compute-commit-tag:
     needs: [check-branch-and-release-tag-suffix]
     runs-on: gha-lfdt-lineth-ss-ubuntu-24-amd64-small
@@ -183,8 +199,9 @@ jobs:
       !inputs.skip_e2e_test &&
       inputs.component-name == 'coordinator' &&
       (github.ref_name == 'main' || needs.run-test-coordinator.result == 'success')
-    uses: ./.github/workflows/coordinator-build-and-publish.yml
+    uses: ./.github/workflows/reusable-docker-service-build.yml
     with:
+      component: coordinator
       image_tag: local
       develop_tag: develop
       push_image: false
@@ -203,8 +220,9 @@ jobs:
       !inputs.skip_e2e_test &&
       inputs.component-name == 'postman' &&
       (github.ref_name == 'main' || needs.run-test-postman.result == 'success')
-    uses: ./.github/workflows/postman-build-and-publish.yml
+    uses: ./.github/workflows/reusable-docker-service-build.yml
     with:
+      component: postman
       image_tag: local
       develop_tag: develop
       push_image: false
@@ -223,8 +241,9 @@ jobs:
       !inputs.skip_e2e_test &&
       inputs.component-name == 'prover' &&
       (github.ref_name == 'main' || needs.run-test-prover.result == 'success')
-    uses: ./.github/workflows/prover-build-and-publish.yml
+    uses: ./.github/workflows/reusable-docker-service-build.yml
     with:
+      component: prover
       image_tag: local
       develop_tag: develop
       push_image: false
@@ -242,8 +261,9 @@ jobs:
       needs.compute-release-metadata.outputs.tag_changed == 'true' &&
       inputs.component-name == 'prover-ray' &&
       (github.ref_name == 'main' || needs.run-test-prover-ray.result == 'success')
-    uses: ./.github/workflows/prover-ray-build-and-publish.yml
+    uses: ./.github/workflows/reusable-docker-service-build.yml
     with:
+      component: prover-ray
       image_tag: local
       develop_tag: develop
       push_image: false
@@ -262,8 +282,9 @@ jobs:
       !inputs.skip_e2e_test &&
       inputs.component-name == 'maru' &&
       (github.ref_name == 'main' || needs.run-test-maru.result == 'success')
-    uses: ./.github/workflows/maru-build-and-publish.yml
+    uses: ./.github/workflows/reusable-docker-service-build.yml
     with:
+      component: maru
       image_tag: local
       develop_tag: develop
       push_image: false
@@ -282,8 +303,9 @@ jobs:
       !inputs.skip_e2e_test &&
       inputs.component-name == 'tx-exclusion-api' &&
       (github.ref_name == 'main' || needs.run-test-transaction-exclusion-api.result == 'success')
-    uses: ./.github/workflows/transaction-exclusion-api-build-and-publish.yml
+    uses: ./.github/workflows/reusable-docker-service-build.yml
     with:
+      component: transaction-exclusion-api
       image_tag: local
       develop_tag: develop
       push_image: false

@@ -2,12 +2,12 @@ name: lineth
 
 volumes:
   local-dev:
-    name: "linea-local-dev"
+    name: "lineth-local-dev"
   logs:
-    name: "linea-logs"
+    name: "lineth-logs"
 
 networks:
-  linea:
+  lineth:
     driver: bridge
     ipam:
       config:
@@ -19,7 +19,7 @@ networks:
         - subnet: 10.10.10.0/24
 
 # To debug inside the network and volumes
-# docker run --rm -it --network=docker_linea -v=linea-local-dev:/data -v=linea-logs:/logs weibeld/ubuntu-networking bash
+# docker run --rm -it --network=lineth_lineth -v=lineth-local-dev:/data -v=lineth-logs:/logs weibeld/ubuntu-networking bash
 
 services:
   l1-el-node:

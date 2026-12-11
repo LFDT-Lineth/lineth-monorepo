@@ -8,12 +8,6 @@ permissions:
 on:
   workflow_call:
   workflow_dispatch:
-    inputs:
-      coverage:
-        description: To generate test report
-        required: false
-        type: boolean
-        default: false
 
 concurrency:
   group: transaction-exclusion-api-testing-${{ github.workflow }}-${{ github.ref }}
@@ -21,6 +15,9 @@ concurrency:
 
 jobs:
   run-tests:
+    env:
+      # Instrument the tests with JaCoCo (-PjacocoCoverage=true) for the coverage upload at the end
+      ORG_GRADLE_PROJECT_jacocoCoverage: 'true'
     # ~1.5 mins saved vs small
     runs-on: gha-lfdt-lineth-ss-ubuntu-24-amd64-med
     environment: dockerhub-pull
@@ -28,37 +25,21 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Setup Java and Gradle
-        uses: ./.github/actions/setup-java-and-gradle
-      # Restores the Besu distribution prebuilt by prepare-linea-besu-maven (main.yml) and
-      # publishes it to maven local; no-op when the Besu BOM is already in a remote maven repo.
-      - name: Setup Besu in maven local
-        uses: ./.github/actions/setup-besu-maven-local
-      - name: Run tests with coverage
-        if: ${{ inputs.coverage }}
-        run: |
-          ./gradlew transaction-exclusion-api:app:buildNeeded jacocoRootReport
-      - name: Run tests without coverage
-        if: ${{ !inputs.coverage }}
+      - name: Setup Java, Gradle and Besu
+        uses: ./.github/actions/setup-jvm-with-besu
+      - name: Build and Unit tests
         run: |
           ./gradlew transaction-exclusion-api:app:buildNeeded
       - name: Login to Docker Hub
-        if: ${{ github.event.pull_request.head.repo.fork != true }}
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
-        env:
-          DOCKERHUB_OIDC_CONNECTIONID: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID_PULL }}
-          DOCKERHUB_OIDC_EXPIREIN: 1800
+        uses: ./.github/actions/dockerhub-login
         with:
-          username: consensys
+          connection-id: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID_PULL }}
       - name: Run integration tests
         run: |
           ./gradlew transaction-exclusion-api:app:integrationTestAllNeeded
-      - name: Upload Jacoco execution data
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Upload coverage
+        uses: ./.github/actions/upload-jvm-coverage
         with:
-          name: jacoco-transaction-exclusion-api-exec
-          path: |
-            **/build/jacoco/*.exec
-          if-no-files-found: ignore
+          flag: transaction-exclusion-api
+          token: ${{ secrets.CODECOV_TOKEN }}
 
