@@ -1,17 +1,16 @@
 package fri
 
 // In BN-packed mode, Merkle paths are folded on the packed encoding of each
-// node (one native BN254 variable) rather than on octuplets: no re-pack of the
-// ancestor at every level, no canonical check on siblings, native selects. The frontier node it lands on
-// is packed with the digest check, so equality of the packed values is
-// equality of the octuplets.
+// node (one native BN254 variable) rather than on octuplets. That avoids
+// re-packing the ancestor at every level and the canonical checks on
+// siblings, and lets the path use native selects.
+//
+// The frontier node a path lands on is packed with the digest check, so
+// equal packed values mean equal octuplets.
 
 import (
-	"math/big"
-
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/poseidon2"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/circuit"
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/consensys/gnark/frontend"
 	"github.com/consensys/gnark/std/selector"
 )
@@ -20,9 +19,7 @@ import (
 // widths, then elems, hashed with the BN-packed hasher.
 func bnLeafPacked(api *circuit.KoalaBearAPI, baseWidth, extWidth int, elems []circuit.Element) frontend.Variable {
 	h := poseidon2.NewBNPackedGnarkHasher(api.Frontend())
-	var tag field.Element
-	tag.SetUint64(LeafDomainTag)
-	h.Write(api.ConstBig(tag.BigInt(new(big.Int))), api.Const(int64(baseWidth)), api.Const(int64(extWidth)))
+	h.Write(leafHeaderGnark(api, baseWidth, extWidth)...)
 	h.Write(elems...)
 	return h.SumPackedGnark()
 }

@@ -1166,13 +1166,21 @@ func hashAuxPairGnark(
 
 // absorbLeafHeaderGnark mirrors [absorbLeafHeader].
 func absorbLeafHeaderGnark(api *circuit.KoalaBearAPI, h gnarkLeafHasher, baseWidth, extWidth int) {
+	h.Write(leafHeaderGnark(api, baseWidth, extWidth)...)
+}
+
+// leafHeaderGnark returns the elements [absorbLeafHeader] writes: the domain
+// tag, then the row widths. Every in-circuit leaf hash starts with them, the
+// BN-packed one included ([bnLeafPacked]), so that they all stay identical to
+// the native leaf hash.
+func leafHeaderGnark(api *circuit.KoalaBearAPI, baseWidth, extWidth int) []circuit.Element {
 	var tag field.Element
 	tag.SetUint64(LeafDomainTag)
-	h.Write(
+	return []circuit.Element{
 		api.ConstBig(tag.BigInt(new(big.Int))),
 		api.Const(int64(baseWidth)),
 		api.Const(int64(extWidth)),
-	)
+	}
 }
 
 // rowOpeningElementsGnark mirrors [writeRowOpeningElements]: base values then
