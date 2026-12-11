@@ -278,6 +278,31 @@ describe("Lineth Rollup contract", () => {
       );
     });
 
+    it("Should seed the initial program keys and emit ProgramKeysSet", async () => {
+      const programKeys = [generateRandomBytes(32), generateRandomBytes(32)];
+      const linethRollup = await deployLinethRollupWithConfig({ ...createDefaultInitData(), programKeys });
+
+      const receipt = await linethRollup.deploymentTransaction()?.wait();
+      const programKeysSetTopic = linethRollup.interface.getEvent("ProgramKeysSet")!.topicHash;
+      const programKeysSetLogIndex = receipt!.logs.findIndex((log) => log.topics[0] === programKeysSetTopic);
+      expect(programKeysSetLogIndex, "ProgramKeysSet log present").to.be.greaterThanOrEqual(0);
+
+      expectEventDirectFromReceiptData(linethRollup, receipt!, "ProgramKeysSet", [programKeys], programKeysSetLogIndex);
+
+      for (const programKey of programKeys) {
+        expect(await linethRollup.programKeys(programKey)).to.be.true;
+      }
+    });
+
+    it("Should revert if an initial program key is the zero hash", async () => {
+      const deployCall = deployLinethRollupWithConfig({
+        ...createDefaultInitData(),
+        programKeys: [generateRandomBytes(32), HASH_ZERO],
+      });
+
+      await expectRevertWithCustomError(linethRollup, deployCall, "ZeroHashNotAllowed");
+    });
+
     it("Should revert if the genesis timestamp does not fit in a uint64", async () => {
       const deployCall = deployLinethRollupWithConfig({
         ...createDefaultInitData(),
@@ -458,6 +483,40 @@ describe("Lineth Rollup contract", () => {
         linethRollup,
         linethRollup.connect(securityCouncil).setProgramKeys([programKey]),
         "ProgramKeyAlreadySet",
+        [programKey],
+      );
+    });
+
+    it("Should revert when setting an empty list of program keys", async () => {
+      await expectRevertWithCustomError(
+        linethRollup,
+        linethRollup.connect(securityCouncil).setProgramKeys([]),
+        "ProgramKeysEmpty",
+      );
+    });
+
+    it("Should revert unsetProgramKeys without UNSET_PROGRAM_KEY_ROLE", async () => {
+      await linethRollup.connect(securityCouncil).setProgramKeys([programKey]);
+
+      await expectRevertWithReason(
+        linethRollup.connect(nonAuthorizedAccount).unsetProgramKeys([programKey]),
+        buildAccessErrorMessage(nonAuthorizedAccount, UNSET_PROGRAM_KEY_ROLE),
+      );
+    });
+
+    it("Should revert when unsetting an empty list of program keys", async () => {
+      await expectRevertWithCustomError(
+        linethRollup,
+        linethRollup.connect(securityCouncil).unsetProgramKeys([]),
+        "ProgramKeysEmpty",
+      );
+    });
+
+    it("Should revert when unsetting a program key that is not set", async () => {
+      await expectRevertWithCustomError(
+        linethRollup,
+        linethRollup.connect(securityCouncil).unsetProgramKeys([programKey]),
+        "ProgramKeyNotFound",
         [programKey],
       );
     });

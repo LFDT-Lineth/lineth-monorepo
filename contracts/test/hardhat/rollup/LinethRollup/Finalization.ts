@@ -1350,6 +1350,86 @@ describe("Lineth Rollup contract: Finalization", () => {
         });
       }
     });
+
+    it("Should finalize when the next forced transaction deadline is after the finalized range", async () => {
+      const finalizationData = await buildFinalizationData({ l1RollingHashMessageNumber: 0n });
+      // Stored as forced transaction 1, the one right after finalForcedTransactionNumber (0).
+      await linethRollup.setForcedTransactionBlockNumber(finalizationData.endBlockNumber + 1n);
+
+      await expect(finalize(finalizationData)).to.not.be.reverted;
+      await expectFinalizedState(linethRollup, finalizationData.finalTimestamp, 0n, 0n);
+    });
+
+    it("Should revert with ParentDataTailTakeBytesNotContinuous if parentDataTailTakeBytes differs from the stored tail bytes", async () => {
+      const finalizationData = await buildFinalizationData({
+        l1RollingHashMessageNumber: 0n,
+        parentDataTailTakeBytes: 1n,
+      });
+
+      await expectRevertWithCustomError(
+        linethRollup,
+        finalize(finalizationData),
+        "ParentDataTailTakeBytesNotContinuous",
+        [0n, 1n],
+      );
+    });
+
+    describe("Program keys used in the finalization", () => {
+      const allowedProgramKey = generateRandomBytes(32);
+
+      beforeEach(async () => {
+        await linethRollup.connect(securityCouncil).setProgramKeys([allowedProgramKey]);
+      });
+
+      it("Should finalize and bind the program keys in the public input when every key is allowed", async () => {
+        const finalizationData = await buildFinalizationData({
+          l1RollingHashMessageNumber: 0n,
+          programKeys: [allowedProgramKey],
+        });
+
+        await finalize(finalizationData, CAPTURING_VERIFIER_INDEX);
+
+        expect(await getCapturedPublicInput(capturingVerifier)).to.equal(
+          computeExpectedPublicInput(finalizationData, HASH_ZERO, HASH_ZERO, HASH_ZERO),
+        );
+      });
+
+      it("Should revert with ProgramKeyNotFound if a program key used is not allowed", async () => {
+        const unknownProgramKey = generateRandomBytes(32);
+        const finalizationData = await buildFinalizationData({
+          l1RollingHashMessageNumber: 0n,
+          programKeys: [allowedProgramKey, unknownProgramKey],
+        });
+
+        await expectRevertWithCustomError(linethRollup, finalize(finalizationData), "ProgramKeyNotFound", [
+          unknownProgramKey,
+        ]);
+      });
+    });
+
+    describe("Proof verification with the real PLONK verifier", () => {
+      it("Should revert with InvalidProof when the proof does not verify against the public input", async () => {
+        const finalizationData = await buildFinalizationData({ l1RollingHashMessageNumber: 0n });
+
+        await expectRevertWithCustomError(
+          linethRollup,
+          finalize(finalizationData, TEST_PUBLIC_VERIFIER_INDEX),
+          "InvalidProof",
+        );
+      });
+
+      it("Should revert with the verifier reason under InvalidProofOrProofVerificationRanOutOfGas when the verifier reverts with data", async () => {
+        const finalizationData = await buildFinalizationData({ l1RollingHashMessageNumber: 0n });
+
+        const finalizeCall = linethRollup
+          .connect(operator)
+          .finalizeBlocks("0x01", TEST_PUBLIC_VERIFIER_INDEX, finalizationData);
+
+        await expectRevertWithCustomError(linethRollup, finalizeCall, "InvalidProofOrProofVerificationRanOutOfGas", [
+          "wrong proof size",
+        ]);
+      });
+    });
   });
 
   describe("Blob-based finalization tests", () => {
