@@ -102,5 +102,6 @@ func TestInnerProductBaseExtRejectsWrongResult(t *testing.T) {
 	_, err := bad.SetRandom()
 	require.NoError(t, err, "random wrong result")
 	w.Result = NewExt(bad)
-	require.Error(t, solveInnerProduct(t, w), "circuit must reject a wrong inner-product result")
+	require.ErrorContains(t, solveInnerProduct(t, w), "is not satisfied",
+		"circuit must reject a wrong inner-product result")
 }

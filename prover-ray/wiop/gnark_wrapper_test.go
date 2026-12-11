@@ -296,7 +296,7 @@ func TestWrapperCircuit_BNPackedGKR(t *testing.T) {
 		bad.Commitments[id] = c
 		badW, err := frontend.NewWitness(circ.AssignWrapperCircuit(bad, pub), modulus)
 		require.NoError(t, err)
-		require.Error(t, ccs.IsSolved(badW), "a tampered wiop proof must not solve")
+		require.ErrorContains(t, ccs.IsSolved(badW), "is not satisfied", "a tampered wiop proof must not solve")
 	})
 
 	t.Run("plonk", func(t *testing.T) {
@@ -320,6 +320,7 @@ func TestWrapperCircuit_BNPackedGKR(t *testing.T) {
 		changed := &wiop.WrapperCircuit{GuestOutput: new(big.Int).Add(wantOut, big.NewInt(1)), ProgramVK: wantVK}
 		badPublic, err := frontend.NewWitness(changed, modulus, frontend.PublicOnly())
 		require.NoError(t, err)
-		require.Error(t, plonk.Verify(plonkProof, vk, badPublic), "a changed public input must be rejected")
+		require.ErrorContains(t, plonk.Verify(plonkProof, vk, badPublic), "algebraic relation does not hold",
+			"a changed public input must be rejected")
 	})
 }
