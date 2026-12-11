@@ -9,6 +9,7 @@ const lineth_std = @import("std.zig");
 const keccak = @import("keccak.zig");
 const poseidon2 = @import("poseidon2.zig");
 const io = @import("io.zig");
+const field = @import("field.zig");
 const conformance = @import("conformance.zig");
 
 pub const conforms = conformance.conforms;
@@ -29,10 +30,15 @@ pub const write_output = io.write_output;
 
 pub const lineth_zkvm_poseidon2_permutation = poseidon2.lineth_zkvm_poseidon2_permutation;
 
+pub const lineth_zkvm_field_op_256 = field.lineth_zkvm_field_op_256;
+pub const lineth_zkvm_field_op_384 = field.lineth_zkvm_field_op_384;
+
 comptime {
     conforms("zkvm_keccak256", zkvm_keccak256);
     conforms("lineth_zkvm_poseidon2_permutation", lineth_zkvm_poseidon2_permutation);
     conforms("read_input", read_input);
     conforms("write_output", write_output);
     conforms("zkvm_exit", zkvm_exit);
+    conforms("lineth_zkvm_field_op_256", lineth_zkvm_field_op_256);
+    conforms("lineth_zkvm_field_op_384", lineth_zkvm_field_op_384);
 }
