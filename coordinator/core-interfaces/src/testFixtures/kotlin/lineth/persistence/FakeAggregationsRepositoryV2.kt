@@ -27,8 +27,12 @@ class FakeAggregationsRepositoryV2 : AggregationsRepositoryV2 {
     maximumNumberOfProofs: Int,
   ): SafeFuture<List<RollupAggregationProofResponseV1>> =
     getAggregationsToFinalize(fromBlockNumber, finalEndBlockCreatedBefore, maximumNumberOfProofs)
-      .thenApply { aggregations -> aggregations.map { it.aggregationProof!! } }
+      .thenApply { aggregations -> aggregations.mapNotNull { it.aggregationProof } }
 
+  /**
+   * As [lineth.persistence.conflation.PostgresAggregationsDaoG]: an aggregation ending at exactly
+   * [finalEndBlockCreatedBefore] is included. One without a proof is skipped.
+   */
   override fun getAggregationsToFinalize(
     fromBlockNumber: Long,
     finalEndBlockCreatedBefore: Instant,
@@ -36,7 +40,9 @@ class FakeAggregationsRepositoryV2 : AggregationsRepositoryV2 {
   ): SafeFuture<List<AggregationG<RollupAggregationProofResponseV1>>> =
     SafeFuture.completedFuture(
       consecutiveRun(fromBlockNumber.toULong())
-        .filter { it.aggregationProof!!.publicInputs.endBlockTimestamp < finalEndBlockCreatedBefore }
+        .filter { aggregation ->
+          aggregation.aggregationProof?.let { it.publicInputs.endBlockTimestamp <= finalEndBlockCreatedBefore } ?: false
+        }
         .take(maximumNumberOfProofs),
     )
 

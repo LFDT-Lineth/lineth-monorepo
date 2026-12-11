@@ -235,6 +235,8 @@ open class Web3JLinethRollupSmartContractClientReadOnly(
   }
 
   /**
+   * The code path is chosen with the contract version at [blockParameter], not at LATEST: around the V9 upgrade,
+   * LATEST can be V9 while an older block, such as FINALIZED, still runs V8.
    * - V8: from the `FinalizedStateUpdated` event of the last finalized block, which is missing until the first
    * finalization after the upgrade.
    * - V9: from the contract storage, which also holds the genesis state on a fresh deployment. [blockParameter] is
@@ -242,7 +244,7 @@ open class Web3JLinethRollupSmartContractClientReadOnly(
    * the reads cannot mix two finalized states.
    */
   override fun getLatestFinalizedState(blockParameter: BlockParameter): SafeFuture<LinethRollupFinalizedState> {
-    return getVersion()
+    return getVersion(blockParameter)
       .thenCompose { contractVersion ->
         when (contractVersion) {
           LinethRollupContractVersion.V6,
@@ -334,7 +336,8 @@ open class Web3JLinethRollupSmartContractClientReadOnly(
   override fun getFinalizedStateData(
     blockParameter: BlockParameter,
   ): SafeFuture<FinalizedStateDataProvider.FinalizedStateData> {
-    return getVersion()
+    // The version at the read block, as in getLatestFinalizedState.
+    return getVersion(blockParameter)
       .thenCompose { version ->
         when (version) {
           LinethRollupContractVersion.V6,
