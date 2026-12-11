@@ -39,6 +39,10 @@ ZIG_AMSTERDAM_FLAGS ?= -Dfork=amsterdam --prefix $(MAKEFILE_DIR)zig-out/amsterda
 NAME     := evm_execution_guest
 BIN      := $(ZIG_OUT)/bin/$(NAME)
 
+# The release ELF executes FORK.
+RELEASE_ZIG_FLAGS := -Dfork=$(FORK)
+RELEASE_FORK := $(FORK)
+
 include $(MAKEFILE_DIR)../build_common/release.mk
 include $(MAKEFILE_DIR)../build_common/zkevm_fixtures.mk
 
