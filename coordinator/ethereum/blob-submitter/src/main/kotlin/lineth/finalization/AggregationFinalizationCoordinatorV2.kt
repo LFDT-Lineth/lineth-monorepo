@@ -25,8 +25,7 @@ import kotlin.time.Duration
 import kotlin.time.Instant
 
 /**
- * Finalizes RISC-V aggregations on L1. On each tick it pins the nonce and the eth_call preflight to the latest L1 block,
- * and reads everything else at that same block, so that the calldata, the nonce and the preflight agree:
+ * Finalizes RISC-V aggregations on L1. On each tick it:
  *  1. gets the last finalized state from the contract storage, with [finalizedStateProvider], which reads every field
  *  at the same L1 block;
  *  2. loads the proven aggregation that starts right after the last finalized L2 block;
@@ -68,19 +67,14 @@ class AggregationFinalizationCoordinatorV2(
 
   override fun action(): SafeFuture<Unit> {
     return lineaSmartContractClient.updateNonceAndReferenceBlockToLastL1Block()
-      .thenCompose { blockAndNonce ->
-        // The nonce and the eth_call preflight are pinned to this block: reading at LATEST instead could see a
-        // finalization or a blob submission that landed since, and build calldata that the preflight rejects.
-        val l1Block = BlockParameter.BlockNumber(blockAndNonce.blockNumber)
-        finalizedStateProvider.getLatestFinalizedState(l1Block)
-          .thenCompose(::getAggregationToFinalize)
-          .thenCompose { aggregationToFinalize ->
-            if (aggregationToFinalize == null) {
-              SafeFuture.completedFuture(Unit)
-            } else {
-              finalizeOnceDataIsOnL1(aggregationToFinalize, l1Block)
-            }
-          }
+      .thenCompose { finalizedStateProvider.getLatestFinalizedState(BlockParameter.Tag.LATEST) }
+      .thenCompose(::getAggregationToFinalize)
+      .thenCompose { aggregationToFinalize ->
+        if (aggregationToFinalize == null) {
+          SafeFuture.completedFuture(Unit)
+        } else {
+          finalizeOnceDataIsOnL1(aggregationToFinalize)
+        }
       }
   }
 
@@ -120,16 +114,10 @@ class AggregationFinalizationCoordinatorV2(
       }
   }
 
-  private fun finalizeOnceDataIsOnL1(
-    aggregationToFinalize: AggregationToFinalize,
-    l1Block: BlockParameter.BlockNumber,
-  ): SafeFuture<Unit> {
+  private fun finalizeOnceDataIsOnL1(aggregationToFinalize: AggregationToFinalize): SafeFuture<Unit> {
     val aggregation = aggregationToFinalize.aggregation
     val endDataRollingHash = aggregation.publicInputs.endDataRollingHash
-    return lineaSmartContractClient.dataRollingHashExists(
-      blockParameter = l1Block,
-      dataRollingHash = endDataRollingHash,
-    )
+    return lineaSmartContractClient.dataRollingHashExists(dataRollingHash = endDataRollingHash)
       .thenCompose { endDataRollingHashExists ->
         if (!endDataRollingHashExists) {
           log.debug(
@@ -157,18 +145,8 @@ class AggregationFinalizationCoordinatorV2(
     /**
      * Maps an aggregation proof to the `finalizeBlocks` data, following `finalize_rollup` in
      * `rollup_spec/src/rollup_spec/l1_rollup.py`. `lastFinalizedTimestamp` and `lastFinalizedL1RollingHashMessageNumber`
-     * come from the last finalized state on L1.
-     *
-     * `lastFinalizedL1RollingHash` and `lastFinalizedForcedTransactionRollingHash` are zero-hash placeholders: they
-     * are to be removed from the contract, which looks the rolling hashes up from its own storage (see
-     * `FinalizationDataV5` in PR #4446). Until then, a contract that still checks them against its stored state rejects
-     * a finalization that follows a forced transaction or an L1 to L2 message.
-     *
-     * Known gap: the aggregation guest's own VK, [RollupAggregationProofResponseV1.programVk], is not sent.
-     * `verifierKeys` carries only the inner guests' VKs (`programVks`). In `finalize_rollup`, L1 takes the aggregation
-     * VK as calldata (`aggregation_program_vk`), checks it against `approvedAggregationProgramVks` and passes it to the
-     * verifier as the second public input, but `FinalizationDataV5` has no field for it yet. Map it once the contract
-     * ABI has one.
+     * come from the last finalized state on L1. `lastFinalizedL1RollingHash` is the zero hash: it is to be
+     * removed from the contract.
      */
     internal fun toFinalizationData(
       aggregationToFinalize: AggregationToFinalize,

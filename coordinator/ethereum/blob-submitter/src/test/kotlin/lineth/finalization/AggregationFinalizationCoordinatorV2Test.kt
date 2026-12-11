@@ -6,11 +6,8 @@ import linea.clients.createRollupAggregationProofResponseV1
 import linea.contract.l1.FakeLinethRollupSmartContractClient
 import linea.contract.l1.FakeLinethRollupSmartContractClientReadOnly
 import linea.contract.l1.FinalizationDataV5
-import linea.contract.l1.LinethFinalizationSmartContractClient
 import linea.contract.l1.LinethRollupFinalizedState
-import linea.contract.l1.LinethRollupSmartContractClientReadOnlyFinalizedStateProvider
 import linea.domain.AggregationV2
-import linea.domain.BlockParameter
 import linea.domain.FinalizationSubmittedEvent
 import linea.domain.gas.GasPriceCaps
 import linea.kotlin.zeroHash32
@@ -93,11 +90,7 @@ class AggregationFinalizationCoordinatorV2Test {
     }
   }
 
-  private fun coordinator(
-    now: Instant = genesisTimestamp.plus(1.hours),
-    lineaSmartContractClient: LinethFinalizationSmartContractClient = this.lineaSmartContractClient,
-    finalizedStateProvider: LinethRollupSmartContractClientReadOnlyFinalizedStateProvider = l1Contract,
-  ) =
+  private fun coordinator(now: Instant = genesisTimestamp.plus(1.hours)) =
     AggregationFinalizationCoordinatorV2.create(
       config = AggregationFinalizationCoordinatorV2.Config(
         pollingInterval = 100.milliseconds,
@@ -106,7 +99,7 @@ class AggregationFinalizationCoordinatorV2Test {
       ),
       aggregationsRepository = aggregationsRepository,
       lineaSmartContractClient = lineaSmartContractClient,
-      finalizedStateProvider = finalizedStateProvider,
+      finalizedStateProvider = l1Contract,
       gasPriceCapProvider = object : GasPriceCapProviderV2 {
         override fun getGasPriceCaps(timestamp: Instant): SafeFuture<GasPriceCaps?> {
           gasPriceCapTimestamps.add(timestamp)
@@ -192,40 +185,6 @@ class AggregationFinalizationCoordinatorV2Test {
     assertThat(finalizations()[1].lastFinalizedTimestamp).isEqualTo(aggregation2.publicInputs.endBlockTimestamp)
     assertThat(finalizations()[1].lastFinalizedL1RollingHashMessageNumber)
       .isEqualTo(aggregation2.publicInputs.endL1L2BridgeMessageNumber)
-  }
-
-  @Test
-  fun `reads the state and the data rolling hash at the block that the nonce and preflight are pinned to`() {
-    saveAggregations(aggregation2, aggregation3)
-    l1Contract.storeDataRollingHash(aggregation2.publicInputs.endDataRollingHash)
-    l1Contract.storeDataRollingHash(aggregation3.publicInputs.endDataRollingHash)
-    val stateReadBlocks = CopyOnWriteArrayList<BlockParameter>()
-    val dataRollingHashReadBlocks = CopyOnWriteArrayList<BlockParameter>()
-    val coordinator = coordinator(
-      lineaSmartContractClient = object : LinethFinalizationSmartContractClient by lineaSmartContractClient {
-        override fun dataRollingHashExists(
-          blockParameter: BlockParameter,
-          dataRollingHash: ByteArray,
-        ): SafeFuture<Boolean> {
-          dataRollingHashReadBlocks.add(blockParameter)
-          return lineaSmartContractClient.dataRollingHashExists(blockParameter, dataRollingHash)
-        }
-      },
-      finalizedStateProvider = object : LinethRollupSmartContractClientReadOnlyFinalizedStateProvider {
-        override fun getLatestFinalizedState(blockParameter: BlockParameter): SafeFuture<LinethRollupFinalizedState> {
-          stateReadBlocks.add(blockParameter)
-          return l1Contract.getLatestFinalizedState(blockParameter)
-        }
-      },
-    )
-
-    coordinator.action().get()
-    coordinator.action().get()
-
-    // the fake L1 client advances one block on each updateNonceAndReferenceBlockToLastL1Block
-    assertThat(stateReadBlocks).containsExactly(BlockParameter.BlockNumber(1UL), BlockParameter.BlockNumber(2UL))
-    assertThat(dataRollingHashReadBlocks)
-      .containsExactly(BlockParameter.BlockNumber(1UL), BlockParameter.BlockNumber(2UL))
   }
 
   @Test
