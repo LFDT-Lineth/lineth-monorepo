@@ -2,7 +2,7 @@
 //! `zig build test -Dhost-tools=true` runs the native unit tests, and `-Dzkevm-fixtures=<dir>` adds
 //! the reference tests over the EF zkevm corpus and the host tests that take blocks from it (what
 //! `make test` runs). With `-Dhost-tools=true`,
-//! `host-lib` builds the shared library of the host layer.
+//! `host-lib` builds the shared libraries of the host layer.
 
 const std = @import("std");
 const common = @import("build_common");
@@ -205,7 +205,7 @@ fn addHostBuild(
     optimize: std.lang.Optimize,
     zkevm_fixtures: ?std.Build.LazyPath,
 ) void {
-    addHostLib(b);
+    addHostLibs(b);
 
     const target = b.resolveTargetQuery(.{});
     const zstd = if (package_target.result.os.tag == .freestanding) Zstd.init(b, target, optimize) else package_zstd;
@@ -265,6 +265,7 @@ fn addHostBuild(
 
     const c_export = cExportModule(b, target, optimize);
     const host = hostModule(b, target, optimize, host_package, encoder, kzg_prover, c_export);
+    const decompressor = decompressorModule(b, target, optimize, host_package, c_export);
     const host_streams = b.createModule(.{
         .root_source_file = b.path("test/support/host_streams.zig"),
         .target = target,
@@ -276,30 +277,29 @@ fn addHostBuild(
             .{ .name = "support", .module = support },
         },
     });
-    const header = b.addTranslateC(.{
-        .root_source_file = b.path("include/lineth_da.h"),
-        .target = target,
-        .optimize = .debug,
-    });
-    const host_tests = common.addTests(b, test_step, .{
-        .target = target,
-        .imports = &.{
-            .{ .name = "lineth_da", .module = host_package },
-            .{ .name = "zstd_encoder", .module = encoder },
-            .{ .name = "support", .module = support },
-            .{ .name = "da_chunks", .module = host_readers.da_chunks },
-            .{ .name = "host", .module = host },
-            .{ .name = "kzg_prover", .module = kzg_prover },
-            .{ .name = "host_streams", .module = host_streams },
-            .{ .name = "lineth_da_h", .module = header.createModule() },
-            .{ .name = "ef_fixtures", .module = fixturesModule(b, zkevm_fixtures) },
-            .{ .name = "ef_conflations", .module = host_readers.ef_conflations },
-        },
-    }, .{ .dir = "test/host" });
+    const host_tests_imports = b.allocator.dupe(Import, &.{
+        .{ .name = "lineth_da", .module = host_package },
+        .{ .name = "zstd_encoder", .module = encoder },
+        .{ .name = "support", .module = support },
+        .{ .name = "da_chunks", .module = host_readers.da_chunks },
+        .{ .name = "host", .module = host },
+        .{ .name = "kzg_prover", .module = kzg_prover },
+        .{ .name = "host_streams", .module = host_streams },
+        .{ .name = "lineth_da_h", .module = headerModule(b, target, "lineth_da.h") },
+        .{ .name = "ef_fixtures", .module = fixturesModule(b, zkevm_fixtures) },
+        .{ .name = "ef_conflations", .module = host_readers.ef_conflations },
+    }) catch @panic("OOM");
+    const host_tests = common.addTests(b, test_step, .{ .target = target, .imports = host_tests_imports }, .{ .dir = "test/host" });
+    const decompressor_imports = std.mem.concat(b.allocator, Import, &.{ host_tests_imports, &.{
+        .{ .name = "decompressor", .module = decompressor },
+        .{ .name = "lineth_da_decompressor_h", .module = headerModule(b, target, "lineth_da_decompressor.h") },
+        .{ .name = "lineth_da_headers_h", .module = bothHeadersModule(b, target) },
+    } }) catch @panic("OOM");
+    const decompressor_tests = common.addTests(b, test_step, .{ .target = target, .imports = decompressor_imports }, .{ .dir = "test/decompressor" });
     if (zkevm_fixtures == null and b.pkg_hash.len == 0) std.log.warn("test/host tests that read the EF corpus skipped: pass -Dzkevm-fixtures=<dir> (`make test` does)", .{});
     addKzgReferences(b, target, &.{ tests.get("test/blob_kzg_test.zig").?, host_tests.get("test/host/kzg_test.zig").? });
     const reference_tests = addReferenceTests(b, test_step, target, zstd, shared, zkevm_fixtures);
-    linkHostCrypto(crypto, &.{ tests, host_tests, reference_tests });
+    linkHostCrypto(crypto, &.{ tests, host_tests, decompressor_tests, reference_tests });
 }
 
 /// The test-side modules that are independent of the package, shared by every instance of it.
@@ -447,8 +447,8 @@ fn cExportModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
     });
 }
 
-/// The host layer for one native target: the module that is the root of the shared library, over a
-/// package, an encoder and a KZG prover of that target.
+/// The host layer for one native target: the module that is the root of the `lineth_da` shared
+/// library, over a package, an encoder and a KZG prover of that target.
 fn hostModule(
     b: *std.Build,
     target: std.Build.ResolvedTarget,
@@ -472,6 +472,47 @@ fn hostModule(
     });
 }
 
+/// The decompressor for one native target: the module that is the root of the `lineth_da_decompressor`
+/// shared library, over a package of that target.
+fn decompressorModule(
+    b: *std.Build,
+    target: std.Build.ResolvedTarget,
+    optimize: std.lang.Optimize,
+    package: *std.Build.Module,
+    c_export: *std.Build.Module,
+) *std.Build.Module {
+    return b.createModule(.{
+        .root_source_file = b.path("decompressor/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+        .imports = &.{
+            .{ .name = "lineth_da", .module = package },
+            .{ .name = "c_export", .module = c_export },
+        },
+    });
+}
+
+/// The declarations of the public C header `include/<header>`, translated for Zig.
+fn headerModule(b: *std.Build, target: std.Build.ResolvedTarget, header: []const u8) *std.Build.Module {
+    return b.addTranslateC(.{
+        .root_source_file = b.path(b.fmt("include/{s}", .{header})),
+        .target = target,
+        .optimize = .debug,
+    }).createModule();
+}
+
+/// The declarations of both public C headers in one translation unit.
+fn bothHeadersModule(b: *std.Build, target: std.Build.ResolvedTarget) *std.Build.Module {
+    const translated = b.addTranslateC(.{
+        .root_source_file = b.addWriteFiles().add("lineth_da_headers.h", "#include <lineth_da.h>\n#include <lineth_da_decompressor.h>\n"),
+        .target = target,
+        .optimize = .debug,
+    });
+    translated.addIncludePath(b.path("include"));
+    return translated.createModule();
+}
+
 /// The directory of the EF zkevm fixtures that the tests read, as a module; empty without the
 /// fixtures.
 fn fixturesModule(b: *std.Build, fixtures: ?std.Build.LazyPath) *std.Build.Module {
@@ -484,40 +525,60 @@ fn fixturesModule(b: *std.Build, fixtures: ?std.Build.LazyPath) *std.Build.Modul
     return paths.createModule();
 }
 
-/// The `host-lib` step builds the shared library of the host layer and installs it with its C
-/// header. It is built for the machine that runs the build, on whose architecture the Constantine
-/// archive is built: a baseline CPU model keeps the result independent of the CPU features of that
-/// machine, and on Linux the glibc version is pinned.
-fn addHostLib(b: *std.Build) void {
-    const lib_step = b.step("host-lib", "Build the lineth_da shared library and install it with its C header");
-
-    const host_os = b.graph.host.result.os.tag;
+/// The target of the shared libraries: the machine that runs the build, on whose architecture the
+/// Constantine archive is built. A baseline CPU model keeps the result independent of the CPU
+/// features of that machine, and on Linux the glibc version is pinned.
+fn hostLibTarget(b: *std.Build) std.Build.ResolvedTarget {
     var query: std.Target.Query = .{ .cpu_model = .baseline };
-    if (host_os == .linux) {
+    if (b.graph.host.result.os.tag == .linux) {
         query.abi = .gnu;
         query.glibc_version = .{ .major = 2, .minor = 39, .patch = 0 };
     }
-    const target = b.resolveTargetQuery(query);
-    const optimize: std.lang.Optimize = .safe;
-    const crypto = common.HostCrypto.forTarget(b, target, .{}) orelse return;
+    return b.resolveTargetQuery(query);
+}
 
-    // Its zesu is built without the keccak memo: compressors that run on several threads hash concurrently.
-    const zstd = Zstd.init(b, target, optimize);
-    const package = hostPackage(b, target, optimize, zstd, .{ .c_flags = &hidden_flags, .keccak_memo = false });
-    const encoder = addEncoder(b, false, target, optimize, zstd, &hidden_flags);
-    const library = hostModule(b, target, optimize, package, encoder, kzgProverModule(b, target, optimize, crypto), cExportModule(b, target, optimize));
-    library.strip = true;
-    const lib = b.addLibrary(.{ .name = "lineth_da", .linkage = .dynamic, .root_module = library });
-    crypto.link(lib);
-    if (host_os == .linux) {
-        // The self-hosted linker ignores a version script and exports nothing, so lld links the library. The
-        // script exports the `lineth_da_*` functions alone, which keeps the `zkvm_*`, `ctt_*` and libzstd
-        // symbols from the other libraries of the process.
+/// A stripped shared library over `root_module`, installed with its C header by `step`. On Linux
+/// the self-hosted linker ignores a version script and exports nothing, so lld links the library;
+/// the script exports the functions of the library alone, which keeps the `zkvm_*`, `ctt_*` and
+/// libzstd symbols from the other libraries of the process.
+fn addSharedLibrary(
+    b: *std.Build,
+    step: *std.Build.Step,
+    name: []const u8,
+    root_module: *std.Build.Module,
+    version_script: []const u8,
+    header: []const u8,
+) *std.Build.Step.Compile {
+    root_module.strip = true;
+    const lib = b.addLibrary(.{ .name = name, .linkage = .dynamic, .root_module = root_module });
+    if (b.graph.host.result.os.tag == .linux) {
         lib.use_lld = true;
-        lib.setVersionScript(b.path("host/lineth_da.map"));
+        lib.setVersionScript(b.path(version_script));
         lib.link_gc_sections = true;
         lib.link_z_defs = true;
     }
-    lib_step.dependOn(&b.addInstallArtifact(lib, .{}).step);
-    lib_step.dependOn(&b.addInstallHeaderFile(b.path("include/lineth_da.h"), "lineth_da.h").step);
+    step.dependOn(&b.addInstallArtifact(lib, .{}).step);
+    step.dependOn(&b.addInstallHeaderFile(b.path(b.fmt("include/{s}", .{header})), header).step);
+    return lib;
+}
+
+/// The `host-lib` step builds the shared libraries of the host layer, `lineth_da` and
+/// `lineth_da_decompressor`, and installs them with their C headers. They share one instance of the
+/// package, whose zesu is built without the keccak memo: compressors that run on several threads hash
+/// concurrently. The decompressor links the package alone, so it builds ahead of the crypto providers.
+fn addHostLibs(b: *std.Build) void {
+    const lib_step = b.step("host-lib", "Build the lineth_da and lineth_da_decompressor shared libraries and install them with their C headers");
+
+    const target = hostLibTarget(b);
+    const optimize: std.lang.Optimize = .safe;
+    const zstd = Zstd.init(b, target, optimize);
+    const package = hostPackage(b, target, optimize, zstd, .{ .c_flags = &hidden_flags, .keccak_memo = false });
+    const c_export = cExportModule(b, target, optimize);
+
+    _ = addSharedLibrary(b, lib_step, "lineth_da_decompressor", decompressorModule(b, target, optimize, package, c_export), "decompressor/lineth_da_decompressor.map", "lineth_da_decompressor.h");
+
+    const crypto = common.HostCrypto.forTarget(b, target, .{}) orelse return;
+    const encoder = addEncoder(b, false, target, optimize, zstd, &hidden_flags);
+    const host = hostModule(b, target, optimize, package, encoder, kzgProverModule(b, target, optimize, crypto), c_export);
+    crypto.link(addSharedLibrary(b, lib_step, "lineth_da", host, "host/lineth_da.map", "lineth_da.h"));
 }

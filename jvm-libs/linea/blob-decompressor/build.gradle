@@ -4,20 +4,29 @@ plugins {
   id 'java-test-fixtures'
 }
 
-description = 'Java JNA wrapper for Lineth Blob Decompressor Library implemented in GO Lang'
+description = 'Java wrappers for the Lineth Blob Decompressor libraries: JNA over the one implemented in Go, FFM over the one implemented in Zig'
 
 dependencies {
+  api project(':jvm-libs:linea:core:da-interfaces')
   compileOnly "net.java.dev.jna:jna:${libs.versions.jna.get()}"
   compileOnly project(":jvm-libs:generic:extensions:kotlin")
 
   testImplementation "net.java.dev.jna:jna:${libs.versions.jna.get()}"
   testImplementation project(":jvm-libs:linea:blob-compressor")
   testImplementation(testFixtures(project(":jvm-libs:linea:blob-compressor")))
+  testImplementation(testFixtures(project(":jvm-libs:linea:core:da-interfaces")))
   testImplementation(testFixtures(project(":jvm-libs:linea:core:domain-models")))
   testImplementation(project(":jvm-libs:linea:besu-rlp-and-mappers"))
   testImplementation(project(":jvm-libs:linea:testing:file-system"))
   testImplementation("io.consensys.tuweni:tuweni-bytes:${libs.versions.tuweni.get()}")
   testImplementation(project(":jvm-libs:linea:besu-libs"))
+}
+
+test {
+  // the Linea mainnet blocks the Zig-backed tests compress; they are skipped without them
+  def daTestBlocks = rootProject.file("riscv-guests/rollup/test/testdata/linea_mainnet_27434569_27434718.json.gz")
+  systemProperty "lineth.da.testBlocks", daTestBlocks
+  inputs.files(daTestBlocks).withPropertyName("daTestBlocks")
 }
 
 downloadNativeLibs {
@@ -28,5 +37,9 @@ downloadNativeLibs {
       "https://github.com/LFDT-Lineth/lineth-monorepo/releases/download/blob-libs-v3.0.1/linea-blob-libs-v3.0.1.zip",
     ]
     libs = ["blob_decompressor"]
+  }
+  fetchLibs {
+    url = "https://github.com/LFDT-Lineth/lineth-monorepo/releases/download/releases/riscv-lineth-da/v0.1.0-rc2/lineth-da-decompressor-libs-v0.1.0-rc2.zip"
+    libs = ["lineth_da_decompressor"]
   }
 }

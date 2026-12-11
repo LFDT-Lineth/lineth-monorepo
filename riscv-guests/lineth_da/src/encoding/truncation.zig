@@ -124,6 +124,20 @@ pub fn encodeBlocks(output: Allocator, scratch: Allocator, blocks: []const Trunc
     return output.dupe(u8, try all_blocks.finish());
 }
 
+/// The encodings of the blocks of `payload`, which is one canonical payload and nothing else, in
+/// order. Each is a slice of `payload`; the slice of slices is allocated from `output`.
+pub fn payloadBlocks(output: Allocator, payload: []const u8) (Allocator.Error || error{MalformedPayload})![]const []const u8 {
+    var reader = Reader{ .rest = singleListPayload(payload) catch return error.MalformedPayload };
+    var blocks: std.ArrayList([]const u8) = .empty;
+    errdefer blocks.deinit(output);
+    while (!reader.atEnd()) {
+        const item = reader.next() catch return error.MalformedPayload;
+        _ = item.listPayload() catch return error.MalformedPayload;
+        try blocks.append(output, item.encoded);
+    }
+    return blocks.toOwnedSlice(output);
+}
+
 /// The transaction without its signature and chain ID: the legacy field list, or the type byte
 /// and the typed field list.
 fn strippedTransaction(output: Allocator, scratch: Allocator, tx: input.Transaction) Error![]u8 {

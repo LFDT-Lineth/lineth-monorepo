@@ -46,10 +46,16 @@ pub fn concat(a: Allocator, parts: []const []const u8) ![]u8 {
     return std.mem.concat(a, u8, parts);
 }
 
-/// The blob chunk packing `payload`, with the commitment and the blob proof of Constantine.
-pub fn blobChunk(a: Allocator, payload: []const u8) !Chunk {
+/// The blob that packs `payload`.
+pub fn packedBlob(a: Allocator, payload: []const u8) !*[blob_payload.blob_len]u8 {
     const blob = try a.create([blob_payload.blob_len]u8);
     try blob_payload.pack(payload, blob);
+    return blob;
+}
+
+/// The blob chunk packing `payload`, with the commitment and the blob proof of Constantine.
+pub fn blobChunk(a: Allocator, payload: []const u8) !Chunk {
+    const blob = try packedBlob(a, payload);
     const opening = support.kzg.open(blob);
     return chunkOf(a, blob, opening.commitment, opening.proof);
 }

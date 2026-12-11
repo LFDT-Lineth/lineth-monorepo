@@ -50,6 +50,22 @@ pub const max_window_size: u64 = (1 << 27) + 1;
 /// value, which the header spells as the wrap-around `0ULL - 1`.
 const content_size_unknown = std.math.maxInt(c_ulonglong);
 
+/// The content size that the header of `frame` declares, which is the length of the output buffer
+/// `Decoder.decompress` takes.
+pub fn contentSize(frame: []const u8) FrameError!u64 {
+    return (try readHeader(frame)).frameContentSize;
+}
+
+fn readHeader(frame: []const u8) FrameError!c.ZSTD_frameHeader {
+    var header: c.ZSTD_frameHeader = undefined;
+    const needed = c.ZSTD_getFrameHeader(&header, frame.ptr, frame.len);
+    if (c.ZSTD_isError(needed) != 0) return error.MalformedFrame;
+    if (needed != 0) return error.TruncatedFrame;
+    if (header.frameType != c.ZSTD_frame) return error.MalformedFrame;
+    if (header.frameContentSize == content_size_unknown) return error.MissingContentSize;
+    return header;
+}
+
 /// Decompresses frames against one dictionary. A decoder is reusable across frames.
 pub const Decoder = struct {
     state: *State,
@@ -88,12 +104,7 @@ pub const Decoder = struct {
     /// Decompresses `frame`, which must be exactly one complete frame whose header declares
     /// `out.len` as its content size, into `out`.
     pub fn decompress(self: Decoder, frame: []const u8, out: []u8) FrameError!void {
-        var header: c.ZSTD_frameHeader = undefined;
-        const needed = c.ZSTD_getFrameHeader(&header, frame.ptr, frame.len);
-        if (c.ZSTD_isError(needed) != 0) return error.MalformedFrame;
-        if (needed != 0) return error.TruncatedFrame;
-        if (header.frameType != c.ZSTD_frame) return error.MalformedFrame;
-        if (header.frameContentSize == content_size_unknown) return error.MissingContentSize;
+        const header = try readHeader(frame);
         if (header.frameContentSize != out.len) return error.ContentSizeMismatch;
         if (header.dictID == 0) return error.MissingDictionaryId;
         if (header.dictID != self.state.dictionary_id) return error.DictionaryMismatch;
