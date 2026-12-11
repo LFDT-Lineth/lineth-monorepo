@@ -94,10 +94,11 @@ fetch:
 fetch-host:
 	$(ZIG) build $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) --fetch=all
 
-# The suites of the default guest with the mainnet window, then the EF corpus suites on the Amsterdam guest.
+# Every suite on the default guest with the mainnet window, then every suite on the Amsterdam guest
+# with the EF corpus suites.
 test: fetch-host fetch-zkevm-fixtures fetch-mainnet-window
 	$(ZIG) build test $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) $(ZIG_MAINNET_FLAGS) $(ZIG_FETCH_FLAGS)
-	$(ZIG) build test-corpus $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) $(ZIG_AMSTERDAM_FLAGS) $(ZIG_FIXTURES_FLAGS) $(ZIG_FETCH_FLAGS)
+	$(ZIG) build test $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) $(ZIG_AMSTERDAM_FLAGS) $(ZIG_FIXTURES_FLAGS) $(ZIG_FETCH_FLAGS)
 
 fetch-mainnet-window:
 	@set -eu; \
