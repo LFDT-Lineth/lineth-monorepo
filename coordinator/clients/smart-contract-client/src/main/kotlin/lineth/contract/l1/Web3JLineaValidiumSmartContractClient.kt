@@ -183,7 +183,7 @@ class Web3JLineaValidiumSmartContractClient(
   ): SafeFuture<String> {
     return getVersion()
       .thenApply { version ->
-        Web3JLineaValidiumFunctionBuilders.buildFinalizeBlocksFunctionV9(version, data)
+        Web3JLineaValidiumFunctionBuilders.buildFinalizeBlocksFunctionV3(version, data)
       }
       .thenCompose { function ->
         if (preflightWithEthCall) {

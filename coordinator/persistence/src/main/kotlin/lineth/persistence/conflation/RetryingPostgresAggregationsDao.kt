@@ -68,6 +68,21 @@ class RetryingPostgresAggregationsDao(
 }
 
 class RetryingPostgresAggregationsDaoV2(
-  delegate: PostgresAggregationsDaoV2,
+  private val delegate: PostgresAggregationsDaoV2,
   persistenceRetryer: PersistenceRetryer,
-) : RetryingPostgresAggregationsDaoG<RollupAggregationProofResponseV1>(delegate, persistenceRetryer), AggregationsDaoV2
+) : RetryingPostgresAggregationsDaoG<RollupAggregationProofResponseV1>(
+  delegate,
+  persistenceRetryer,
+),
+  AggregationsDaoV2 {
+
+  override fun getAggregationsToFinalize(
+    fromBlockNumber: Long,
+    finalEndBlockCreatedBefore: Instant,
+    maximumNumberOfProofs: Int,
+  ): SafeFuture<List<AggregationG<RollupAggregationProofResponseV1>>> {
+    return persistenceRetryer.retryQuery(
+      { delegate.getAggregationsToFinalize(fromBlockNumber, finalEndBlockCreatedBefore, maximumNumberOfProofs) },
+    )
+  }
+}

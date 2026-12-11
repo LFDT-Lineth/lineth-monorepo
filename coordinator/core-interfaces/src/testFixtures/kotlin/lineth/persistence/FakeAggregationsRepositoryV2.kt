@@ -26,10 +26,17 @@ class FakeAggregationsRepositoryV2 : AggregationsRepositoryV2 {
     finalEndBlockCreatedBefore: Instant,
     maximumNumberOfProofs: Int,
   ): SafeFuture<List<RollupAggregationProofResponseV1>> =
+    getAggregationsToFinalize(fromBlockNumber, finalEndBlockCreatedBefore, maximumNumberOfProofs)
+      .thenApply { aggregations -> aggregations.map { it.aggregationProof!! } }
+
+  override fun getAggregationsToFinalize(
+    fromBlockNumber: Long,
+    finalEndBlockCreatedBefore: Instant,
+    maximumNumberOfProofs: Int,
+  ): SafeFuture<List<AggregationG<RollupAggregationProofResponseV1>>> =
     SafeFuture.completedFuture(
       consecutiveRun(fromBlockNumber.toULong())
-        .mapNotNull { it.aggregationProof }
-        .filter { it.publicInputs.endBlockTimestamp < finalEndBlockCreatedBefore }
+        .filter { it.aggregationProof!!.publicInputs.endBlockTimestamp < finalEndBlockCreatedBefore }
         .take(maximumNumberOfProofs),
     )
 

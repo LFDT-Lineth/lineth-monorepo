@@ -94,7 +94,7 @@ data class FinalizationDataV5(
     if (!endDataRollingHash.contentEquals(other.endDataRollingHash)) return false
     if (startOffset != other.startOffset) return false
     if (endOffset != other.endOffset) return false
-    if (l2MerkleRoots != other.l2MerkleRoots) return false
+    if (!l2MerkleRoots.byteArrayListEquals(other.l2MerkleRoots)) return false
     if (!filteredAddresses.byteArrayListEquals(other.filteredAddresses)) return false
     if (!verifierKeys.byteArrayListEquals(other.verifierKeys)) return false
     if (!l2MessagingBlocksOffsets.contentEquals(other.l2MessagingBlocksOffsets)) return false
