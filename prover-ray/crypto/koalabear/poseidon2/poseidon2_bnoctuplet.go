@@ -201,13 +201,15 @@ func BNPackDigestGnark(api frontend.API, o circuit.Octuplet) frontend.Variable {
 // BNCompressOctupletGnark mirrors [BNCompressOctuplet] when both children are
 // digest encodings, which holds for every Merkle node above the leaves. Use
 // [BNCompressPackedGnark] with [BNPackOctupletGnark] for a child that is a raw
-// octuplet (e.g. an FRI layer's extension value used as a leaf).
+// octuplet (e.g. an FRI layer's extension value used as a leaf). Like every
+// BN-packed hash in circuit, it is proven with GKR, which only pays off with
+// many hashes per circuit (see [bnCompressorGnark]).
 func BNCompressOctupletGnark(api frontend.API, left, right circuit.Octuplet) circuit.Octuplet {
 	return BNCompressPackedGnark(api, BNPackDigestGnark(api, left), BNPackDigestGnark(api, right))
 }
 
 // BNCompressPackedGnark compresses two already packed children and encodes
-// the result as an octuplet.
+// the result as an octuplet. It is proven with GKR (see [bnCompressorGnark]).
 func BNCompressPackedGnark(api frontend.API, left, right frontend.Variable) circuit.Octuplet {
 	return BNDigestToOctupletGnark(api, BNNodeCompressGnark(api, left, right))
 }
@@ -219,7 +221,8 @@ type BNOctupletGnarkMDHasher struct {
 }
 
 // NewBNOctupletGnarkMDHasher returns an empty in-circuit BN-packed leaf
-// hasher.
+// hasher. It is proven with GKR, which only pays off with many hashes per
+// circuit (see [bnCompressorGnark]).
 func NewBNOctupletGnarkMDHasher(api frontend.API) *BNOctupletGnarkMDHasher {
 	return &BNOctupletGnarkMDHasher{api: api, h: NewBNPackedGnarkHasher(api)}
 }
