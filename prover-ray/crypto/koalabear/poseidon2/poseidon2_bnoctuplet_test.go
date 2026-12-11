@@ -144,10 +144,12 @@ func TestBNOctupletLeafCircuit(t *testing.T) {
 // whose verifier grows with log2 N (see bnCompressorGnark), so there is no
 // constant cost per node: BN-packed costs more for a few nodes and less for
 // many. N starts at 2 because gnark solves a single compression without GKR.
-// The test checks that BN-packed is cheaper at the largest N.
+// The test checks that BN-packed is cheaper at the largest N. It is skipped
+// in short mode, which CI uses: TestBNCompressOctupletBeatsEmulated runs the
+// same check there, faster.
 func TestBNCompressOctupletConstraints(t *testing.T) {
 	if testing.Short() {
-		t.Skip("compiles circuits")
+		t.Skip("compiles large circuits; TestBNCompressOctupletBeatsEmulated checks the crossover in short mode")
 	}
 	count := func(c frontend.Circuit) int {
 		cs, err := frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder, c)
@@ -161,6 +163,24 @@ func TestBNCompressOctupletConstraints(t *testing.T) {
 			n, emu, bn, float64(emu)/float64(bn))
 	}
 	require.Less(t, bn, emu, "with many nodes, the BN-packed compression should be cheaper than the emulated one")
+}
+
+// TestBNCompressOctupletBeatsEmulated is the fast version of the check in
+// TestBNCompressOctupletConstraints, and must not be skipped: it guards that
+// the BN-packed compression, proven with GKR, stays cheaper than the emulated
+// one for many Merkle nodes. It compares 256 BN-packed nodes with only 128
+// emulated ones, which avoids compiling the large emulated circuit: the
+// emulated cost grows with the number of nodes, so beating 128 emulated nodes
+// implies beating 256. 256 is the smallest power of two for which this holds.
+func TestBNCompressOctupletBeatsEmulated(t *testing.T) {
+	count := func(c frontend.Circuit) int {
+		cs, err := frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder, c)
+		require.NoError(t, err)
+		return cs.GetNbConstraints()
+	}
+	bn := count(&bnChainCircuit{N: 256})
+	emu := count(&bnChainCircuit{N: 128, Emulated: true})
+	require.Less(t, bn, emu, "256 BN-packed nodes should cost less than 128 emulated ones")
 }
 
 type bnDigestSplitCircuit struct {

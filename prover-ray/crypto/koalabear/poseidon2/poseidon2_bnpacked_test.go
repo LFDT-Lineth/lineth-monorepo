@@ -109,10 +109,11 @@ func TestBNPackedHasherInjective(t *testing.T) {
 // are proven by one GKR sub-protocol, whose verifier grows with log2 of their
 // number (see bnCompressorGnark), so BN-packed costs more for short inputs
 // and less for long ones. The test checks that BN-packed is cheaper at the
-// largest n.
+// largest n. It is skipped in short mode, which CI uses:
+// TestBNPackedHasherBeatsEmulated runs the same check there, faster.
 func TestBNPackedVsEmulatedConstraints(t *testing.T) {
 	if testing.Short() {
-		t.Skip("compiles circuits")
+		t.Skip("compiles large circuits; TestBNPackedHasherBeatsEmulated checks the crossover in short mode")
 	}
 	var emu, packed int
 	for _, n := range []int{8, 64, 512, 2048} {
@@ -127,6 +128,25 @@ func TestBNPackedVsEmulatedConstraints(t *testing.T) {
 			n, emu, packed, float64(emu)/float64(packed))
 	}
 	require.Less(t, packed, emu, "with many inputs, the BN-packed hasher should be cheaper than the emulated one")
+}
+
+// TestBNPackedHasherBeatsEmulated is the fast version of the check in
+// TestBNPackedVsEmulatedConstraints, and must not be skipped: it guards that
+// the BN-packed hasher, proven with GKR, stays cheaper than the emulated one
+// for long inputs. It compares 2048 inputs to the BN-packed hasher with only
+// 1024 to the emulated one, which avoids compiling the large emulated
+// circuit: the emulated cost grows with the input length, so beating 1024
+// emulated inputs implies beating 2048. 2048 is the smallest power of two for
+// which this holds.
+func TestBNPackedHasherBeatsEmulated(t *testing.T) {
+	count := func(c frontend.Circuit) int {
+		cs, err := frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder, c)
+		require.NoError(t, err)
+		return cs.GetNbConstraints()
+	}
+	packed := count(&bnPackedCircuit{Inputs: make([]kbcircuit.Element, 2048)})
+	emu := count(&KoalagnarkMDHasherCircuit{Inputs: make([]kbcircuit.Element, 1024)})
+	require.Less(t, packed, emu, "hashing 2048 inputs BN-packed should cost less than 1024 emulated")
 }
 
 // TestBNPackedCanonicalSoundness replaces the canonical-split hint with
