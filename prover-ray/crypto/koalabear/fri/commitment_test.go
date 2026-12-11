@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/stretchr/testify/require"
 )
 
 // tableOfSize builds a SizedTable holding one base row and one ext row of the
@@ -214,4 +215,16 @@ func TestMerkleize_Regression_SizeOneAuxiliaryTable(t *testing.T) {
 	if got, want := withAux.Root(), withoutAux.Root(); got != want {
 		t.Fatalf("size-one auxiliary table changed root: got %v, want %v", got, want)
 	}
+}
+
+// TestLeafDomainTagIsNotADigestLimb pins the property that separates leaves
+// from internal nodes in BN-packed trees (see [LeafDomainTag]): the tag, as
+// the field element a leaf hash absorbs, is at least 2^30, so the slot holding
+// it cannot be a 30-bit digest limb.
+func TestLeafDomainTagIsNotADigestLimb(t *testing.T) {
+	const digestLimbBits = 30 // poseidon2's bnDigestLimbBits
+	var tag field.Element
+	tag.SetUint64(LeafDomainTag)
+	require.GreaterOrEqual(t, tag.Uint64(), uint64(1)<<digestLimbBits,
+		"the reduced leaf tag must not fit in a %d-bit digest limb", digestLimbBits)
 }
