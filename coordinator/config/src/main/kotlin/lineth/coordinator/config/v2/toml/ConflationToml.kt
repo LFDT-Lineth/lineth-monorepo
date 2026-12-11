@@ -280,9 +280,8 @@ data class ConflationToml(
     )
     val deadline: Duration? = null,
     @param:ConfigDoc(
-      description = "Maximum DA bytes in a rollup: the conflations' segments, length prefixes included. " +
-        "Omit for no limit.",
-      example = "786432",
+      description = "Maximum uncompressed bytes in a rollup: the RLP of its blocks. Omit for no limit.",
+      example = "4194304",
     )
     val dataLimit: ULong? = null,
     @param:ConfigDoc(description = "Maximum gas used in a rollup. Omit for no limit.", example = "300000000")

@@ -1,7 +1,6 @@
 package lineth.conflation.calculators
 
 import linea.domain.BlocksConflation
-import lineth.da.DaConstants.SEGMENT_LENGTH_PREFIX_BYTES
 
 /** Ends the rollup right after a conflation ending at a target block number (inclusive). */
 class RollupTriggerCalculatorByTargetBlockNumbers(
@@ -45,10 +44,12 @@ abstract class RollupTriggerCalculatorBySum(
   }
 }
 
-/** Ends the rollup before the next conflation if the rollup's DA bytes (its segments) would exceed [limit]. */
+/**
+ * Ends the rollup before the next conflation if the rollup's uncompressed bytes, the RLP of its blocks, would exceed
+ * [limit].
+ */
 class RollupTriggerCalculatorByDataLimit(limit: ULong) : RollupTriggerCalculatorBySum(limit, RollupTrigger.DATA_LIMIT) {
-  override fun measure(conflation: CompressedBlocksConflation): ULong =
-    (SEGMENT_LENGTH_PREFIX_BYTES + conflation.frame.size).toULong()
+  override fun measure(conflation: CompressedBlocksConflation): ULong = conflation.blockRlpBytes
 }
 
 /** Ends the rollup before the next conflation if the rollup's gas used would exceed [limit]. */
