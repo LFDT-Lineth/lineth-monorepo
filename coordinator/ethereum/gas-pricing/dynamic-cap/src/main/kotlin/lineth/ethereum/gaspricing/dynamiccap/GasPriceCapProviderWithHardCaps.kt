@@ -4,16 +4,25 @@ import linea.domain.gas.GasPriceCaps
 import linea.kotlin.toBigDecimal
 import linea.kotlin.toULong
 import lineth.gaspricing.GasPriceCapProvider
+import lineth.gaspricing.GasPriceCapProviderV2
 import lineth.metrics.LineaMetricsCategory
 import net.consensys.linea.metrics.MetricsFacade
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.time.Instant
 
 class GasPriceCapProviderWithHardCaps(
-  private val config: Config,
+  config: Config,
   private val delegate: GasPriceCapProvider,
   metricsFacade: MetricsFacade,
 ) : GasPriceCapProvider {
+  private val hardCaps = GasPriceHardCaps(config, metricsFacade)
+
+  override fun getGasPriceCaps(targetL2BlockNumber: Long): SafeFuture<GasPriceCaps?> =
+    hardCaps.coerceAndTrack(delegate.getGasPriceCaps(targetL2BlockNumber))
+
+  override fun getGasPriceCapsWithCoefficient(targetL2BlockNumber: Long): SafeFuture<GasPriceCaps?> =
+    hardCaps.coerceAndTrack(delegate.getGasPriceCapsWithCoefficient(targetL2BlockNumber))
 
   data class Config(
     val maxPriorityFeePerGasCap: ULong,
@@ -23,7 +32,28 @@ class GasPriceCapProviderWithHardCaps(
     val capMultiplier: Double = 1.0,
     val metricsPrefix: String,
   )
+}
 
+/** [GasPriceCapProviderWithHardCaps] for the timestamp-based [GasPriceCapProviderV2], used after the RISC-V cutover. */
+class GasPriceCapProviderWithHardCapsV2(
+  config: GasPriceCapProviderWithHardCaps.Config,
+  private val delegate: GasPriceCapProviderV2,
+  metricsFacade: MetricsFacade,
+) : GasPriceCapProviderV2 {
+  private val hardCaps = GasPriceHardCaps(config, metricsFacade)
+
+  override fun getGasPriceCaps(timestamp: Instant): SafeFuture<GasPriceCaps?> =
+    hardCaps.coerceAndTrack(delegate.getGasPriceCaps(timestamp))
+
+  override fun getGasPriceCapsWithCoefficient(timestamp: Instant): SafeFuture<GasPriceCaps?> =
+    hardCaps.coerceAndTrack(delegate.getGasPriceCapsWithCoefficient(timestamp))
+}
+
+/** Coerces gas price caps to the configured hard caps, and exposes the last coerced caps as gauges. */
+private class GasPriceHardCaps(
+  private val config: GasPriceCapProviderWithHardCaps.Config,
+  metricsFacade: MetricsFacade,
+) {
   private val lastGasPriceCap: AtomicReference<GasPriceCaps?> = AtomicReference(null)
 
   init {
@@ -77,12 +107,6 @@ class GasPriceCapProviderWithHardCaps(
     )
   }
 
-  private fun SafeFuture<GasPriceCaps?>.coerceAndTrack(): SafeFuture<GasPriceCaps?> =
-    thenApply { it?.let(::coerce) }.thenPeek { lastGasPriceCap.set(it) }
-
-  override fun getGasPriceCaps(targetL2BlockNumber: Long): SafeFuture<GasPriceCaps?> =
-    delegate.getGasPriceCaps(targetL2BlockNumber).coerceAndTrack()
-
-  override fun getGasPriceCapsWithCoefficient(targetL2BlockNumber: Long): SafeFuture<GasPriceCaps?> =
-    delegate.getGasPriceCapsWithCoefficient(targetL2BlockNumber).coerceAndTrack()
+  fun coerceAndTrack(caps: SafeFuture<GasPriceCaps?>): SafeFuture<GasPriceCaps?> =
+    caps.thenApply { it?.let(::coerce) }.thenPeek { lastGasPriceCap.set(it) }
 }

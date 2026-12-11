@@ -329,20 +329,70 @@ class CoordinatorApp(
     signerFactory = signerFactory,
   )
 
-  private val l1RelayingAppV1 = run {
+  private val l1RelayingApp: LongRunningService = run {
     if (configs.l1Submission.isEnabled()) {
-      L1RelayingAppV1(
-        configs = configs,
+      val relayingMetrics = L1RelayingMetrics(micrometerMetricsFacade, lastFinalizedBlock)
+      val l1FeeHistoryCaching = L1FeeHistoryCaching.create(
         l1SubmissionConfig = configs.l1Submission,
-        vertx = vertx,
-        l1ChainId = l1ChainId,
-        lastFinalizedBlock = lastFinalizedBlock,
-        smartContractErrors = configs.smartContractErrors,
-        metricsFacade = micrometerMetricsFacade,
+        l1BlockTime = configs.protocol.l1.blockTime,
         feeHistoriesDao = feeHistoriesDao,
-        blobsRepository = blobsRepository,
-        aggregationsRepository = aggregationsRepository,
-        signerFactory = signerFactory,
+        vertx = vertx,
+      )
+      val riscvCutoverTimestamp = configs.conflation.riscvStartingBlockTimestampInclusive
+      L1RelayingAppOrchestrator(
+        riscvCutoverConfigured = riscvCutoverTimestamp != null,
+        riscvCutoverCrossed = conflationAppOrchestrator.riscvCutoverCrossed(),
+        awaitRiscvCutoverCrossed = {
+          ConflationAppHelper.awaitRiscvCutoverCrossed(
+            vertx = vertx,
+            pollingInterval = configs.l1FinalizationMonitor.l1PollingInterval,
+            riscvCutoverTimestamp = riscvCutoverTimestamp!!,
+            latestL1FinalizedBlock = conflationAppOrchestrator::latestL1FinalizedBlock,
+            l2EthClient = l2EthClientForConflation,
+          )
+        },
+        l1FeeHistoryCachingService = l1FeeHistoryCaching.service,
+        l1RelayingAppV1Factory = {
+          L1RelayingAppV1(
+            configs = configs,
+            l1SubmissionConfig = configs.l1Submission,
+            vertx = vertx,
+            l1ChainId = l1ChainId,
+            lastFinalizedBlock = lastFinalizedBlock,
+            smartContractErrors = configs.smartContractErrors,
+            metricsFacade = micrometerMetricsFacade,
+            l1FeeHistoriesRepository = l1FeeHistoryCaching.repository,
+            blobsRepository = blobsRepository,
+            aggregationsRepository = aggregationsRepository,
+            relayingMetrics = relayingMetrics,
+            signerFactory = signerFactory,
+          )
+        },
+        l1RelayingAppV2Factory = {
+          if (riscvRollupsDao == null) {
+            // No rollup can exist on a schema without the rollup tables, so there is nothing to submit.
+            log.warn(
+              "L1 submission of RISC-V blobs and aggregations disabled: DB schemaVersion={} has no rollup tables",
+              configs.database.schemaVersion,
+            )
+            DisabledService("L1RelayingAppV2")
+          } else {
+            L1RelayingAppV2(
+              configs = configs,
+              l1SubmissionConfig = configs.l1Submission,
+              vertx = vertx,
+              l1ChainId = l1ChainId,
+              smartContractErrors = configs.smartContractErrors,
+              metricsFacade = micrometerMetricsFacade,
+              relayingMetrics = relayingMetrics,
+              l1FeeHistoriesRepository = l1FeeHistoryCaching.repository,
+              riscvRollupsDao = riscvRollupsDao,
+              aggregationsRepository = riscvAggregationsRepository,
+              signerFactory = signerFactory,
+              clock = clock,
+            )
+          }
+        },
       )
     } else {
       log.warn("L1 submission disabled for blobs and aggregations")
@@ -405,7 +455,7 @@ class CoordinatorApp(
     SafeFuture.completedFuture(Unit)
       .thenCompose { l1FinalizationMonitorApp.start() }
       .thenCompose { conflationAppOrchestrator.start() }
-      .thenCompose { l1RelayingAppV1.start() }
+      .thenCompose { l1RelayingApp.start() }
       .thenCompose { messageAnchoringApp.start() }
       .thenCompose { l2PricingApp.start() }
       .thenCompose { conflationBacktestingService.start() }
@@ -427,7 +477,7 @@ class CoordinatorApp(
             SafeFuture.allOf(*extensionServices.map { it.stop().toSafeFuture() }.toTypedArray()),
             l2PricingApp.stop(),
             messageAnchoringApp.stop(),
-            l1RelayingAppV1.stop(),
+            l1RelayingApp.stop(),
             api.stop(),
             conflationBacktestingService.stop(),
           )

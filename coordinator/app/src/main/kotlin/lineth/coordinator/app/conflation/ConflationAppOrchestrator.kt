@@ -541,6 +541,9 @@ class ConflationAppOrchestrator(
 
   fun riscvCutoverCrossed(): Boolean = riscvCutoverCrossed
 
+  /** The highest L2 block finalized on L1, as the L1 finalization monitor last reported it. */
+  fun latestL1FinalizedBlock(): ULong = lastProvenBlockNumberProvider.getLatestL1FinalizedBlock().toULong()
+
   fun updateLatestL1FinalizedBlock(blockNumber: Long): SafeFuture<Unit> =
     lastProvenBlockNumberProvider.updateLatestL1FinalizedBlock(blockNumber)
 
