@@ -26,8 +26,9 @@
 //! past its own fixed head or the previous variable field, matching the real bytes this package's
 //! guest is fed in practice — the natural result of serializing fields in declaration order with no
 //! padding, not a property this file arranges by hand. Always produces the Amsterdam (V4) execution-
-//! payload shape, the one wire shape the decoder reads for every fork. Output starts directly at the two schema bytes; the Ere length prefix belongs to the
-//! optional outer transport framing the decoder strips before this format begins.
+//! payload shape, the one wire shape the decoder reads for every fork. Output starts directly at the
+//! two schema bytes; the Ere length prefix belongs to the optional outer transport framing the
+//! decoder strips before this format begins.
 
 const std = @import("std");
 const input = @import("zesu_input");

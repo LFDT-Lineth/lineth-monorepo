@@ -68,7 +68,7 @@ def _golden_vanilla_stateless_input_ssz() -> bytes:
     return decode_request_json(request).payloads[0].stateless_input_ssz
 
 
-# The fork of the golden request's blocks, so the guest that executes them.
+# The fork of the golden request's blocks, and so of the guest that executes them.
 _GOLDEN_FORK = ProtocolFork.Amsterdam
 
 

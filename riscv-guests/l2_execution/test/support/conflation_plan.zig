@@ -40,8 +40,6 @@ const DEFAULT_COINBASE: [20]u8 = @splat(0xc0);
 /// way every other override in this DSL works (`block.base_fee = ...`, `block.fee_recipient = ...`).
 pub const DEFAULT_L2_MESSAGE_SERVICE_ADDRESS: [20]u8 = @splat(0xee);
 
-const GUEST_FORK_BYTE = stateless_input_encode.GUEST_FORK_BYTE;
-
 /// A realistic gas limit; every header/payload shares it, and `gas_used` is pinned at exactly
 /// half of it (see `buildHeader`'s doc comment for why).
 const DEFAULT_GAS_LIMIT: u64 = 30_000_000;
@@ -445,7 +443,7 @@ pub const ConflationPlan = struct {
                 },
                 .chain_config = .{
                     .chain_id = block.chain_id orelse self.chain_id,
-                    .schema_id = @as(u16, block.active_fork_idx orelse GUEST_FORK_BYTE) << 8 | 0x01,
+                    .schema_id = @as(u16, block.active_fork_idx orelse stateless_input_encode.GUEST_FORK_BYTE) << 8 | 0x01,
                 },
             };
 
