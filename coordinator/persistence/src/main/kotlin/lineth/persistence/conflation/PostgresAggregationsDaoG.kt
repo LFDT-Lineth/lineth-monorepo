@@ -71,6 +71,7 @@ abstract class PostgresAggregationsDaoG<T>(
         where EXISTS (select 1 from previous_ends where start_block_number = $1)
           and (previous_ends.previous_end_block_number = previous_ends.start_block_number - 1 or previous_ends.start_block_number = $1)
           and ((select count(1) from first_gapped_aggregation) = 0 or previous_ends.start_block_number < (select * from first_gapped_aggregation))
+        order by previous_ends.start_block_number asc
         limit $3
       """.trimIndent(),
     )
