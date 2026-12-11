@@ -351,6 +351,13 @@ class CoordinatorApp(
             l2EthClient = l2EthClientForConflation,
           )
         },
+        awaitL1ContractUpgradedForV2 = {
+          L1RelayingAppOrchestrator.awaitL1ContractUpgradedForRiscv(
+            vertx = vertx,
+            pollingInterval = configs.l1FinalizationMonitor.l1PollingInterval,
+            contractClient = finalizationMonitorClient,
+          )
+        },
         l1FeeHistoryCachingService = l1FeeHistoryCaching.service,
         l1RelayingAppV1Factory = {
           L1RelayingAppV1(
