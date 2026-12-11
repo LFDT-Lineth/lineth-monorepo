@@ -7,6 +7,7 @@ require (
 	github.com/LFDT-Lineth/zkc v1.2.38
 	github.com/consensys/gnark v0.16.5-0.20261104230419-d5262f734b5b
 	github.com/consensys/gnark-crypto v0.22.1-0.20261125162630-5e64eb0e9152
+	github.com/crate-crypto/go-eth-kzg v1.5.0
 	github.com/go-playground/assert/v2 v2.2.0
 	github.com/pkg/profile v1.7.0
 	github.com/sirupsen/logrus v1.9.4
