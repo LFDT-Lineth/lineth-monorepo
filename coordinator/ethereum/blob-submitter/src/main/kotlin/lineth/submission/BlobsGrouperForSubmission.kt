@@ -7,7 +7,7 @@ fun interface BlobsGrouperForSubmission {
   fun chunkBlobs(blobsIntervals: List<BlobRecord>, aggregations: BlockIntervals): List<List<BlobRecord>>
 }
 
-class BlobsGrouperForSubmissionSwitcherByTargetBock(
+class BlobsGrouperForSubmissionSwitcherByTargetBlock(
   private val eip4844TargetBlobsPerTx: UInt = 6U,
 ) : BlobsGrouperForSubmission {
   override fun chunkBlobs(blobsIntervals: List<BlobRecord>, aggregations: BlockIntervals): List<List<BlobRecord>> {

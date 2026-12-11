@@ -229,7 +229,7 @@ After writing or editing code, check LSP diagnostics and fix any type errors or 
 | Prover | Go test | `go test ./... -tags nocorset,fuzzlight` |
 | E2E (protocol) | Jest | `pnpm -F e2e run test:local` |
 
-- Coverage: Codecov with flags for `hardhat`, `kotlin`, `postman`, `sdk-viem`, `sdk-core`, `sdk-ethers`, `linea-shared-utils`, `linea-native-libs`, `native-yield-automation-service`, `lido-governance-monitor`, and `tracer`
+- Coverage: Codecov with flags for `hardhat`, `coordinator`, `linea-sequencer`, `maru`, `staterecovery`, `transaction-exclusion-api`, `postman`, `sdk-viem`, `sdk-core`, `sdk-ethers`, `linea-shared-utils`, `linea-native-libs`, `native-yield-automation-service`, `lido-governance-monitor`, and `tracer`, and components for the JVM directories (`coordinator`, `linea-sequencer`, `maru`, `staterecovery`, `transaction-exclusion-api`, `jvm-libs`). JVM tests are instrumented with JaCoCo only with `-PjacocoCoverage=true` (the CI test jobs set it)
 - `linea-shared-utils` enforces strict coverage thresholds (branches: 85.71%, functions: 100%, lines: 95.23%)
 - Protocol E2E tests require a running local stack (`make start-env`)
 
@@ -395,7 +395,7 @@ docs/                    Project documentation
 
 - **Platform:** GitHub Actions
 - **Main workflow:** `.github/workflows/main.yml` — triggers on PR and push to `main`
-- **Path filtering:** `dorny/paths-filter` detects which components changed (filters in `.github/path-filters/`)
+- **Path filtering:** `dorny/paths-filter` detects which components changed (filters in `.github/path-filters/`). For components with a Docker image, `.github/path-filters/classify-changes.sh` then splits that into `<component>-test` (run its tests) and `<component>-build` (build its image + e2e): test-only changes skip the build, Dockerfile / `scripts/docker/` changes skip the tests, docs trigger neither (see `docs/ci.md`)
 - **Pipeline:** Filter changed paths -> Run component tests -> Build Docker images -> E2E tests -> Publish
 - **Coverage:** Codecov with Jacoco (JVM), Hardhat (Solidity), Jest LCOV (TS packages), and tracer Jacoco XML (`tracer` flag)
 - **Security:** CodeQL analysis, KICS Dockerfile scanning (weekly)

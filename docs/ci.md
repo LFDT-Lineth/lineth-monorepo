@@ -66,12 +66,13 @@
 1. **Dispatch authorisation** (`workflow_dispatch` only) - fails unless the triggering actor has `write`, `maintain` or `admin` permission. Runs before checkout.
 2. **PR title lint** (PRs only) - the title must follow Conventional Commits with a scope, because in a squash merge it becomes the commit message on `main`. A failure here stops the whole pipeline.
 3. **Path filters** - `dorny/paths-filter` produces the following. The per-component filters live in `.github/path-filters/build-components.yml`; a new component also needs a matching output on `plan` in `main.yml`.
-   - **Per-component flags** (`coordinator`, `prover`, `prover-ray`, `postman`, `sdk`, `smart-contracts`, `tracer`, `linea-sequencer-plugin`, `transaction-exclusion-api`, `linea-besu`, `linea-besu-package`, `tracer-constraints`, `native-yield-automation-service`, `lido-governance-monitor`, `rollup-spec`, `maru`, `staterecovery`) - `true` when any file belonging to that component changed. `sdk` mirrors the standalone `sdk-testing` triggers and is used to avoid duplicate sdk-viem tests in Postman CI.
+   - **Per-component flags** (`prover-ray`, `sdk`, `smart-contracts`, `tracer`, `linea-sequencer-plugin`, `linea-besu`, `linea-besu-package`, `tracer-constraints`, `rollup-spec`, `staterecovery`) - `true` when any file belonging to that component changed. `sdk` mirrors the standalone `sdk-testing` triggers and is used to avoid duplicate sdk-viem tests in Postman CI.
+   - **Test and image-build flags** for the components `docker-build` builds (`coordinator`, `maru`, `transaction-exclusion-api`, `postman`, `prover`, `native-yield-automation-service`, `lido-governance-monitor`): `<component>-test` (run its tests) and `<component>-build` (build its image). The coarse filter matches everything relevant to the component, then `classify-changes.sh` sorts those files into test-only, image-only and production changes; see [Tests and image builds are triggered separately](#tests-and-image-builds-are-triggered-separately).
    - **`has-changes-requiring-build`** - `false` when every changed file is on the exclusion list (`*.md`, `*.mdx`, `docs/**`, `contracts/token-generation-event/**`, `codeql.yml`), meaning the PR contains nothing that requires compilation or testing. `true` as soon as any changed file falls outside that list.
    - **`has-changes-requiring-linea-besu-package-build`** - `true` when the sequencer plugin, tracer, tracer-constraints, linea-besu, or linea-besu-package changed.
 4. **besuCommit check** - `besu-commit-changed` is `true` when `besuCommit` in `gradle/libs.versions.toml` changed; it gates `prepare-linea-besu-maven`.
 5. **Image tags** (`.github/actions/compute-version-tags`) - `commit_tag` (short SHA of the PR head or pushed commit) and `develop_tag`.
-6. **E2E change detection** (`.github/actions/e2e-detect-changes`) - a stricter path filter plus `make e2e-ci-detect-changes`, which ignores test and doc files. Outputs `has-changes-requiring-e2e-testing` (zkEVM stack) and `has-changes-requiring-riscv-e2e-testing`.
+6. **E2E change detection** (`.github/actions/e2e-detect-changes`) - a stricter path filter plus `make e2e-ci-detect-changes`, which ignores test and doc files. Outputs `has-changes-requiring-e2e-testing` (zkEVM stack) and `has-changes-requiring-riscv-e2e-testing`. A change to the image recipe (`docker-infra`: `.github/docker-services.json`, the image-build workflows and action, `scripts/docker/`) also sets `has-changes-requiring-e2e-testing`, so `docker-build` and e2e run for it.
 7. **CodeQL languages** (`.github/actions/codeql-languages`) - which languages `code-analysis` should scan.
 
 Draft PRs skip `plan`, and therefore the whole pipeline.
@@ -90,7 +91,7 @@ Runs CodeQL static analysis for the languages whose files changed, as computed b
 
 **Condition:** `has-changes-requiring-build == 'true'`.
 
-Fans out to a set of per-component test workflows in parallel. Each receives a boolean flag from `plan` and skips itself if that component did not change:
+Fans out to a set of per-component test workflows in parallel. Each receives a boolean flag from `plan` (the `<component>-test` flag for components with a Docker image) and skips itself if its tests do not need to run:
 
 | Job | Workflow |
 |-----|----------|
@@ -99,17 +100,18 @@ Fans out to a set of per-component test workflows in parallel. Each receives a b
 | postman | `postman-testing.yml` |
 | smart-contracts | `run-smc-tests.yml` |
 | transaction-exclusion-api | `transaction-exclusion-api-testing.yml` |
-| linea-sequencer | `linea-sequencer-plugin-testing.yml` |
+| linea-sequencer | `lineth-sequencer-plugin-testing.yml` |
 | tracer-constraints | `tracer-constraints-check-compilation.yml` |
 | native-yield-automation-service | `native-yield-automation-service-testing.yml` |
 | lido-governance-monitor | `lido-governance-monitor-testing.yml` |
+| maru | `maru-testing.yml` |
 | staterecovery | disabled (pending fixes) |
 
-After all component jobs finish, a `jacoco-report` job aggregates JVM coverage data (`coordinator` + `linea-sequencer` + `staterecovery` + `transaction-exclusion-api`) and uploads to Codecov under the `kotlin` flag.
+Each JVM test job (`coordinator`, `linea-sequencer`, `maru`, `staterecovery`, `transaction-exclusion-api`) ends with [`upload-jvm-coverage`](../.github/actions/upload-jvm-coverage/action.yml). It builds the job's Jacoco XML report with `./gradlew jacocoBuiltClassesReport`, which maps the job's execution data onto the classes the job built and compiles nothing, then uploads it to Codecov under the job's flag, and as the artifact `jacoco-report-<flag>` for fork PRs. In `codecov.yml` each of these flags covers the component's directory and `jvm-libs/`, so a flag's numbers mix both; the Codecov components of the same names, plus `jvm-libs`, report each directory on its own from the merged coverage of all uploads. JaCoCo instruments the tests only with `-PjacocoCoverage=true` (off by default), so these jobs set `ORG_GRADLE_PROJECT_jacocoCoverage: 'true'`.
 
 When the postman job runs, `postman-testing.yml` uploads Jest LCOV for `ts-libs/linea-native-libs/` and `postman/` (artifact `ts-coverage-*` for forks). It also runs and uploads sdk-viem coverage unless standalone `sdk-testing` is covering the same change; direct Postman release calls retain the sdk-viem test gate. Staging uses a non-hidden `ci-ts-coverage/` directory because `upload-artifact@v4` excludes hidden paths by default.
 
-The native-yield job uploads LCOV for `ts-libs/linea-shared-utils/` and `native-yield-automation-service`. The Lido job uploads its own LCOV and runs/uploads shared-utils coverage only when native-yield is not already doing so; Lido still builds shared-utils locally as a compile dependency. The standalone `sdk-testing` workflow uploads `sdk-core`, `sdk-viem`, and `sdk-ethers` LCOV and an `sdk-ts-coverage-*` artifact. Tracer unit tests (`reusable-tracer-unit-tests.yml`, via `tracer-gradle-tests.yml` / release workflow) upload Jacoco XML under the `tracer` flag (separate from merged JVM `kotlin`). [`.github/workflows/codecov-external-pr.yml`](../.github/workflows/codecov-external-pr.yml) listens for `main` and `sdk-testing` completion to re-upload fork PR coverage, skipping conditionally absent duplicate reports.
+The native-yield job uploads LCOV for `ts-libs/linea-shared-utils/` and `native-yield-automation-service`. The Lido job uploads its own LCOV and runs/uploads shared-utils coverage only when native-yield is not already doing so; Lido still builds shared-utils locally as a compile dependency. The standalone `sdk-testing` workflow uploads `sdk-core`, `sdk-viem`, and `sdk-ethers` LCOV and an `sdk-ts-coverage-*` artifact. Tracer unit tests (`reusable-tracer-unit-tests.yml`, via `tracer-gradle-tests.yml` / release workflow) upload Jacoco XML under the `tracer` flag (separate from the JVM test job flags). [`.github/workflows/codecov-external-pr.yml`](../.github/workflows/codecov-external-pr.yml) listens for `main` and `sdk-testing` completion to re-upload fork PR coverage, skipping conditionally absent duplicate reports.
 
 ---
 
@@ -125,7 +127,7 @@ The native-yield job uploads LCOV for `ts-libs/linea-shared-utils/` and `native-
 
 **Condition:** `has-changes-requiring-e2e-testing == 'true'` (gate step must have passed).
 
-Builds Docker images for all changed components. Also builds the `linea-besu-package` if `has-changes-requiring-linea-besu-package-build` is true. At this stage, images are **not pushed** to the registry (`push_image` defaults to `false`).
+Builds the Docker image of each component whose `<component>-build` flag is set (production code or Dockerfile / image-recipe changes, not test-only changes). Also builds the `linea-besu-package` if `has-changes-requiring-linea-besu-package-build` is true. At this stage, images are **not pushed** to the registry (`push_image` defaults to `false`).
 
 ---
 
@@ -177,6 +179,21 @@ Every `dorny/paths-filter` filter used by this pipeline lives in `.github/path-f
 | `changelog.yml` | `component-changelog-update.yml` | which component changelogs are regenerated on `main` |
 
 Filters in a workflow's `on: paths:` trigger can't be moved there, because GitHub evaluates them before any job starts.
+
+### Tests and image builds are triggered separately
+
+Running a component's tests and building its Docker image (which e2e then uses) are different jobs, so a change should not always trigger both. For the components `docker-build` builds, `plan` runs [`.github/path-filters/classify-changes.sh`](../.github/path-filters/classify-changes.sh) on the files each coarse filter in `build-components.yml` matched. Each file falls in the first class it matches:
+
+| Class | Files | Runs |
+|---|---|---|
+| docs | `*.md`, `*.mdx`, `docs/**`, and `scripts/docker/tests/**` (tests of the image-build script, which have their own workflow) | nothing |
+| image recipe | `Dockerfile`, `.dockerignore`, `scripts/docker/**`, `.github/docker-services.json`, `build-and-publish.yml`, `reusable-docker-service-build.yml`, `.github/actions/docker-build-publish/**` | image build (and opens the e2e gate) |
+| tests | `src/test`, `src/testFixtures`, `src/integrationTest`, `src/acceptanceTest`, `__tests__`, `*.test.ts`, `*.spec.ts`, `jest*.config.*`, `*_test.go`, `testdata/`, and a component's own workflows (every workflow but `main.yml`) | its tests |
+| production | everything else, including `main.yml` and the path filters | tests and image build |
+
+The default is production: a test file wrongly treated as production costs a few CI minutes, but production code wrongly treated as a test would skip a build. `<component>-build` only takes effect when `has-changes-requiring-e2e-testing` is true, because `docker-build` sits behind that gate.
+
+To add a component, list its paths in `build-components.yml` (with `- *docker_infra` if it has an image), then add its `FILES_<COMPONENT>` env var, its name in the arguments, and its `-test` / `-build` outputs to the `classify` step and `plan` outputs in `main.yml`. The rules are unit-tested by [`classify-changes.bats`](../.github/path-filters/tests/classify-changes.bats), which `change-detection-tests.yml` runs whenever the script, its tests or the filters change.
 
 ### Docs-only changes are nearly free
 

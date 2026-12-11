@@ -20,7 +20,8 @@ jobs:
   run-tests:
     env:
       COMMIT_TAG: ${{ inputs.commit_tag }}
-      # CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      # Instrument the tests with JaCoCo (-PjacocoCoverage=true) for the coverage upload at the end
+      ORG_GRADLE_PROJECT_jacocoCoverage: 'true'
     # ~2.5 mins saved vs large
     runs-on: gha-lfdt-lineth-ss-ubuntu-24-amd64-large
     environment: dockerhub-pull
@@ -28,12 +29,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Setup Java and Gradle
-        uses: ./.github/actions/setup-java-and-gradle
-      # Restores the Besu distribution prebuilt by prepare-linea-besu-maven (main.yml) and
-      # publishes it to maven local; no-op when the Besu BOM is already in a remote maven repo.
-      - name: Setup Besu in maven local
-        uses: ./.github/actions/setup-besu-maven-local
+      - name: Setup Java, Gradle and Besu
+        uses: ./.github/actions/setup-jvm-with-besu
       - name: Staterecovery - Build and Unit tests
         run: |
           ./gradlew linea-besu:plugins:state-recovery:besu-plugin:buildNeeded
@@ -47,28 +44,18 @@ jobs:
         run: |
           ./gradlew linea-besu:plugins:state-recovery:besu-plugin:shadowJar
       - name: Login to Docker Hub
-        if: ${{ github.event.pull_request.head.repo.fork != true }}
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
-        env:
-          DOCKERHUB_OIDC_CONNECTIONID: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID_PULL }}
-          DOCKERHUB_OIDC_EXPIREIN: 1800
+        uses: ./.github/actions/dockerhub-login
         with:
-          username: consensys
+          connection-id: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID_PULL }}
       - name: Run integration tests
         timeout-minutes: 15
         run: |
           ./gradlew linea-besu:plugins:state-recovery:test-cases:integrationTest
-      - name: Upload Jacoco execution data
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Upload coverage
+        uses: ./.github/actions/upload-jvm-coverage
         with:
-          name: jacoco-staterecovery-exec
-          path: |
-            **/build/jacoco/*.exec
-          if-no-files-found: ignore
-#      - name: Setup upterm session
-#        if: ${{ inputs.e2e-tests-with-ssh }}
-#        uses: lhotari/action-upterm@b0357f23233f5ea6d58947c0c402e0631bab7334 # v1
+          flag: staterecovery
+          token: ${{ secrets.CODECOV_TOKEN }}
 #      Stack fails to start in CI - Disable for now
 #      - name: Run E2E tests
 #        timeout-minutes: 15
@@ -76,26 +63,4 @@ jobs:
 #          mkdir -p tmp/local/
 #          chmod -R a+w tmp/local/
 #          ./gradlew linea-besu:plugins:state-recovery:test-cases:e2eTest
-# TMP disable as it conflicts with coordinator report
-#      - name: Run Jacoco Staterecovery
-#        run: |
-#          ./gradlew jacocoRootReport
-#      - name: Upload Jacoco report Staterecovery
-#        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-#        with:
-#          name: jacocoRootReport-${{ env.COMMIT_TAG }}.xml
-#          if-no-files-found: error
-#          path: |
-#            ${{ github.workspace }}/build/reports/jacoco/jacocoRootReport/jacocoRootReport.xml
-#      - name: Upload coverage to Codecov Staterecovery
-#        if: ${{ env.CODECOV_TOKEN != '' }}
-#        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-#        with:
-#          fail_ci_if_error: true
-#          files: ${{ github.workspace }}/build/reports/jacoco/jacocoRootReport/jacocoRootReport.xml
-#          flags: kotlin
-#          os: linux
-#          name: codecov-staterecovery
-#          verbose: true
-#          token: ${{ secrets.CODECOV_TOKEN }}
 

@@ -25,8 +25,9 @@ type EmbeddedRollupProof struct {
 // AggregationRequest is a decoded getZkRollupAggregationProofV1 request: the
 // flat list of rollup proofs the guest verifies. There is no chainId.
 type AggregationRequest struct {
-	ProgramVk    []byte
-	RollupProofs []EmbeddedRollupProof
+	// GuestProgramID selects the guest ELF.
+	GuestProgramID []byte
+	RollupProofs   []EmbeddedRollupProof
 }
 
 // DecodeAggregationRequest parses a getZkRollupAggregationProofV1 request and
@@ -39,7 +40,7 @@ func DecodeAggregationRequest(data []byte) (*AggregationRequest, error) {
 		return nil, decErrf(op, "parsing JSON: %w", err)
 	}
 
-	guestProgramID, err := getFixedHex(env, guestProgramIDKey, op, "", programVkByteSize)
+	guestProgramID, err := getFixedHex(env, guestProgramIDKey, op, "", hashByteSize)
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +67,7 @@ func DecodeAggregationRequest(data []byte) (*AggregationRequest, error) {
 		proofs[i] = p
 	}
 
-	return &AggregationRequest{ProgramVk: guestProgramID, RollupProofs: proofs}, nil
+	return &AggregationRequest{GuestProgramID: guestProgramID, RollupProofs: proofs}, nil
 }
 
 func decodeEmbeddedRollupProof(raw json.RawMessage, op, ctx string) (EmbeddedRollupProof, error) {

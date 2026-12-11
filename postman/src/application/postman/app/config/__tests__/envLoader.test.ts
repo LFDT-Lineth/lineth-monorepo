@@ -318,6 +318,15 @@ describe("loadPostmanOptionsFromEnv", () => {
     );
   });
 
+  it("should leave enableLineaEstimateGas unset so the schema default applies", async () => {
+    await withEnv(TEST_ENV_VARS, () => {
+      expect(loadPostmanOptionsFromEnv().l2Options.enableLineaEstimateGas).toBeUndefined();
+    });
+    await withEnv({ ...TEST_ENV_VARS, LINETH_ENABLE_LINEA_ESTIMATE_GAS: "false" }, () => {
+      expect(loadPostmanOptionsFromEnv().l2Options.enableLineaEstimateGas).toBe(false);
+    });
+  });
+
   it("should parse calldata enabled flags", async () => {
     await withEnv(
       {

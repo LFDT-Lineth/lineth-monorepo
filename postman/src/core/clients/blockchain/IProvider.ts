@@ -1,5 +1,4 @@
-import { GasFees } from "./IGasProvider";
-import { Address, Hash, Hex, Block, TransactionReceipt, TransactionRequest, TransactionSubmission } from "../../types";
+import { Address, Hash, Block, TransactionReceipt, TransactionRequest, TransactionSubmission } from "../../types";
 
 export interface ITransactionCountProvider {
   getTransactionCount(address: Address, blockTag: string | number | bigint): Promise<number>;
@@ -17,8 +16,6 @@ export interface ITransactionProvider {
 
 export interface IGasEstimator {
   estimateGas(transactionRequest: TransactionRequest): Promise<bigint>;
-  call(transactionRequest: TransactionRequest): Promise<Hex>;
-  getFees(): Promise<GasFees>;
 }
 
 export interface IProvider extends ITransactionCountProvider, IBlockProvider, ITransactionProvider, IGasEstimator {}

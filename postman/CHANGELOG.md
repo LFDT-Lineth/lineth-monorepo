@@ -7,6 +7,11 @@
 ### 🐛 Bug Fixes
 
 - *(postman)* Claim recovery, L1 fee cap, blocked claims (#4583)
+- *(postman)* Dead code, config defaults, linea estimate gas default (#4762)
+
+### 🚜 Refactor
+
+- *(postman)* Pollers, shutdown, metrics, RPC load (#4751)
 
 ### ⚙️ Miscellaneous Tasks
 

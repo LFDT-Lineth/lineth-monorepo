@@ -7,7 +7,7 @@ import linea.DisabledService
 import linea.contract.events.FactoryForcedTransactionAddedEvent
 import linea.contract.events.FinalizedStateUpdatedEvent
 import linea.contract.events.ForcedTransactionAddedEvent
-import linea.contract.l1.FakeLinethRollupSmartContractClient
+import linea.contract.l1.FakeLinethRollupSmartContractClientReadOnly
 import linea.contract.l1.LinethRollupContractVersion
 import linea.contract.l1.LinethRollupFinalizedState
 import linea.domain.BlobCounters
@@ -66,7 +66,7 @@ class ForcedTransactionsAppTest {
   private lateinit var vertx: Vertx
   private lateinit var ftxClient: FakeForcedTransactionsClient
   private lateinit var fxtDao: ForcedTransactionsDao
-  private lateinit var fakeContractClient: FakeLinethRollupSmartContractClient
+  private lateinit var fakeContractClient: FakeLinethRollupSmartContractClientReadOnly
   private val fakeClock = FakeFixedClock(Instant.parse("2025-01-01T00:00:00Z"))
 
   @BeforeEach
@@ -93,7 +93,7 @@ class ForcedTransactionsAppTest {
     this.l2Client = FakeEthApiClient(
       log = LogManager.getLogger("l2.FakeEthApiClient"),
     )
-    this.fakeContractClient = FakeLinethRollupSmartContractClient(
+    this.fakeContractClient = FakeLinethRollupSmartContractClientReadOnly(
       contractVersion = LinethRollupContractVersion.V8,
     )
     this.fxtDao = FakeForcedTransactionsDao()

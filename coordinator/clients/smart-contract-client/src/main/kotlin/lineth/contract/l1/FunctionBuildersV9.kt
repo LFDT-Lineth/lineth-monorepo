@@ -2,7 +2,7 @@ package lineth.contract.l1
 
 import linea.contract.LinethRollupV9
 import linea.contract.l1.BlobsSubmissionV9
-import linea.contract.l1.FinalizationDataV9
+import linea.contract.l1.FinalizationDataV5
 import linea.kotlin.encodeHex
 import linea.kotlin.toBigInteger
 import org.web3j.abi.TypeReference
@@ -39,7 +39,7 @@ internal object FunctionBuildersV9 {
    * )
    */
   fun buildFinalizeBlocksFunctionV9(
-    finalization: FinalizationDataV9,
+    finalization: FinalizationDataV5,
   ): Function {
     val finalizationData =
       LinethRollupV9.FinalizationDataV5(

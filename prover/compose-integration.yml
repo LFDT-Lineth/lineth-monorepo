@@ -1,11 +1,11 @@
 volumes:
   local-dev:
-    name: "linea-local-dev"
+    name: "lineth-local-dev"
   logs:
-    name: "linea-logs"
+    name: "lineth-logs"
 
 networks:
-  linea:
+  lineth:
     driver: bridge
     ipam:
       config:
@@ -33,5 +33,5 @@ services:
       - ./prover-assets:/opt/linea/prover/prover-assets/:ro
       - ./config:/opt/linea/prover/config/:ro
     networks:
-      linea:
+      lineth:
         ipv4_address: 11.11.11.108
