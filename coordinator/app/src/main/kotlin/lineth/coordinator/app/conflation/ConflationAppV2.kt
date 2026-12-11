@@ -9,7 +9,6 @@ import linea.domain.BlockCounters
 import linea.domain.BlocksConflation
 import linea.ethapi.EthApiClient
 import linea.ethapi.extensions.ethGetBlocksByNumberRangeFullTxs
-import linea.ethapi.systemContracts
 import linea.ftx.ForcedTransactionsApp
 import linea.kotlin.encodeHex
 import lineth.conflation.ConflationService
@@ -26,6 +25,7 @@ import lineth.coordination.riscv.aggregation.RollupAggregationProofPoller
 import lineth.coordination.riscv.aggregation.RollupAggregationResumePoint
 import lineth.coordination.riscv.da.FakeDaCompressorFactory
 import lineth.coordination.riscv.da.FakeDaStreamFactory
+import lineth.coordination.riscv.execution.EthConfigSystemContractsProvider
 import lineth.coordination.riscv.execution.ExecutionProofGeneratingCoordinator
 import lineth.coordination.riscv.execution.L2ExecutionProofHandler
 import lineth.coordination.riscv.execution.L2ExecutionRequestBuilderImpl
@@ -155,7 +155,7 @@ class ConflationAppV2(
       executionPayloadClient = l2Clients.executionPayload,
       forcedTransactionsDao = forcedTransactionsDao,
       chainId = chainId,
-      systemContracts = l2Clients.ethConfig.ethConfig().get().systemContracts(expectedChainId = chainId),
+      systemContractsProvider = EthConfigSystemContractsProvider(l2Clients.ethConfig, chainId),
     )
 
     val batchProofHandler = BatchProofHandlerImpl(batchesRepository)
