@@ -57,8 +57,7 @@ postman/
 │   ├── application/postman/app/         Application layer
 │   │   ├── PostmanApp.ts                Lifecycle orchestrator (start/stop)
 │   │   ├── PostmanContainer.ts          Dependency wiring / service builder
-│   │   ├── L1ToL2App.ts                 L1→L2 message processing pipeline
-│   │   ├── L2ToL1App.ts                 L2→L1 message processing pipeline
+│   │   ├── DirectionPipeline.ts         Pollers for one direction (L1→L2 or L2→L1)
 │   │   └── config/                      Env loading, Zod schemas, defaults
 │   ├── core/                            Domain interfaces and types
 │   │   ├── clients/blockchain/          Blockchain client interfaces

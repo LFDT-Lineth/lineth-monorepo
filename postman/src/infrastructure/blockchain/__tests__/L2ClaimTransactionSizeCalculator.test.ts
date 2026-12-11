@@ -48,7 +48,7 @@ describe("L2ClaimTransactionSizeCalculator", () => {
 
   describe("process", () => {
     it("Should return transaction size", async () => {
-      const transactionSize = await transactionSizeCalculator.calculateTransactionSize(testMessage, {
+      const transactionSize = await transactionSizeCalculator.calculateTransactionSize(testMessage(), {
         gasLimit: 50_000n,
         maxPriorityFeePerGas: DEFAULT_MAX_FEE_PER_GAS,
         maxFeePerGas: DEFAULT_MAX_FEE_PER_GAS,

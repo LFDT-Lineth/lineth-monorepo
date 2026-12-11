@@ -2,9 +2,8 @@ import { ILogger, WinstonLogger } from "@lfdt-lineth/shared-utils";
 import { DataSource } from "typeorm";
 
 import { PostmanConfig, L1NetworkConfig, L2NetworkConfig } from "./config/config";
-import { L1ToL2App, L1ToL2Deps } from "./L1ToL2App";
-import { L2ToL1App, L2ToL1Deps } from "./L2ToL1App";
-import { Direction } from "../../../core/enums";
+import { buildDirectionPipeline, DirectionPipeline } from "./DirectionPipeline";
+import { Direction, MessageStatus } from "../../../core/enums";
 import { ISponsorshipMetricsUpdater, ITransactionMetricsUpdater } from "../../../core/metrics";
 import { IPoller } from "../../../core/services/pollers/IPoller";
 import { L2ClaimTransactionSizeCalculator } from "../../../infrastructure/blockchain/L2ClaimTransactionSizeCalculator";
@@ -32,8 +31,8 @@ import { IntervalPoller } from "../../../services/pollers";
 import { DatabaseCleanerProcessor } from "../../../services/processors/DatabaseCleanerProcessor";
 
 export type PostmanServices = {
-  l1ToL2App?: L1ToL2App;
-  l2ToL1App?: L2ToL1App;
+  l1ToL2App?: DirectionPipeline;
+  l2ToL1App?: DirectionPipeline;
   databaseCleaningPoller?: IPoller;
 };
 
@@ -114,156 +113,152 @@ async function buildSharedInfrastructure(
   };
 }
 
-function buildL1ToL2Deps(
+function buildTarget(
+  layer: "L1" | "L2",
+  chain: SharedInfrastructure["l1"],
+  provider: ViemProvider,
+  config: L1NetworkConfig,
+  direction: Direction,
+  messageRepository: TypeOrmMessageRepository,
+  loggerOptions: PostmanConfig["loggerOptions"],
+) {
+  const signerAddress = chain.account.address;
+  const nonceManager = new NonceManager(
+    provider,
+    { getMaxPendingNonce: () => messageRepository.getMaxPendingNonce(direction) },
+    signerAddress,
+    config.claiming.maxNonceDiff,
+    new WinstonLogger(`${layer}NonceManager`, loggerOptions).child({ direction, signerAddress }),
+  );
+
+  return {
+    layer,
+    config,
+    signerAddress,
+    nonceManager,
+    transactionRetrier: new ViemTransactionRetrier(
+      chain.publicClient,
+      chain.walletClient,
+      chain.account,
+      config.claiming.maxFeePerGasCap,
+      new WinstonLogger(`${layer}TransactionRetrier`, loggerOptions),
+    ),
+    receiptPoller: new ViemReceiptPoller(provider, new WinstonLogger(`${layer}ReceiptPoller`, loggerOptions)),
+  };
+}
+
+async function buildL1ToL2Pipeline(
   infra: SharedInfrastructure,
   l1Config: L1NetworkConfig,
   l2Config: L2NetworkConfig,
   loggerOptions: PostmanConfig["loggerOptions"],
   sponsorshipMetricsUpdater: ISponsorshipMetricsUpdater,
   transactionMetricsUpdater: ITransactionMetricsUpdater,
-): { deps: L1ToL2Deps; initialize: () => Promise<void> } {
-  const { l1, l2, messageRepository, calldataDecoder, errorParser, l2MessageServiceClient, l1Provider, l2Provider } =
-    infra;
+): Promise<DirectionPipeline> {
+  const { l1, l2, messageRepository, l2MessageServiceClient } = infra;
+  const direction = Direction.L1_TO_L2;
 
-  const l2SignerAddress = l2.account.address;
-
-  const l2NonceManager = new NonceManager(
-    l2Provider,
-    { getMaxPendingNonce: () => messageRepository.getMaxPendingNonce(Direction.L1_TO_L2) },
-    l2SignerAddress,
-    l2Config.claiming.maxNonceDiff,
-    new WinstonLogger("L2NonceManager", loggerOptions).child({
-      direction: Direction.L1_TO_L2,
-      signerAddress: l2SignerAddress,
-    }),
-  );
-
-  const l2TransactionRetrier = new ViemTransactionRetrier(
-    l2.publicClient,
-    l2.walletClient,
-    l2.account,
-    l2Config.claiming.maxFeePerGasCap,
-    new WinstonLogger("L2TransactionRetrier", loggerOptions),
-  );
-  const l2ReceiptPoller = new ViemReceiptPoller(l2Provider, new WinstonLogger("L2ReceiptPoller", loggerOptions));
-  const transactionSigner = new ViemTransactionSigner(l2.signer, l2.chainId);
+  const target = buildTarget("L2", l2, infra.l2Provider, l2Config, direction, messageRepository, loggerOptions);
+  await target.nonceManager.initialize();
 
   const l2LineaProvider = new ViemLineaProvider(l2.publicClient, new WinstonLogger("L2LineaProvider", loggerOptions));
 
-  const transactionValidationService = new LineaTransactionValidationService(
-    {
-      profitMargin: l2Config.claiming.profitMargin,
-      maxClaimGasLimit: l2Config.claiming.maxClaimGasLimit,
-      isPostmanSponsorshipEnabled: l2Config.claiming.isPostmanSponsorshipEnabled,
-      maxPostmanSponsorGasLimit: l2Config.claiming.maxPostmanSponsorGasLimit,
+  return buildDirectionPipeline({
+    direction,
+    source: {
+      layer: "L1",
+      config: l1Config,
+      logClient: new ViemLinethRollupLogClient(l1.publicClient, l1Config.messageServiceContractAddress),
+      provider: infra.l1Provider,
     },
-    l2LineaProvider,
-    l2MessageServiceClient,
-    new WinstonLogger("LineaTransactionValidationService", loggerOptions),
-  );
-
-  const transactionSizeCalculator = new L2ClaimTransactionSizeCalculator(l2MessageServiceClient, transactionSigner);
-
-  const deps: L1ToL2Deps = {
-    l1LogClient: new ViemLinethRollupLogClient(l1.publicClient, l1Config.messageServiceContractAddress),
-    l1Provider,
-    l2MessageServiceClient,
-    l2Provider: l2LineaProvider,
-    l2SignerAddress,
-    l2NonceManager,
-    l2TransactionRetrier,
-    l2ReceiptPoller,
+    target: { ...target, messageServiceClient: l2MessageServiceClient, provider: l2LineaProvider },
     messageRepository,
-    calldataDecoder,
-    transactionValidationService,
-    transactionSizeCalculator,
+    calldataDecoder: infra.calldataDecoder,
+    transactionValidationService: new LineaTransactionValidationService(
+      {
+        profitMargin: l2Config.claiming.profitMargin,
+        maxClaimGasLimit: l2Config.claiming.maxClaimGasLimit,
+        isPostmanSponsorshipEnabled: l2Config.claiming.isPostmanSponsorshipEnabled,
+        maxPostmanSponsorGasLimit: l2Config.claiming.maxPostmanSponsorGasLimit,
+      },
+      l2LineaProvider,
+      l2MessageServiceClient,
+      new WinstonLogger("LineaTransactionValidationService", loggerOptions),
+    ),
     sponsorshipMetricsUpdater,
     transactionMetricsUpdater,
-    errorParser,
-    l1Config,
-    l2Config,
+    errorParser: infra.errorParser,
+    getNextMessageToClaim: () =>
+      messageRepository.getFirstMessageToClaimOnL2(
+        direction,
+        l1Config.messageServiceContractAddress,
+        [MessageStatus.TRANSACTION_SIZE_COMPUTED, MessageStatus.FEE_UNDERPRICED],
+        l2Config.claiming.maxNumberOfRetries,
+        l2Config.claiming.retryDelayInSeconds,
+      ),
+    anchoringMaxFetchMessagesFromDb: l1Config.listener.maxFetchMessagesFromDb,
+    transactionSizeCalculator: new L2ClaimTransactionSizeCalculator(
+      l2MessageServiceClient,
+      new ViemTransactionSigner(l2.signer, l2.chainId),
+    ),
     loggerOptions,
-  };
-
-  return { deps, initialize: () => l2NonceManager.initialize() };
+  });
 }
 
-function buildL2ToL1Deps(
+async function buildL2ToL1Pipeline(
   infra: SharedInfrastructure,
   l1Config: L1NetworkConfig,
   l2Config: L2NetworkConfig,
   loggerOptions: PostmanConfig["loggerOptions"],
   sponsorshipMetricsUpdater: ISponsorshipMetricsUpdater,
   transactionMetricsUpdater: ITransactionMetricsUpdater,
-): { deps: L2ToL1Deps; initialize: () => Promise<void> } {
-  const {
-    l1,
-    l2,
-    messageRepository,
-    calldataDecoder,
-    errorParser,
-    linethRollupClient,
-    l1Provider,
-    l2Provider,
-    l1GasProvider,
-  } = infra;
+): Promise<DirectionPipeline> {
+  const { l1, l2, messageRepository, linethRollupClient, l1GasProvider } = infra;
+  const direction = Direction.L2_TO_L1;
 
-  const l1SignerAddress = l1.account.address;
+  const target = buildTarget("L1", l1, infra.l1Provider, l1Config, direction, messageRepository, loggerOptions);
+  await target.nonceManager.initialize();
 
-  const l1NonceManager = new NonceManager(
-    l1Provider,
-    { getMaxPendingNonce: () => messageRepository.getMaxPendingNonce(Direction.L2_TO_L1) },
-    l1SignerAddress,
-    l1Config.claiming.maxNonceDiff,
-    new WinstonLogger("L1NonceManager", loggerOptions).child({
-      direction: Direction.L2_TO_L1,
-      signerAddress: l1SignerAddress,
-    }),
-  );
-
-  const l1TransactionRetrier = new ViemTransactionRetrier(
-    l1.publicClient,
-    l1.walletClient,
-    l1.account,
-    l1Config.claiming.maxFeePerGasCap,
-    new WinstonLogger("L1TransactionRetrier", loggerOptions),
-  );
-  const l1ReceiptPoller = new ViemReceiptPoller(l1Provider, new WinstonLogger("L1ReceiptPoller", loggerOptions));
-
-  const transactionValidationService = new EthereumTransactionValidationService(
-    linethRollupClient,
-    l1GasProvider,
-    {
-      profitMargin: l1Config.claiming.profitMargin,
-      maxClaimGasLimit: l1Config.claiming.maxClaimGasLimit,
-      isPostmanSponsorshipEnabled: l1Config.claiming.isPostmanSponsorshipEnabled,
-      maxPostmanSponsorGasLimit: l1Config.claiming.maxPostmanSponsorGasLimit,
+  return buildDirectionPipeline({
+    direction,
+    source: {
+      layer: "L2",
+      config: l2Config,
+      logClient: new ViemL2MessageServiceLogClient(l2.publicClient, l2Config.messageServiceContractAddress),
+      provider: infra.l2Provider,
     },
-    new WinstonLogger("EthereumTransactionValidationService", loggerOptions),
-  );
-
-  const deps: L2ToL1Deps = {
-    l2LogClient: new ViemL2MessageServiceLogClient(l2.publicClient, l2Config.messageServiceContractAddress),
-    l2Provider,
-    linethRollupClient,
-    l1Provider,
-    l1SignerAddress,
-    l1NonceManager,
-    l1TransactionRetrier,
-    l1ReceiptPoller,
+    target: { ...target, messageServiceClient: linethRollupClient, provider: infra.l1Provider },
     messageRepository,
-    l1GasProvider,
-    transactionValidationService,
-    calldataDecoder,
+    calldataDecoder: infra.calldataDecoder,
+    transactionValidationService: new EthereumTransactionValidationService(
+      linethRollupClient,
+      l1GasProvider,
+      {
+        profitMargin: l1Config.claiming.profitMargin,
+        maxClaimGasLimit: l1Config.claiming.maxClaimGasLimit,
+        isPostmanSponsorshipEnabled: l1Config.claiming.isPostmanSponsorshipEnabled,
+        maxPostmanSponsorGasLimit: l1Config.claiming.maxPostmanSponsorGasLimit,
+      },
+      new WinstonLogger("EthereumTransactionValidationService", loggerOptions),
+    ),
     sponsorshipMetricsUpdater,
     transactionMetricsUpdater,
-    errorParser,
-    l1Config,
-    l2Config,
+    errorParser: infra.errorParser,
+    getNextMessageToClaim: async () => {
+      const { maxFeePerGas } = await l1GasProvider.getGasFees();
+      return messageRepository.getFirstMessageToClaimOnL1(
+        direction,
+        l2Config.messageServiceContractAddress,
+        maxFeePerGas,
+        l1Config.claiming.profitMargin,
+        l1Config.claiming.maxNumberOfRetries,
+        l1Config.claiming.retryDelayInSeconds,
+      );
+    },
+    anchoringMaxFetchMessagesFromDb: l1Config.listener.maxFetchMessagesFromDb,
+    getLastClaimableBlockNumber: () => linethRollupClient.getCurrentL2BlockNumber(),
     loggerOptions,
-  };
-
-  return { deps, initialize: () => l1NonceManager.initialize() };
+  });
 }
 
 function buildDatabaseCleaningPoller(
@@ -296,7 +291,7 @@ export async function buildPostmanServices(
   const services: PostmanServices = {};
 
   if (config.l1L2AutoClaimEnabled) {
-    const { deps, initialize } = buildL1ToL2Deps(
+    services.l1ToL2App = await buildL1ToL2Pipeline(
       infra,
       l1Config,
       l2Config,
@@ -304,12 +299,10 @@ export async function buildPostmanServices(
       sponsorshipMetricsUpdater,
       transactionMetricsUpdater,
     );
-    await initialize();
-    services.l1ToL2App = new L1ToL2App(deps);
   }
 
   if (config.l2L1AutoClaimEnabled) {
-    const { deps, initialize } = buildL2ToL1Deps(
+    services.l2ToL1App = await buildL2ToL1Pipeline(
       infra,
       l1Config,
       l2Config,
@@ -317,8 +310,6 @@ export async function buildPostmanServices(
       sponsorshipMetricsUpdater,
       transactionMetricsUpdater,
     );
-    await initialize();
-    services.l2ToL1App = new L2ToL1App(deps);
   }
 
   if (config.databaseCleanerConfig.enabled) {

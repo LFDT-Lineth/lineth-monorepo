@@ -1,6 +1,7 @@
 package circuit
 
 import (
+	"fmt"
 	"math/big"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
@@ -431,6 +432,60 @@ func (a *KoalaBearAPI) SumExt(xs ...Ext) Ext {
 		B2: E2{
 			A0: sumCoord(func(x Ext) Element { return x.B2.A0 }),
 			A1: sumCoord(func(x Ext) Element { return x.B2.A1 }),
+		},
+	}
+}
+
+// InnerProductBaseExt returns Σ_i coefs[i]·xs[i], extension coefficients
+// against base elements. An extension element times a base element scales
+// each coordinate, so the sum splits into six base-field inner products, one
+// per coordinate. Each is a single emulated Eval: one reduction and one
+// deferred check for the whole sum, against one MulByFpExt and one AddExt
+// (with their reductions) per term. The empty sum is zero.
+//
+// Eval reduces every lazily-reduced input on every call. When the same coefs
+// are used across many calls (e.g. per-proof weights reused by every query),
+// reduce them once beforehand with [KoalaBearAPI.ModReduceExt].
+func (a *KoalaBearAPI) InnerProductBaseExt(coefs []Ext, xs []Element) Ext {
+	if len(coefs) != len(xs) {
+		panic(fmt.Sprintf("koalabear circuit: InnerProductBaseExt: %d coefs, %d elements", len(coefs), len(xs)))
+	}
+	if len(coefs) == 0 {
+		return a.ZeroExt()
+	}
+	// Eval keeps the coefficient slice in its deferred check, which runs when
+	// the circuit is finalized, so ones is shared by the six calls and must
+	// never be written to after the first Eval.
+	ones := make([]int, len(xs))
+	for i := range ones {
+		ones[i] = 1
+	}
+	// Eval copies the term pointers out of at and does not keep at or its
+	// inner slices, so one backing array is refilled for every coordinate.
+	backing := make([]*emulated.Element[emulated.KoalaBear], 2*len(xs))
+	terms := make([][]*emulated.Element[emulated.KoalaBear], len(xs))
+	for i := range terms {
+		terms[i] = backing[2*i : 2*i+2]
+	}
+	coord := func(get func(e *Ext) *Element) Element {
+		for i := range xs {
+			terms[i][0], terms[i][1] = &get(&coefs[i]).EV, &xs[i].EV
+		}
+		// Constraints: range-checked hint outputs (result, quotient, carries) and one deferred polynomial check.
+		return Element{EV: *a.emulatedAPI.Eval(terms, ones)}
+	}
+	return Ext{
+		B0: E2{
+			A0: coord(func(e *Ext) *Element { return &e.B0.A0 }),
+			A1: coord(func(e *Ext) *Element { return &e.B0.A1 }),
+		},
+		B1: E2{
+			A0: coord(func(e *Ext) *Element { return &e.B1.A0 }),
+			A1: coord(func(e *Ext) *Element { return &e.B1.A1 }),
+		},
+		B2: E2{
+			A0: coord(func(e *Ext) *Element { return &e.B2.A0 }),
+			A1: coord(func(e *Ext) *Element { return &e.B2.A1 }),
 		},
 	}
 }

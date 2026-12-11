@@ -107,6 +107,20 @@ func (a *KoalaBearAPI) Mul(x, y Element) Element {
 	return Element{EV: *a.emulatedAPI.Mul(x.Emulated(), y.Emulated())}
 }
 
+// cubeCoefs is the coefficient slice of Cube's one-term Eval. Eval keeps it
+// in a deferred check that runs when the circuit is finalized, and every Cube
+// call shares it, so it must never be written to.
+var cubeCoefs = []int{1}
+
+// Cube returns x^3 with a single modular reduction (emulated Eval over the
+// one-term polynomial x·x·x), where two Mul calls would reduce twice. Eval
+// reduces x first if it is lazily reduced.
+func (a *KoalaBearAPI) Cube(x Element) Element {
+	e := x.Emulated()
+	// Constraints: range-checked hint outputs (result, quotient, carries) and one deferred polynomial check.
+	return Element{EV: *a.emulatedAPI.Eval([][]*emulated.Element[emulated.KoalaBear]{{e, e, e}}, cubeCoefs)}
+}
+
 // ModReduce reduces x modulo the KoalaBear field modulus.
 func (a *KoalaBearAPI) ModReduce(x Element) Element {
 	reduced := a.emulatedAPI.Reduce(x.Emulated())

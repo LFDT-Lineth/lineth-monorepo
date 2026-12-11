@@ -45,7 +45,7 @@ describe("IntervalPoller", () => {
       expect(processorSpy).toHaveBeenCalled();
       expect(loggerInfoSpy).toHaveBeenCalledTimes(1);
       // `direction` is injected upstream by the direction-bearing child logger
-      // (see L1ToL2App / L2ToL1App); it is not a per-call metadata field here.
+      // (see DirectionPipeline); it is not a per-call metadata field here.
       expect(loggerInfoSpy).toHaveBeenCalledWith("Starting poller.", {
         pollingInterval: testL2NetworkConfig.listener.pollingInterval,
       });

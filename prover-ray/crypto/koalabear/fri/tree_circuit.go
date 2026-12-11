@@ -16,6 +16,24 @@ import (
 // carry no auxiliary digests. Input trees keep their own capped path in
 // pcs_circuit.go, where auxiliary rows are folded in.
 
+// gnarkFrontier is an authenticated cap frontier, as the query loop consumes
+// it. Packed holds the nodes packed once for [MerkleHashBNPacked] (nil for the
+// other hashes), so no query re-packs them.
+type gnarkFrontier struct {
+	Nodes  []circuit.Octuplet
+	Packed []frontend.Variable
+}
+
+// newGnarkFrontier wraps an authenticated frontier, packing it when hash is
+// [MerkleHashBNPacked].
+func newGnarkFrontier(api *circuit.KoalaBearAPI, hash MerkleHash, nodes []circuit.Octuplet) gnarkFrontier {
+	res := gnarkFrontier{Nodes: nodes}
+	if hash == MerkleHashBNPacked {
+		res.Packed = bnPackFrontier(api, nodes)
+	}
+	return res
+}
+
 // GnarkMerkleCap mirrors [MerkleCap] for aux-free trees: Nodes is the depth-d
 // frontier, left to right, and a depth-zero cap is the empty slice, standing
 // for the trusted root itself.
@@ -112,19 +130,23 @@ func authenticateCapGnark(
 // extension values, not digests, which the first fold accounts for.
 func authenticateToCapGnark(
 	api *circuit.KoalaBearAPI, hash MerkleHash, branch GnarkBranch, idxBits []frontend.Variable,
-	frontier []circuit.Octuplet,
+	frontier gnarkFrontier,
 ) {
 	n := len(branch.Siblings)
-	depth := frontierDepth(len(frontier))
+	depth := frontierDepth(len(frontier.Nodes))
 	if len(idxBits) < n+depth {
 		panic(fmt.Sprintf("fri: authenticateToCapGnark: got %d index bits, need %d", len(idxBits), n+depth))
 	}
 
+	if hash == MerkleHashBNPacked { // cheaper path on packed BN254 nodes, see bn_native_circuit.go
+		bnAuthenticateToCap(api, branch, idxBits, frontier.Packed)
+		return
+	}
 	ancestor := branch.Leaf
 	for i := n - 1; i >= 0; i-- {
 		ancestor = foldOneLevelGnark(api, hash, ancestor, branch.Siblings[i], nil, nil, idxBits[n-1-i], i == n-1)
 	}
-	assertOctupletEqual(api, ancestor, selectFrontierNodeGnark(api, frontier, idxBits[n:n+depth]))
+	assertOctupletEqual(api, ancestor, selectFrontierNodeGnark(api, frontier.Nodes, idxBits[n:n+depth]))
 }
 
 // selectFrontierNodeGnark returns frontier[idx], idx being the little-endian

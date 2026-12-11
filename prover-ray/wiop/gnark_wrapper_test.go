@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/devmode"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/fri"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/circuit"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
@@ -257,4 +258,69 @@ func newWrapperSystem(t *testing.T) *wiop.System {
 	))
 	require.NoError(t, err)
 	return sys
+}
+
+// TestWrapperCircuit_BNPackedGKR wraps a devmode proof committed with the
+// BN-packed Merkle hash, the root's hash, whose in-circuit compressions are
+// proven with GKR (see poseidon2.BNNodeCompressGnark): the honest witness
+// solves, a tampered proof does not, and a PLONK setup, prove and verify round
+// trip succeeds, which checks that the GKR sub-protocol needs nothing from the
+// prover beyond the compiled constraint system.
+func TestWrapperCircuit_BNPackedGKR(t *testing.T) {
+	modulus := ecc.BN254.ScalarField()
+
+	sys, err := devmode.NewSystem(compilers.ConfigurePCS(
+		pcs.WithFRINumQueries(devmode.FRINumQueries),
+		pcs.WithMerkleHash(fri.MerkleHashBNPacked),
+	))
+	require.NoError(t, err)
+	proof, pub, err := devmode.Prove(sys, wrapperPub())
+	require.NoError(t, err)
+	require.NoError(t, devmode.Verify(sys, proof, pub))
+
+	circ := wiop.AllocateWrapperCircuit(sys, risc5.GuestPublicOutputsPI, risc5.ProgramVKPI)
+	ccs, err := frontend.Compile(modulus, scs.NewBuilder, circ)
+	require.NoError(t, err)
+	t.Logf("constraints=%d", ccs.GetNbConstraints())
+
+	w, err := frontend.NewWitness(circ.AssignWrapperCircuit(proof, pub), modulus)
+	require.NoError(t, err)
+	require.NoError(t, ccs.IsSolved(w), "the honest witness must solve")
+
+	t.Run("tampered-proof", func(t *testing.T) {
+		bad := wiop.Proof{Cells: proof.Cells, Commitments: maps.Clone(proof.Commitments), PCSOpeningProof: proof.PCSOpeningProof}
+		require.NotEmpty(t, bad.Commitments)
+		id := slices.Min(slices.Collect(maps.Keys(bad.Commitments)))
+		c := bad.Commitments[id]
+		c[0].Add(&c[0], new(field.Element).SetOne())
+		bad.Commitments[id] = c
+		badW, err := frontend.NewWitness(circ.AssignWrapperCircuit(bad, pub), modulus)
+		require.NoError(t, err)
+		require.ErrorContains(t, ccs.IsSolved(badW), "is not satisfied", "a tampered wiop proof must not solve")
+	})
+
+	t.Run("plonk", func(t *testing.T) {
+		if testing.Short() {
+			t.Skip("PLONK setup and proving")
+		}
+		srs, srsLagrange, err := unsafekzg.NewSRS(ccs)
+		require.NoError(t, err)
+		pk, vk, err := plonk.Setup(ccs, srs, srsLagrange)
+		require.NoError(t, err)
+		public, err := w.Public()
+		require.NoError(t, err)
+
+		start := time.Now()
+		plonkProof, err := plonk.Prove(ccs, pk, w)
+		require.NoError(t, err, "an honest wiop proof must be provable")
+		t.Logf("prove=%v", time.Since(start).Round(time.Millisecond))
+		require.NoError(t, plonk.Verify(plonkProof, vk, public), "PLONK proof must verify")
+
+		wantOut, wantVK := wantPacked(sys, pub)
+		changed := &wiop.WrapperCircuit{GuestOutput: new(big.Int).Add(wantOut, big.NewInt(1)), ProgramVK: wantVK}
+		badPublic, err := frontend.NewWitness(changed, modulus, frontend.PublicOnly())
+		require.NoError(t, err)
+		require.ErrorContains(t, plonk.Verify(plonkProof, vk, badPublic), "algebraic relation does not hold",
+			"a changed public input must be rejected")
+	})
 }

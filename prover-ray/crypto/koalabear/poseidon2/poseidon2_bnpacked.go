@@ -11,7 +11,7 @@ import (
 	"github.com/consensys/gnark/constraint/solver"
 	"github.com/consensys/gnark/frontend"
 	gnarkhash "github.com/consensys/gnark/std/hash"
-	stdperm "github.com/consensys/gnark/std/permutation/poseidon2"
+	gkrposeidon2 "github.com/consensys/gnark/std/permutation/poseidon2/gkr-poseidon2"
 	"github.com/consensys/gnark/std/rangecheck"
 )
 
@@ -153,7 +153,8 @@ type BNPackedGnarkHasher struct {
 }
 
 // NewBNPackedGnarkHasher creates a new in-circuit BN-packed hasher. The input
-// length n is absorbed as a final block.
+// length n is absorbed as a final block. Its compressions are proven with GKR,
+// which only pays off with many hashes per circuit (see [bnCompressorGnark]).
 func NewBNPackedGnarkHasher(api frontend.API) *BNPackedGnarkHasher {
 	return &BNPackedGnarkHasher{api: api, koalaAPI: circuit.NewAPI(api)}
 }
@@ -177,11 +178,7 @@ func (h *BNPackedGnarkHasher) WriteOctuplet(data ...circuit.Octuplet) {
 // the buffer.
 func (h *BNPackedGnarkHasher) Sum() frontend.Variable {
 	n := len(h.buffer)
-	perm, err := stdperm.NewPoseidon2(h.api)
-	if err != nil {
-		panic(err)
-	}
-	md := gnarkhash.NewMerkleDamgardHasher(h.api, perm, 0)
+	md := gnarkhash.NewMerkleDamgardHasher(h.api, bnCompressorGnark(h.api), 0)
 	md.Write(h.pack()...)
 	// n is absorbed as a final block, which costs one extra permutation
 	md.Write(n)
@@ -193,13 +190,40 @@ func (h *BNPackedGnarkHasher) pack() []frontend.Variable {
 }
 
 // BNNodeCompressGnark is the in-circuit Merkle node hash for BN-packed trees,
-// matching [BNNodeCompress]: gnark std's width-2 Poseidon2 compression.
+// matching [BNNodeCompress]: the width-2 BN254 Poseidon2 compression. It is
+// proven with GKR, which only pays off with many hashes per circuit (see
+// [bnCompressorGnark]).
 func BNNodeCompressGnark(api frontend.API, left, right frontend.Variable) frontend.Variable {
-	perm, err := stdperm.NewPoseidon2(api)
+	return bnCompressorGnark(api).Compress(left, right)
+}
+
+// bnCompressorGnark returns the in-circuit BN254 Poseidon2 compression used by
+// every BN-packed hash: P(a, b)[1] + b, the function of gnark std's
+// poseidon2.Permutation.Compress and of [bnPackedCompress] natively.
+//
+// It is gnark's GKR compressor: all the compressions of a circuit are proven
+// together by one GKR sub-protocol instead of ~300 PLONK constraints each.
+// The compressor is created once per circuit and cached by gnark, so every
+// call site shares the same GKR instance.
+//
+// The GKR verifier's cost grows with log2 of the number of compressions in
+// the circuit, padded to a power of two, not linearly: about 0.46M PLONK
+// constraints for 2 compressions, plus about 0.28M each time their number
+// doubles (2.4M for 130). A circuit with a single compression is solved
+// without GKR. Emulated KoalaBear Poseidon2 costs about 37K constraints per
+// compression, so GKR is cheaper only above about 100 compressions per
+// circuit (about 1,000 KoalaBear inputs to [BNPackedGnarkHasher]). It pays
+// off in the wrapper, where the Merkle paths of every FRI query run here; a
+// circuit with a few hashes pays hundreds of thousands of constraints. See
+// TestBNCompressOctupletConstraints and TestBNPackedVsEmulatedConstraints.
+// gnark std's plain poseidon2 compressor implements the same function behind
+// the same [gnarkhash.Compressor] interface, for a circuit that needs one.
+func bnCompressorGnark(api frontend.API) gnarkhash.Compressor {
+	c, err := gkrposeidon2.NewCompressor(api)
 	if err != nil {
 		panic(err)
 	}
-	return perm.Compress(left, right)
+	return c
 }
 
 // packKoalaCanonical packs KoalaBear elements into native BN254 variables, 8
