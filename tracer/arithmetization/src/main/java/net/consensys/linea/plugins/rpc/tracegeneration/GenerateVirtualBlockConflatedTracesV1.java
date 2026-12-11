@@ -28,7 +28,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import lombok.extern.slf4j.Slf4j;
-import net.consensys.linea.plugins.BesuServiceProvider;
 import net.consensys.linea.plugins.config.LineaL1L2BridgeSharedConfiguration;
 import net.consensys.linea.plugins.rpc.RequestLimiter;
 import net.consensys.linea.plugins.rpc.Validator;
@@ -46,7 +45,6 @@ import org.hyperledger.besu.ethereum.api.jsonrpc.internal.response.RpcErrorType;
 import org.hyperledger.besu.ethereum.api.util.DomainObjectDecodeUtils;
 import org.hyperledger.besu.evm.account.Account;
 import org.hyperledger.besu.evm.worldstate.WorldView;
-import org.hyperledger.besu.plugin.ServiceManager;
 import org.hyperledger.besu.plugin.data.BlockContext;
 import org.hyperledger.besu.plugin.data.BlockOverrides;
 import org.hyperledger.besu.plugin.data.PluginBlockSimulationResult;
@@ -71,14 +69,13 @@ public class GenerateVirtualBlockConflatedTracesV1 {
   private final RequestLimiter requestLimiter;
   private final TraceWriter traceWriter;
   private final LineaL1L2BridgeSharedConfiguration l1L2BridgeSharedConfiguration;
-  private final BlockchainService blockchainService;
-  private final ServiceManager besuContext;
+  private BlockchainService blockchainService;
+  private BlockSimulationService blockSimulationService;
 
   public GenerateVirtualBlockConflatedTracesV1(
       final RequestLimiter requestLimiter,
       final TracesEndpointConfiguration endpointConfiguration,
-      final LineaL1L2BridgeSharedConfiguration lineaL1L2BridgeSharedConfiguration,
-      final ServiceManager besuContext) {
+      final LineaL1L2BridgeSharedConfiguration lineaL1L2BridgeSharedConfiguration) {
     this.requestLimiter = requestLimiter;
     this.traceWriter =
         new TraceWriter(
@@ -87,9 +84,22 @@ public class GenerateVirtualBlockConflatedTracesV1 {
     this.l1L2BridgeSharedConfiguration = lineaL1L2BridgeSharedConfiguration;
     this.traceFileVersion = endpointConfiguration.traceFileVersion();
     this.traceFileCaching = endpointConfiguration.caching();
-    this.blockchainService =
-        BesuServiceProvider.getBesuService(besuContext, BlockchainService.class);
-    this.besuContext = besuContext;
+  }
+
+  /**
+   * Provides the Besu services this method uses. Called from the plugin's start phase, since the
+   * services exist only from there; the endpoint itself is registered earlier.
+   *
+   * @param blockchainService the blockchain service
+   * @param blockSimulationService the block simulation service
+   * @return this method object
+   */
+  public GenerateVirtualBlockConflatedTracesV1 init(
+      final BlockchainService blockchainService,
+      final BlockSimulationService blockSimulationService) {
+    this.blockchainService = blockchainService;
+    this.blockSimulationService = blockSimulationService;
+    return this;
   }
 
   public String getNamespace() {
@@ -181,9 +191,6 @@ public class GenerateVirtualBlockConflatedTracesV1 {
     final ZkTracer tracer =
         new ZkTracer(fork, l1L2BridgeSharedConfiguration, chainId, publicInputs);
     tracer.setLtFileMajorVersion(traceFileVersion);
-
-    final BlockSimulationService blockSimulationService =
-        BesuServiceProvider.getBesuService(besuContext, BlockSimulationService.class);
 
     // Start conflation for single block.
     // Note: traceStartBlock / traceEndBlock are NOT called manually here because

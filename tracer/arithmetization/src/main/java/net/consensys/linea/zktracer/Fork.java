@@ -17,11 +17,9 @@ package net.consensys.linea.zktracer;
 
 import static net.consensys.linea.zktracer.Trace.*;
 
-import net.consensys.linea.plugins.BesuServiceProvider;
 import org.hyperledger.besu.datatypes.HardforkId;
 import org.hyperledger.besu.datatypes.HardforkId.MainnetHardforkId;
 import org.hyperledger.besu.evm.gascalculator.*;
-import org.hyperledger.besu.plugin.ServiceManager;
 import org.hyperledger.besu.plugin.services.BlockchainService;
 
 /**
@@ -154,23 +152,6 @@ public enum Fork {
       }
     }
     return fromMainnetHardforkIdToTracerFork((MainnetHardforkId) forkStart);
-  }
-
-  public static Fork getForkFromBesuBlockchainService(
-      ServiceManager context, long blockNumber, long toBlock) {
-    return getForkFromBesuBlockchainService(
-        BesuServiceProvider.getBesuService(context, BlockchainService.class), blockNumber, toBlock);
-  }
-
-  /**
-   * Start a Besu Blockchain service and retrieve the hardfork id for a given block number
-   *
-   * @param context the context on which to start the service
-   * @param blockNumber the block number at which to retrieve the hardfork id
-   * @return Fork corresponding Fork instance
-   */
-  public static Fork getForkFromBesuBlockchainService(ServiceManager context, long blockNumber) {
-    return getForkFromBesuBlockchainService(context, blockNumber, blockNumber);
   }
 
   public static Trace getTraceFromFork(Fork fork) {

@@ -74,7 +74,7 @@ class LineaSendBundleTest {
     when(blockchainService.getChainHeadHeader().getNumber()).thenReturn(CHAIN_HEAD_BLOCK_NUMBER);
     bundlePool = spy(new LineaLimitedBundlePool(dataDir, 4096L, mockEvents, blockchainService));
     lineaSendBundle =
-        new LineaSendBundle(blockchainService).init(bundlePool, createTransactionValidator());
+        new LineaSendBundle().init(blockchainService, bundlePool, createTransactionValidator());
   }
 
   private PluginTransactionPoolValidator createTransactionValidator() {

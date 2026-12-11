@@ -19,7 +19,6 @@ import static net.consensys.linea.zktracer.Fork.getForkFromBesuBlockchainService
 import static net.consensys.linea.zktracer.types.PublicInputs.generatePublicInputs;
 
 import java.math.BigInteger;
-import net.consensys.linea.plugins.BesuServiceProvider;
 import net.consensys.linea.plugins.config.LineaL1L2BridgeSharedConfiguration;
 import net.consensys.linea.plugins.config.LineaTracerSharedConfiguration;
 import net.consensys.linea.zktracer.Fork;
@@ -27,19 +26,16 @@ import net.consensys.linea.zktracer.LineCountingTracer;
 import net.consensys.linea.zktracer.ZkCounter;
 import net.consensys.linea.zktracer.ZkTracer;
 import net.consensys.linea.zktracer.types.PublicInputs;
-import org.hyperledger.besu.plugin.ServiceManager;
 import org.hyperledger.besu.plugin.services.BlockchainService;
 
 public class LineCounterGenerator {
 
   public static LineCountingTracer createLineCountingTracer(
-      ServiceManager besuContext,
+      BlockchainService blockchainService,
       LineaTracerSharedConfiguration tracerSharedConfiguration,
       LineaL1L2BridgeSharedConfiguration l1L2BridgeSharedConfiguration,
       long fromBlock,
       long toBlock) {
-    final BlockchainService blockchainService =
-        BesuServiceProvider.getBesuService(besuContext, BlockchainService.class);
     final Fork fork = getForkFromBesuBlockchainService(blockchainService, fromBlock, toBlock);
 
     if (tracerSharedConfiguration.isLimitless()) {

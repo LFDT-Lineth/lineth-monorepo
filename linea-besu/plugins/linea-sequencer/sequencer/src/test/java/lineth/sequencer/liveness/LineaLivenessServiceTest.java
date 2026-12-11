@@ -45,7 +45,7 @@ public class LineaLivenessServiceTest {
 
   @Mock private MetricCategoryRegistry metricCategoryRegistry;
   @Mock private MetricsSystem metricsSystem;
-  @Mock private RpcEndpointService rpcEndpointService;
+  @Mock private InProcessRpcService inProcessRpcService;
   @Mock private LivenessTxBuilder livenessTxBuilder;
   @Mock private Counter counter;
   @Mock private LabelledSuppliedMetric labelledSuppliedMetric;
@@ -76,7 +76,7 @@ public class LineaLivenessServiceTest {
         .thenReturn(true);
 
     // Mock rpc endpoint service
-    when(rpcEndpointService.call(eq("eth_getTransactionCount"), any()))
+    when(inProcessRpcService.call(eq("eth_getTransactionCount"), any()))
         .thenReturn(
             new PluginRpcResponse() {
               @Override
@@ -119,7 +119,7 @@ public class LineaLivenessServiceTest {
     livenessService =
         new LineaLivenessService(
             lineaLivenessServiceConfiguration,
-            rpcEndpointService,
+            inProcessRpcService,
             livenessTxBuilder,
             metricCategoryRegistry,
             metricsSystem);
@@ -140,7 +140,7 @@ public class LineaLivenessServiceTest {
     livenessService =
         new LineaLivenessService(
             lineaLivenessServiceConfiguration,
-            rpcEndpointService,
+            inProcessRpcService,
             livenessTxBuilder,
             metricCategoryRegistry,
             metricsSystem);
@@ -153,7 +153,7 @@ public class LineaLivenessServiceTest {
     livenessService =
         new LineaLivenessService(
             lineaLivenessServiceConfiguration,
-            rpcEndpointService,
+            inProcessRpcService,
             livenessTxBuilder,
             metricCategoryRegistry,
             metricsSystem);
@@ -178,7 +178,7 @@ public class LineaLivenessServiceTest {
     livenessService =
         new LineaLivenessService(
             lineaLivenessServiceConfiguration,
-            rpcEndpointService,
+            inProcessRpcService,
             livenessTxBuilder,
             metricCategoryRegistry,
             metricsSystem);
@@ -201,7 +201,7 @@ public class LineaLivenessServiceTest {
     livenessService =
         new LineaLivenessService(
             lineaLivenessServiceConfiguration,
-            rpcEndpointService,
+            inProcessRpcService,
             livenessTxBuilder,
             metricCategoryRegistry,
             metricsSystem);
@@ -228,7 +228,7 @@ public class LineaLivenessServiceTest {
     livenessService =
         new LineaLivenessService(
             lineaLivenessServiceConfiguration,
-            rpcEndpointService,
+            inProcessRpcService,
             livenessTxBuilder,
             metricCategoryRegistry,
             metricsSystem);
@@ -268,7 +268,7 @@ public class LineaLivenessServiceTest {
     livenessService =
         new LineaLivenessService(
             lineaLivenessServiceConfiguration,
-            rpcEndpointService,
+            inProcessRpcService,
             livenessTxBuilder,
             metricCategoryRegistry,
             metricsSystem);
@@ -327,7 +327,7 @@ public class LineaLivenessServiceTest {
     livenessService =
         new LineaLivenessService(
             lineaLivenessServiceConfiguration,
-            rpcEndpointService,
+            inProcessRpcService,
             livenessTxBuilder,
             metricCategoryRegistry,
             metricsSystem);
@@ -404,7 +404,7 @@ public class LineaLivenessServiceTest {
     livenessService =
         new LineaLivenessService(
             lineaLivenessServiceConfiguration,
-            rpcEndpointService,
+            inProcessRpcService,
             livenessTxBuilder,
             metricCategoryRegistry,
             metricsSystem);

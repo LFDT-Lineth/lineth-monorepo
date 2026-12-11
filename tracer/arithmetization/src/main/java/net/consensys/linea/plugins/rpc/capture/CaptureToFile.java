@@ -22,10 +22,8 @@ import com.google.common.base.Stopwatch;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import net.consensys.linea.blockcapture.BlockCapturer;
-import net.consensys.linea.plugins.BesuServiceProvider;
 import net.consensys.linea.zktracer.Fork;
 import org.hyperledger.besu.datatypes.Hash;
-import org.hyperledger.besu.plugin.ServiceManager;
 import org.hyperledger.besu.plugin.services.BlockchainService;
 import org.hyperledger.besu.plugin.services.TraceService;
 import org.hyperledger.besu.plugin.services.rpc.PluginRpcRequest;
@@ -37,11 +35,22 @@ import org.hyperledger.besu.plugin.services.rpc.PluginRpcRequest;
  */
 @Slf4j
 public class CaptureToFile {
-  private final ServiceManager besuContext;
   private TraceService traceService;
+  private BlockchainService blockchainService;
 
-  public CaptureToFile(final ServiceManager besuContext) {
-    this.besuContext = besuContext;
+  /**
+   * Provides the Besu services this method uses. Called from the plugin's start phase, since the
+   * services exist only from there; the endpoint itself is registered earlier.
+   *
+   * @param traceService the trace service
+   * @param blockchainService the blockchain service
+   * @return this method object
+   */
+  public CaptureToFile init(
+      final TraceService traceService, final BlockchainService blockchainService) {
+    this.traceService = traceService;
+    this.blockchainService = blockchainService;
+    return this;
   }
 
   public String getNamespace() {
@@ -59,16 +68,9 @@ public class CaptureToFile {
    * @return an execution file trace.
    */
   public Capture execute(final PluginRpcRequest request) {
-    if (this.traceService == null) {
-      this.traceService = getTraceService();
-    }
-
     final CaptureParams params = CaptureParams.createTraceParams(request.getParams());
     final long fromBlock = params.fromBlock();
     final long toBlock = params.toBlock();
-
-    final BlockchainService blockchainService =
-        BesuServiceProvider.getBesuService(besuContext, BlockchainService.class);
 
     // Retrieve fork from Besu plugin API with block number
     final Fork fork = getForkFromBesuBlockchainService(blockchainService, fromBlock, toBlock);
@@ -89,14 +91,5 @@ public class CaptureToFile {
         tracer);
     log.info("[CAPTURE] capture for {}-{} computed in {}", fromBlock, toBlock, sw);
     return new Capture(tracer.toJson());
-  }
-
-  private TraceService getTraceService() {
-    return this.besuContext
-        .getService(TraceService.class)
-        .orElseThrow(
-            () ->
-                new RuntimeException(
-                    "Unable to find trace service. Please ensure TraceService is registered."));
   }
 }

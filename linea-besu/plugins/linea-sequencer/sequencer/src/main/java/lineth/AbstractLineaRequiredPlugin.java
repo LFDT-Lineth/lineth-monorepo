@@ -11,7 +11,8 @@ package lineth;
 
 import lombok.extern.slf4j.Slf4j;
 import org.hyperledger.besu.plugin.BesuPlugin;
-import org.hyperledger.besu.plugin.ServiceManager;
+import org.hyperledger.besu.plugin.RegistrationContext;
+import org.hyperledger.besu.plugin.StartContext;
 
 /**
  * Linea plugins extending this class will halt startup of Besu in case of exception during
@@ -23,12 +24,12 @@ import org.hyperledger.besu.plugin.ServiceManager;
 public abstract class AbstractLineaRequiredPlugin extends AbstractLineaSharedPrivateOptionsPlugin {
 
   @Override
-  public void register(final ServiceManager serviceManager) {
-    super.register(serviceManager);
+  public void register(final RegistrationContext context) {
+    super.register(context);
     try {
       log.info("Registering Linea plugin {}", this.getClass().getName());
 
-      doRegister(serviceManager);
+      doRegister(context);
 
     } catch (Exception e) {
       log.error("Halting Besu startup: exception in plugin registration: {}", e.getMessage(), e);
@@ -40,17 +41,17 @@ public abstract class AbstractLineaRequiredPlugin extends AbstractLineaSharedPri
   /**
    * Linea plugins need to implement this method. Called by {@link BesuPlugin} register method
    *
-   * @param serviceManager the ServiceManager to be used.
+   * @param context the registration-phase context
    */
-  public abstract void doRegister(final ServiceManager serviceManager);
+  public abstract void doRegister(final RegistrationContext context);
 
   @Override
-  public void start() {
-    super.start();
+  public void start(final StartContext context) {
+    super.start(context);
     try {
       log.info("Starting Linea plugin {}", this.getClass().getName());
 
-      doStart();
+      doStart(context);
 
     } catch (Exception e) {
       log.error("Halting Besu startup: exception in plugin startup: {}", e.getMessage(), e);
@@ -59,6 +60,10 @@ public abstract class AbstractLineaRequiredPlugin extends AbstractLineaSharedPri
     }
   }
 
-  /** Linea plugins can implement this method. Called by {@link BesuPlugin} start method */
-  public abstract void doStart();
+  /**
+   * Linea plugins can implement this method. Called by {@link BesuPlugin} start method
+   *
+   * @param context the start-phase context
+   */
+  public abstract void doStart(final StartContext context);
 }

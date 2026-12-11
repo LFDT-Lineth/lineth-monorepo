@@ -10,20 +10,21 @@ package lineth.plugin.acc.test.signer
 import linea.crypto.Secp256k1Signature
 import lineth.signing.SignerService
 import org.hyperledger.besu.plugin.BesuPlugin
-import org.hyperledger.besu.plugin.ServiceManager
+import org.hyperledger.besu.plugin.RegistrationContext
+import org.hyperledger.besu.plugin.StartContext
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 import java.util.HexFormat
 
 /** Acceptance-test provider loaded from a plugin JAR rather than the Besu application classpath. */
 class PackagedLineaSignerPlugin : BesuPlugin {
-  override fun register(serviceManager: ServiceManager) {
-    serviceManager.addService(
+  override fun register(context: RegistrationContext) {
+    context.registerService(
       SignerService::class.java,
       TestSignerService(),
     )
   }
 
-  override fun start() = Unit
+  override fun start(context: StartContext) = Unit
 
   override fun stop() = Unit
 

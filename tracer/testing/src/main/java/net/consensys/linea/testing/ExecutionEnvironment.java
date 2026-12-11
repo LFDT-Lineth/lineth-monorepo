@@ -48,6 +48,7 @@ import org.hyperledger.besu.datatypes.Wei;
 import org.hyperledger.besu.ethereum.chain.BadBlockManager;
 import org.hyperledger.besu.ethereum.core.BlockHeader;
 import org.hyperledger.besu.ethereum.core.BlockHeaderBuilder;
+import org.hyperledger.besu.ethereum.core.ChainId;
 import org.hyperledger.besu.ethereum.core.Difficulty;
 import org.hyperledger.besu.ethereum.core.MiningConfiguration;
 import org.hyperledger.besu.ethereum.mainnet.BalConfiguration;
@@ -173,7 +174,7 @@ public class ExecutionEnvironment {
 
     final MainnetProtocolSpecFactory protocol =
         new MainnetProtocolSpecFactory(
-            Optional.of(chainId),
+            ChainId.of(chainId),
             true,
             genesisConfigOptions,
             EvmConfiguration.DEFAULT,
