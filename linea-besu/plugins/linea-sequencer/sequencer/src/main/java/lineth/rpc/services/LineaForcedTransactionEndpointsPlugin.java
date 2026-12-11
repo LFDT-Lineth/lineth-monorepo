@@ -14,7 +14,8 @@ import lineth.rpc.methods.LineaGetForcedTransactionInclusionStatus;
 import lineth.rpc.methods.LineaSendForcedRawTransaction;
 import lombok.extern.slf4j.Slf4j;
 import org.hyperledger.besu.plugin.BesuPlugin;
-import org.hyperledger.besu.plugin.ServiceManager;
+import org.hyperledger.besu.plugin.RegistrationContext;
+import org.hyperledger.besu.plugin.StartContext;
 
 /**
  * Plugin that registers the forced transaction RPC endpoints:
@@ -34,16 +35,16 @@ public class LineaForcedTransactionEndpointsPlugin extends AbstractLineaRequired
   private LineaGetForcedTransactionInclusionStatus getInclusionStatusMethod;
 
   @Override
-  public void doRegister(final ServiceManager serviceManager) {
+  public void doRegister(final RegistrationContext context) {
     sendForcedRawTransactionMethod = new LineaSendForcedRawTransaction();
     getInclusionStatusMethod = new LineaGetForcedTransactionInclusionStatus();
 
-    rpcEndpointService.registerRPCEndpoint(
+    rpcEndpointRegistry.registerRPCEndpoint(
         sendForcedRawTransactionMethod.getNamespace(),
         sendForcedRawTransactionMethod.getName(),
         sendForcedRawTransactionMethod::execute);
 
-    rpcEndpointService.registerRPCEndpoint(
+    rpcEndpointRegistry.registerRPCEndpoint(
         getInclusionStatusMethod.getNamespace(),
         getInclusionStatusMethod.getName(),
         getInclusionStatusMethod::execute);
@@ -52,7 +53,7 @@ public class LineaForcedTransactionEndpointsPlugin extends AbstractLineaRequired
   }
 
   @Override
-  public void doStart() {
+  public void doStart(final StartContext context) {
     sendForcedRawTransactionMethod.init(forcedTransactionPoolService);
     getInclusionStatusMethod.init(forcedTransactionPoolService);
 

@@ -20,6 +20,7 @@ import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import net.consensys.linea.plugins.rpc.RpcCliOptions;
 import net.consensys.linea.plugins.rpc.RpcConfiguration;
+import org.hyperledger.besu.plugin.StartContext;
 
 /**
  * In this class we put CLI options that are shared with other plugins that are only part of the
@@ -43,7 +44,7 @@ public abstract class AbstractLineaPrivateOptionsPlugin extends AbstractLineaSha
   }
 
   @Override
-  public void start() {
-    super.start();
+  public void start(final StartContext context) {
+    super.start(context);
   }
 }

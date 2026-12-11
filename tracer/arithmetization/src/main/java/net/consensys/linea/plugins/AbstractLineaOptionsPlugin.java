@@ -19,7 +19,8 @@ import java.util.HashMap;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.hyperledger.besu.plugin.BesuPlugin;
-import org.hyperledger.besu.plugin.ServiceManager;
+import org.hyperledger.besu.plugin.RegistrationContext;
+import org.hyperledger.besu.plugin.StartContext;
 import org.hyperledger.besu.plugin.services.PicoCLIOptions;
 
 /**
@@ -40,9 +41,7 @@ public abstract class AbstractLineaOptionsPlugin implements BesuPlugin {
   }
 
   @Override
-  public synchronized void register(final ServiceManager context) {
-    final PicoCLIOptions cmdlineOptions = BesuServiceProvider.getPicoCLIOptionsService(context);
-
+  public synchronized void defineOptions(final PicoCLIOptions cmdlineOptions) {
     getLineaPluginConfigMap()
         .forEach(
             (key, pluginConfiguration) -> {
@@ -55,19 +54,19 @@ public abstract class AbstractLineaOptionsPlugin implements BesuPlugin {
   }
 
   @Override
-  public void beforeExternalServices() {
-    // TODO: find a way to do this only once and check fro that.
+  public synchronized void register(final RegistrationContext context) {
     LINEA_PLUGIN_CONFIG_MAP.forEach((opts, config) -> config.initOptionsConfig());
 
     LINEA_PLUGIN_CONFIG_MAP.forEach(
-        (opts, config) -> {
-          log.debug(
-              "Configured plugin {} with configuration: {}", getName(), config.optionsConfig());
-        });
+        (opts, config) ->
+            log.debug(
+                "Configured plugin {} with configuration: {}",
+                getClass().getName(),
+                config.optionsConfig()));
   }
 
   @Override
-  public void start() {}
+  public void start(final StartContext context) {}
 
   @Override
   public void stop() {
