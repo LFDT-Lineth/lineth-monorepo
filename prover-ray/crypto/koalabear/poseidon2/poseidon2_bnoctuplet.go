@@ -206,7 +206,6 @@ func BNPackDigestGnark(api frontend.API, o circuit.Octuplet) frontend.Variable {
 		rc.Check(v, bnDigestLimbBits)
 		// 30-bit limb in a 31-bit slot: digests pack like any KoalaBear octuplet.
 		acc = api.Add(api.Mul(acc, 1<<BNPackedBitsPerKoala), v)
-
 	}
 	return acc
 }
