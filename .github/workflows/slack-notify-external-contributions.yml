@@ -38,20 +38,33 @@ jobs:
             echo "is_team_member=false" >> $GITHUB_OUTPUT
           fi
 
-      - name: Send Slack notification if external
+      # The issue title is attacker-controlled, so it never goes through ${{ }} into the Slack payload
+      # (which is parsed as YAML): it travels via env into jq, which writes a JSON file for the action.
+      # &, < and > are escaped so a title cannot inject Slack mentions such as <!channel>.
+      - name: Build Slack payload if external
+        id: payload
         if: steps.check-team-membership.outputs.is_team_member == 'false'
         env:
           TITLE: ${{ github.event.issue.title }}
           URL: ${{ github.event.issue.html_url }}
           AUTHOR: ${{ github.event.sender.login }}
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          CHANNEL: ${{ vars.SLACK_ALERTS_CHANNEL_ID }}
         run: |
-          PAYLOAD=$(jq -n \
+          jq -n \
+            --arg channel "$CHANNEL" \
             --arg title "$TITLE" \
             --arg url "$URL" \
             --arg author "$AUTHOR" \
-            '{text: "*New Issue*\n\"\($title)\" by *\($author)*\n👉 \($url)"}')
+            '{
+              channel: $channel,
+              text: "*New Issue*\n\"\($title | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;"))\" by *\($author)*\n👉 \($url)"
+            }' > "${RUNNER_TEMP}/slack-payload.json"
+          echo "file=${RUNNER_TEMP}/slack-payload.json" >> "$GITHUB_OUTPUT"
 
-          curl -X POST -H "Content-type: application/json" \
-            --data "$PAYLOAD" \
-            "$SLACK_WEBHOOK_URL"
+      - name: Send Slack notification if external
+        if: steps.check-team-membership.outputs.is_team_member == 'false'
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
+        with:
+          method: chat.postMessage
+          token: ${{ secrets.SLACK_GITHUB_ACTIONS_ALERTS_BOT_TOKEN }}
+          payload-file-path: ${{ steps.payload.outputs.file }}

@@ -7,6 +7,11 @@
 - *(coordinator)* Wire the RISC-V rollup aggregation stage (#4764)
 - *(coordinator)* Read the aggregation program VK and the program VKs (#4767)
 - *(coordinator)* Add blob submission coordinator V2 and update risc… (#4759)
+- *(coordinator)* Finalization submission coordinator riscv (#4768)
+
+### 🐛 Bug Fixes
+
+- *(coordinator)* Stop RISC-V stages uniformly and log their errors once (#4776)
 
 ### ⚙️ Miscellaneous Tasks
 

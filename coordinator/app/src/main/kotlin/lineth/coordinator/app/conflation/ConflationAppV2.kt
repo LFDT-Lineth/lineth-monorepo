@@ -389,7 +389,7 @@ class ConflationAppV2(
   ) {
     fun start(): SafeFuture<Unit> = proofPoller.start().thenCompose { coordinator.start() }
 
-    fun stop(): SafeFuture<Unit> = coordinator.stop().thenCompose { proofPoller.stop() }
+    fun stop(): SafeFuture<Unit> = SafeFuture.allOf(coordinator.stop(), proofPoller.stop()).thenApply { }
   }
 
   private class RollupAggregationStage(
@@ -398,7 +398,7 @@ class ConflationAppV2(
   ) {
     fun start(): SafeFuture<Unit> = proofPoller.start().thenCompose { coordinator.start() }
 
-    fun stop(): SafeFuture<Unit> = coordinator.stop().thenCompose { proofPoller.stop() }
+    fun stop(): SafeFuture<Unit> = SafeFuture.allOf(coordinator.stop(), proofPoller.stop()).thenApply { }
   }
 
   private data class ExecutionPipeline(
