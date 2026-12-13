@@ -137,9 +137,11 @@ open class LineaStateRecoveryPlugin : BesuPlugin {
       .getBesuService(BesuEvents::class.java)
       .addBlockAddedListener(recoveryModeManager)
 
-    // the manager's constructor checked the head against the target; re-check now that sync and
-    // mining are running, as the previous lifecycle did in its post-main-loop hook
-    this.recoveryModeManager.enableRecoveryModeIfNecessary()
+    // blocks imported between the manager's construction and the subscription above reached
+    // neither its stored head nor the listener: re-read the head now that the listener is in place
+    // so the target check covers them; this also re-runs the check with sync and mining running,
+    // as the previous lifecycle did in its post-main-loop hook
+    this.recoveryModeManager.refreshHead(blockchainService.chainHeadHeader.number.toULong())
     log.info(
       "started: recoveryStartBlockNumber={}",
       this.recoveryStatusPersistence.getRecoveryStartBlockNumber(),
