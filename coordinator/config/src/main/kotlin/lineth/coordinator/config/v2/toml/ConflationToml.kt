@@ -15,8 +15,8 @@ data class ConflationToml(
   @param:ConfigDoc(description = "Whether conflation is disabled.", default = "false")
   val disabled: Boolean = false,
   @param:ConfigDoc(
-    description = "Maximum number of L2 blocks in a single pre-RISC-V conflation; RISC-V batches use " +
-      "conflation.l2-executions.blocks-limit. Omit for no block-count limit.",
+    description = "Maximum number of L2 blocks in a single pre-RISC-V conflation; from the RISC-V cutover on, " +
+      "conflation.l2-executions.blocks-limit applies. Omit for no block-count limit.",
     example = "2",
   )
   val blocksLimit: UInt? = null,
@@ -94,7 +94,7 @@ data class ConflationToml(
   )
   val riscvStartingBlockTimestampInclusive: Instant? = null,
   @param:ConfigSection(
-    "RISC-V batches: the conflations whose blocks one l2-execution proof covers. Required when " +
+    "Batches: the conflations whose blocks one l2-execution proof covers. Required when " +
       "riscv-starting-block-timestamp-inclusive is set.",
   )
   val l2Executions: L2ExecutionsToml? = null,
@@ -138,7 +138,7 @@ data class ConflationToml(
   }
 
   data class L2ExecutionsToml(
-    @param:ConfigDoc(description = "Maximum number of L2 blocks in a RISC-V batch.", example = "2")
+    @param:ConfigDoc(description = "Maximum number of L2 blocks in a batch.", example = "2")
     val blocksLimit: UInt,
   ) {
     fun reified(): ConflationConfig.L2Executions = ConflationConfig.L2Executions(blocksLimit = blocksLimit)

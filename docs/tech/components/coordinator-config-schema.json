@@ -127,7 +127,7 @@
         "section": false,
         "required": false,
         "default": null,
-        "description": "Maximum number of L2 blocks in a single pre-RISC-V conflation; RISC-V batches use conflation.l2-executions.blocks-limit. Omit for no block-count limit.",
+        "description": "Maximum number of L2 blocks in a single pre-RISC-V conflation; from the RISC-V cutover on, conflation.l2-executions.blocks-limit applies. Omit for no block-count limit.",
         "example": "2",
         "deprecated": false,
         "replacement": null
@@ -227,7 +227,7 @@
         "section": true,
         "required": false,
         "default": null,
-        "description": "RISC-V batches: the conflations whose blocks one l2-execution proof covers. Required when riscv-starting-block-timestamp-inclusive is set.",
+        "description": "Batches: the conflations whose blocks one l2-execution proof covers. Required when riscv-starting-block-timestamp-inclusive is set.",
         "example": null,
         "deprecated": false,
         "replacement": null
@@ -237,7 +237,7 @@
         "section": false,
         "required": true,
         "default": null,
-        "description": "Maximum number of L2 blocks in a RISC-V batch.",
+        "description": "Maximum number of L2 blocks in a batch.",
         "example": "2",
         "deprecated": false,
         "replacement": null

@@ -28,7 +28,7 @@ Block conflation, blob compression, and proof aggregation settings.
 | `conflation.blob-compression.blob-compressor-version` | Blob compressor version to use. | `BlobCompressorVersion` | no | `V3` | active |
 | `conflation.blob-compression.blob-size-limit` | Maximum compressed blob size in bytes before a blob is finalized. | `UInt` | no | `102400` | active |
 | `conflation.blob-compression.handler-polling-interval` | Interval between blob compression handler runs. | `Duration` | no | `PT1S` | active |
-| `conflation.blocks-limit` | Maximum number of L2 blocks in a single pre-RISC-V conflation; RISC-V batches use conflation.l2-executions.blocks-limit. Omit for no block-count limit. Example: `2`. | `UInt?` | no | - | active |
+| `conflation.blocks-limit` | Maximum number of L2 blocks in a single pre-RISC-V conflation; from the RISC-V cutover on, conflation.l2-executions.blocks-limit applies. Omit for no block-count limit. Example: `2`. | `UInt?` | no | - | active |
 | `conflation.conflation-deadline` | Maximum time to wait before conflating available blocks even if limits are not reached. Omit to disable deadline-based conflation. Example: `PT6S`. | `Duration?` | no | - | active |
 | `conflation.conflation-deadline-check-interval` | How often to check whether the conflation deadline has elapsed. | `Duration` | no | `PT30S` | active |
 | `conflation.conflation-deadline-last-block-confirmation-delay` | Delay after the last block before confirming it, to absorb short reorgs. | `Duration` | no | `PT30S` | active |
@@ -38,7 +38,7 @@ Block conflation, blob compression, and proof aggregation settings.
 | `conflation.force-stop-conflation-at-block-timestamp-inclusive` | Inclusive block timestamp at which to stop conflating. Omit to conflate indefinitely. Example: `2024-01-01T00:00:00Z`. | `Instant?` | no | - | active |
 | `conflation.l2-endpoint` | L2 endpoint used for conflation. Falls back to defaults.l2-endpoint. Example: `http://sequencer:8545`. | `URL?` | no | - | active |
 | `conflation.l2-engine-endpoint` | L2 Engine API endpoint for RISC-V payload bodies; required by ConflationAppV2. JWT-protected endpoints require an authenticating proxy; this client does not generate JWT tokens. Example: `http://sequencer:8550`. | `URL?` | no | - | active |
-| `conflation.l2-executions.blocks-limit` | Maximum number of L2 blocks in a RISC-V batch. Example: `2`. | `UInt` | yes | - | active |
+| `conflation.l2-executions.blocks-limit` | Maximum number of L2 blocks in a batch. Example: `2`. | `UInt` | yes | - | active |
 | `conflation.l2-fetch-blocks-limit` | Maximum number of L2 blocks to fetch that are unproven and held in memory. Omit for no limit. Example: `4000`. | `UInt?` | no | - | active |
 | `conflation.l2-logs-endpoint` | L2 endpoint used for eth_getLogs during conflation. Falls back to l2-endpoint/defaults. Example: `http://sequencer:8545`. | `URL?` | no | - | active |
 | `conflation.l2-request-retries.backoff-delay` | Delay between retry attempts. Example: `PT1S`. | `Duration` | no | `PT1S` | active |

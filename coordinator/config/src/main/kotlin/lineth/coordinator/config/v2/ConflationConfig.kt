@@ -38,7 +38,7 @@ data class ConflationConfig(
   val rollup: Rollup? = null,
   val rollupAggregation: RollupAggregation? = null,
 ) : FeatureToggle {
-  /** RISC-V batches: the conflations whose blocks one l2-execution proof covers. */
+  /** Batches: the conflations whose blocks one l2-execution proof covers. */
   data class L2Executions(
     val blocksLimit: UInt,
   ) {
