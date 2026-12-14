@@ -34,9 +34,19 @@ data class ConflationConfig(
   val tracesLimits: TracesCounters,
   val backtestingDirectory: Path? = null,
   val riscvStartingBlockTimestampInclusive: Instant? = null,
+  val l2Executions: L2Executions? = null,
   val rollup: Rollup? = null,
   val rollupAggregation: RollupAggregation? = null,
 ) : FeatureToggle {
+  /** RISC-V batches: the conflations whose blocks one l2-execution proof covers. */
+  data class L2Executions(
+    val blocksLimit: UInt,
+  ) {
+    init {
+      require(blocksLimit > 0u) { "blocksLimit must be > 0" }
+    }
+  }
+
   /** RISC-V rollup stage: the DA stream, blob and rollup cut-offs, and rollup proof requests. */
   data class Rollup(
     val daCodec: String = "v0.1.0",

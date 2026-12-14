@@ -470,6 +470,7 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
       conflation = base.conflation.copy(
         riscvStartingBlockTimestampInclusive = cutoverTimestamp,
         blocksLimit = riscvBlocksPerBatch.toUInt(),
+        l2Executions = ConflationConfig.L2Executions(blocksLimit = riscvBlocksPerBatch.toUInt()),
         blocksPollingInterval = pollingInterval,
         proofAggregation = base.conflation.proofAggregation.copy(
           targetEndBlocks = emptyList(),

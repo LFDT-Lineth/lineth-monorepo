@@ -15,7 +15,8 @@ data class ConflationToml(
   @param:ConfigDoc(description = "Whether conflation is disabled.", default = "false")
   val disabled: Boolean = false,
   @param:ConfigDoc(
-    description = "Maximum number of L2 blocks in a single conflation. Omit for no block-count limit.",
+    description = "Maximum number of L2 blocks in a single pre-RISC-V conflation; RISC-V batches use " +
+      "conflation.l2-executions.blocks-limit. Omit for no block-count limit.",
     example = "2",
   )
   val blocksLimit: UInt? = null,
@@ -93,6 +94,11 @@ data class ConflationToml(
   )
   val riscvStartingBlockTimestampInclusive: Instant? = null,
   @param:ConfigSection(
+    "RISC-V batches: the conflations whose blocks one l2-execution proof covers. Required when " +
+      "riscv-starting-block-timestamp-inclusive is set.",
+  )
+  val l2Executions: L2ExecutionsToml? = null,
+  @param:ConfigSection(
     "RISC-V rollup stage: the DA stream, blob and rollup cut-offs, and rollup proof requests. Omit to disable it.",
   )
   val rollup: RollupToml? = null,
@@ -111,21 +117,31 @@ data class ConflationToml(
     require(rollupAggregation == null || rollup != null) {
       "conflation.rollup-aggregation requires conflation.rollup"
     }
+    require(riscvStartingBlockTimestampInclusive == null || l2Executions != null) {
+      "conflation.l2-executions is required when conflation.riscv-starting-block-timestamp-inclusive is set"
+    }
     // A rollup spanning more blocks than the aggregation blocks-limit stops the aggregation stage, so the limit must
     // fit the largest rollup the lower stages can cut.
-    if (rollupAggregation != null && blocksLimit != null) {
+    if (rollupAggregation != null && l2Executions != null) {
       val conflationsLimit = rollup?.conflationsLimit
-      val maxRollupBlocks = blocksLimit.toULong() * (conflationsLimit ?: 1u).toULong()
+      val maxRollupBlocks = l2Executions.blocksLimit.toULong() * (conflationsLimit ?: 1u).toULong()
       require(rollupAggregation.blocksLimit.toULong() >= maxRollupBlocks) {
         if (conflationsLimit != null) {
           "conflation.rollup-aggregation.blocks-limit=${rollupAggregation.blocksLimit} must be >= " +
-            "conflation.blocks-limit × conflation.rollup.conflations-limit = $maxRollupBlocks"
+            "conflation.l2-executions.blocks-limit × conflation.rollup.conflations-limit = $maxRollupBlocks"
         } else {
           "conflation.rollup-aggregation.blocks-limit=${rollupAggregation.blocksLimit} must be >= " +
-            "conflation.blocks-limit = $maxRollupBlocks"
+            "conflation.l2-executions.blocks-limit = $maxRollupBlocks"
         }
       }
     }
+  }
+
+  data class L2ExecutionsToml(
+    @param:ConfigDoc(description = "Maximum number of L2 blocks in a RISC-V batch.", example = "2")
+    val blocksLimit: UInt,
+  ) {
+    fun reified(): ConflationConfig.L2Executions = ConflationConfig.L2Executions(blocksLimit = blocksLimit)
   }
 
   data class BlobCompressionToml(
@@ -315,8 +331,9 @@ data class ConflationToml(
     val rollupsLimit: UInt = ConflationConfig.RollupAggregation.MAX_ROLLUPS_LIMIT,
     @param:ConfigDoc(
       description = "Maximum number of blocks an aggregation spans, at most 65535: its L2 messaging block offsets " +
-        "are 16-bit. Must be at least conflation.blocks-limit × conflation.rollup.conflations-limit (or " +
-        "conflation.blocks-limit without a conflations limit), so every rollup fits.",
+        "are 16-bit. Must be at least conflation.l2-executions.blocks-limit × " +
+        "conflation.rollup.conflations-limit (or conflation.l2-executions.blocks-limit without a conflations " +
+        "limit), so every rollup fits.",
       default = "65535",
     )
     val blocksLimit: UInt = ConflationConfig.RollupAggregation.MAX_BLOCKS_LIMIT,
@@ -374,6 +391,7 @@ data class ConflationToml(
       tracesLimits = tracesCountersLimitsV5,
       backtestingDirectory = backtestingDirectory,
       riscvStartingBlockTimestampInclusive = this.riscvStartingBlockTimestampInclusive,
+      l2Executions = this.l2Executions?.reified(),
       rollup = this.rollup?.reified(),
       rollupAggregation = this.rollupAggregation?.reified(),
     )

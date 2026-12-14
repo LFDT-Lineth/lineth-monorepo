@@ -128,8 +128,8 @@ class ConflationAppV2(
     configs.conflation.proofAggregation.targetEndBlocks?.toSet() ?: emptySet()
 
   private val executionPipeline: ExecutionPipeline = configs.proversConfig.let {
-    val blocksPerBatch = requireNotNull(configs.conflation.blocksLimit) {
-      "conflation.blocksLimit must be set when riscv is enabled"
+    val l2Executions = requireNotNull(configs.conflation.l2Executions) {
+      "conflation.l2Executions must be set when riscv is enabled"
     }
 
     val riscvCalculators = CalculatorsFactory.createForRiscv(
@@ -138,7 +138,7 @@ class ConflationAppV2(
         configs.conflation.riscvStartingBlockTimestampInclusive!!,
         Instant.fromEpochSeconds(lastProcessedBlocks.lastConflatedBlock.timestamp.toLong()),
       ),
-      blocksPerBatch = blocksPerBatch,
+      blocksPerBatch = l2Executions.blocksLimit,
       metricsFacade = metricsFacade,
       safeBlockNumberProvider = forcedTransactionsApp.conflationSafeBlockNumberProvider,
       extraSyncCalculators = emptyList(),
