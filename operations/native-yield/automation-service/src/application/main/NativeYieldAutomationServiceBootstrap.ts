@@ -121,10 +121,12 @@ export class NativeYieldAutomationServiceBootstrap {
       new WinstonLogger(Web3SignerClientAdapter.name, config.loggerOptions),
       config.web3signer.url,
       config.web3signer.publicKey,
-      config.web3signer.keystore.path,
-      config.web3signer.keystore.passphrase,
-      config.web3signer.truststore.path,
-      config.web3signer.truststore.passphrase,
+      {
+        keyStorePath: config.web3signer.keystore.path,
+        keyStorePassword: config.web3signer.keystore.passphrase,
+        trustStorePath: config.web3signer.truststore.path,
+        trustStorePassword: config.web3signer.truststore.passphrase,
+      },
     );
 
     const getChain = (chainId: number): Chain => {
