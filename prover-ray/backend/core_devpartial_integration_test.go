@@ -118,7 +118,9 @@ func realGuestCore(t *testing.T) (*Core, [32]byte, []string) {
 // be assigned. It only traces, it checks nothing. Same settings as
 // [TestDevPartial_Integration]; SHARD_ROWS_FIRST=1 stops after shard 0:
 //
+//	make -C riscv-guests/l2_execution compile FORK=amsterdam
 //	REAL_GUEST_TESTS=1 DEV_PARTIAL_BLOCKS=block_amsterdam_175k.ssz \
+//		GUEST_ELF=../../riscv-guests/l2_execution/zig-out/amsterdam/bin/evm_execution_guest \
 //		go test ./backend -run TestDevPartial_ShardRows -v -timeout 0
 func TestDevPartial_ShardRows(t *testing.T) {
 	core, id, blocks := realGuestCore(t)
