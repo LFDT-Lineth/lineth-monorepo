@@ -32,7 +32,10 @@ mockitoKotlin = "6.4.0"
 restassured = "5.3.0"
 wiremock = "3.13.2"
 logcaptor = "2.12.7"
-besuShomeiPluginVersion = "v1.1.0"
+# TEMPORARY: besu-shomei-plugin commit built from source by linea-besu/besu/build.gradle (head of
+# Consensys-Incorporated/besu-shomei-plugin#110, the port to the plugin-api-refactor lifecycle);
+# becomes besuShomeiPluginVersion again once that port is released
+besuShomeiPluginCommit = "0f0c255ce1550094d76548a8eec2f1b93510cc08"
 undercouchDownload = "5.7.0"
 
 # Runtime
