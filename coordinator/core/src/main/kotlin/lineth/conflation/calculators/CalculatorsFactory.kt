@@ -284,10 +284,9 @@ object CalculatorsFactory {
     clock: Clock,
     metricsFacade: MetricsFacade,
   ): RiscvAggregationCalculators {
+    // The first trigger that fires cuts the aggregation. The hard fork goes first: it ends the aggregation before the
+    // rollup that crosses the fork, which the rollups limit or a target end block would include.
     val syncTriggers = buildList<SyncAggregationTriggerCalculator<RollupToAggregate>> {
-      add(AggregationTriggerCalculatorByProofLimit(maxProofsPerAggregation = rollupsLimit))
-      add(AggregationTriggerCalculatorByBlocksLimit(maxBlocksPerAggregation = blocksLimit))
-      add(AggregationTriggerCalculatorByTargetBlockNumbers(targetEndBlockNumbers = aggregationTargetEndBlockNumbers))
       if (timestampBasedHardForks.isNotEmpty()) {
         add(
           AggregationTriggerCalculatorByTimestampHardFork(
@@ -296,6 +295,9 @@ object CalculatorsFactory {
           ),
         )
       }
+      add(AggregationTriggerCalculatorByProofLimit(maxProofsPerAggregation = rollupsLimit))
+      add(AggregationTriggerCalculatorByBlocksLimit(maxBlocksPerAggregation = blocksLimit))
+      add(AggregationTriggerCalculatorByTargetBlockNumbers(targetEndBlockNumbers = aggregationTargetEndBlockNumbers))
     }
     val deadlineTrigger = deadline?.let {
       AggregationTriggerCalculatorByDeadline(
