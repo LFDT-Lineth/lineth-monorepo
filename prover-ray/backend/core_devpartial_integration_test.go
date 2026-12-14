@@ -41,7 +41,7 @@ const l2ExecutionBlockCountPos = 272
 //	make -C riscv-guests/l2_execution compile FORK=amsterdam
 //	REAL_GUEST_TESTS=1 DEV_PARTIAL_BLOCKS=devnet7/block_amsterdam_175k.ssz \
 //		GUEST_ELF=../../riscv-guests/l2_execution/zig-out/amsterdam/bin/evm_execution_guest \
-//	make -C riscv-guests/l2_execution compile
+//		go test ./backend -run TestDevPartial_Integration -v -timeout 0
 func TestDevPartial_Integration(t *testing.T) {
 	core, id, blocks := realGuestCore(t)
 	for _, name := range blocks {
@@ -121,6 +121,7 @@ func realGuestCore(t *testing.T) (*Core, [32]byte, []string) {
 //	make -C riscv-guests/l2_execution compile FORK=amsterdam
 //	REAL_GUEST_TESTS=1 DEV_PARTIAL_BLOCKS=devnet7/block_amsterdam_175k.ssz \
 //		GUEST_ELF=../../riscv-guests/l2_execution/zig-out/amsterdam/bin/evm_execution_guest \
+//		go test ./backend -run TestDevPartial_ShardRows -v -timeout 0
 func TestDevPartial_ShardRows(t *testing.T) {
 	core, id, blocks := realGuestCore(t)
 	g, err := core.loadGuest(id)
