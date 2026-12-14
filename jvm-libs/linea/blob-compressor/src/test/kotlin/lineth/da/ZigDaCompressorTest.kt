@@ -16,7 +16,7 @@ class ZigDaCompressorTest {
   }
 
   private fun compressor(chainId: ULong = MainnetWindow.chainId): DaCompressor =
-    ZigDaFactory.bundled.create(DaCodecVersion.V1, chainId)
+    ZigDaCompressorFactory.bundled.create(DaCodecVersion.V1, chainId)
 
   @Test
   fun `compresses a conflation into a frame smaller than its block RLPs`() {

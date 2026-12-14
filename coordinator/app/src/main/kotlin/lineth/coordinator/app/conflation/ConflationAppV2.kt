@@ -41,7 +41,8 @@ import lineth.coordinator.config.v2.ConflationConfig
 import lineth.coordinator.config.v2.CoordinatorConfig
 import lineth.coordinator.config.v2.RiscvProverConfig
 import lineth.da.DaCodecVersion
-import lineth.da.ZigDaFactory
+import lineth.da.ZigDaCompressorFactory
+import lineth.da.ZigDaStreamFactory
 import lineth.encoding.BlockRLPEncoder
 import lineth.persistence.AggregationsRepositoryV2
 import lineth.persistence.BatchesRepository
@@ -207,11 +208,11 @@ class ConflationAppV2(
       l2BlocksFetcher = L2BlocksFetcher(l2EthClient::ethGetBlocksByNumberRangeFullTxs),
       daCompressorFactory = when (daCodecVersion) {
         DaCodecVersion.FAKE -> FakeDaCompressorFactory()
-        DaCodecVersion.V1 -> ZigDaFactory.bundled
+        DaCodecVersion.V1 -> ZigDaCompressorFactory.bundled
       },
       daStreamFactory = when (daCodecVersion) {
         DaCodecVersion.FAKE -> FakeDaStreamFactory()
-        DaCodecVersion.V1 -> ZigDaFactory.bundled
+        DaCodecVersion.V1 -> ZigDaStreamFactory.bundled
       },
       blobTriggers = ConflationAppHelper.rollupBlobTriggers(
         config = rollupConfig,

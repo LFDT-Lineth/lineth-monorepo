@@ -34,7 +34,7 @@ class ZigDaDecompressorTest {
   }
 
   private val windowFrames by lazy {
-    ZigDaFactory.bundled.create(DaCodecVersion.V1, MainnetWindow.chainId).use { compressor ->
+    ZigDaCompressorFactory.bundled.create(DaCodecVersion.V1, MainnetWindow.chainId).use { compressor ->
       windowConflations.map { compressor.compress(MainnetWindow.blocks(it.first, it.count())) }
     }
   }
@@ -42,7 +42,7 @@ class ZigDaDecompressorTest {
   private fun sealWindow(repeats: Int): SealedStream {
     val conflations = List(repeats) { windowConflations }.flatten()
     val frames = List(repeats) { windowFrames }.flatten()
-    val blobs = ZigDaFactory.bundled.open(DaCodecVersion.V1, DaStreamPosition.fresh(genesis)).use { stream ->
+    val blobs = ZigDaStreamFactory.bundled.open(DaCodecVersion.V1, DaStreamPosition.fresh(genesis)).use { stream ->
       frames.flatMapIndexed { index, frame -> stream.append(frame, (index + 1).toULong()) } +
         listOfNotNull(stream.flush())
     }
