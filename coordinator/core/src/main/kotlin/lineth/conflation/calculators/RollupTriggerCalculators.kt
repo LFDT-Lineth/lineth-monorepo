@@ -48,7 +48,9 @@ abstract class RollupTriggerCalculatorBySum(
  * Ends the rollup before the next conflation if the rollup's uncompressed bytes, the RLP of its blocks, would exceed
  * [limit].
  */
-class RollupTriggerCalculatorByDataLimit(limit: ULong) : RollupTriggerCalculatorBySum(limit, RollupTrigger.DATA_LIMIT) {
+class RollupTriggerCalculatorByUncompressedDataLimit(
+  limit: ULong,
+) : RollupTriggerCalculatorBySum(limit, RollupTrigger.DATA_LIMIT_UNCOMPRESSED) {
   override fun measure(conflation: CompressedBlocksConflation): ULong = conflation.blockRlpBytes
 }
 
