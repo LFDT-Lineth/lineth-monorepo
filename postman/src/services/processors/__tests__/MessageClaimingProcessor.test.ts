@@ -105,7 +105,7 @@ describe("TestMessageClaimingProcessor", () => {
       jest
         .spyOn(gasProvider, "getGasFees")
         .mockResolvedValue({ maxFeePerGas: 1000000000n, maxPriorityFeePerGas: 1000000000n });
-      getNextMessageToClaim.mockResolvedValue(testZeroFeeAnchoredMessage);
+      getNextMessageToClaim.mockResolvedValue(testZeroFeeAnchoredMessage());
       jest.spyOn(transactionValidationService, "evaluateTransaction").mockResolvedValueOnce({
         hasZeroFee: true,
         isRateLimitExceeded: false,
@@ -117,9 +117,8 @@ describe("TestMessageClaimingProcessor", () => {
         maxFeePerGas: DEFAULT_MAX_FEE_PER_GAS,
       });
 
-      const expectedLoggingMessage = new Message(testZeroFeeAnchoredMessage);
-      const expectedSavedMessage = new Message({
-        ...testZeroFeeAnchoredMessage,
+      const expectedLoggingMessage = testZeroFeeAnchoredMessage();
+      const expectedSavedMessage = testZeroFeeAnchoredMessage({
         status: MessageStatus.ZERO_FEE,
         updatedAt: mockedDate,
       });
@@ -142,10 +141,10 @@ describe("TestMessageClaimingProcessor", () => {
       jest
         .spyOn(gasProvider, "getGasFees")
         .mockResolvedValue({ maxFeePerGas: 1000000000n, maxPriorityFeePerGas: 1000000000n });
-      getNextMessageToClaim.mockResolvedValue(testClaimedMessage);
+      getNextMessageToClaim.mockResolvedValue(testClaimedMessage({ status: MessageStatus.ANCHORED }));
       jest.spyOn(linethRollupContractMock, "getMessageStatus").mockResolvedValue(OnChainMessageStatus.CLAIMED);
-      const expectedLoggingMessage = new Message(testClaimedMessage);
-      const expectedSavedMessage = new Message({ ...testClaimedMessage, updatedAt: mockedDate });
+      const expectedLoggingMessage = testClaimedMessage();
+      const expectedSavedMessage = testClaimedMessage({ updatedAt: mockedDate });
 
       await messageClaimingProcessor.process();
 
@@ -165,15 +164,11 @@ describe("TestMessageClaimingProcessor", () => {
       jest
         .spyOn(gasProvider, "getGasFees")
         .mockResolvedValue({ maxFeePerGas: 1000000000n, maxPriorityFeePerGas: 1000000000n });
-      getNextMessageToClaim.mockResolvedValue(testAnchoredMessage);
+      getNextMessageToClaim.mockResolvedValue(testAnchoredMessage());
       jest.spyOn(linethRollupContractMock, "getMessageStatus").mockResolvedValue(OnChainMessageStatus.CLAIMABLE);
       jest.spyOn(linethRollupContractMock, "estimateClaimGas").mockResolvedValue(DEFAULT_MAX_CLAIM_GAS_LIMIT * 2n);
-      const expectedLoggingMessage = new Message(testAnchoredMessage);
-      const expectedSavedMessage = new Message({
-        ...testAnchoredMessage,
-        status: MessageStatus.NON_EXECUTABLE,
-        updatedAt: mockedDate,
-      });
+      const expectedLoggingMessage = testAnchoredMessage();
+      const expectedSavedMessage = testAnchoredMessage({ status: MessageStatus.NON_EXECUTABLE, updatedAt: mockedDate });
 
       await messageClaimingProcessor.process();
 
@@ -199,18 +194,17 @@ describe("TestMessageClaimingProcessor", () => {
       jest
         .spyOn(gasProvider, "getGasFees")
         .mockResolvedValue({ maxFeePerGas: 1000000000n, maxPriorityFeePerGas: 1000000000n });
-      getNextMessageToClaim.mockResolvedValue(testUnderpricedAnchoredMessage);
+      getNextMessageToClaim.mockResolvedValue(testUnderpricedAnchoredMessage());
       jest.spyOn(linethRollupContractMock, "getMessageStatus").mockResolvedValue(OnChainMessageStatus.CLAIMABLE);
       jest.spyOn(linethRollupContractMock, "estimateClaimGas").mockResolvedValue(100_000n);
-      const expectedLoggingMessage = new Message({
-        ...testUnderpricedAnchoredMessage,
+      const expectedLoggingMessage = testUnderpricedAnchoredMessage({
         claimGasEstimationThreshold: 10,
         updatedAt: mockedDate,
       });
-      const expectedSavedMessage = new Message({
-        ...testUnderpricedAnchoredMessage,
+      const expectedSavedMessage = testUnderpricedAnchoredMessage({
         claimGasEstimationThreshold: 10,
         status: MessageStatus.FEE_UNDERPRICED,
+        claimLastRetriedAt: mockedDate,
         updatedAt: mockedDate,
       });
 
@@ -235,21 +229,22 @@ describe("TestMessageClaimingProcessor", () => {
       jest
         .spyOn(gasProvider, "getGasFees")
         .mockResolvedValue({ maxFeePerGas: 1000000000n, maxPriorityFeePerGas: 1000000000n });
-      getNextMessageToClaim.mockResolvedValue(testAnchoredMessage);
+      getNextMessageToClaim.mockResolvedValue(testAnchoredMessage());
       jest.spyOn(linethRollupContractMock, "getMessageStatus").mockResolvedValue(OnChainMessageStatus.CLAIMABLE);
       jest.spyOn(linethRollupContractMock, "estimateClaimGas").mockResolvedValue(100_000n);
       jest.spyOn(linethRollupContractMock, "isRateLimitExceeded").mockResolvedValue(true);
-      const expectedLoggingMessage = new Message({
-        ...testAnchoredMessage,
+      const expectedLoggingMessage = testAnchoredMessage({
         claimGasEstimationThreshold: 10000000000,
+        claimLastRetriedAt: mockedDate,
         updatedAt: mockedDate,
       });
 
       await messageClaimingProcessor.process();
 
       expect(linethRollupContractMsgStatusSpy).toHaveBeenCalledTimes(1);
-      expect(messageRepositorySaveSpy).toHaveBeenCalledTimes(1);
-      expect(messageRepositorySaveSpy).toHaveBeenCalledWith(expectedLoggingMessage);
+      // Second save sets claimLastRetriedAt so the next poll skips this message for retryDelay.
+      expect(messageRepositorySaveSpy).toHaveBeenCalledTimes(2);
+      expect(messageRepositorySaveSpy).toHaveBeenLastCalledWith(expectedLoggingMessage);
       expect(loggerWarnSpy).toHaveBeenCalledTimes(1);
       expect(loggerWarnSpy).toHaveBeenCalledWith(
         "Rate limit exceeded for this message. It will be reprocessed later.",
@@ -264,7 +259,7 @@ describe("TestMessageClaimingProcessor", () => {
       jest
         .spyOn(gasProvider, "getGasFees")
         .mockResolvedValue({ maxFeePerGas: 1000000000n, maxPriorityFeePerGas: 1000000000n });
-      getNextMessageToClaim.mockResolvedValue(testAnchoredMessage);
+      getNextMessageToClaim.mockResolvedValue(testAnchoredMessage());
       jest.spyOn(linethRollupContractMock, "getMessageStatus").mockResolvedValue(OnChainMessageStatus.CLAIMABLE);
       jest.spyOn(linethRollupContractMock, "estimateClaimGas").mockResolvedValue(100_000n);
       jest.spyOn(linethRollupContractMock, "isRateLimitExceeded").mockResolvedValue(false);
@@ -275,8 +270,7 @@ describe("TestMessageClaimingProcessor", () => {
         maxFeePerGas: 1000000000n,
         maxPriorityFeePerGas: 1000000000n,
       });
-      const expectedFinalMessage = new Message({
-        ...testAnchoredMessage,
+      const expectedFinalMessage = testAnchoredMessage({
         claimGasEstimationThreshold: 10000000000,
         isForSponsorship: false,
         claimTxNonce: 101,
@@ -298,7 +292,7 @@ describe("TestMessageClaimingProcessor", () => {
     });
 
     it("Should rollback nonce without touching DB when chain claim() call fails", async () => {
-      const localAnchoredMessage = new Message(testAnchoredMessage);
+      const localAnchoredMessage = testAnchoredMessage();
       jest.spyOn(nonceManager, "acquireNonce").mockResolvedValue(101);
       jest
         .spyOn(gasProvider, "getGasFees")
@@ -315,15 +309,32 @@ describe("TestMessageClaimingProcessor", () => {
       expect(nonceManager.rollbackNonce).toHaveBeenCalledWith(101);
     });
 
+    it("Should not acquire a nonce or submit a claim when the message cannot move to PENDING", async () => {
+      const message = testAnchoredMessage();
+      message.status = MessageStatus.PENDING;
+      jest
+        .spyOn(gasProvider, "getGasFees")
+        .mockResolvedValue({ maxFeePerGas: 1000000000n, maxPriorityFeePerGas: 1000000000n });
+      getNextMessageToClaim.mockResolvedValue(message);
+      jest.spyOn(linethRollupContractMock, "getMessageStatus").mockResolvedValue(OnChainMessageStatus.CLAIMABLE);
+      jest.spyOn(linethRollupContractMock, "estimateClaimGas").mockResolvedValue(100_000n);
+      jest.spyOn(linethRollupContractMock, "isRateLimitExceeded").mockResolvedValue(false);
+      const loggerErrorSpy = jest.spyOn(logger, "error");
+
+      await messageClaimingProcessor.process();
+
+      expect(nonceManager.acquireNonce).not.toHaveBeenCalled();
+      expect(linethRollupContractMock.claim).not.toHaveBeenCalled();
+      expect(message.status).toBe(MessageStatus.PENDING);
+      expect(loggerErrorSpy).toHaveBeenCalledTimes(1);
+    });
+
     it("Should log 'underpriced will retry later' when message is already FEE_UNDERPRICED", async () => {
       const loggerWarnSpy = jest.spyOn(logger, "warn");
       jest
         .spyOn(gasProvider, "getGasFees")
         .mockResolvedValue({ maxFeePerGas: 1000000000n, maxPriorityFeePerGas: 1000000000n });
-      const underpricedMsg = new Message({
-        ...testUnderpricedAnchoredMessage,
-        status: MessageStatus.FEE_UNDERPRICED,
-      });
+      const underpricedMsg = testUnderpricedAnchoredMessage({ status: MessageStatus.FEE_UNDERPRICED });
       getNextMessageToClaim.mockResolvedValue(underpricedMsg);
       jest.spyOn(linethRollupContractMock, "getMessageStatus").mockResolvedValue(OnChainMessageStatus.CLAIMABLE);
       jest.spyOn(linethRollupContractMock, "estimateClaimGas").mockResolvedValue(100_000n);
@@ -343,6 +354,9 @@ describe("TestMessageClaimingProcessor", () => {
       expect(loggerWarnSpy).toHaveBeenCalledWith("Message is underpriced, will retry later.", {
         messageHash: underpricedMsg.messageHash,
       });
+      expect(messageRepository.updateMessage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: MessageStatus.FEE_UNDERPRICED, claimLastRetriedAt: mockedDate }),
+      );
     });
 
     it("Should set message as NON_EXECUTABLE when error is not retryable", async () => {
@@ -350,7 +364,7 @@ describe("TestMessageClaimingProcessor", () => {
       mockErrorParser.parse.mockReturnValue({ retryable: false, message: "non-retryable" });
       const localRepo = mock<IMessageRepository>();
       const localGetNext = jest.fn();
-      const localAnchoredMessage = new Message(testAnchoredMessage);
+      const localAnchoredMessage = testAnchoredMessage();
 
       const localProcessor = new MessageClaimingProcessor(
         linethRollupContractMock,
@@ -401,7 +415,7 @@ describe("TestMessageClaimingProcessor", () => {
       jest
         .spyOn(gasProvider, "getGasFees")
         .mockResolvedValue({ maxFeePerGas: 1000000000n, maxPriorityFeePerGas: 1000000000n });
-      getNextMessageToClaim.mockResolvedValue(testAnchoredMessage);
+      getNextMessageToClaim.mockResolvedValue(testAnchoredMessage());
       jest.spyOn(linethRollupContractMock, "getMessageStatus").mockResolvedValue(OnChainMessageStatus.CLAIMABLE);
       jest.spyOn(linethRollupContractMock, "estimateClaimGas").mockResolvedValue(100_000n);
       jest.spyOn(linethRollupContractMock, "isRateLimitExceeded").mockResolvedValue(false);
@@ -413,44 +427,30 @@ describe("TestMessageClaimingProcessor", () => {
         maxFeePerGas: 1000000000n,
         maxPriorityFeePerGas: 1000000000n,
       });
-      const expectedLoggingMessage = new Message({
-        ...testAnchoredMessage,
-        claimGasEstimationThreshold: 10000000000,
-        updatedAt: mockedDate,
-      });
-
       await messageClaimingProcessor.process();
 
       expect(linethRollupContractMsgStatusSpy).toHaveBeenCalledTimes(1);
       expect(messageRepositorySaveSpy).toHaveBeenCalledTimes(2);
-      expect(messageRepositorySaveSpy).toHaveBeenCalledWith(expectedLoggingMessage);
+      expect(messageRepositorySaveSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          status: MessageStatus.PENDING,
+          claimTxHash: TEST_TRANSACTION_HASH,
+          claimGasEstimationThreshold: 10000000000,
+        }),
+      );
       expect(rollbackSpy).toHaveBeenCalledWith(101);
       expect(loggerErrorSpy).toHaveBeenCalledTimes(1);
       expect(loggerErrorSpy).toHaveBeenCalledWith("Error processing message claim.", {
         error: actionRejectedError,
         retryable: errorParser.parse(actionRejectedError).retryable,
-        messageHash: expectedLoggingMessage.messageHash,
+        messageHash: testAnchoredMessage().messageHash,
       });
     });
   });
 
   describe("edge cases", () => {
     it("Should handle null maxFeePerGas and maxPriorityFeePerGas from claim transaction", async () => {
-      const freshMessage = new Message({
-        messageSender: testAnchoredMessage.messageSender,
-        destination: testAnchoredMessage.destination,
-        fee: testAnchoredMessage.fee,
-        value: testAnchoredMessage.value,
-        messageNonce: testAnchoredMessage.messageNonce,
-        calldata: testAnchoredMessage.calldata,
-        messageHash: testAnchoredMessage.messageHash,
-        contractAddress: testAnchoredMessage.contractAddress,
-        sentBlockNumber: testAnchoredMessage.sentBlockNumber,
-        direction: testAnchoredMessage.direction,
-        status: MessageStatus.ANCHORED,
-        claimNumberOfRetry: 0,
-        claimCycleCount: 0,
-      });
+      const freshMessage = testAnchoredMessage();
       const messageRepositorySaveSpy = jest.spyOn(messageRepository, "updateMessage");
       jest.spyOn(nonceManager, "acquireNonce").mockResolvedValue(101);
       jest
@@ -533,12 +533,11 @@ describe("TestMessageClaimingProcessor", () => {
       jest
         .spyOn(gasProvider, "getGasFees")
         .mockResolvedValue({ maxFeePerGas: 1000000000n, maxPriorityFeePerGas: 1000000000n });
-      getNextMessageToClaim.mockResolvedValue(testAnchoredMessage);
+      getNextMessageToClaim.mockResolvedValue(testAnchoredMessage());
       jest.spyOn(linethRollupContractMock, "getMessageStatus").mockResolvedValue(OnChainMessageStatus.CLAIMABLE);
       jest.spyOn(linethRollupContractMock, "estimateClaimGas").mockResolvedValue(100_000n);
       jest.spyOn(linethRollupContractMock, "isRateLimitExceeded").mockResolvedValue(false);
-      const expectedLoggingMessage = new Message({
-        ...testAnchoredMessage,
+      const expectedLoggingMessage = testAnchoredMessage({
         claimGasEstimationThreshold: 10000000000,
         updatedAt: mockedDate,
         isForSponsorship: false,
@@ -557,7 +556,7 @@ describe("TestMessageClaimingProcessor", () => {
       jest
         .spyOn(gasProvider, "getGasFees")
         .mockResolvedValue({ maxFeePerGas: 1000000000n, maxPriorityFeePerGas: 1000000000n });
-      getNextMessageToClaim.mockResolvedValue(testZeroFeeAnchoredMessage);
+      getNextMessageToClaim.mockResolvedValue(testZeroFeeAnchoredMessage());
       jest.spyOn(linethRollupContractMock, "getMessageStatus").mockResolvedValue(OnChainMessageStatus.CLAIMABLE);
       jest.spyOn(linethRollupContractMock, "estimateClaimGas").mockResolvedValue(100_000n);
       jest.spyOn(linethRollupContractMock, "isRateLimitExceeded").mockResolvedValue(false);
@@ -568,8 +567,7 @@ describe("TestMessageClaimingProcessor", () => {
         maxFeePerGas: 1000000000n,
         maxPriorityFeePerGas: 1000000000n,
       });
-      const expectedFinalMessage = new Message({
-        ...testZeroFeeAnchoredMessage,
+      const expectedFinalMessage = testZeroFeeAnchoredMessage({
         claimGasEstimationThreshold: 0,
         isForSponsorship: true,
         claimTxNonce: 101,
@@ -597,7 +595,7 @@ describe("TestMessageClaimingProcessor", () => {
       jest
         .spyOn(gasProvider, "getGasFees")
         .mockResolvedValue({ maxFeePerGas: 1000000000n, maxPriorityFeePerGas: 1000000000n });
-      getNextMessageToClaim.mockResolvedValue(testUnderpricedAnchoredMessage);
+      getNextMessageToClaim.mockResolvedValue(testUnderpricedAnchoredMessage());
       jest.spyOn(linethRollupContractMock, "getMessageStatus").mockResolvedValue(OnChainMessageStatus.CLAIMABLE);
       jest.spyOn(linethRollupContractMock, "estimateClaimGas").mockResolvedValue(100_000n);
       jest.spyOn(linethRollupContractMock, "claim").mockResolvedValue({
@@ -633,12 +631,11 @@ describe("TestMessageClaimingProcessor", () => {
       jest
         .spyOn(gasProvider, "getGasFees")
         .mockResolvedValue({ maxFeePerGas: 1000000000n, maxPriorityFeePerGas: 1000000000n });
-      getNextMessageToClaim.mockResolvedValue(testAnchoredMessage);
+      getNextMessageToClaim.mockResolvedValue(testAnchoredMessage());
       jest.spyOn(linethRollupContractMock, "getMessageStatus").mockResolvedValue(OnChainMessageStatus.CLAIMABLE);
       jest.spyOn(linethRollupContractMock, "estimateClaimGas").mockResolvedValue(100_000n);
       jest.spyOn(linethRollupContractMock, "isRateLimitExceeded").mockResolvedValue(false);
-      const expectedLoggingMessage = new Message({
-        ...testAnchoredMessage,
+      const expectedLoggingMessage = testAnchoredMessage({
         claimGasEstimationThreshold: 10000000000,
         updatedAt: mockedDate,
         isForSponsorship: false,

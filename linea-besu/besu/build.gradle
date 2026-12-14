@@ -89,7 +89,7 @@ dependencies {
 def besuCommit = rootProject.libs.versions.besuCommit.get()
 def rootDirFile = rootProject.layout.projectDirectory.asFile
 // Single-file cache of (besuCommit, resolved besuVersion). Managed automatically by
-// the :linea-besu:resolveBesuVersion task and by CI (linea-besu-build-and-publish
+// the :linea-besu:resolveBesuVersion task and by CI (lineth-besu-build-and-publish
 // workflow). Gitignored — developers should not edit or commit this file; CI force-adds
 // updates on besuCommit bumps.
 def cachedResolvedFile = new File(projectDir, '.besu-resolved')
@@ -248,7 +248,7 @@ static void writeCachedBesuVersion(File cachedResolvedFile, String besuCommit, S
   cachedResolvedFile.text =
       "# Auto-managed cache of the (besuCommit -> resolved besuVersion) mapping.\n" +
       "# Written by Gradle (:linea-besu:resolveBesuVersion) and refreshed by CI\n" +
-      "# (.github/workflows/linea-besu-build-and-publish.yml) on besuCommit bumps.\n" +
+      "# (.github/workflows/lineth-besu-build-and-publish.yml) on besuCommit bumps.\n" +
       "# Do NOT edit by hand and do NOT commit local changes — this file is gitignored.\n" +
       "besuCommit=${besuCommit}\n" +
       "besuVersion=${besuVersion}\n"

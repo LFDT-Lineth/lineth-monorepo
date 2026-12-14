@@ -54,7 +54,7 @@ func decodeAggregationPublicInputs(framed []byte) (AggregationPublicInputs, erro
 	pi.L2L1TreeDepth = r.u64()
 	rootsStart := r.offset()
 	filteredStart := r.offset()
-	programIDsStart := r.offset()
+	programVKsStart := r.offset()
 	blocksStart := r.offset()
 
 	// The first list starts right after the fixed head and each list ends
@@ -63,10 +63,10 @@ func decodeAggregationPublicInputs(framed []byte) (AggregationPublicInputs, erro
 		return AggregationPublicInputs{}, fmt.Errorf("l2L1Roots offset is %d, want %d",
 			rootsStart, aggregationPublicInputsFixedSize)
 	}
-	if filteredStart < rootsStart || programIDsStart < filteredStart || blocksStart < programIDsStart ||
+	if filteredStart < rootsStart || programVKsStart < filteredStart || blocksStart < programVKsStart ||
 		blocksStart > len(body) {
 		return AggregationPublicInputs{}, fmt.Errorf("list offsets out of order or past the end: %d, %d, %d, %d in %d bytes",
-			rootsStart, filteredStart, programIDsStart, blocksStart, len(body))
+			rootsStart, filteredStart, programVKsStart, blocksStart, len(body))
 	}
 
 	hash := func(b []byte) [32]byte { return [32]byte(b) }
@@ -75,11 +75,11 @@ func decodeAggregationPublicInputs(framed []byte) (AggregationPublicInputs, erro
 		maxAggregationL2L1Roots, hash); err != nil {
 		return AggregationPublicInputs{}, err
 	}
-	if pi.FilteredAddresses, err = decodeList(body[filteredStart:programIDsStart], "filteredAddresses", 20,
+	if pi.FilteredAddresses, err = decodeList(body[filteredStart:programVKsStart], "filteredAddresses", 20,
 		maxAggregationFilteredAddresses, func(b []byte) [20]byte { return [20]byte(b) }); err != nil {
 		return AggregationPublicInputs{}, err
 	}
-	if pi.ProgramIDs, err = decodeList(body[programIDsStart:blocksStart], "programIds", 32,
+	if pi.ProgramVKs, err = decodeList(body[programVKsStart:blocksStart], "programVks", 32,
 		maxProgramVks, hash); err != nil {
 		return AggregationPublicInputs{}, err
 	}
@@ -96,15 +96,15 @@ func decodeAggregationPublicInputs(framed []byte) (AggregationPublicInputs, erro
 // that of the L1 contract's public-input computation.
 func aggregationPublicInputHash(pi AggregationPublicInputs) []byte {
 	word := func(v uint64) []byte { return binary.BigEndian.AppendUint64(make([]byte, 24), v) }
-	var roots, addresses, programIDs, offsets []byte
+	var roots, addresses, programVKs, offsets []byte
 	for _, r := range pi.L2L1Roots {
 		roots = append(roots, r[:]...)
 	}
 	for _, a := range pi.FilteredAddresses {
 		addresses = append(append(addresses, make([]byte, 12)...), a[:]...)
 	}
-	for _, id := range pi.ProgramIDs {
-		programIDs = append(programIDs, id[:]...)
+	for _, vk := range pi.ProgramVKs {
+		programVKs = append(programVKs, vk[:]...)
 	}
 	for _, o := range pi.L2MessagingBlocksOffsets {
 		offsets = binary.BigEndian.AppendUint16(offsets, o)
@@ -128,7 +128,7 @@ func aggregationPublicInputHash(pi AggregationPublicInputs) []byte {
 		keccak256(roots),
 		pi.DynamicChainConfigHash[:],
 		keccak256(addresses),
-		keccak256(programIDs),
+		keccak256(programVKs),
 		keccak256(offsets),
 	))
 }

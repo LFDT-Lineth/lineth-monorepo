@@ -1,6 +1,7 @@
 package lineth.persistence.conflation
 
 import io.vertx.core.Future
+import io.vertx.sqlclient.Row
 import io.vertx.sqlclient.SqlClient
 import io.vertx.sqlclient.Tuple
 import linea.domain.Aggregation
@@ -148,6 +149,21 @@ abstract class PostgresAggregationsDaoG<T>(
     finalEndBlockCreatedBefore: Instant,
     maximumNumberOfProofs: Int,
   ): SafeFuture<List<T>> {
+    return getAggregationsToFinalize(fromBlockNumber, finalEndBlockCreatedBefore, maximumNumberOfProofs) { _, proof ->
+      proof
+    }
+  }
+
+  /**
+   * The consecutive proven aggregations from [fromBlockNumber] whose final block is not after
+   * [finalEndBlockCreatedBefore], each mapped from its row and deserialized proof with [mapper].
+   */
+  protected fun <R> getAggregationsToFinalize(
+    fromBlockNumber: Long,
+    finalEndBlockCreatedBefore: Instant,
+    maximumNumberOfProofs: Int,
+    mapper: (row: Row, proof: T) -> R,
+  ): SafeFuture<List<R>> {
     return selectAggregations
       .execute(
         Tuple.of(
@@ -159,8 +175,9 @@ abstract class PostgresAggregationsDaoG<T>(
       .toSafeFuture()
       .thenApply { rowSet ->
         rowSet
-          .map { row -> deserializeProof(row.getJsonObject("aggregation_proof").encode()) }
-          .filter { proof -> proofFinalTimestamp(proof) <= finalEndBlockCreatedBefore }
+          .map { row -> row to deserializeProof(row.getJsonObject("aggregation_proof").encode()) }
+          .filter { (_, proof) -> proofFinalTimestamp(proof) <= finalEndBlockCreatedBefore }
+          .map { (row, proof) -> mapper(row, proof) }
       }
   }
 

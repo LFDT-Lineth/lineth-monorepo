@@ -65,6 +65,7 @@ def _fixture(name: str) -> Path:
 # `programVks` set.
 _EXEC_VK = Hash32(bytes([0xAA]) * 32)
 _ROLLUP_VK = Hash32(bytes([0xBB]) * 32)
+_AGGREGATION_VK = Hash32(bytes([0xCC]) * 32)
 
 
 def _load(path: Path) -> dict:
@@ -611,12 +612,12 @@ def _sample_finalization_submission() -> FinalizationSubmission:
     return FinalizationSubmission(
         public_inputs=FinalizationPublicInput(
             **{name: getattr(rollup_pi, name) for name in FinalizationPublicInput.__dataclass_fields__
-               if name not in ("program_ids", "parent_shared_blob_carry_over_tail_bytes", "l2_l1_roots", "l2_l1_tree_depth", "filtered_addresses")},
+               if name not in ("program_vks", "parent_shared_blob_carry_over_tail_bytes", "l2_l1_roots", "l2_l1_tree_depth", "filtered_addresses")},
             parent_shared_blob_carry_over_tail_bytes=0,
             l2_l1_tree_depth=5,
             l2_l1_roots=[Hash32(bytes.fromhex(root[2:])) for root in _expected_aggregation_response()["publicInputs"]["l2L1Roots"]],
             filtered_addresses=[Address(bytes([0x01]) * 20)],
-            program_ids=[Hash32(bytes([0x11]) * 32), Hash32(bytes([0x22]) * 32)],
+            program_vks=[_EXEC_VK, _ROLLUP_VK],
         ),
         proof=b"\xde\xad\xbe\xef",
     )
@@ -706,8 +707,8 @@ def test_aggregation_request_fixture_tiles_finalization_range() -> None:
     assert request["proofRequest"]["rollupProofs"][0]["startBlockNumber"] == request["metadata"]["startBlockNumber"]
     decoded = decode_aggregation_request(request)
     assert decoded.rollup_proofs[-1].proof.public_inputs.end_block_number == request["metadata"]["endBlockNumber"]
-    with pytest.raises(NotImplementedError, match="VK-to-program-ID conversion"):
-        run_rollup_aggregation_guest(decoded)
+    # The final PI commits the program VKs verified beneath it: the rollup VK and the exec VK.
+    assert run_rollup_aggregation_guest(decoded).public_inputs.program_vks == [_EXEC_VK, _ROLLUP_VK]
 
 
 # ── aggregation response encode ─────────────────────────────────────────────────
@@ -717,6 +718,7 @@ def test_encode_aggregation_response_matches_fixture_exactly() -> None:
     out = encode_aggregation_response(
         _sample_finalization_submission(),
         prover_version=_PROVER_VERSION,
+        program_vk=_AGGREGATION_VK,
         start_block_number=1000501,
     )
     assert out == _expected_aggregation_response()
@@ -726,6 +728,7 @@ def test_encode_aggregation_response_is_l1_sufficient() -> None:
     out = encode_aggregation_response(
         _sample_finalization_submission(),
         prover_version="4.0.0-riscv",
+        program_vk=_AGGREGATION_VK,
         start_block_number=1000501,
     )
 
@@ -738,10 +741,13 @@ def test_encode_aggregation_response_is_l1_sufficient() -> None:
     # it is sufficient for the L1 verification step.
     assert out["publicInputs"]["l2L1Roots"] == _expected_aggregation_response()["publicInputs"]["l2L1Roots"]
     assert out["publicInputs"]["filteredAddresses"] == ["0x" + ("01" * 20)]
+    # The aggregation guest's own VK is at the top level: it is the second public
+    # input on L1, not one of the VKs the proof commits in publicInputs.
+    assert out["programVk"] == "0x" + ("cc" * 32)
     assert "programVks" not in out
     assert out["publicInputs"]["l2MessagingBlocksOffsets"] == []
     assert set(out.keys()) == {
-        "proverVersion", "proof", "startBlockNumber", "publicInputs",
+        "proverVersion", "programVk", "proof", "startBlockNumber", "publicInputs",
     }
 
     pi = out["publicInputs"]
@@ -750,14 +756,14 @@ def test_encode_aggregation_response_is_l1_sufficient() -> None:
     assert pi["endDataRollingHash"] == "0x" + ("8d" * 32)
     assert pi["parentFtxNumber"] == 7
     assert pi["endProcessedFtxNumber"] == 9
-    assert pi["programIds"] == ["0x" + ("11" * 32), "0x" + ("22" * 32)]
+    assert pi["programVks"] == ["0x" + ("aa" * 32), "0x" + ("bb" * 32)]
     assert set(pi.keys()) == {
         "endBlockNumber", "endBlockTimestamp",
         "endL1L2BridgeRollingHash", "endL1L2BridgeRollingHashMessageNumber",
         "dynamicChainConfigHash", "parentFtxRollingHash", "parentFtxNumber",
         "endFtxRollingHash", "endProcessedFtxNumber",
         "parentDataRollingHash", "endDataRollingHash", "parentBlockHash", "endBlockHash",
-        "parentSharedBlobCarryOverTailBytes", "finalSharedBlobCarryOverTailBytes", "l2L1Roots", "l2L1TreeDepth", "filteredAddresses", "programIds",
+        "parentSharedBlobCarryOverTailBytes", "finalSharedBlobCarryOverTailBytes", "l2L1Roots", "l2L1TreeDepth", "filteredAddresses", "programVks",
         "l2MessagingBlocksOffsets",
     }
 
@@ -765,5 +771,5 @@ def test_encode_aggregation_response_is_l1_sufficient() -> None:
 def test_encode_aggregation_response_empty_proof_bytes_encode_as_0x() -> None:
     submission = _sample_finalization_submission()
     submission.proof = b""
-    out = encode_aggregation_response(submission, prover_version="v", start_block_number=1)
+    out = encode_aggregation_response(submission, prover_version="v", program_vk=_AGGREGATION_VK, start_block_number=1)
     assert out["proof"] == "0x"

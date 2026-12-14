@@ -4,13 +4,19 @@ contract-address = "0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9"
 [conflation]
 riscv-starting-block-timestamp-inclusive = 0
 
-# RISC-V rollup stage with the fake DA codec. The DA stream starts from the shnarf of the last pre-RISC-V block L1 finalized.
+# RISC-V rollup stage with the native DA codec. The DA stream starts from the shnarf of the last pre-RISC-V block L1 finalized.
 # The deadlines count from block timestamps and must stay well above the execution proving time.
 [conflation.rollup]
-da-codec = "fake-v1"
+da-codec = "v0.1.0"
 blob-deadline = "PT2M"
 conflations-limit = 5
 deadline = "PT5M"
+
+# RISC-V rollup aggregation stage. It starts once L1 finalizes the last pre-RISC-V block. The deadline counts from block
+# timestamps and must stay well above the rollup proving time.
+[conflation.rollup-aggregation]
+rollups-limit = 2
+deadline = "PT10M"
 
 # Execution program-id is set through Compose.
 [prover]

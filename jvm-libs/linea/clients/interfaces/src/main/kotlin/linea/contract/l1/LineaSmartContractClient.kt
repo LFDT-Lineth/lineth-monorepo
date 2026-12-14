@@ -64,6 +64,15 @@ interface LineaSmartContractClientReadOnly {
    * advance it.
    */
   fun currentDataRollingHash(blockParameter: BlockParameter): SafeFuture<ByteArray>
+
+  /**
+   * Checks if a blob's data rolling hash is already present in the smart contract
+   * It meant blob was sent to l1 and accepted by the smart contract.
+   */
+  fun dataRollingHashExists(
+    blockParameter: BlockParameter = BlockParameter.Tag.LATEST,
+    dataRollingHash: ByteArray,
+  ): SafeFuture<Boolean>
 }
 
 interface LinethRollupSmartContractClientReadOnly :

@@ -11,7 +11,6 @@ import {
 } from "./schema";
 import { DBOptions, DBCleanerConfig } from "../../../../infrastructure/persistence/config/types";
 
-import type { Address } from "../../../../core/types/primitives";
 import type {
   SignerConfig,
   Web3SignerTlsConfig,
@@ -19,14 +18,13 @@ import type {
 
 export type { SignerConfig, Web3SignerTlsConfig };
 
-// Options types inferred from zod schemas
-export type ClaimingOptions = z.infer<typeof claimingOptionsSchema>;
-export type ListenerOptions = z.infer<typeof listenerOptionsSchema>;
-type NetworkOptions = z.infer<typeof networkOptionsSchema>;
-export type L1NetworkOptions = NetworkOptions;
-export type L2NetworkOptions = z.infer<typeof l2NetworkOptionsSchema>;
-export type DBCleanerOptions = z.infer<typeof dbCleanerOptionsSchema>;
-export type ApiOptions = z.infer<typeof apiOptionsSchema>;
+// Options are what callers pass in; configs are the parsed result with schema defaults applied.
+export type ClaimingOptions = z.input<typeof claimingOptionsSchema>;
+export type ListenerOptions = z.input<typeof listenerOptionsSchema>;
+export type L1NetworkOptions = z.input<typeof networkOptionsSchema>;
+export type L2NetworkOptions = z.input<typeof l2NetworkOptionsSchema>;
+export type DBCleanerOptions = z.input<typeof dbCleanerOptionsSchema>;
+export type ApiOptions = z.input<typeof apiOptionsSchema>;
 
 export type PostmanOptions = {
   l1Options: L1NetworkOptions;
@@ -39,33 +37,10 @@ export type PostmanOptions = {
   apiOptions?: ApiOptions;
 };
 
-// Config types (resolved, with defaults applied)
-export type ClaimingConfig = Omit<Required<ClaimingOptions>, "feeRecipientAddress" | "claimViaAddress" | "signer"> & {
-  signer: SignerConfig;
-  feeRecipientAddress?: Address;
-  claimViaAddress?: Address;
-};
-
-export type ListenerConfig = Required<Omit<ListenerOptions, "eventFilters">> &
-  Partial<Pick<ListenerOptions, "eventFilters">>;
-
-type NetworkConfig = {
-  rpcUrl: string;
-  messageServiceContractAddress: Address;
-  isEOAEnabled: boolean;
-  isCalldataEnabled: boolean;
-  claiming: ClaimingConfig;
-  listener: ListenerConfig;
-};
-
-export type L1NetworkConfig = NetworkConfig;
-
-export type L2NetworkConfig = NetworkConfig & {
-  l2MessageTreeDepth: number;
-  enableLineaEstimateGas: boolean;
-};
-
-export type ApiConfig = Required<ApiOptions>;
+export type ClaimingConfig = z.output<typeof claimingOptionsSchema>;
+export type ListenerConfig = z.output<typeof listenerOptionsSchema>;
+export type L1NetworkConfig = z.output<typeof networkOptionsSchema>;
+export type L2NetworkConfig = z.output<typeof l2NetworkOptionsSchema>;
 
 export type PostmanConfig = {
   l1Config: L1NetworkConfig;
@@ -75,5 +50,5 @@ export type PostmanConfig = {
   databaseOptions: DBOptions;
   databaseCleanerConfig: DBCleanerConfig;
   loggerOptions?: LoggerOptions;
-  apiConfig: ApiConfig;
+  apiConfig: z.output<typeof apiOptionsSchema>;
 };

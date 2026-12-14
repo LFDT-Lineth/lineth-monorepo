@@ -67,7 +67,11 @@ object ConflationAppHelper {
       }
   }
 
-  private fun resumeAggregationFrom(
+  /**
+   * End block of the highest consecutive aggregation from the last finalized block + 1, or the last finalized block if
+   * there is none. It reads only the aggregation rows' block ranges, so it works for pre-RISC-V and RISC-V rows alike.
+   */
+  internal fun resumeAggregationFrom(
     aggregationsRepository: AggregationsRepository,
     lastFinalizedBlock: ULong,
   ): SafeFuture<ULong> {
@@ -216,7 +220,8 @@ object ConflationAppHelper {
    * - conflation after the highest consecutive persisted batch from the last finalized block + 1, so already proven
    *   batches are kept;
    * - the rollup stage after the highest consecutive rollup row from the last finalized block + 1;
-   * - aggregation at the last finalized block, as there is no RISC-V aggregation yet.
+   * - aggregation after the highest consecutive aggregation from the last finalized block + 1, so already proven
+   *   aggregations are kept.
    * Each falls back to the last finalized block when nothing follows it. [rollupsDao] is null on a DB schema without the
    * rollup tables, where no rollup can exist.
    */
@@ -224,6 +229,7 @@ object ConflationAppHelper {
     lastFinalizedBlock: ULong,
     batchesRepository: BatchesRepository,
     rollupsDao: RiscvRollupsDao?,
+    aggregationsRepository: AggregationsRepository,
     l2EthClient: EthApiClient,
   ): SafeFuture<RiscvLastProcessedBlocks> {
     val lastConflatedBlock = batchesRepository
@@ -231,7 +237,8 @@ object ConflationAppHelper {
       .thenCompose { highestEnd ->
         l2EthClient.ethGetBlockByNumberTxHashes((highestEnd?.toULong() ?: lastFinalizedBlock).toBlockParameter())
       }
-    val lastAggregatedBlock = l2EthClient.ethGetBlockByNumberTxHashes(lastFinalizedBlock.toBlockParameter())
+    val lastAggregatedBlock = resumeAggregationFrom(aggregationsRepository, lastFinalizedBlock)
+      .thenCompose { lastAggregated -> l2EthClient.ethGetBlockByNumberTxHashes(lastAggregated.toBlockParameter()) }
     val lastRollupEndBlockNumber = resumeRiscvRollupFrom(rollupsDao, lastFinalizedBlock)
     return SafeFuture.collectAll(lastConflatedBlock, lastAggregatedBlock)
       .thenCombine(lastRollupEndBlockNumber) { blocks, lastRollupEnd ->

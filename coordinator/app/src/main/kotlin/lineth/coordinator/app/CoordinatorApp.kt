@@ -37,14 +37,17 @@ import lineth.persistence.DisabledForcedTransactionsDao
 import lineth.persistence.FeeHistoriesPostgresDao
 import lineth.persistence.RiscvRollupsDao
 import lineth.persistence.conflation.AggregationsRepositoryImpl
+import lineth.persistence.conflation.AggregationsRepositoryImplV2
 import lineth.persistence.conflation.BatchesPostgresDao
 import lineth.persistence.conflation.BlobsPostgresDao
 import lineth.persistence.conflation.BlobsRepositoryImpl
 import lineth.persistence.conflation.PostgresAggregationsDao
+import lineth.persistence.conflation.PostgresAggregationsDaoV2
 import lineth.persistence.conflation.PostgresBatchesRepository
 import lineth.persistence.conflation.RetryingBatchesPostgresDao
 import lineth.persistence.conflation.RetryingBlobsPostgresDao
 import lineth.persistence.conflation.RetryingPostgresAggregationsDao
+import lineth.persistence.conflation.RetryingPostgresAggregationsDaoV2
 import lineth.persistence.conflation.RetryingRiscvRollupsPostgresDao
 import lineth.persistence.conflation.RiscvRollupsPostgresDao
 import lineth.persistence.ftx.PostgresForcedTransactionsDao
@@ -180,6 +183,16 @@ class CoordinatorApp(
       ),
     )
 
+  // The same aggregations table, reading and writing the RISC-V proof format.
+  private val riscvAggregationsRepository =
+    AggregationsRepositoryImplV2(
+      aggregationsDao =
+      RetryingPostgresAggregationsDaoV2(
+        delegate = PostgresAggregationsDaoV2(connection = sqlClient),
+        persistenceRetryer = persistenceRetryer,
+      ),
+    )
+
   // Must agree with the forcedTransactionsApp wiring below; see ConflationAppHelper.forcedTransactionsEnabled.
   private val forcedTransactionsDao = run {
     if (!ConflationAppHelper.forcedTransactionsEnabled(
@@ -282,6 +295,7 @@ class CoordinatorApp(
     blobsRepository = blobsRepository,
     riscvRollupsDao = riscvRollupsDao,
     aggregationsRepository = aggregationsRepository,
+    riscvAggregationsRepository = riscvAggregationsRepository,
     forcedTransactionsDao = forcedTransactionsDao,
     lastFinalizedBlock = lastFinalizedBlock,
     l1ContractClient = finalizationMonitorClient,

@@ -112,13 +112,14 @@ func bnDigestSplitHint(_ *big.Int, in, out []*big.Int) error {
 	return nil
 }
 
-// BNDigestToOctupletGnark mirrors [BNDigestToOctuplet]. The limbs are
-// range-checked to 30 bits and the high part to 14 bits, and d is recomposed
-// from them. The integer recomposition can reach 2^254, which exceeds the
-// BN254 modulus r, so both d and d + r would decompose when d + r < 2^254.
-// The decomposition is therefore also checked to be below r, which makes it
-// the unique one and keeps the circuit in agreement with the native encoding.
-func BNDigestToOctupletGnark(api frontend.API, d frontend.Variable) circuit.Octuplet {
+// splitBNDigestGnark returns the 8 limbs of the digest encoding of d, highest
+// first, as [BNDigestToOctuplet] computes them. The limbs are range-checked to
+// 30 bits and the high part to 14 bits, and d is recomposed from them. The
+// integer recomposition can reach 2^254, which exceeds the BN254 modulus r, so
+// both d and d + r would decompose when d + r < 2^254. The decomposition is
+// therefore also checked to be below r, which makes it the unique one and
+// keeps the circuit in agreement with the native encoding.
+func splitBNDigestGnark(api frontend.API, d frontend.Variable) [bnDigestNbLimbs]frontend.Variable {
 	out, err := api.Compiler().NewHint(bnDigestSplitHint, bnDigestNbLimbs+1, d)
 	if err != nil {
 		panic(err)
@@ -127,19 +128,29 @@ func BNDigestToOctupletGnark(api frontend.API, d frontend.Variable) circuit.Octu
 	var (
 		high                   = out[bnDigestNbLimbs]
 		low  frontend.Variable = 0
-		o    circuit.Octuplet
+		res  [bnDigestNbLimbs]frontend.Variable
 	)
 	rc.Check(high, bnDigestHighBits)
 	for i := range bnDigestNbLimbs {
 		rc.Check(out[i], bnDigestLimbBits)
 		low = api.Add(api.Mul(low, 1<<bnDigestLimbBits), out[i])
-		o[i] = circuit.WrapFrontendVariable(out[i])
+		res[i] = out[i]
 	}
 	// high*2^240 + low = d (mod r).
 	api.AssertIsEqual(api.Add(api.Mul(high, bnTwoPowOctupletCapacity), low), d)
 	// high*2^240 + low < r as integers, so the split is the one of d, not of
 	// d + r.
 	assertBelowModulus(api, rc, high, low)
+	return res
+}
+
+// BNDigestToOctupletGnark mirrors [BNDigestToOctuplet], with the limbs from
+// [splitBNDigestGnark].
+func BNDigestToOctupletGnark(api frontend.API, d frontend.Variable) circuit.Octuplet {
+	var o circuit.Octuplet
+	for i, limb := range splitBNDigestGnark(api, d) {
+		o[i] = circuit.WrapFrontendVariable(limb)
+	}
 	return o
 }
 
@@ -193,6 +204,7 @@ func BNPackDigestGnark(api frontend.API, o circuit.Octuplet) frontend.Variable {
 		// below 2^30 < p, hence already canonical.
 		v := reducedLimb(koalaAPI, o[i])
 		rc.Check(v, bnDigestLimbBits)
+		// 30-bit limb in a 31-bit slot: digests pack like any KoalaBear octuplet.
 		acc = api.Add(api.Mul(acc, 1<<BNPackedBitsPerKoala), v)
 	}
 	return acc
@@ -201,13 +213,15 @@ func BNPackDigestGnark(api frontend.API, o circuit.Octuplet) frontend.Variable {
 // BNCompressOctupletGnark mirrors [BNCompressOctuplet] when both children are
 // digest encodings, which holds for every Merkle node above the leaves. Use
 // [BNCompressPackedGnark] with [BNPackOctupletGnark] for a child that is a raw
-// octuplet (e.g. an FRI layer's extension value used as a leaf).
+// octuplet (e.g. an FRI layer's extension value used as a leaf). Like every
+// BN-packed hash in circuit, it is proven with GKR, which only pays off with
+// many hashes per circuit (see [bnCompressorGnark]).
 func BNCompressOctupletGnark(api frontend.API, left, right circuit.Octuplet) circuit.Octuplet {
 	return BNCompressPackedGnark(api, BNPackDigestGnark(api, left), BNPackDigestGnark(api, right))
 }
 
 // BNCompressPackedGnark compresses two already packed children and encodes
-// the result as an octuplet.
+// the result as an octuplet. It is proven with GKR (see [bnCompressorGnark]).
 func BNCompressPackedGnark(api frontend.API, left, right frontend.Variable) circuit.Octuplet {
 	return BNDigestToOctupletGnark(api, BNNodeCompressGnark(api, left, right))
 }
@@ -219,7 +233,8 @@ type BNOctupletGnarkMDHasher struct {
 }
 
 // NewBNOctupletGnarkMDHasher returns an empty in-circuit BN-packed leaf
-// hasher.
+// hasher. It is proven with GKR, which only pays off with many hashes per
+// circuit (see [bnCompressorGnark]).
 func NewBNOctupletGnarkMDHasher(api frontend.API) *BNOctupletGnarkMDHasher {
 	return &BNOctupletGnarkMDHasher{api: api, h: NewBNPackedGnarkHasher(api)}
 }

@@ -5,6 +5,7 @@
 - *(prover-ray)* Remove the native runner check (#4730)
 - *(prover-ray)* The conglomeration root publishes the statement only and has its own arity (#4711)
 - *(prover-ray)* Shard proofs the leaf program verifies (#4729)
+- *(prover-ray)* Return the aggregation program VK in the response (#4753)
 ## [1.2.0] - 2026-12-04
 
 ### 🚀 Features

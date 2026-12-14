@@ -25,12 +25,10 @@ class ConflationParsingTest {
     fun invalidRollupAggregationSettings(): Stream<Arguments> =
       Stream.of(
         Arguments.of("polling-interval = \"PT0S\"", "pollingInterval must be > 0"),
-        Arguments.of("max-rollups-to-feed-per-tick = 0", "maxRollupsToFeedPerTick must be > 0"),
-        Arguments.of("proofs-limit = 0", "proofsLimit must be in 1..1024"),
-        Arguments.of("proofs-limit = 1025", "proofsLimit must be in 1..1024"),
+        Arguments.of("rollups-limit = 0", "rollupsLimit must be in 1..1024"),
+        Arguments.of("rollups-limit = 1025", "rollupsLimit must be in 1..1024"),
         Arguments.of("blocks-limit = 0", "blocksLimit must be in 1..65535"),
         Arguments.of("blocks-limit = 65536", "blocksLimit must be in 1..65535"),
-        Arguments.of("data-limit = 0", "dataLimit must be > 0"),
         Arguments.of("deadline = \"PT0S\"", "deadline must be > 0"),
       )
 
@@ -293,10 +291,8 @@ class ConflationParsingTest {
       [conflation.rollup]
       [conflation.rollup-aggregation]
       polling-interval = "PT2S"
-      max-rollups-to-feed-per-tick = 50
-      proofs-limit = 64
+      rollups-limit = 64
       blocks-limit = 30000
-      data-limit = 6291456
       deadline = "PT2H"
       wait-for-no-l2-activity-to-trigger-aggregation = true
       """.trimIndent()
@@ -306,10 +302,8 @@ class ConflationParsingTest {
     assertThat(rollupAggregation).isEqualTo(
       ConflationConfig.RollupAggregation(
         pollingInterval = 2.seconds,
-        maxRollupsToFeedPerTick = 50u,
-        proofsLimit = 64u,
+        rollupsLimit = 64u,
         blocksLimit = 30_000u,
-        dataLimit = 6_291_456UL,
         deadline = 120.minutes,
         waitForNoL2ActivityToTriggerAggregation = true,
       ),
@@ -327,10 +321,8 @@ class ConflationParsingTest {
     assertThat(parseConfig<WrapperConfig>(toml).conflation.rollupAggregation!!.reified()).isEqualTo(
       ConflationConfig.RollupAggregation(
         pollingInterval = 1.seconds,
-        maxRollupsToFeedPerTick = 100u,
-        proofsLimit = 1024u,
+        rollupsLimit = 1024u,
         blocksLimit = 65_535u,
-        dataLimit = null,
         deadline = null,
         waitForNoL2ActivityToTriggerAggregation = false,
       ),
@@ -348,6 +340,59 @@ class ConflationParsingTest {
     val error = assertThrows<ConfigException> { parseConfig<WrapperConfig>(toml) }
 
     assertThat(error.message).contains("conflation.rollup-aggregation requires conflation.rollup")
+  }
+
+  @Test
+  fun `should reject a rollup aggregation blocks limit below the largest rollup`() {
+    val withConflationsLimit =
+      """
+      [conflation]
+      blocks-limit = 100
+      [conflation.rollup]
+      conflations-limit = 10
+      [conflation.rollup-aggregation]
+      blocks-limit = 999
+      """.trimIndent()
+    val withoutConflationsLimit =
+      """
+      [conflation]
+      blocks-limit = 100
+      [conflation.rollup]
+      [conflation.rollup-aggregation]
+      blocks-limit = 99
+      """.trimIndent()
+
+    assertThat(assertThrows<ConfigException> { parseConfig<WrapperConfig>(withConflationsLimit) }.message)
+      .contains(
+        "conflation.rollup-aggregation.blocks-limit=999 must be >= " +
+          "conflation.blocks-limit × conflation.rollup.conflations-limit = 1000",
+      )
+    assertThat(assertThrows<ConfigException> { parseConfig<WrapperConfig>(withoutConflationsLimit) }.message)
+      .contains("conflation.rollup-aggregation.blocks-limit=99 must be >= conflation.blocks-limit = 100")
+  }
+
+  @Test
+  fun `should accept a rollup aggregation blocks limit that fits the largest rollup`() {
+    val atTheLimit =
+      """
+      [conflation]
+      blocks-limit = 100
+      [conflation.rollup]
+      conflations-limit = 10
+      [conflation.rollup-aggregation]
+      blocks-limit = 1000
+      """.trimIndent()
+    val withoutConflationBlocksLimit =
+      """
+      [conflation.rollup]
+      conflations-limit = 10
+      [conflation.rollup-aggregation]
+      blocks-limit = 1
+      """.trimIndent()
+
+    assertThat(parseConfig<WrapperConfig>(atTheLimit).conflation.rollupAggregation!!.blocksLimit).isEqualTo(1000u)
+    assertThat(parseConfig<WrapperConfig>(withoutConflationBlocksLimit).conflation.rollupAggregation!!.blocksLimit)
+      .isEqualTo(1u)
   }
 
   @ParameterizedTest

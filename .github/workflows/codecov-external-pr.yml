@@ -54,34 +54,42 @@ jobs:
   # Hence we cannot provide the correct set of 'before' and 'after' commits for dorny/paths-filter@v3 to accurately assess PR file changes
   # So instead we unconditionally use 'continue-on-error: true' and try to download every possible test coverage report that we want to upload to Codecov
 
-  upload-codecov-coordinator:
+  upload-codecov-jvm:
     needs: [ get-commit-tag ]
+    # The JVM test jobs run only in the main workflow.
+    if: github.event.workflow_run.name == 'main'
     runs-on: gha-lfdt-lineth-ss-ubuntu-24-amd64-small
-    name: upload-codecov-coordinator
+    name: upload-codecov-jvm (${{ matrix.flag }})
     permissions:
       actions: read    # download artifacts from another workflow run
       contents: read   # codecov commit correlation
+    strategy:
+      fail-fast: false
+      matrix:
+        # The Codecov flags of the JVM test jobs (codecov.yml); each job that ran uploaded its report
+        # as `jacoco-report-<flag>` (.github/actions/upload-jvm-coverage).
+        flag: [ coordinator, linea-sequencer, maru, staterecovery, transaction-exclusion-api ]
     steps:
-      - name: Download Jacoco test coverage report (from coordinator-testing.yml)
+      - name: Download Jacoco test coverage report (from the ${{ matrix.flag }} test job)
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        id: coordinator-report-download
+        id: jvm-report-download
         with:
-          name: jacocoRootReport-${{ needs.get-commit-tag.outputs.commit-tag }}.xml
+          name: jacoco-report-${{ matrix.flag }}
           path: |
-            ${{ github.workspace }}/ci-coordinator-coverage
+            ${{ github.workspace }}/ci-jvm-coverage
           # Required to download artifacts from another workflow run
           github-token: ${{ secrets.GITHUB_TOKEN }}
           # Gets run id of the precedeing workflow that triggered this workflow_run
           run-id: ${{ github.event.workflow_run.id }}
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        if: ${{ steps.coordinator-report-download.outcome == 'success' }}
+        if: ${{ steps.jvm-report-download.outcome == 'success' }}
         with:
           fail_ci_if_error: true
-          files: ${{ github.workspace }}/ci-coordinator-coverage/**/jacocoRootReport.xml
-          flags: kotlin
+          files: ${{ github.workspace }}/ci-jvm-coverage/jacocoBuiltClassesReport.xml
+          flags: ${{ matrix.flag }}
           os: linux
-          name: codecov-coordinator
+          name: codecov-${{ matrix.flag }}-fork
           verbose: true
           token: ${{ secrets.CODECOV_TOKEN }}
 

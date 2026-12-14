@@ -55,7 +55,7 @@ jobs:
           method: chat.postMessage
           token: ${{ secrets.SLACK_GITHUB_ACTIONS_ALERTS_BOT_TOKEN }}
           payload: |
-            channel: ${{ secrets.SLACK_ENGINEERING_ALERTS_CHANNEL_ID }}
+            channel: ${{ vars.SLACK_ALERTS_CHANNEL_ID }}
             text: "E2E Runtime Report - ${{ fromJSON(steps.summary.outputs.json).totalRuns }} runs (${{ fromJSON(steps.summary.outputs.json).passedRuns }} passed, ${{ fromJSON(steps.summary.outputs.json).failedRuns }} failed)"
             blocks:
               - type: header

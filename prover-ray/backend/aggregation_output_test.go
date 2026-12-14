@@ -43,7 +43,7 @@ type specAggregationPublicInputs struct {
 	L2L1TreeDepth                         uint64    `json:"l2L1TreeDepth"`
 	L2L1Roots                             []specHex `json:"l2L1Roots"`
 	FilteredAddresses                     []specHex `json:"filteredAddresses"`
-	ProgramIDs                            []specHex `json:"programIds"`
+	ProgramVKs                            []specHex `json:"programVks"`
 	L2MessagingBlocksOffsets              []uint16  `json:"l2MessagingBlocksOffsets"`
 }
 
@@ -92,7 +92,7 @@ func referenceAggregationPublicInputs(t *testing.T) AggregationPublicInputs {
 		L2L1TreeDepth:                         spec.L2L1TreeDepth,
 		L2L1Roots:                             hashes(spec.L2L1Roots),
 		FilteredAddresses:                     make([][20]byte, len(spec.FilteredAddresses)),
-		ProgramIDs:                            hashes(spec.ProgramIDs),
+		ProgramVKs:                            hashes(spec.ProgramVKs),
 		L2MessagingBlocksOffsets:              append([]uint16{}, spec.L2MessagingBlocksOffsets...),
 	}
 	for i, a := range spec.FilteredAddresses {
@@ -117,7 +117,7 @@ func aggregationFrame(t *testing.T, file string) (hash, framed []byte) {
 const (
 	aggregationRootsOffsetPos      = 320
 	aggregationFilteredOffsetPos   = 324
-	aggregationProgramIDsOffsetPos = 328
+	aggregationProgramVKsOffsetPos = 328
 	aggregationBlocksOffsetPos     = 332
 )
 
@@ -163,7 +163,7 @@ func TestDecodeAggregationPublicInputs_GuestOutput(t *testing.T) {
 func TestDecodeAggregationPublicInputs_Rejects(t *testing.T) {
 	_, framed := aggregationFrame(t, referenceAggregationOutput)
 	filteredStart := offsetAt(framed, aggregationFilteredOffsetPos)
-	programIDsStart := offsetAt(framed, aggregationProgramIDsOffsetPos)
+	programVKsStart := offsetAt(framed, aggregationProgramVKsOffsetPos)
 
 	cases := map[string]struct {
 		framed  []byte
@@ -177,9 +177,9 @@ func TestDecodeAggregationPublicInputs_Rejects(t *testing.T) {
 			"l2L1Roots offset is 337, want 336"},
 		"filteredAddresses before l2L1Roots": {withOffset(framed, aggregationFilteredOffsetPos, aggregationPublicInputsFixedSize-1),
 			errOffsetsOutOfOrder},
-		"partial program ID": {withOffset(framed, aggregationBlocksOffsetPos, programIDsStart+31),
-			"programIds is 31 bytes, not a multiple of 32"},
-		"partial filtered address": {withOffset(framed, aggregationProgramIDsOffsetPos, filteredStart+19),
+		"partial program VK": {withOffset(framed, aggregationBlocksOffsetPos, programVKsStart+31),
+			"programVks is 31 bytes, not a multiple of 32"},
+		"partial filtered address": {withOffset(framed, aggregationProgramVKsOffsetPos, filteredStart+19),
 			"filteredAddresses is 19 bytes, not a multiple of 20"},
 	}
 	for name, tc := range cases {
