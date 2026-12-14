@@ -34,7 +34,7 @@ class LinethDaLibraryTest {
   @Test
   fun `the bundled library has the ABI version of the binding`() {
     nativeCodecVersions.forEach { version ->
-      val library = LinethDaLibrary.load(ZigDaFactory.bundle.libraryFile(version))
+      val library = LinethDaLibrary.load(LinethDaLibrary.bundle.libraryFile(version))
 
       assertThat(library.abiVersion()).isEqualTo(LinethDaLibrary.ABI_VERSION)
     }
@@ -42,7 +42,7 @@ class LinethDaLibraryTest {
 
   @Test
   fun `a library of another ABI version is refused at load`() {
-    val bundled = ZigDaFactory.bundle.libraryFile(DaCodecVersion.V1)
+    val bundled = LinethDaLibrary.bundle.libraryFile(DaCodecVersion.V1)
 
     expectError(DaStreamErrorType.INTERNAL, "ABI version ${LinethDaLibrary.ABI_VERSION}") {
       LinethDaLibrary.load(bundled, abiVersion = LinethDaLibrary.ABI_VERSION + 1)

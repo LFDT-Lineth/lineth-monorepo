@@ -151,6 +151,11 @@ internal class LinethDaLibrary private constructor(path: Path) {
 
     private const val ABI_VERSION_SYMBOL = "lineth_da_abi_version"
 
+    /** The `lineth_da` libraries and dictionaries this jar bundles, each library extracted and loaded once. */
+    internal val bundle = DaCodecBundle(LinethDaLibrary::class.java.classLoader, "lineth_da", { load(it) }) {
+      DaStreamException(DaStreamErrorType.INVALID_ARGUMENT, it)
+    }
+
     fun load(path: Path, abiVersion: Int = ABI_VERSION): LinethDaLibrary =
       LinethDaLibrary(path).also { it.native.requireAbiVersion(ABI_VERSION_SYMBOL, abiVersion) }
   }
