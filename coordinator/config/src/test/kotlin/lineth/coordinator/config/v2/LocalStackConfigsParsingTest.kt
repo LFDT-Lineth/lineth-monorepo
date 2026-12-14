@@ -30,6 +30,10 @@ class LocalStackConfigsParsingTest {
 
   @Test
   fun `should parse RISC-V coordinator overrides`() {
+    // Set by start-env-with-riscv.
+    val amsterdamTime = Instant.parse("2026-01-01T00:05:00Z")
+    System.setProperty("R5_AMSTERDAM_TIME", amsterdamTime.toString())
+    System.setProperty("R5_L2_EXECUTION_AMSTERDAM_PROGRAM_ID", "0x" + "ab".repeat(32))
     loadConfigs(
       coordinatorConfigFiles =
       listOf(
@@ -48,6 +52,8 @@ class LocalStackConfigsParsingTest {
       assertThat(configs.proversConfig.currentProver.preRiscvConfig).isNull()
       configs.proversConfig.currentProver.riscvConfig!!.l2Execution.also { execution ->
         assertThat(execution.forkName).isEqualTo("Osaka")
+        assertThat(execution.laterForks.single().forkName).isEqualTo("Amsterdam")
+        assertThat(execution.laterForks.single().activationTimestamp).isEqualTo(amsterdamTime)
         assertThat(execution.fileBased!!.requestsDirectory)
           .isEqualTo(Path.of("/data/prover/riscv/execution/requests"))
       }
