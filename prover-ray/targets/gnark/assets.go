@@ -56,8 +56,9 @@ func (w *Wrapper) WriteAssets(dir string) error {
 
 // LoadAssets reads the compiled circuit and the proving key that
 // [Wrapper.WriteAssets] wrote to dir, for the wrapper of sys. It does not
-// check that they belong to the wrapper of sys: a foreign proving key makes
-// [Wrapper.Prove] fail, as its proof does not verify.
+// check that they belong together: [Wrapper.Prove] verifies its proof against
+// the verifying key the proving key carries, so a proving key of another
+// circuit fails there, but not one of another setup of this circuit.
 func LoadAssets(sys *wiop.System, dir string) (*Wrapper, error) {
 	ccs := plonk.NewCS(ecc.BN254)
 	if err := readFile(filepath.Join(dir, CircuitFile), readRaw(ccs)); err != nil {
