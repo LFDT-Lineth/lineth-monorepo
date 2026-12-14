@@ -14,6 +14,7 @@ import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.util.stream.Stream
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -26,8 +27,10 @@ class ConflationParsingTest {
       Stream.of(
         Arguments.of("blocks-limit = 0", "blocksLimit must be > 0"),
         Arguments.of("blocks-limit = 2\ndata-limit = 0", "dataLimit must be > 0"),
+        Arguments.of("gas-limit = 0", "gasLimit must be > 0"),
+        Arguments.of("tx-count-limit = 0", "txCountLimit must be > 0"),
         Arguments.of("deadline = \"PT0S\"", "deadline must be > 0"),
-        Arguments.of("", "at least one of blocksLimit, dataLimit or deadline must be set"),
+        Arguments.of("", "at least one of blocksLimit, dataLimit, gasLimit, txCountLimit or deadline must be set"),
       )
 
     @JvmStatic
@@ -61,6 +64,8 @@ class ConflationParsingTest {
       [conflation.l2-executions]
       blocks-limit = 3
       data-limit = 1048576
+      gas-limit = 60000000
+      tx-count-limit = 1000
 
       [conflation.blob-compression]
       blob-size-limit = 102_400 # 100KB
@@ -95,7 +100,12 @@ class ConflationParsingTest {
         forceStopConflationAtBlockInclusive = 5000u,
         forceStopConflationAtBlockTimestampInclusive = Instant.fromEpochSeconds(1758083130),
         riscvStartingBlockTimestampInclusive = Instant.fromEpochSeconds(1758083131),
-        l2Executions = ConflationToml.L2ExecutionsToml(blocksLimit = 3u, dataLimit = 1_048_576UL),
+        l2Executions = ConflationToml.L2ExecutionsToml(
+          blocksLimit = 3u,
+          dataLimit = 1_048_576UL,
+          gasLimit = 60_000_000UL,
+          txCountLimit = 1_000UL,
+        ),
         blobCompression =
         ConflationToml.BlobCompressionToml(
           blobSizeLimit = 102_400U,
@@ -230,7 +240,14 @@ class ConflationParsingTest {
       .isEqualTo(Instant.fromEpochSeconds(1758083131))
     assertThat(domainConfig.blocksLimit).isEqualTo(2u)
     assertThat(domainConfig.l2Executions)
-      .isEqualTo(ConflationConfig.L2Executions(blocksLimit = 3u, dataLimit = 1_048_576UL))
+      .isEqualTo(
+        ConflationConfig.L2Executions(
+          blocksLimit = 3u,
+          dataLimit = 1_048_576UL,
+          gasLimit = 60_000_000UL,
+          txCountLimit = 1_000UL,
+        ),
+      )
 
     val domainConfigMinimal = configMinimal.copy(l2Endpoint = "http://l2-node:8545".toURL()).reified(
       defaults = DefaultsToml(),
@@ -498,33 +515,33 @@ class ConflationParsingTest {
     assertThat(error.message).isEqualTo(expectedMessage)
   }
 
-  @Test
-  fun `should reject a rollup data limit below the l2 executions data limit`() {
+  @ParameterizedTest
+  @ValueSource(strings = ["data-limit", "gas-limit", "tx-count-limit"])
+  fun `should reject a rollup limit below the l2 executions limit`(key: String) {
     val toml =
       """
       [conflation.l2-executions]
-      blocks-limit = 2
-      data-limit = 1000
+      $key = 1000
       [conflation.rollup]
-      data-limit = 999
+      $key = 999
       """.trimIndent()
 
     assertThat(assertThrows<ConfigException> { parseConfig<WrapperConfig>(toml) }.message)
-      .contains("conflation.rollup.data-limit=999 must be >= conflation.l2-executions.data-limit=1000")
+      .contains("conflation.rollup.$key=999 must be >= conflation.l2-executions.$key=1000")
   }
 
-  @Test
-  fun `should accept a rollup data limit at or above the l2 executions data limit`() {
+  @ParameterizedTest
+  @ValueSource(strings = ["data-limit", "gas-limit", "tx-count-limit"])
+  fun `should accept a rollup limit at or above the l2 executions limit`(key: String) {
     val toml =
       """
       [conflation.l2-executions]
-      blocks-limit = 2
-      data-limit = 1000
+      $key = 1000
       [conflation.rollup]
-      data-limit = 1000
+      $key = 1000
       """.trimIndent()
 
-    assertThat(parseConfig<WrapperConfig>(toml).conflation.rollup!!.dataLimit).isEqualTo(1000UL)
+    assertThat(parseConfig<WrapperConfig>(toml).conflation.rollup).isNotNull()
   }
 
   @Test

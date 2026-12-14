@@ -45,14 +45,18 @@ data class ConflationConfig(
   data class L2Executions(
     val blocksLimit: UInt? = null,
     val dataLimit: ULong? = null,
+    val gasLimit: ULong? = null,
+    val txCountLimit: ULong? = null,
     val deadline: Duration? = null,
   ) {
     init {
-      require(blocksLimit != null || dataLimit != null || deadline != null) {
-        "at least one of blocksLimit, dataLimit or deadline must be set"
+      require(listOf(blocksLimit, dataLimit, gasLimit, txCountLimit, deadline).any { it != null }) {
+        "at least one of blocksLimit, dataLimit, gasLimit, txCountLimit or deadline must be set"
       }
       require(blocksLimit == null || blocksLimit > 0u) { "blocksLimit must be > 0" }
       require(dataLimit == null || dataLimit > 0UL) { "dataLimit must be > 0" }
+      require(gasLimit == null || gasLimit > 0UL) { "gasLimit must be > 0" }
+      require(txCountLimit == null || txCountLimit > 0UL) { "txCountLimit must be > 0" }
       require(deadline == null || deadline.isPositive()) { "deadline must be > 0" }
     }
   }

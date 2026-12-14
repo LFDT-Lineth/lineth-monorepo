@@ -136,14 +136,17 @@ data class ConflationToml(
         }
       }
     }
-    // A rollup holds at least one whole batch, so a rollup data limit below the batch one would make every large batch
-    // a rollup on its own.
-    val rollupDataLimit = rollup?.dataLimit
-    val l2ExecutionsDataLimit = l2Executions?.dataLimit
-    if (rollupDataLimit != null && l2ExecutionsDataLimit != null) {
-      require(rollupDataLimit >= l2ExecutionsDataLimit) {
-        "conflation.rollup.data-limit=$rollupDataLimit must be >= " +
-          "conflation.l2-executions.data-limit=$l2ExecutionsDataLimit"
+    // A rollup holds at least one whole batch, so a rollup limit below the batch one would make every large batch a
+    // rollup on its own.
+    requireRollupLimitFitsBatch("data-limit", rollup?.dataLimit, l2Executions?.dataLimit)
+    requireRollupLimitFitsBatch("gas-limit", rollup?.gasLimit, l2Executions?.gasLimit)
+    requireRollupLimitFitsBatch("tx-count-limit", rollup?.txCountLimit, l2Executions?.txCountLimit)
+  }
+
+  private fun requireRollupLimitFitsBatch(key: String, rollupLimit: ULong?, l2ExecutionsLimit: ULong?) {
+    if (rollupLimit != null && l2ExecutionsLimit != null) {
+      require(rollupLimit >= l2ExecutionsLimit) {
+        "conflation.rollup.$key=$rollupLimit must be >= conflation.l2-executions.$key=$l2ExecutionsLimit"
       }
     }
   }
@@ -161,6 +164,18 @@ data class ConflationToml(
     )
     val dataLimit: ULong? = null,
     @param:ConfigDoc(
+      description = "Maximum gas used in a batch. A single block over the limit forms a batch on its own. " +
+        "Omit for no limit.",
+      example = "60000000",
+    )
+    val gasLimit: ULong? = null,
+    @param:ConfigDoc(
+      description = "Maximum number of transactions in a batch. A single block over the limit forms a batch on its " +
+        "own. Omit for no limit.",
+      example = "1000",
+    )
+    val txCountLimit: ULong? = null,
+    @param:ConfigDoc(
       description = "Ends the open batch once its first block is this old and no newer block has come within " +
         "conflation.conflation-deadline-last-block-confirmation-delay; checked every " +
         "conflation.conflation-deadline-check-interval. Omit to disable it.",
@@ -169,7 +184,13 @@ data class ConflationToml(
     val deadline: Duration? = null,
   ) {
     fun reified(): ConflationConfig.L2Executions =
-      ConflationConfig.L2Executions(blocksLimit = blocksLimit, dataLimit = dataLimit, deadline = deadline)
+      ConflationConfig.L2Executions(
+        blocksLimit = blocksLimit,
+        dataLimit = dataLimit,
+        gasLimit = gasLimit,
+        txCountLimit = txCountLimit,
+        deadline = deadline,
+      )
   }
 
   data class BlobCompressionToml(

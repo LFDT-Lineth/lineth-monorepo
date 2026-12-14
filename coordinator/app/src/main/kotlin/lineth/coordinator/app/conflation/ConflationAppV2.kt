@@ -140,6 +140,8 @@ class ConflationAppV2(
       ),
       blocksPerBatch = l2Executions.blocksLimit,
       dataLimit = l2Executions.dataLimit,
+      gasLimit = l2Executions.gasLimit,
+      txCountLimit = l2Executions.txCountLimit,
       deadline = l2Executions.deadline,
       deadlineCheckInterval = configs.conflation.conflationDeadlineCheckInterval,
       deadlineLastBlockConfirmationDelay = configs.conflation.conflationDeadlineLastBlockConfirmationDelay,
