@@ -19,10 +19,15 @@ fun interface SystemContractsProvider {
  * Reads `eth_config` for every conflation, so a fork that activates while the coordinator runs is picked up without a
  * restart. `eth_config` reports only the current fork and the next and last scheduled ones, so every fork seen is
  * kept: a conflation behind the node's head can still be in a fork the node has left.
+ *
+ * [forkActivationTimes] are the activations of the forks the coordinator proves with their own guest. A conflation
+ * after one of them must be in the node's fork activated at that same time; otherwise the coordinator and the node
+ * disagree on the fork schedule, and the conflation is rejected rather than proven by the wrong guest.
  */
 class EthConfigSystemContractsProvider(
   private val ethConfigClient: EthConfigClient,
   private val chainId: ULong,
+  private val forkActivationTimes: List<ULong> = emptyList(),
 ) : SystemContractsProvider {
   private val forksByActivationTime = ConcurrentSkipListMap<ULong, ForkConfig>()
 
@@ -39,6 +44,11 @@ class EthConfigSystemContractsProvider(
       require(fork.activationTime == lastBlockFork.activationTime) {
         "conflation spans the fork activated at ${lastBlockFork.activationTime}: " +
           "firstBlockTimestamp=$firstBlockTimestamp lastBlockTimestamp=$lastBlockTimestamp"
+      }
+      val expectedActivationTime = forkActivationTimes.filter { it <= firstBlockTimestamp }.maxOrNull()
+      require(expectedActivationTime == null || fork.activationTime == expectedActivationTime) {
+        "eth_config fork in effect at timestamp=$firstBlockTimestamp activated at ${fork.activationTime}, " +
+          "but the prover fork list has a fork activated at $expectedActivationTime"
       }
       requireNotNull(SystemContracts.fromEthConfig(fork.systemContracts)) {
         "eth_config fork activated at ${fork.activationTime} does not define all of " +

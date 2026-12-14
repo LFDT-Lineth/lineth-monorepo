@@ -155,7 +155,13 @@ class ConflationAppV2(
       executionPayloadClient = l2Clients.executionPayload,
       forcedTransactionsDao = forcedTransactionsDao,
       chainId = chainId,
-      systemContractsProvider = EthConfigSystemContractsProvider(l2Clients.ethConfig, chainId),
+      systemContractsProvider = EthConfigSystemContractsProvider(
+        ethConfigClient = l2Clients.ethConfig,
+        chainId = chainId,
+        forkActivationTimes = riscvProverConfig.l2Execution.laterForks.map {
+          it.activationTimestamp.epochSeconds.toULong()
+        },
+      ),
     )
 
     val batchProofHandler = BatchProofHandlerImpl(batchesRepository)

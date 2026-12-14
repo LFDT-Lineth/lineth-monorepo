@@ -4,6 +4,7 @@ import linea.config.docs.ConfigDoc
 import linea.config.docs.ConfigSection
 import lineth.coordinator.config.v2.FileBasedProverConfig
 import lineth.coordinator.config.v2.FileBasedRiscvProverConfig
+import lineth.coordinator.config.v2.GuestForkConfig
 import lineth.coordinator.config.v2.PreRiscvProverConfig
 import lineth.coordinator.config.v2.ProverConfig
 import lineth.coordinator.config.v2.ProversConfig
@@ -32,7 +33,7 @@ data class ProverToml(
   @param:ConfigSection("Proof aggregation prover request/response directories.")
   val proofAggregation: FileBasedProverConfigToml? = null,
   @param:ConfigSection("L2 execution RISC-V prover config.")
-  val l2Execution: FileBasedProverConfigToml? = null,
+  val l2Execution: L2ExecutionProverConfigToml? = null,
   @param:ConfigSection("Rollup RISC-V prover config.")
   val rollup: FileBasedProverConfigToml? = null,
   @param:ConfigSection("Rollup aggregation RISC-V prover config.")
@@ -60,8 +61,9 @@ data class ProverToml(
   )
   val fsPollingTimeout: Duration = Duration.INFINITE,
   @param:ConfigDoc(
-    description = "L2 EVM fork name included in RISC-V execution proof requests (e.g. \"amsterdam\").",
-    example = "amsterdam",
+    description = "L2 EVM fork of the blocks before the first of `l2-execution.forks`, included in RISC-V " +
+      "execution proof requests.",
+    example = "Osaka",
   )
   val forkName: String? = null,
   @param:ConfigDoc(
@@ -112,6 +114,41 @@ data class ProverToml(
     val programId: String? = null,
   )
 
+  data class L2ExecutionProverConfigToml(
+    @param:ConfigDoc(
+      description = "Directory the coordinator writes prover request files to. Required when transport is `file`.",
+      example = "/data/prover/v3/execution/requests",
+    )
+    val fsRequestsDirectory: String? = null,
+    @param:ConfigDoc(
+      description = "Directory the coordinator reads prover response files from. Required when transport is `file`.",
+      example = "/data/prover/v3/execution/responses",
+    )
+    val fsResponsesDirectory: String? = null,
+    @param:ConfigDoc(
+      description = "Guest program identifier of the l2-execution guest of `fork-name`.",
+      example = "0xabcdef1234567890",
+    )
+    val programId: String? = null,
+    @param:ConfigDoc(
+      description = "The L2 EVM forks after `fork-name`, in activation order, each with `fork-name`, " +
+        "`activation-timestamp` and the `program-id` of its guest. A conflation is proven by the guest of the " +
+        "fork in effect at its first block. Each activation timestamp must also be in " +
+        "`conflation.proof-aggregation.timestamp-based-hard-forks`, so no conflation spans a fork.",
+      default = "[]",
+    )
+    val forks: List<GuestForkToml> = emptyList(),
+  ) {
+    fun toFileBasedProverConfigToml(): FileBasedProverConfigToml =
+      FileBasedProverConfigToml(fsRequestsDirectory, fsResponsesDirectory, programId)
+  }
+
+  data class GuestForkToml(
+    val forkName: String,
+    val activationTimestamp: Instant,
+    val programId: String,
+  )
+
   val isFileTransport: Boolean get() = transport.equals(RiscvProverConfig.FILE_TRANSPORT, ignoreCase = true)
 
   init {
@@ -150,7 +187,16 @@ data class ProverToml(
 
   private fun toProverConfig(t: ProverToml): RiscvProverConfig =
     RiscvProverConfig(
-      l2Execution = t.toRiscvProverConfig(t.l2Execution!!, t.l2Execution.programId!!, t.forkName!!),
+      l2Execution = t.toRiscvProverConfig(
+        t.l2Execution!!.toFileBasedProverConfigToml(),
+        t.l2Execution.programId!!,
+        t.forkName!!,
+      )
+        .copy(
+          laterForks = t.l2Execution.forks.map {
+            GuestForkConfig(it.forkName, it.activationTimestamp, it.programId)
+          },
+        ),
       rollup = t.toRiscvProverConfig(t.rollup!!, t.rollup.programId!!, t.forkName),
       rollupAggregation =
       t.toRiscvProverConfig(t.rollupAggregation!!, t.rollupAggregation.programId!!, t.forkName),
@@ -194,12 +240,38 @@ data class ProverToml(
         require(proverToml.forkName != null && proverToml.provingSystemVersion != null) {
           "Prover type of RISCV must configure forkName and provingSystemVersion"
         }
+        validateForks(proverToml.forkName, proverToml.l2Execution.forks)
         if (proverToml.isFileTransport) {
-          requireFsDirectories(proverToml.l2Execution, proverToml.rollup, proverToml.rollupAggregation)
+          requireFsDirectories(
+            proverToml.l2Execution.toFileBasedProverConfigToml(),
+            proverToml.rollup,
+            proverToml.rollupAggregation,
+          )
         }
       }
     }
   }
+
+  private fun validateForks(forkName: String, forks: List<GuestForkToml>) {
+    (listOf(forkName) + forks.map { it.forkName }).zipWithNext().forEach { (previous, next) ->
+      require(next.isNotBlank() && next != previous) {
+        "l2Execution.forks: fork $next must be named and differ from the fork before it, $previous"
+      }
+    }
+    forks.zipWithNext().forEach { (previous, next) ->
+      require(next.activationTimestamp > previous.activationTimestamp) {
+        "l2Execution.forks must be in strictly increasing activation-timestamp order: " +
+          "${next.forkName} at ${next.activationTimestamp} follows ${previous.forkName} at " +
+          "${previous.activationTimestamp}"
+      }
+    }
+  }
+
+  /** The activation timestamps of the l2-execution forks of this prover and of [new]. */
+  val l2ExecutionForkActivationTimestamps: List<Instant>
+    get() = listOfNotNull(this, new).flatMap { prover ->
+      prover.l2Execution?.forks.orEmpty().map { it.activationTimestamp }
+    }
 
   fun reified(): ProversConfig {
     val mergedSwitchBlockNumberInclusive = switchBlockNumberInclusive ?: new?.switchBlockNumberInclusive
@@ -215,6 +287,10 @@ data class ProverToml(
     if (this.type == ProverType.RISCV && this.new != null) {
       require(this.new.type == ProverType.RISCV) {
         "Prover type of new must be RISCV if the current prover type is RISCV"
+      }
+      require(this.l2Execution?.forks.isNullOrEmpty() && this.new.l2Execution?.forks.isNullOrEmpty()) {
+        "l2Execution.forks cannot be combined with a switch from a RISC-V prover to another one: " +
+          "list every fork in l2Execution.forks instead"
       }
     }
     validateProverToml(this)

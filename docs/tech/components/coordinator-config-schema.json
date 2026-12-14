@@ -3577,8 +3577,8 @@
         "section": false,
         "required": false,
         "default": null,
-        "description": "L2 EVM fork name included in RISC-V execution proof requests (e.g. \"amsterdam\").",
-        "example": "amsterdam",
+        "description": "L2 EVM fork of the blocks before the first of `l2-execution.forks`, included in RISC-V execution proof requests.",
+        "example": "Osaka",
         "deprecated": false,
         "replacement": null
       },
@@ -3623,11 +3623,21 @@
         "replacement": null
       },
       "prover.l2-execution": {
-        "type": "FileBasedProverConfigToml?",
+        "type": "L2ExecutionProverConfigToml?",
         "section": true,
         "required": false,
         "default": null,
         "description": "L2 execution RISC-V prover config.",
+        "example": null,
+        "deprecated": false,
+        "replacement": null
+      },
+      "prover.l2-execution.forks": {
+        "type": "List<GuestForkToml>",
+        "section": false,
+        "required": false,
+        "default": "[]",
+        "description": "The L2 EVM forks after `fork-name`, in activation order, each with `fork-name`, `activation-timestamp` and the `program-id` of its guest. A conflation is proven by the guest of the fork in effect at its first block. Each activation timestamp must also be in `conflation.proof-aggregation.timestamp-based-hard-forks`, so no conflation spans a fork.",
         "example": null,
         "deprecated": false,
         "replacement": null
@@ -3657,7 +3667,7 @@
         "section": false,
         "required": false,
         "default": null,
-        "description": "Guest program identifier for the RISC-V prover.",
+        "description": "Guest program identifier of the l2-execution guest of `fork-name`.",
         "example": "0xabcdef1234567890",
         "deprecated": false,
         "replacement": null
@@ -3767,8 +3777,8 @@
         "section": false,
         "required": false,
         "default": null,
-        "description": "L2 EVM fork name included in RISC-V execution proof requests (e.g. \"amsterdam\").",
-        "example": "amsterdam",
+        "description": "L2 EVM fork of the blocks before the first of `l2-execution.forks`, included in RISC-V execution proof requests.",
+        "example": "Osaka",
         "deprecated": false,
         "replacement": null
       },
@@ -3813,11 +3823,21 @@
         "replacement": null
       },
       "prover.new.l2-execution": {
-        "type": "FileBasedProverConfigToml?",
+        "type": "L2ExecutionProverConfigToml?",
         "section": true,
         "required": false,
         "default": null,
         "description": "L2 execution RISC-V prover config.",
+        "example": null,
+        "deprecated": false,
+        "replacement": null
+      },
+      "prover.new.l2-execution.forks": {
+        "type": "List<GuestForkToml>",
+        "section": false,
+        "required": false,
+        "default": "[]",
+        "description": "The L2 EVM forks after `fork-name`, in activation order, each with `fork-name`, `activation-timestamp` and the `program-id` of its guest. A conflation is proven by the guest of the fork in effect at its first block. Each activation timestamp must also be in `conflation.proof-aggregation.timestamp-based-hard-forks`, so no conflation spans a fork.",
         "example": null,
         "deprecated": false,
         "replacement": null
@@ -3847,7 +3867,7 @@
         "section": false,
         "required": false,
         "default": null,
-        "description": "Guest program identifier for the RISC-V prover.",
+        "description": "Guest program identifier of the l2-execution guest of `fork-name`.",
         "example": "0xabcdef1234567890",
         "deprecated": false,
         "replacement": null

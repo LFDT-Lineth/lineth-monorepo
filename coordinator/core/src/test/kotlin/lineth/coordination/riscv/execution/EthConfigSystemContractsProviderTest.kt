@@ -82,6 +82,28 @@ class EthConfigSystemContractsProviderTest {
       .hasStackTraceContaining("eth_config fork activated at 0 does not define all of")
   }
 
+  @Test
+  fun `rejects a conflation the node puts in another fork than the prover fork list`() {
+    val provider = EthConfigSystemContractsProvider(
+      ethConfigClient = object : EthConfigClient {
+        override fun ethConfig(): SafeFuture<EthConfig> = SafeFuture.completedFuture(ethConfig)
+      },
+      chainId = CHAIN_ID,
+      forkActivationTimes = listOf(100UL),
+    )
+    // the node has not scheduled the fork the coordinator activates at 100
+    ethConfig = EthConfig(current = osaka, next = null, last = null)
+    assertThat(provider.systemContracts(10UL, 99UL).get()).isEqualTo(expectedOsaka)
+    assertThatThrownBy { provider.systemContracts(130UL, 140UL).get() }
+      .hasStackTraceContaining(
+        "eth_config fork in effect at timestamp=130 activated at 0, " +
+          "but the prover fork list has a fork activated at 100",
+      )
+
+    ethConfig = EthConfig(current = osaka, next = amsterdam, last = amsterdam)
+    assertThat(provider.systemContracts(130UL, 140UL).get()).isEqualTo(expectedAmsterdam)
+  }
+
   private companion object {
     const val CHAIN_ID = 59144UL
   }

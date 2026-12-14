@@ -55,12 +55,16 @@ data class RiscvProverConfig(
   }
 }
 
-/** RISC-V prover settings of one proof type. */
+/**
+ * RISC-V prover settings of one proof type. [programId] is the guest of [forkName]; for l2-execution, [laterForks]
+ * lists the forks that follow it, each with its own guest.
+ */
 data class FileBasedRiscvProverConfig(
   val fileBased: FileBasedProverConfig?,
   val programId: String,
   val provingSystemVersion: String,
   val forkName: String,
+  val laterForks: List<GuestForkConfig> = emptyList(),
   val pollingInterval: Duration = fileBased?.pollingInterval ?: DEFAULT_POLLING_INTERVAL,
 ) {
   fun requireFileBased(): FileBasedProverConfig =
@@ -73,6 +77,13 @@ data class FileBasedRiscvProverConfig(
     val DEFAULT_POLLING_INTERVAL: Duration = 15.seconds
   }
 }
+
+/** An L2 EVM fork, from [activationTimestamp] on, and the guest program that proves its blocks. */
+data class GuestForkConfig(
+  val forkName: String,
+  val activationTimestamp: Instant,
+  val programId: String,
+)
 
 data class FileBasedProverConfig(
   val requestsDirectory: Path,

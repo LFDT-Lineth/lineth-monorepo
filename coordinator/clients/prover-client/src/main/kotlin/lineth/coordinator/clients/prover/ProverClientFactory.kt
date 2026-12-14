@@ -354,6 +354,7 @@ class DefaultProverClientFactory(
       provingSystem = proverConfig.provingSystemVersion,
       l2MessageServiceAddress = l2MessageServiceAddress,
       forkName = proverConfig.forkName,
+      laterForks = proverConfig.laterForks,
     )
   }
 

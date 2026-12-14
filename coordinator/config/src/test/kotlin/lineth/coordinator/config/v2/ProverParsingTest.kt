@@ -2,6 +2,7 @@ package lineth.coordinator.config.v2
 
 import lineth.coordinator.config.v2.toml.ProverToml
 import lineth.coordinator.config.v2.toml.ProverToml.FileBasedProverConfigToml
+import lineth.coordinator.config.v2.toml.ProverToml.L2ExecutionProverConfigToml
 import lineth.coordinator.config.v2.toml.parseConfig
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -165,7 +166,7 @@ class ProverParsingTest {
         fsInprogressRequestWritingSuffix = ".inprogress_coordinator_riscv_writing",
         fsInprogressProvingSuffixPattern = "\\.inprogress\\.riscv-prover.*",
         enableRequestFilesCleanup = true,
-        l2Execution = FileBasedProverConfigToml(
+        l2Execution = L2ExecutionProverConfigToml(
           programId = "0xdeadbeef1",
           fsRequestsDirectory = "/data/riscv-prover/execution/requests",
           fsResponsesDirectory = "/data/riscv-prover/execution/responses",
@@ -207,7 +208,7 @@ class ProverParsingTest {
         type = ProverToml.ProverType.RISCV,
         forkName = "amsterdam",
         provingSystemVersion = "0xabcdef123",
-        l2Execution = FileBasedProverConfigToml(
+        l2Execution = L2ExecutionProverConfigToml(
           programId = "0xdeadbeef1",
           fsRequestsDirectory = "/data/riscv-prover/execution/requests",
           fsResponsesDirectory = "/data/riscv-prover/execution/responses",
@@ -223,6 +224,19 @@ class ProverParsingTest {
           fsResponsesDirectory = "/data/riscv-prover/aggregation/responses",
         ),
       )
+
+    val tomlWithForks =
+      tomlMinimal.replace("fork-name = \"amsterdam\"", "fork-name = \"Osaka\"") + "\n" +
+        """
+        [[prover.l2-execution.forks]]
+        fork-name = "Amsterdam"
+        activation-timestamp = 1758083127
+        program-id = "0xdeadbeef4"
+        [[prover.l2-execution.forks]]
+        fork-name = "Bogota"
+        activation-timestamp = 1758083200
+        program-id = "0xdeadbeef5"
+        """.trimIndent()
 
     val switchPreRiscvToRiscvToml =
       """
@@ -274,7 +288,7 @@ class ProverParsingTest {
           type = ProverToml.ProverType.RISCV,
           forkName = "amsterdam",
           provingSystemVersion = "0xabcdef123",
-          l2Execution = FileBasedProverConfigToml(
+          l2Execution = L2ExecutionProverConfigToml(
             programId = "0xdeadbeef1",
             fsRequestsDirectory = "/data/riscv-prover/execution/requests",
             fsResponsesDirectory = "/data/riscv-prover/execution/responses",
@@ -361,6 +375,49 @@ class ProverParsingTest {
     assertThat(
       parseConfig<WrapperConfig>(tomlMinimal).prover,
     ).isEqualTo(configMinimal)
+  }
+
+  // --- l2-execution forks ---
+
+  @Test
+  fun `should parse the l2-execution forks`() {
+    val l2Execution = parseConfig<WrapperConfig>(tomlWithForks).prover.reified()
+      .currentProver.riscvConfig!!.l2Execution
+
+    assertThat(l2Execution.forkName).isEqualTo("Osaka")
+    assertThat(l2Execution.programId).isEqualTo("0xdeadbeef1")
+    assertThat(l2Execution.laterForks).containsExactly(
+      GuestForkConfig("Amsterdam", Instant.fromEpochSeconds(1758083127), "0xdeadbeef4"),
+      GuestForkConfig("Bogota", Instant.fromEpochSeconds(1758083200), "0xdeadbeef5"),
+    )
+  }
+
+  @Test
+  fun `should reject l2-execution forks out of activation order`() {
+    val prover = parseConfig<WrapperConfig>(tomlWithForks.replace("1758083200", "1758083127")).prover
+
+    assertThatThrownBy { prover.reified() }
+      .isInstanceOf(IllegalArgumentException::class.java)
+      .hasMessageContaining("l2Execution.forks must be in strictly increasing activation-timestamp order")
+  }
+
+  @Test
+  fun `should reject an l2-execution fork named like the fork before it`() {
+    val prover = parseConfig<WrapperConfig>(tomlWithForks.replace("\"Bogota\"", "\"Amsterdam\"")).prover
+
+    assertThatThrownBy { prover.reified() }
+      .isInstanceOf(IllegalArgumentException::class.java)
+      .hasMessageContaining("fork Amsterdam must be named and differ from the fork before it, Amsterdam")
+  }
+
+  @Test
+  fun `should reject l2-execution forks combined with a riscv to riscv switch`() {
+    val riscvNew = configMinimal.copy(switchBlockTimestamp = Instant.fromEpochSeconds(1758083300))
+    val prover = parseConfig<WrapperConfig>(tomlWithForks).prover.copy(new = riscvNew)
+
+    assertThatThrownBy { prover.reified() }
+      .isInstanceOf(IllegalArgumentException::class.java)
+      .hasMessageContaining("l2Execution.forks cannot be combined with a switch from a RISC-V prover to another one")
   }
 
   // --- switching from pre-riscv to riscv provers ---

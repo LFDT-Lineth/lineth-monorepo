@@ -6,6 +6,7 @@ import lineth.coordinator.config.v2.toml.parseConfig
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import kotlin.time.Instant
 
 class CoordinatorConfigTest {
   @Test
@@ -84,6 +85,46 @@ class CoordinatorConfigTest {
       )
 
     assertThat(parseConfig<CoordinatorConfigFilesToml>(toml)).isEqualTo(config)
+  }
+
+  private fun fullTomlWithProver(proverToml: String) =
+    """
+    ${DefaultsParsingTest.toml}
+    ${ProtocolParsingTest.toml}
+    ${ConflationParsingTest.toml}
+    $proverToml
+    ${TracesParsingTest.toml}
+    ${StateManagerParsingTest.toml}
+    ${Type2StateProofProviderParsingTest.toml}
+    ${L1FinalizationMonitorParsingTest.toml}
+    ${L1SubmissionConfigParsingTest.toml}
+    ${MessageAnchoringConfigParsingTest.toml}
+    ${ForcedTransactionsConfigParsingTest.toml}
+    ${L2NetWorkingGasPricingConfigParsingTest.toml}
+    ${DataBaseConfigParsingTest.toml}
+    ${ApiConfigParsingTest.toml}
+    """.trimIndent()
+
+  @Test
+  fun `should fail to parse full configs if an l2-execution fork is not a hard fork`() {
+    // ConflationParsingTest.toml has the hard fork at 1758083127 but not the one at 1758083200
+    assertThatThrownBy { parseConfig<CoordinatorConfigFilesToml>(fullTomlWithProver(ProverParsingTest.tomlWithForks)) }
+      .isInstanceOf(ConfigException::class.java)
+      .hasMessageContaining(
+        "conflation.proofAggregation.timestampBasedHardForks must contain the activation timestamp of every " +
+          "prover.l2Execution.forks entry, so no conflation spans a fork: missing [2025-09-17T04:26:40Z]",
+      )
+  }
+
+  @Test
+  fun `should parse full configs if every l2-execution fork is a hard fork`() {
+    val proverToml = ProverParsingTest.tomlWithForks.substringBefore(
+      "[[prover.l2-execution.forks]]\nfork-name = \"Bogota\"",
+    )
+    val config = parseConfig<CoordinatorConfigFilesToml>(fullTomlWithProver(proverToml))
+
+    assertThat(config.prover.l2Execution!!.forks.map { it.activationTimestamp })
+      .containsExactly(Instant.fromEpochSeconds(1758083127))
   }
 
   @Test

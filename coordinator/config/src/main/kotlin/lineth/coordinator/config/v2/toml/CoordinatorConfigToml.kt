@@ -53,6 +53,12 @@ data class CoordinatorConfigFilesToml(
           " switching from pre RISC-V to RISC-V provers"
       }
     }
+    val hardForks = conflation.proofAggregation.timestampBasedHardForks.toSet()
+    val forksNotCut = prover.l2ExecutionForkActivationTimestamps.filterNot(hardForks::contains)
+    require(forksNotCut.isEmpty()) {
+      "conflation.proofAggregation.timestampBasedHardForks must contain the activation timestamp of every " +
+        "prover.l2Execution.forks entry, so no conflation spans a fork: missing $forksNotCut"
+    }
   }
 }
 

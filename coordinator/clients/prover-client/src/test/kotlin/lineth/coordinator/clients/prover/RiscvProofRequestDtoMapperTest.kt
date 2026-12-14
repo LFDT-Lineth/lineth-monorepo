@@ -14,10 +14,12 @@ import linea.forcedtx.ForcedTransactionInclusionResult
 import linea.kotlin.encodeHex
 import linea.kotlin.toHexString
 import lineth.coordinator.clients.prover.serialization.JsonSerialization
+import lineth.coordinator.config.v2.GuestForkConfig
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.math.BigInteger
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 /**
@@ -115,6 +117,61 @@ class RiscvProofRequestDtoMapperTest {
         ),
       ),
     )
+  }
+
+  @Test
+  fun `L2ExecutionProofRequestDtoMapper names the fork in effect at the first block and its guest`() {
+    val request = l2Request()
+    val firstBlockTimestamp = request.startBlockTimestamp
+    fun guestOf(vararg laterForks: GuestForkConfig): Pair<String, String> =
+      L2ExecutionProofRequestDtoMapper(
+        "0x05a",
+        RiscvProverClientTestFixtures.PROVING_SYSTEM_VERSION,
+        l2MessageServiceAddress,
+        "Osaka",
+        laterForks.toList(),
+      ).invoke(request).get().let { it.proofRequest.chainConfig.forkName to it.guestProgramId }
+
+    assertThat(guestOf()).isEqualTo("Osaka" to "0x05a")
+    assertThat(guestOf(GuestForkConfig("Amsterdam", firstBlockTimestamp + 1.seconds, "0x0a3")))
+      .isEqualTo("Osaka" to "0x05a")
+    assertThat(guestOf(GuestForkConfig("Amsterdam", firstBlockTimestamp, "0x0a3")))
+      .isEqualTo("Amsterdam" to "0x0a3")
+    assertThat(
+      guestOf(
+        GuestForkConfig("Amsterdam", firstBlockTimestamp - 10.seconds, "0x0a3"),
+        GuestForkConfig("Bogota", firstBlockTimestamp, "0x0b0"),
+      ),
+    ).isEqualTo("Bogota" to "0x0b0")
+  }
+
+  @Test
+  fun `L2ExecutionProofRequestDtoMapper rejects a conflation that spans a fork`() {
+    val request = l2Request()
+    val execution = request.executions.single()
+    val nextBlockTimestamp = execution.executionPayload.timestamp + 12UL
+    val spanningRequest = request.copy(
+      executions = listOf(
+        execution,
+        execution.copy(
+          blockNumber = execution.blockNumber + 1UL,
+          executionPayload = execution.executionPayload.copy(
+            blockNumber = execution.blockNumber + 1UL,
+            timestamp = nextBlockTimestamp,
+          ),
+        ),
+      ),
+    )
+    val mapper = L2ExecutionProofRequestDtoMapper(
+      "0x05a",
+      RiscvProverClientTestFixtures.PROVING_SYSTEM_VERSION,
+      l2MessageServiceAddress,
+      "Osaka",
+      listOf(GuestForkConfig("Amsterdam", Instant.fromEpochSeconds(nextBlockTimestamp.toLong()), "0x0a3")),
+    )
+
+    assertThatThrownBy { mapper.invoke(spanningRequest).get() }
+      .hasStackTraceContaining("conflation 1000501..1000502 spans the activation of fork Amsterdam")
   }
 
   @Test
