@@ -36,18 +36,18 @@ export class TransactionLifecycleManager implements ITransactionLifecycleManager
         if (!receipt) {
           this.logger.warn("Message was claimed on-chain but transaction receipt is not available yet.", {
             messageHash: message.messageHash,
-            transactionHash: message.claimTxHash,
+            claimTxHash: message.claimTxHash,
           });
         }
         return receipt;
       }
 
       const attempt = message.claimNumberOfRetry + 1;
-      this.logger.warn("Bumping fee for claim transaction.", {
-        attempt: attempt.toString(),
+      this.logger.info("Bumping fee for claim transaction.", {
+        attempt,
         messageHash: message.messageHash,
-        oldMaxFeePerGas: message.claimTxMaxFeePerGas?.toString(),
-        oldMaxPriorityFeePerGas: message.claimTxMaxPriorityFeePerGas?.toString(),
+        oldMaxFeePerGas: message.claimTxMaxFeePerGas,
+        oldMaxPriorityFeePerGas: message.claimTxMaxPriorityFeePerGas,
       });
 
       const retryCreationDate = new Date();
@@ -71,9 +71,9 @@ export class TransactionLifecycleManager implements ITransactionLifecycleManager
       });
       this.logger.debug("Fee bump transaction submitted.", {
         messageHash: message.messageHash,
-        newTxHash: tx.hash,
-        newMaxFeePerGas: tx.maxFeePerGas?.toString(),
-        newMaxPriorityFeePerGas: tx.maxPriorityFeePerGas?.toString(),
+        claimTxHash: tx.hash,
+        newMaxFeePerGas: tx.maxFeePerGas,
+        newMaxPriorityFeePerGas: tx.maxPriorityFeePerGas,
       });
       try {
         await this.messageRepository.updateMessage(message);
@@ -84,7 +84,7 @@ export class TransactionLifecycleManager implements ITransactionLifecycleManager
         // indefinitely, and never reach cancelAndResetMessage.
         this.logger.error("DB update failed after fee bump; polling new tx to avoid losing it.", {
           messageHash: message.messageHash,
-          newTxHash: tx.hash,
+          claimTxHash: tx.hash,
           error: dbError,
         });
       }
@@ -163,6 +163,7 @@ export class TransactionLifecycleManager implements ITransactionLifecycleManager
       // edit() skips undefined values, so clear these directly before calling edit()
       message.claimTxHash = undefined;
       message.claimTxNonce = undefined;
+      const from = message.status;
       message.edit({
         status: MessageStatus.SENT,
         claimNumberOfRetry: 0,
@@ -170,10 +171,11 @@ export class TransactionLifecycleManager implements ITransactionLifecycleManager
         claimLastRetriedAt: new Date(),
       });
       await this.messageRepository.updateMessage(message);
-
       this.logger.warn("Message reset to SENT for re-claiming with fresh nonce.", {
         messageHash: message.messageHash,
-        newCycleCount: message.claimCycleCount,
+        from,
+        to: MessageStatus.SENT,
+        claimCycleCount: message.claimCycleCount,
       });
 
       return null;

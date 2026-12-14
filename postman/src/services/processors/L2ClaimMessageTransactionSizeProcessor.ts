@@ -80,6 +80,7 @@ export class L2ClaimMessageTransactionSizeProcessor implements IL2ClaimMessageTr
       gasLimit,
     });
 
+    const from = message.status;
     message.edit({
       claimTxGasLimit: Number(gasLimit),
       compressedTransactionSize: transactionSize,
@@ -87,11 +88,12 @@ export class L2ClaimMessageTransactionSizeProcessor implements IL2ClaimMessageTr
     });
 
     await this.messageRepository.updateMessage(message);
-
     this.logger.info("Message transaction size and gas limit have been computed.", {
       messageHash: message.messageHash,
+      from,
+      to: MessageStatus.TRANSACTION_SIZE_COMPUTED,
       transactionSize,
-      gasLimit: gasLimit.toString(),
+      gasLimit,
     });
   }
 
@@ -106,14 +108,16 @@ export class L2ClaimMessageTransactionSizeProcessor implements IL2ClaimMessageTr
     const { retryable } = this.errorParser.parse(e);
 
     if (!retryable && message) {
+      const from = message.status;
       message.edit({ status: MessageStatus.NON_EXECUTABLE });
-      this.logger.error("Non-retryable error computing transaction size.", {
-        messageHash: message.messageHash,
-        retryable,
-        error: e,
-      });
       try {
         await this.messageRepository.updateMessage(message);
+        this.logger.warn("Non-retryable error computing transaction size. Message marked as non-executable.", {
+          messageHash: message.messageHash,
+          from,
+          to: MessageStatus.NON_EXECUTABLE,
+          error: e,
+        });
       } catch (updateError) {
         // Must not escape: the rest of the batch still has to be processed.
         this.logger.error("Failed to mark message as non-executable.", {
@@ -124,7 +128,7 @@ export class L2ClaimMessageTransactionSizeProcessor implements IL2ClaimMessageTr
       return;
     }
 
-    this.logger.error("Error computing transaction size.", {
+    this.logger[retryable ? "warn" : "error"]("Error computing transaction size.", {
       ...(message ? { messageHash: message.messageHash } : {}),
       retryable,
       error: e,

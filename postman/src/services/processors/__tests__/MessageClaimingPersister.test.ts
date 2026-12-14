@@ -262,11 +262,17 @@ describe("TestMessageClaimingPersister", () => {
       jest.spyOn(receiptPoller, "poll").mockResolvedValue(retryTxReceipt);
       jest.spyOn(sponsorshipMetricsUpdater, "incrementSponsorshipFeePaid").mockResolvedValue();
       const messageRepositoryUpdateSpy = jest.spyOn(databaseService, "updateMessage");
+      const loggerInfoSpy = jest.spyOn(logger, "info");
 
       await messageClaimingPersister.process();
 
       expect(messageRepositoryUpdateSpy).toHaveBeenCalledTimes(2);
       expect(messageRepositoryUpdateSpy).toHaveBeenNthCalledWith(1, expect.objectContaining({ claimNumberOfRetry: 1 }));
+      expect(loggerInfoSpy).toHaveBeenCalledWith("Retrying to claim message.", expect.anything());
+      expect(loggerInfoSpy).toHaveBeenCalledWith("Claim transaction mined after fee bump.", {
+        messageHash: testPendingMessageLocal.messageHash,
+        claimTxHash: retryTxReceipt.hash,
+      });
     });
 
     it("Should count the attempt when retry tx throws error", async () => {
@@ -360,7 +366,9 @@ describe("TestMessageClaimingPersister", () => {
       );
       expect(loggerErrorSpy).toHaveBeenCalledWith(
         "Max retry cycles exceeded. Manual intervention is needed.",
-        expect.any(Object),
+        expect.objectContaining({
+          to: MessageStatus.NEEDS_MANUAL_INTERVENTION,
+        }),
       );
     });
 
@@ -375,7 +383,9 @@ describe("TestMessageClaimingPersister", () => {
       expect(messageRepositoryUpdateSpy).toHaveBeenCalledWith(expect.objectContaining({ status: MessageStatus.SENT }));
       expect(loggerWarnSpy).toHaveBeenCalledWith(
         "Found pending message without claim tx hash, resetting to allow retry.",
-        expect.any(Object),
+        expect.objectContaining({
+          to: MessageStatus.SENT,
+        }),
       );
     });
 

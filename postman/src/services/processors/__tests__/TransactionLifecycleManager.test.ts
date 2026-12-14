@@ -100,9 +100,11 @@ describe("TransactionLifecycleManager", () => {
       messageServiceContract.getMessageStatus.mockResolvedValue(OnChainMessageStatus.UNKNOWN);
       transactionRetrier.retryWithHigherFee.mockResolvedValue(submission);
       receiptPoller.poll.mockResolvedValue(receipt);
+      const loggerInfoSpy = jest.spyOn(TestLogger.prototype, "info") as jest.Mock;
 
       const result = await manager.retryWithBump(message);
 
+      expect(loggerInfoSpy).toHaveBeenCalledWith("Bumping fee for claim transaction.", expect.anything());
       expect(transactionRetrier.retryWithHigherFee).toHaveBeenCalledWith(TEST_TRANSACTION_HASH, 3); // claimNumberOfRetry+1
       expect(messageRepository.updateMessage).toHaveBeenCalledTimes(1);
       expect(message.claimTxHash).toBe(BUMP_TX_HASH);

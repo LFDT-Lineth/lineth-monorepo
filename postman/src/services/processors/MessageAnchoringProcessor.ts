@@ -59,7 +59,7 @@ export class MessageAnchoringProcessor implements IMessageAnchoringProcessor {
         if (lastClaimableBlockNumber !== undefined && BigInt(message.sentBlockNumber) > lastClaimableBlockNumber) {
           this.logger.debug("Remaining messages are not finalized yet.", {
             fromBlockNumber: message.sentBlockNumber,
-            lastClaimableBlockNumber: lastClaimableBlockNumber.toString(),
+            lastClaimableBlockNumber,
           });
           cutByClaimableBlock = true;
           break;
@@ -86,16 +86,27 @@ export class MessageAnchoringProcessor implements IMessageAnchoringProcessor {
 
         if (messageStatus === OnChainMessageStatus.CLAIMABLE) {
           message.edit({ status: MessageStatus.ANCHORED });
-          this.logger.info("Message has been anchored.", { messageHash: message.messageHash });
         }
 
         if (messageStatus === OnChainMessageStatus.CLAIMED) {
           message.edit({ status: MessageStatus.CLAIMED_SUCCESS });
-          this.logger.info("Message has already been claimed.", { messageHash: message.messageHash });
         }
       }
 
       await this.messageRepository.saveMessages(messages);
+      // Every fetched message was SENT, so any other status is a change saved just above.
+      for (const message of messages) {
+        if (message.status === MessageStatus.SENT) continue;
+        const text =
+          message.status === MessageStatus.ANCHORED
+            ? "Message has been anchored."
+            : "Message has already been claimed.";
+        this.logger.info(text, {
+          messageHash: message.messageHash,
+          from: MessageStatus.SENT,
+          to: message.status,
+        });
+      }
 
       // A full batch that was cut by the finalization window is only waiting, not backlogged.
       if (messages.length === this.maxFetchMessagesFromDb && !cutByClaimableBlock) {

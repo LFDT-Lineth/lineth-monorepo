@@ -65,14 +65,32 @@ describe("WinstonLogger", () => {
       expect(getLogOutput()).toContain("level=WARN");
     });
 
-    it("only colorizes the level value, not the whole line", () => {
-      makeLogger("Test").info("msg");
-      const raw = getRawOutput();
-      // eslint-disable-next-line no-control-regex
-      const ansiLevel = /level=\x1B\[\d+mINFO\x1B\[\d+m/;
-      expect(raw).toMatch(ansiLevel);
-      // eslint-disable-next-line no-control-regex
-      expect(raw.replace(ansiLevel, "")).not.toMatch(/\x1B\[/);
+    describe("colour", () => {
+      const originalIsTTY = process.stdout.isTTY;
+      const setIsTTY = (value: boolean) =>
+        Object.defineProperty(process.stdout, "isTTY", { value, configurable: true, writable: true });
+
+      afterEach(() => setIsTTY(originalIsTTY));
+
+      it("only colorizes the level value, not the whole line, when stdout is a TTY", () => {
+        setIsTTY(true);
+        makeLogger("Test").info("msg");
+        const raw = getRawOutput();
+        // eslint-disable-next-line no-control-regex
+        const ansiLevel = /level=\x1B\[\d+mINFO\x1B\[\d+m/;
+        expect(raw).toMatch(ansiLevel);
+        // eslint-disable-next-line no-control-regex
+        expect(raw.replace(ansiLevel, "")).not.toMatch(/\x1B\[/);
+      });
+
+      it("emits no colour codes when stdout is not a TTY", () => {
+        setIsTTY(false);
+        makeLogger("Test").info("msg");
+        const raw = getRawOutput();
+        expect(raw).toContain("level=INFO ");
+        // eslint-disable-next-line no-control-regex
+        expect(raw).not.toMatch(/\x1B\[/);
+      });
     });
   });
 
