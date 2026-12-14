@@ -6,7 +6,7 @@ import { toLowercaseLines } from "../utils/string";
 
 import type { PluginsReloadPluginConfigParameters } from "../../config/clients/linea-rpc/plugins-reload-plugin-config";
 
-const DEFAULT_DENY_LIST_PATH = resolve(__dirname, "../../../..", "docker/config/linea-besu-sequencer/deny-list.txt");
+const DEFAULT_DENY_LIST_PATH = resolve(__dirname, "../../../..", "docker/config/lineth-besu-sequencer/deny-list.txt");
 const NEWLINE = "\n";
 const FILE_LOCK_RETRY_MS = 25;
 const FILE_LOCK_TIMEOUT_MS = 30_000;

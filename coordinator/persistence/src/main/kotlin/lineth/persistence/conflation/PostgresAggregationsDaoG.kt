@@ -1,6 +1,7 @@
 package lineth.persistence.conflation
 
 import io.vertx.core.Future
+import io.vertx.sqlclient.Row
 import io.vertx.sqlclient.SqlClient
 import io.vertx.sqlclient.Tuple
 import linea.domain.Aggregation
@@ -70,6 +71,7 @@ abstract class PostgresAggregationsDaoG<T>(
         where EXISTS (select 1 from previous_ends where start_block_number = $1)
           and (previous_ends.previous_end_block_number = previous_ends.start_block_number - 1 or previous_ends.start_block_number = $1)
           and ((select count(1) from first_gapped_aggregation) = 0 or previous_ends.start_block_number < (select * from first_gapped_aggregation))
+        order by previous_ends.start_block_number asc
         limit $3
       """.trimIndent(),
     )
@@ -148,6 +150,21 @@ abstract class PostgresAggregationsDaoG<T>(
     finalEndBlockCreatedBefore: Instant,
     maximumNumberOfProofs: Int,
   ): SafeFuture<List<T>> {
+    return getAggregationsToFinalize(fromBlockNumber, finalEndBlockCreatedBefore, maximumNumberOfProofs) { _, proof ->
+      proof
+    }
+  }
+
+  /**
+   * The consecutive proven aggregations from [fromBlockNumber] whose final block is not after
+   * [finalEndBlockCreatedBefore], each mapped from its row and deserialized proof with [mapper].
+   */
+  protected fun <R> getAggregationsToFinalize(
+    fromBlockNumber: Long,
+    finalEndBlockCreatedBefore: Instant,
+    maximumNumberOfProofs: Int,
+    mapper: (row: Row, proof: T) -> R,
+  ): SafeFuture<List<R>> {
     return selectAggregations
       .execute(
         Tuple.of(
@@ -159,8 +176,9 @@ abstract class PostgresAggregationsDaoG<T>(
       .toSafeFuture()
       .thenApply { rowSet ->
         rowSet
-          .map { row -> deserializeProof(row.getJsonObject("aggregation_proof").encode()) }
-          .filter { proof -> proofFinalTimestamp(proof) <= finalEndBlockCreatedBefore }
+          .map { row -> row to deserializeProof(row.getJsonObject("aggregation_proof").encode()) }
+          .filter { (_, proof) -> proofFinalTimestamp(proof) <= finalEndBlockCreatedBefore }
+          .map { (row, proof) -> mapper(row, proof) }
       }
   }
 

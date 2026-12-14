@@ -525,7 +525,7 @@ services:
       # field (the coordinator app uses that field as the JDBC database name,
       # not the PG schema). The reference stack relies on PG's default DB ==
       # username; we name it explicitly so the isolated PG instance satisfies the app.
-      POSTGRES_DB: linea_coordinator
+      POSTGRES_DB: lineth_coordinator
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
       interval: 1s

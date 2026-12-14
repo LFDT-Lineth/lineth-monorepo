@@ -2,6 +2,7 @@ package lineth.coordinator.app.conflation
 
 import io.vertx.core.Vertx
 import linea.LongRunningService
+import linea.blob.BlobCompressor
 import linea.clients.StateManagerV1JsonRpcClient
 import linea.contract.l2.L2MessageServiceSmartContractClientReadOnly
 import linea.contract.l2.Web3JL2MessageServiceSmartContractClient
@@ -11,13 +12,16 @@ import linea.domain.BlocksConflation
 import linea.ethapi.EthApiClient
 import linea.ethapi.EthLogsSearcherImpl
 import linea.ftx.ForcedTransactionsApp
+import linea.timer.TimerFactory
 import linea.timer.VertxTimerFactory
 import linea.web3j.createWeb3jHttpClient
 import linea.web3j.ethapi.createEthApiClient
 import lineth.conflation.ConflationService
 import lineth.conflation.FixedLaggingHeadSafeBlockProvider
+import lineth.conflation.SafeBlockProvider
 import lineth.conflation.calculators.CalculatorsFactory
 import lineth.conflation.calculators.ConflationCalculators
+import lineth.conflation.calculators.ConflationTriggerCalculator
 import lineth.coordination.FtxRollingInfoProviderImpl
 import lineth.coordination.HighestConflationTracker
 import lineth.coordination.HighestProvenBatchTracker
@@ -119,41 +123,21 @@ class ConflationAppV1(
   private val forcedTransactionsApp: ForcedTransactionsApp,
   private val lastConflatedBlock: BlockHeaderSummary = lastProcessedBlocks.lastConflatedBlock.headerSummary,
   private val lastAggregatedBlock: BlockHeaderSummary = lastProcessedBlocks.lastAggregatedBlock.headerSummary,
-  private val conflationCalculators: ConflationCalculators = CalculatorsFactory.create(
+  private val conflationCalculators: ConflationCalculators = createPreRiscvConflationCalculators(
+    configs = configs,
+    lastConflatedBlock = lastConflatedBlock,
+    lastAggregatedBlock = lastAggregatedBlock,
     blobCompressor = GoBackedBlobCompressorAdapter.getInstance(
       compressorVersion = configs.conflation.blobCompression.blobCompressorVersion,
       dataLimit = configs.conflation.blobCompression.blobSizeLimit,
       metricsFacade = metricsFacade,
     ),
-    tracesCountersLimit = configs.conflation.tracesLimits,
-    blocksLimit = configs.conflation.blocksLimit,
-    timestampBasedHardForks = configs.conflation.proofAggregation.timestampBasedHardForks,
-    lastConflatedBlockNumber = lastConflatedBlock.number,
-    lastConflatedTimestamp = lastConflatedBlock.timestamp,
-    lastAggregatedBlockNumber = lastAggregatedBlock.number,
-    lastAggregatedTimestamp = lastAggregatedBlock.timestamp,
-    blobBatchesLimit = configs.conflation.blobCompression.batchesLimit,
-    aggregationProofsLimit = configs.conflation.proofAggregation.proofsLimit,
-    aggregationBlobLimit = configs.conflation.proofAggregation.blobsLimit,
-    aggregationSizeMultipleOf = configs.conflation.proofAggregation.aggregationSizeMultipleOf,
-    aggregationTargetEndBlockNumbers = configs.conflation.proofAggregation.targetEndBlocks?.toSet() ?: emptySet(),
     extraSyncCalculators = listOf(forcedTransactionsApp.conflationCalculator),
     timerFactory = VertxTimerFactory(vertx),
     safeBlockProvider = FixedLaggingHeadSafeBlockProvider(
       ethApiBlockClient = l2EthClient,
       blocksToFinalization = 0UL,
     ),
-    conflationDeadline = configs.conflation.conflationDeadline,
-    conflationDeadlineCheckInterval = configs.conflation.conflationDeadlineCheckInterval,
-    conflationDeadlineLastBlockConfirmationDelay = configs.conflation.conflationDeadlineLastBlockConfirmationDelay,
-    aggregationDeadline = configs.conflation.proofAggregation.deadline.takeUnless { it.isInfinite() },
-    aggregationDeadlineCheckInterval = configs.conflation.proofAggregation.deadlineCheckInterval,
-    aggregationDeadlineNoL2ActivityTimeout =
-    if (configs.conflation.proofAggregation.waitForNoL2ActivityToTriggerAggregation) {
-      configs.conflation.conflationDeadlineLastBlockConfirmationDelay
-    } else {
-      0.seconds
-    },
     metricsFacade = metricsFacade,
     clock = clock,
   ),
@@ -449,3 +433,51 @@ class ConflationAppV1(
       .thenApply { log.info("Conflation Stopped") }
   }
 }
+
+/**
+ * The pre-RISC-V conflation, blob and aggregation calculators. With a RISC-V cutover, the cutover block only seals the
+ * last pre-RISC-V batch: it is not conflated, so no pre-RISC-V conflation is left in progress.
+ */
+internal fun createPreRiscvConflationCalculators(
+  configs: CoordinatorConfig,
+  lastConflatedBlock: BlockHeaderSummary,
+  lastAggregatedBlock: BlockHeaderSummary,
+  blobCompressor: BlobCompressor,
+  extraSyncCalculators: List<ConflationTriggerCalculator>,
+  timerFactory: TimerFactory,
+  safeBlockProvider: SafeBlockProvider,
+  metricsFacade: MetricsFacade,
+  clock: Clock,
+): ConflationCalculators =
+  CalculatorsFactory.create(
+    blobCompressor = blobCompressor,
+    tracesCountersLimit = configs.conflation.tracesLimits,
+    blocksLimit = configs.conflation.blocksLimit,
+    timestampBasedHardForks = configs.conflation.proofAggregation.timestampBasedHardForks,
+    lastConflatedBlockNumber = lastConflatedBlock.number,
+    lastConflatedTimestamp = lastConflatedBlock.timestamp,
+    lastAggregatedBlockNumber = lastAggregatedBlock.number,
+    lastAggregatedTimestamp = lastAggregatedBlock.timestamp,
+    blobBatchesLimit = configs.conflation.blobCompression.batchesLimit,
+    aggregationProofsLimit = configs.conflation.proofAggregation.proofsLimit,
+    aggregationBlobLimit = configs.conflation.proofAggregation.blobsLimit,
+    aggregationSizeMultipleOf = configs.conflation.proofAggregation.aggregationSizeMultipleOf,
+    aggregationTargetEndBlockNumbers = configs.conflation.proofAggregation.targetEndBlocks?.toSet() ?: emptySet(),
+    extraSyncCalculators = extraSyncCalculators,
+    lastBlockTimestampExclusive = configs.conflation.riscvStartingBlockTimestampInclusive,
+    timerFactory = timerFactory,
+    safeBlockProvider = safeBlockProvider,
+    conflationDeadline = configs.conflation.conflationDeadline,
+    conflationDeadlineCheckInterval = configs.conflation.conflationDeadlineCheckInterval,
+    conflationDeadlineLastBlockConfirmationDelay = configs.conflation.conflationDeadlineLastBlockConfirmationDelay,
+    aggregationDeadline = configs.conflation.proofAggregation.deadline.takeUnless { it.isInfinite() },
+    aggregationDeadlineCheckInterval = configs.conflation.proofAggregation.deadlineCheckInterval,
+    aggregationDeadlineNoL2ActivityTimeout =
+    if (configs.conflation.proofAggregation.waitForNoL2ActivityToTriggerAggregation) {
+      configs.conflation.conflationDeadlineLastBlockConfirmationDelay
+    } else {
+      0.seconds
+    },
+    metricsFacade = metricsFacade,
+    clock = clock,
+  )

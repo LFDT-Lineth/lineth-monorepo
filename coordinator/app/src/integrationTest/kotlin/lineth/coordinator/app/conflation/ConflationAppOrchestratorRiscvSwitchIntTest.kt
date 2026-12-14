@@ -4,12 +4,15 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.vertx.core.Vertx
 import io.vertx.junit5.VertxExtension
 import linea.LongRunningService
+import linea.clients.FakeRollupAggregationProverClient
 import linea.clients.FakeRollupProverClient
-import linea.clients.RollupAggregationProverClientV1
+import linea.clients.RollupAggregationProofResponseV1
 import linea.clients.RollupProofResponseV1
 import linea.clients.StateManagerV1JsonRpcClient
+import linea.clients.dummyRollupAggregationProofResponse
 import linea.clients.dummyRollupProofResponse
-import linea.contract.l1.FakeLinethRollupSmartContractClient
+import linea.contract.l1.FakeLinethRollupSmartContractClientReadOnly
+import linea.domain.AggregationV2
 import linea.domain.Batch
 import linea.domain.Block
 import linea.domain.BlockIntervalProofIndex
@@ -35,17 +38,21 @@ import lineth.coordinator.clients.prover.FakeL2ExecutionProofTransport
 import lineth.coordinator.clients.prover.L2ExecutionProverClient
 import lineth.coordinator.clients.prover.ProverClientFactory
 import lineth.coordinator.clients.prover.RiscvProverClientTestFixtures
+import lineth.coordinator.config.v2.ConflationConfig
 import lineth.coordinator.config.v2.CoordinatorConfig
 import lineth.coordinator.config.v2.toml.loadConfigs
 import lineth.persistence.AggregationsRepository
+import lineth.persistence.AggregationsRepositoryV2
 import lineth.persistence.BatchesRepository
 import lineth.persistence.BlobsRepository
 import lineth.persistence.RiscvRollupsDao
 import lineth.persistence.conflation.AggregationsRepositoryImpl
+import lineth.persistence.conflation.AggregationsRepositoryImplV2
 import lineth.persistence.conflation.BatchesPostgresDao
 import lineth.persistence.conflation.BlobsPostgresDao
 import lineth.persistence.conflation.BlobsRepositoryImpl
 import lineth.persistence.conflation.PostgresAggregationsDao
+import lineth.persistence.conflation.PostgresAggregationsDaoV2
 import lineth.persistence.conflation.PostgresBatchesRepository
 import lineth.persistence.conflation.RiscvRollupsPostgresDao
 import lineth.persistence.ftx.PostgresForcedTransactionsDao
@@ -59,7 +66,6 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
-import org.mockito.kotlin.whenever
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicInteger
@@ -74,8 +80,9 @@ import kotlin.time.toJavaDuration
  * Builds the real [ConflationAppOrchestrator], and with it the real [ConflationAppV2], on a Postgres DB and fake L1,
  * L2 and prover clients, and checks how the coordinator switches to RISC-V at the cutover and resumes after it.
  *
- * The L2 chain has block n at genesis + n seconds and the cutover at block [cutoverBlock]. Batches have 2 blocks and
- * rollups 2 batches, so rollups end at cutoverBlock + 3, + 7, …; blobs are sealed there too, so no blob is shared.
+ * The L2 chain has block n at genesis + n seconds and the cutover at block [cutoverBlock]. Batches have 2 blocks,
+ * rollups 2 batches and aggregations 2 rollups, so rollups end at cutoverBlock + 3, + 7, … and aggregations at
+ * cutoverBlock + 7, + 15, …; blobs are sealed at the rollup ends too, so no blob is shared.
  */
 @ExtendWith(VertxExtension::class)
 class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
@@ -95,17 +102,20 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
   private val riscvBlocksPerBatch = 2UL
   private val riscvBatchesPerRollup = 2UL
   private val riscvBlocksPerRollup = riscvBlocksPerBatch * riscvBatchesPerRollup
+  private val riscvRollupsPerAggregation = 2UL
   private val lastPreRiscvDataRollingHash = Random.nextBytes(32)
 
   private lateinit var vertx: Vertx
   private lateinit var batchesRepository: BatchesRepository
   private lateinit var blobsRepository: BlobsRepository
   private lateinit var aggregationsRepository: AggregationsRepository
+  private lateinit var riscvAggregationsRepository: AggregationsRepositoryV2
   private lateinit var rollupsDao: RiscvRollupsDao
   private lateinit var forcedTransactionsDao: PostgresForcedTransactionsDao
   private lateinit var l2: FakeEthApiClient
-  private lateinit var l1: FakeLinethRollupSmartContractClient
+  private lateinit var l1: FakeLinethRollupSmartContractClientReadOnly
   private lateinit var rollupProver: FakeRollupProverClient
+  private lateinit var aggregationProver: FakeRollupAggregationProverClient
 
   // How many times the orchestrator started the fake pre-RISC-V app: once while L1 has not finalized the last
   // pre-RISC-V block, never after. The orchestrator's start() completes after starting it.
@@ -130,6 +140,7 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
       ),
     )
     aggregationsRepository = AggregationsRepositoryImpl(PostgresAggregationsDao(connection = sqlClient))
+    riscvAggregationsRepository = AggregationsRepositoryImplV2(PostgresAggregationsDaoV2(connection = sqlClient))
     rollupsDao = RiscvRollupsPostgresDao(
       config = RiscvRollupsPostgresDao.Config(maxRollupProofsToReturn = 100u),
       connection = sqlClient,
@@ -137,9 +148,12 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
     )
     forcedTransactionsDao = PostgresForcedTransactionsDao(connection = sqlClient, clock = clock)
     l2 = chain()
-    l1 = FakeLinethRollupSmartContractClient().also { it.currentDataRollingHash = lastPreRiscvDataRollingHash }
+    l1 = FakeLinethRollupSmartContractClientReadOnly().also { it.currentDataRollingHash = lastPreRiscvDataRollingHash }
     rollupProver = FakeRollupProverClient().also { prover ->
       prover.responseProvider = { proofOnceRequested(prover, it) }
+    }
+    aggregationProver = FakeRollupAggregationProverClient().also { prover ->
+      prover.responseProvider = { aggregationProofOnceRequested(prover, it) }
     }
   }
 
@@ -170,6 +184,9 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
     assertThat(firstRollupRequest.startBlockNumber).isEqualTo(cutoverBlock)
     assertThat(firstRollupRequest.parentDataRollingHash).isEqualTo(lastPreRiscvDataRollingHash)
     assertThat(firstRollupRequest.parentSharedBlobCarryOverTailBytes).isEqualTo(0u)
+    // Aggregations start at the cutover too, once the rollups they fold are persisted.
+    await().atMost(timeout).until { (lastConsecutiveAggregationEnd(cutoverBlock) ?: 0UL) >= cutoverBlock + 7UL }
+    assertThat(aggregationProver.requests.first().startBlockNumber).isEqualTo(cutoverBlock)
   }
 
   @Test
@@ -205,6 +222,9 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
     val firstRollupRequest = rollupProver.requests.first()
     assertThat(firstRollupRequest.startBlockNumber).isEqualTo(cutoverBlock)
     assertThat(firstRollupRequest.parentDataRollingHash).isEqualTo(lastPreRiscvDataRollingHash)
+    // RISC-V aggregations continue the pre-RISC-V one in the same table.
+    await().atMost(timeout).until { (lastConsecutiveAggregationEnd(firstUnfinalized) ?: 0UL) >= cutoverBlock + 7UL }
+    assertThat(aggregationProver.requests.first().startBlockNumber).isEqualTo(cutoverBlock)
   }
 
   @Test
@@ -225,10 +245,12 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
     val firstRollupRequest = rollupProver.requests.first()
     assertThat(firstRollupRequest.startBlockNumber).isEqualTo(cutoverBlock)
     assertThat(firstRollupRequest.parentDataRollingHash).isEqualTo(lastPreRiscvDataRollingHash)
+    await().atMost(timeout).until { (lastConsecutiveAggregationEnd(cutoverBlock) ?: 0UL) >= cutoverBlock + 7UL }
+    assertThat(aggregationProver.requests.first().startBlockNumber).isEqualTo(cutoverBlock)
   }
 
   @Test
-  fun `a restart after L1 finalized a RISC-V block continues from the consecutive rollups`() {
+  fun `a restart after L1 finalized a RISC-V block continues from the consecutive rollups and aggregations`() {
     l2.setLatestBlockTag(lastChainBlock)
     val lastFinalized = cutoverBlock + 3UL
     saveBatches(
@@ -252,6 +274,10 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
       endBlockNumber = cutoverBlock + 15UL,
       parentDataRollingHash = Random.nextBytes(32),
     )
+    // Proven after the finalized block: kept. After a gap: deleted at startup and rebuilt.
+    val keptAggregation =
+      saveRiscvAggregation(startBlockNumber = lastFinalized + 1UL, endBlockNumber = cutoverBlock + 7UL)
+    saveRiscvAggregation(startBlockNumber = cutoverBlock + 16UL, endBlockNumber = cutoverBlock + 23UL)
     finalizeOnL1(lastFinalized)
 
     startOrchestrator(lastFinalizedBlock = lastFinalized)
@@ -265,6 +291,10 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
     // The row after the gap was rebuilt on the rollups before it.
     assertThat(rollupsDao.findRollupByStartBlockNumber(cutoverBlock + 12UL).get()!!.parentDataRollingHash)
       .isEqualTo(rollupsDao.findRollupByEndBlockNumber(cutoverBlock + 11UL).get()!!.dataRollingHash)
+    // Aggregation resumes after the kept aggregation, and the one after the gap is rebuilt from the rollups.
+    await().atMost(timeout).until { (lastConsecutiveAggregationEnd(lastFinalized + 1UL) ?: 0UL) >= cutoverBlock + 23UL }
+    assertThat(aggregationProver.requests.first().startBlockNumber).isEqualTo(keptAggregation.endBlockNumber + 1UL)
+    assertThat(aggregationProver.requests.map { it.startBlockNumber }).doesNotContain(keptAggregation.startBlockNumber)
   }
 
   @Test
@@ -283,6 +313,7 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
     await().atMost(timeout).until { (lastConsecutiveBatchEnd(cutoverBlock) ?: 0UL) >= cutoverBlock + 15UL }
     await().during(1.seconds.toJavaDuration()).atMost(timeout).until { rollupProver.requests.isEmpty() }
     assertThat(lastConsecutiveRollupEnd(cutoverBlock)).isNull()
+    assertThat(aggregationProver.requests).isEmpty()
   }
 
   private val timeout = 30.seconds.toJavaDuration()
@@ -350,6 +381,21 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
     totalBatchesCount = ((endBlockNumber - startBlockNumber + 1UL) / riscvBlocksPerBatch).toUInt(),
   ).also { rollupsDao.saveRollupWithBlobs(it).get() }
 
+  /** A proven RISC-V aggregation of [startBlockNumber]..[endBlockNumber]. */
+  private fun saveRiscvAggregation(startBlockNumber: ULong, endBlockNumber: ULong): AggregationV2 =
+    AggregationV2(
+      startBlockNumber = startBlockNumber,
+      endBlockNumber = endBlockNumber,
+      startBlockTimestamp = timestampOf(startBlockNumber),
+      batchCount = (endBlockNumber - startBlockNumber + 1UL) / riscvBlocksPerBatch,
+      aggregationProof = dummyRollupAggregationProofResponse(
+        BlockIntervalProofIndex(startBlockNumber, endBlockNumber, timestampOf(startBlockNumber), Random.nextBytes(32)),
+      ),
+    ).also { riscvAggregationsRepository.saveNewAggregation(it).get() }
+
+  private fun lastConsecutiveAggregationEnd(fromBlockNumber: ULong): ULong? =
+    riscvAggregationsRepository.findHighestConsecutiveEndBlockNumber(fromBlockNumber.toLong()).get()?.toULong()
+
   private fun lastConsecutiveBatchEnd(fromBlockNumber: ULong): ULong? =
     batchesRepository.findHighestConsecutiveEndBlockNumberFromBlockNumber(fromBlockNumber.toLong()).get()?.toULong()
 
@@ -365,6 +411,7 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
       blobsRepository = blobsRepository,
       riscvRollupsDao = rollupsDao,
       aggregationsRepository = aggregationsRepository,
+      riscvAggregationsRepository = riscvAggregationsRepository,
       forcedTransactionsDao = forcedTransactionsDao,
       lastFinalizedBlock = lastFinalizedBlock,
       l1ContractClient = l1,
@@ -374,7 +421,7 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
       l2EthClient = l2,
       zkStateClient = mock<StateManagerV1JsonRpcClient>(),
       tracesClients = mock<TracesClients>(),
-      proverClientFactoryBuilder = { _, _, _, _, _ -> TestProverClientFactory(rollupProver) },
+      proverClientFactoryBuilder = { _, _, _, _, _ -> TestProverClientFactory(rollupProver, aggregationProver) },
       riscvL2Clients = {
         RiscvL2Clients(
           ethApi = l2,
@@ -413,6 +460,7 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
       riscv.copy(
         l2Execution = riscv.l2Execution.copy(pollingInterval = pollingInterval),
         rollup = riscv.rollup.copy(pollingInterval = pollingInterval),
+        rollupAggregation = riscv.rollupAggregation.copy(pollingInterval = pollingInterval),
       )
     }
     // Every rollup end closes its blob, so blobs are never shared.
@@ -436,6 +484,10 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
           blobDeadline = null,
           deadline = null,
         ),
+        rollupAggregation = ConflationConfig.RollupAggregation(
+          pollingInterval = pollingInterval,
+          rollupsLimit = riscvRollupsPerAggregation.toUInt(),
+        ),
       ),
       proversConfig = base.proversConfig.copy(
         currentProver = base.proversConfig.currentProver.copy(riscvConfig = riscvProver),
@@ -454,7 +506,21 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
       }
     }
 
-  private class TestProverClientFactory(private val rollupProver: FakeRollupProverClient) : ProverClientFactory {
+  /** An aggregation proof, ready only once it was requested, so the aggregations the tests check go through the prover. */
+  private fun aggregationProofOnceRequested(
+    prover: FakeRollupAggregationProverClient,
+    proofIndex: BlockIntervalProofIndex,
+  ): RollupAggregationProofResponseV1? =
+    dummyRollupAggregationProofResponse(proofIndex).takeIf {
+      prover.requests.any {
+        it.startBlockNumber == proofIndex.startBlockNumber && it.endBlockNumber == proofIndex.endBlockNumber
+      }
+    }
+
+  private class TestProverClientFactory(
+    private val rollupProver: FakeRollupProverClient,
+    private val rollupAggregationProver: FakeRollupAggregationProverClient,
+  ) : ProverClientFactory {
     private val l2ExecutionProver = L2ExecutionProverClient(
       transport = FakeL2ExecutionProofTransport(),
       guestProgramId = RiscvProverClientTestFixtures.L2_EXECUTION_PROGRAM_ID,
@@ -462,10 +528,6 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
       l2MessageServiceAddress = RiscvProverClientTestFixtures.L2_MESSAGE_SERVICE_ADDRESS,
       forkName = RiscvProverClientTestFixtures.FORK_NAME,
     )
-    private val rollupAggregationProver = mock<RollupAggregationProverClientV1>().also {
-      whenever(it.removeRequests(any())).thenReturn(SafeFuture.completedFuture(Unit))
-    }
-
     override fun preRiscvExecutionProverClient() = error("pre-RISC-V provers are not used")
 
     override fun preRiscvBlobCompressionProverClient(log: org.apache.logging.log4j.Logger) =

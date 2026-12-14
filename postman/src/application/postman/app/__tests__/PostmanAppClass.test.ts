@@ -147,6 +147,21 @@ describe("PostmanApp", () => {
       expect(mockDs.destroy).toHaveBeenCalled();
     });
 
+    it("should destroy the database only after the apps have finished stopping", async () => {
+      let finishAppStop!: () => void;
+      (services.l1ToL2App!.stop as jest.Mock).mockReturnValue(new Promise<void>((r) => (finishAppStop = r)));
+
+      const app = new PostmanApp(buildTestPostmanOptions());
+      await app.start();
+      const stopping = app.stop();
+      await new Promise((r) => setImmediate(r));
+      expect(mockDs.destroy).not.toHaveBeenCalled();
+
+      finishAppStop();
+      await stopping;
+      expect(mockDs.destroy).toHaveBeenCalled();
+    });
+
     it("should not throw when stop is called before start", async () => {
       const app = new PostmanApp(buildTestPostmanOptions());
       await expect(app.stop()).resolves.not.toThrow();

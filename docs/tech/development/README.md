@@ -148,6 +148,9 @@ pnpm run test
 # Integration tests
 ./gradlew integrationTest
 
+# Coverage: JaCoCo instruments the tests only with -PjacocoCoverage=true (off by default)
+./gradlew -PjacocoCoverage=true :coordinator:app:jacocoTestReport
+
 # Compile only (faster)
 ./gradlew compileAll
 ```
@@ -322,7 +325,7 @@ export L1_ROLLUP_CONTRACT_ADDRESS=0x...
 | Traces limits | `docker/config/common/traces-limits-v2.toml` | Conflation limits |
 | Gas multipliers | `docker/config/common/gas-price-cap-time-of-day-multipliers.toml` | Gas pricing |
 | L1 node | `docker/config/l1-node/` | L1 Besu/Teku config |
-| L2 sequencer | `docker/config/linea-besu-sequencer/` | Sequencer config |
+| L2 sequencer | `docker/config/lineth-besu-sequencer/` | Sequencer config |
 
 ### Tuning Conflation
 
@@ -365,7 +368,7 @@ docker inspect --format='{{.State.Health.Status}}' sequencer
 
 ```bash
 # Shell into network
-docker run --rm -it --network=docker_linea weibeld/ubuntu-networking bash
+docker run --rm -it --network=lineth_lineth weibeld/ubuntu-networking bash
 
 # Test connectivity
 ping coordinator

@@ -234,7 +234,7 @@ object L1AccountManager : AccountManager by WhaleBasedAccountManager(
 object L2AccountManager : AccountManager by WhaleBasedAccountManager(
   web3jClient = Web3jClientManager.l2Client,
   ethApiClient = EthApiClientManager.l2Client,
-  genesisFile = getPathTo(System.getProperty("L2_GENESIS", "docker/config/linea-local-dev-genesis-PoA-besu.json")),
+  genesisFile = getPathTo(System.getProperty("L2_GENESIS", "docker/config/lineth-local-dev-genesis-PoA-besu.json")),
   log = LogManager.getLogger(L2AccountManager::class.java),
 )
 

@@ -26,7 +26,7 @@ clean-environment:
 		docker compose -p lineth down --remove-orphans --timeout 0 || true; # start-env stacks run as project "lineth"
 		$(MAKE) clean-local-folders;
 		$(MAKE) seed-deny-list; # truncate runtime deny-list and drop any stale lockfile from a crashed run
-		docker volume rm linea-local-dev linea-logs || true; # ignore failure if volumes do not exist already
+		docker volume rm lineth-local-dev lineth-logs || true; # ignore failure if volumes do not exist already
 		docker image prune -f || true;
 
 .PHONY: start-env-with-riscv
@@ -55,13 +55,12 @@ start-env-with-riscv:
 		LINETH_L1_CONTRACT_DEPLOYMENT_TARGET=deploy-lineth-rollup-v9-stub \
 		DEPLOY_FORCED_TRANSACTION_GATEWAY=false
 	# The coordinator needs the deployed L1 contract, so it starts last. dev-zkvm
-	# stages the guests and gives the coordinator their Program IDs. The rollup guest
-	# checks real blobs, so the coordinator uses the native DA codec.
+	# stages the guests and gives the coordinator their Program IDs.
 	if [ "$(LINETH_RISCV_PROVER_MODE)" = dev-zkvm ]; then \
 		R5_L2_EXECUTION_PROGRAM_ID=$$(prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS),"$(LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS)")) || exit 1; \
 		R5_ROLLUP_PROGRAM_ID=$$(GUEST=rollup prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS),"$(LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS)")) || exit 1; \
 		R5_ROLLUP_AGGREGATION_PROGRAM_ID=$$(GUEST=rollup-aggregation prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS),"$(LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS)")) || exit 1; \
-		export R5_L2_EXECUTION_PROGRAM_ID R5_ROLLUP_PROGRAM_ID R5_ROLLUP_AGGREGATION_PROGRAM_ID R5_ROLLUP_DA_CODEC=v0.1.0; \
+		export R5_L2_EXECUTION_PROGRAM_ID R5_ROLLUP_PROGRAM_ID R5_ROLLUP_AGGREGATION_PROGRAM_ID; \
 	fi; \
 	COMPOSE_PROFILES=l1,l2,riscv docker compose -f $(LINETH_RISCV_COMPOSE_FILE) up -d --no-deps --wait --wait-timeout 600 prover-ray coordinator
 	$(MAKE) deploy-l2-evm-opcode-tester
@@ -76,6 +75,7 @@ start-env-with-riscv:
 
 E2E_STACK ?= zkevm
 E2E_IMAGE_TAG ?=
+E2E_BUILD_COORDINATOR ?= false
 E2E_ARTIFACT_DIR ?= tmp/artifacts
 E2E_BESU_PACKAGE_PROVIDED ?= false
 OVERRIDE_COMPOSE_FILE ?=
@@ -88,8 +88,13 @@ E2E_TEST_TIMEOUT := 40m
 E2E_FALLBACK_IMAGE_TAG :=
 # CI always runs dev-zkvm with prover-ray and the guests built from this commit (see e2e-ci-build-images
 # and e2e-ci-build-%-guest), so the suite never runs against a stale prover-ray.
+# The coordinator of this commit is built and run too when the commit changes it (E2E_BUILD_COORDINATOR=true, set by
+# the run-e2e-tests action, manual runs included); otherwise the stack runs the one pinned in docker/compose-riscv.yml.
 export LINETH_RISCV_PROVER_MODE := dev-zkvm
 export LINETH_PROVER_RAY_TAG := $(E2E_IMAGE_TAG)
+ifeq ($(E2E_BUILD_COORDINATOR),true)
+export LINETH_COORDINATOR_TAG := $(E2E_IMAGE_TAG)
+endif
 e2e_guest_artifacts = tmp/e2e-$(1)-guest-artifacts
 export LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS := $(CURDIR)/$(call e2e_guest_artifacts,l2-execution)
 export LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS := $(CURDIR)/$(call e2e_guest_artifacts,rollup)
@@ -122,6 +127,11 @@ endif
 e2e-ci-build-images:
 ifeq ($(E2E_STACK),riscv)
 	$(MAKE) -C prover-ray docker-build IMAGE_TAG="$(E2E_IMAGE_TAG)"
+ifeq ($(E2E_BUILD_COORDINATOR),true)
+	./gradlew coordinator:app:installDist
+	docker build -f coordinator/Dockerfile --build-context libs=coordinator/app/build/install/coordinator/lib \
+		-t consensys/linea-coordinator:"$(E2E_IMAGE_TAG)" .
+endif
 else
 	@echo "No local images to build for E2E_STACK=$(E2E_STACK)"
 endif
@@ -157,8 +167,8 @@ e2e-ci-test:
 # Also drop any stale lockfile from a crashed previous run, otherwise every
 # mutation in the next run would spin for 30s before timing out.
 seed-deny-list:
-		: > docker/config/linea-besu-sequencer/deny-list.txt
-		rm -f docker/config/linea-besu-sequencer/deny-list.txt.lock || true
+		: > docker/config/lineth-besu-sequencer/deny-list.txt
+		rm -f docker/config/lineth-besu-sequencer/deny-list.txt.lock || true
 
 start-env: COMPOSE_PROFILES:=l1,l2
 start-env: CLEAN_PREVIOUS_ENV:=true

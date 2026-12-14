@@ -1,5 +1,6 @@
 package lineth.coordinator.clients.prover
 
+import linea.kotlin.decodeHex
 import lineth.coordinator.clients.prover.RollupSpecProverIo.assertSchemaValid
 import lineth.coordinator.clients.prover.RollupSpecProverIo.fixture
 import lineth.coordinator.clients.prover.RollupSpecProverIo.fixtureAs
@@ -30,17 +31,19 @@ class RollupAggregationProofSpecConformanceTest {
   )
 
   @Test
-  fun `aggregation response fixture maps to the finalization public inputs`() {
-    val pi = fixture("10-18-getZkRollupAggregationProofV1.response.json")["publicInputs"]
+  fun `aggregation response fixture maps to the program VK and the finalization public inputs`() {
+    val response = fixture("10-18-getZkRollupAggregationProofV1.response.json")
+    val pi = response["publicInputs"]
 
     val domain = RollupAggregationProofResponseDtoMapper(
       fixtureAs<RollupAggregationProofResponseDto>("10-18-getZkRollupAggregationProofV1.response.json"),
     )
 
+    assertThat(domain.programVk).isEqualTo(response["programVk"].asText().decodeHex())
     assertThat(domain.endBlockNumber).isEqualTo(pi["endBlockNumber"].asLong().toULong())
     assertThat(domain.publicInputs.l2L1TreeDepth).isEqualTo(pi["l2L1TreeDepth"].asLong().toULong())
     assertThat(domain.publicInputs.l2L1Roots).hasSize(pi["l2L1Roots"].size())
-    assertThat(domain.publicInputs.programIds).hasSize(pi["programIds"].size())
+    assertThat(domain.publicInputs.programVks).hasSize(pi["programVks"].size())
     assertThat(domain.publicInputs.l2MessagingBlocksOffsets).hasSize(pi["l2MessagingBlocksOffsets"].size())
   }
 

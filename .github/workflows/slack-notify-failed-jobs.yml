@@ -30,16 +30,11 @@ on:
         required: false
         type: string
         default: "end-2-end-debug-logs"
-    secrets:
-      channel_id:
-        description: "Slack channel ID (from secrets)"
-        required: true
-      slack_bot_token:
-        description: "Slack bot token for posting messages"
-        required: true
-      anthropic_api_key:
-        description: "Anthropic API key for Claude analysis"
+      channel:
+        description: "Slack channel id to post to. Defaults to the SLACK_ALERTS_CHANNEL_ID repository variable when empty. To use another channel, pass a repository variable (vars context) or a literal id; the secrets context is not available in the caller's with: block."
         required: false
+        type: string
+        default: ""
 
 jobs:
   ai-analysis:
@@ -97,7 +92,7 @@ jobs:
         env:
           ANTHROPIC_BASE_URL: ${{ vars.LITELLM_BASE_URL }}
         with:
-          anthropic_api_key: ${{ secrets.anthropic_api_key }}
+          anthropic_api_key: ${{ secrets.LITELLM_KEY_CI_FAILURE_ANALYSIS }}
           settings: '{"permissions":{"allow":["Bash(*)","Read(*)","Edit(./e2e-failure-analysis.md)","Edit(./e2e-failure-summary.txt)"],"deny":[]}}'
           prompt: |
             You are analyzing a CI failure in the Lineth monorepo's E2E test suite.
@@ -474,9 +469,9 @@ jobs:
         uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
           method: chat.postMessage
-          token: ${{ secrets.slack_bot_token }}
+          token: ${{ secrets.SLACK_GITHUB_ACTIONS_ALERTS_BOT_TOKEN }}
           payload: |
-            channel: ${{ secrets.channel_id }}
+            channel: ${{ inputs.channel || vars.SLACK_ALERTS_CHANNEL_ID }}
             text: ":x: GitHub CI for *${{ steps.ctx.outputs.repo }}* — *${{ inputs.title }}*"
             blocks:
               - type: header

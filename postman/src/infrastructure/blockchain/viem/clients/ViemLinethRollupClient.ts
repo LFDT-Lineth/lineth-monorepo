@@ -37,6 +37,14 @@ export class ViemLinethRollupClient implements ILinethRollupClient {
     });
   }
 
+  public async getCurrentL2BlockNumber(): Promise<bigint> {
+    return readContract(this.publicClient, {
+      address: this.contractAddress,
+      abi: LinethRollupAbi,
+      functionName: "currentL2BlockNumber",
+    });
+  }
+
   public async getMessageProof(messageHash: Hash, messageBlockNumber?: number): Promise<Proof> {
     return sdkGetMessageProof(this.publicClient, {
       l2Client: this.l2PublicClient,

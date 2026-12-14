@@ -105,7 +105,7 @@ type Rollup = { startBlockNumber: number; endBlockNumber: number };
 async function queryCoordinatorDb(sql: string): Promise<number[][]> {
   const { stdout } = await execFileAsync(
     "docker",
-    ["exec", "postgres", "psql", "-U", "postgres", "-d", "linea_coordinator", "-tAF,", "-c", sql],
+    ["exec", "postgres", "psql", "-U", "postgres", "-d", "lineth_coordinator", "-tAF,", "-c", sql],
     { timeout: 10_000 },
   );
   return stdout
@@ -234,7 +234,7 @@ async function expectProvenBatch(receipt: TransactionReceipt) {
   const request: ExecutionRequest = JSON.parse(await readProverFile("execution", "requests-done", archivedName));
   const { startBlockNumber, endBlockNumber } = request.metadata;
   expect(request.guestProgramId).toMatch(/^0x[0-9a-f]{64}$/i);
-  expect(request.proofRequest.chainConfig).toMatchObject({ chainId: context.getL2ChainId(), forkName: "Amsterdam" });
+  expect(request.proofRequest.chainConfig).toMatchObject({ chainId: context.getL2ChainId(), forkName: "Osaka" });
   const input = request.proofRequest.payloads
     .map((payload) => payload.statelessInput)
     .find((entry) => BigInt(entry.newPayloadRequest.executionPayload.blockNumber) === receipt.blockNumber);

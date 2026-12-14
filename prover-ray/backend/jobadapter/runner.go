@@ -200,7 +200,7 @@ func (r *Runner) runRollup(ctx context.Context, runReq RunRequest) RunResult {
 	result := r.prover.Prove(ctx, backend.Job{
 		ID:             runReq.ID,
 		Type:           runReq.Type,
-		GuestProgramID: [32]byte(req.ProgramVk),
+		GuestProgramID: [32]byte(req.GuestProgramID),
 		StartBlock:     startBlock,
 		Payload:        payload,
 	})
@@ -257,7 +257,7 @@ func (r *Runner) runAggregation(ctx context.Context, runReq RunRequest) RunResul
 	result := r.prover.Prove(ctx, backend.Job{
 		ID:             runReq.ID,
 		Type:           runReq.Type,
-		GuestProgramID: [32]byte(req.ProgramVk),
+		GuestProgramID: [32]byte(req.GuestProgramID),
 		StartBlock:     startBlock,
 		EndBlock:       endBlock,
 		Payload:        payload,
