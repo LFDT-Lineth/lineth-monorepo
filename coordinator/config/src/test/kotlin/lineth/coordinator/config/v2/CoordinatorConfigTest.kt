@@ -6,7 +6,6 @@ import lineth.coordinator.config.v2.toml.parseConfig
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
-import kotlin.time.Instant
 
 class CoordinatorConfigTest {
   @Test
@@ -114,17 +113,6 @@ class CoordinatorConfigTest {
         "conflation.proofAggregation.timestampBasedHardForks must contain the activation timestamp of every " +
           "prover.l2Execution.forks entry, so no conflation spans a fork: missing [2025-09-17T04:26:40Z]",
       )
-  }
-
-  @Test
-  fun `should parse full configs if every l2-execution fork is a hard fork`() {
-    val proverToml = ProverParsingTest.tomlWithForks.substringBefore(
-      "[[prover.l2-execution.forks]]\nfork-name = \"Bogota\"",
-    )
-    val config = parseConfig<CoordinatorConfigFilesToml>(fullTomlWithProver(proverToml))
-
-    assertThat(config.prover.l2Execution!!.forks.map { it.activationTimestamp })
-      .containsExactly(Instant.fromEpochSeconds(1758083127))
   }
 
   @Test

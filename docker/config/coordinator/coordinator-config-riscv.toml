@@ -25,6 +25,8 @@ proving-system-version = "riscv-local"
 fork-name = "Amsterdam"
 [prover.l2-execution]
 program-id = "0x0000000000000000000000000000000000000000000000000000000000000000"
+# The L2 genesis system contracts, as eth_config reports them; checked against it at startup.
+system-contracts = { BEACON_ROOTS_ADDRESS = "0x000f3df6d732807ef1319fb7b8bb8522d0beac02", HISTORY_STORAGE_ADDRESS = "0x0000f90827f1c53a10cb7a02335b175320002935", DEPOSIT_CONTRACT_ADDRESS = "0x3a69ed7fa6f6ca1db2649327c4a2e666130823be", WITHDRAWAL_REQUEST_PREDEPLOY_ADDRESS = "0x3a69ed7fa6f6ca1db2649327c4a2e666130823be", CONSOLIDATION_REQUEST_PREDEPLOY_ADDRESS = "0x9afc00f4ceaadb97a3822fca2225fad78839fbde" }
 fs-requests-directory = "/data/prover/riscv/execution/requests"
 fs-responses-directory = "/data/prover/riscv/execution/responses"
 [prover.rollup]

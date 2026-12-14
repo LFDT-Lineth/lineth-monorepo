@@ -3637,7 +3637,7 @@
         "section": false,
         "required": false,
         "default": "[]",
-        "description": "The L2 EVM forks after `fork-name`, in activation order, each with `fork-name`, `activation-timestamp` and the `program-id` of its guest. A conflation is proven by the guest of the fork in effect at its first block. Each activation timestamp must also be in `conflation.proof-aggregation.timestamp-based-hard-forks`, so no conflation spans a fork.",
+        "description": "The L2 EVM forks after `fork-name`, in activation order, each with `fork-name`, `activation-timestamp`, the `program-id` of its guest and its `system-contracts`. A conflation is proven by the guest of the fork in effect at its first block. Each activation timestamp must also be in `conflation.proof-aggregation.timestamp-based-hard-forks`, so no conflation spans a fork.",
         "example": null,
         "deprecated": false,
         "replacement": null
@@ -3669,6 +3669,16 @@
         "default": null,
         "description": "Guest program identifier of the l2-execution guest of `fork-name`.",
         "example": "0xabcdef1234567890",
+        "deprecated": false,
+        "replacement": null
+      },
+      "prover.l2-execution.system-contracts": {
+        "type": "Map<String, String>?",
+        "section": false,
+        "required": false,
+        "default": null,
+        "description": "System contracts of `fork-name`, keyed by their `eth_config` names. Required for riscv. At startup the coordinator checks them, and those of `forks`, against the node's `eth_config`.",
+        "example": "{ BEACON_ROOTS_ADDRESS = \"0x000f3df6d732807ef1319fb7b8bb8522d0beac02\", ... }",
         "deprecated": false,
         "replacement": null
       },
@@ -3837,7 +3847,7 @@
         "section": false,
         "required": false,
         "default": "[]",
-        "description": "The L2 EVM forks after `fork-name`, in activation order, each with `fork-name`, `activation-timestamp` and the `program-id` of its guest. A conflation is proven by the guest of the fork in effect at its first block. Each activation timestamp must also be in `conflation.proof-aggregation.timestamp-based-hard-forks`, so no conflation spans a fork.",
+        "description": "The L2 EVM forks after `fork-name`, in activation order, each with `fork-name`, `activation-timestamp`, the `program-id` of its guest and its `system-contracts`. A conflation is proven by the guest of the fork in effect at its first block. Each activation timestamp must also be in `conflation.proof-aggregation.timestamp-based-hard-forks`, so no conflation spans a fork.",
         "example": null,
         "deprecated": false,
         "replacement": null
@@ -3869,6 +3879,16 @@
         "default": null,
         "description": "Guest program identifier of the l2-execution guest of `fork-name`.",
         "example": "0xabcdef1234567890",
+        "deprecated": false,
+        "replacement": null
+      },
+      "prover.new.l2-execution.system-contracts": {
+        "type": "Map<String, String>?",
+        "section": false,
+        "required": false,
+        "default": null,
+        "description": "System contracts of `fork-name`, keyed by their `eth_config` names. Required for riscv. At startup the coordinator checks them, and those of `forks`, against the node's `eth_config`.",
+        "example": "{ BEACON_ROOTS_ADDRESS = \"0x000f3df6d732807ef1319fb7b8bb8522d0beac02\", ... }",
         "deprecated": false,
         "replacement": null
       },

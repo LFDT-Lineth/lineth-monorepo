@@ -2,6 +2,7 @@ package lineth.coordinator.config.v2.toml
 
 import linea.config.docs.ConfigDoc
 import linea.config.docs.ConfigSection
+import linea.ethapi.SystemContracts
 import lineth.coordinator.config.v2.FileBasedProverConfig
 import lineth.coordinator.config.v2.FileBasedRiscvProverConfig
 import lineth.coordinator.config.v2.GuestForkConfig
@@ -131,9 +132,16 @@ data class ProverToml(
     )
     val programId: String? = null,
     @param:ConfigDoc(
+      description = "System contracts of `fork-name`, keyed by their `eth_config` names. Required for riscv. " +
+        "At startup the coordinator checks them, and those of `forks`, against the node's `eth_config`.",
+      example = "{ BEACON_ROOTS_ADDRESS = \"0x000f3df6d732807ef1319fb7b8bb8522d0beac02\", ... }",
+    )
+    val systemContracts: Map<String, String>? = null,
+    @param:ConfigDoc(
       description = "The L2 EVM forks after `fork-name`, in activation order, each with `fork-name`, " +
-        "`activation-timestamp` and the `program-id` of its guest. A conflation is proven by the guest of the " +
-        "fork in effect at its first block. Each activation timestamp must also be in " +
+        "`activation-timestamp`, the `program-id` of its guest and its `system-contracts`. " +
+        "A conflation is proven by the guest of the fork in effect at its first block. " +
+        "Each activation timestamp must also be in " +
         "`conflation.proof-aggregation.timestamp-based-hard-forks`, so no conflation spans a fork.",
       default = "[]",
     )
@@ -147,6 +155,7 @@ data class ProverToml(
     val forkName: String,
     val activationTimestamp: Instant,
     val programId: String,
+    val systemContracts: Map<String, String>,
   )
 
   val isFileTransport: Boolean get() = transport.equals(RiscvProverConfig.FILE_TRANSPORT, ignoreCase = true)
@@ -194,8 +203,9 @@ data class ProverToml(
       )
         .copy(
           laterForks = t.l2Execution.forks.map {
-            GuestForkConfig(it.forkName, it.activationTimestamp, it.programId)
+            GuestForkConfig(it.forkName, it.activationTimestamp, it.programId, parseSystemContracts(it.systemContracts))
           },
+          systemContracts = parseSystemContracts(t.l2Execution.systemContracts!!),
         ),
       rollup = t.toRiscvProverConfig(t.rollup!!, t.rollup.programId!!, t.forkName),
       rollupAggregation =
@@ -240,7 +250,10 @@ data class ProverToml(
         require(proverToml.forkName != null && proverToml.provingSystemVersion != null) {
           "Prover type of RISCV must configure forkName and provingSystemVersion"
         }
-        validateForks(proverToml.forkName, proverToml.l2Execution.forks)
+        require(proverToml.l2Execution.systemContracts != null) {
+          "Prover type of RISCV must configure systemContracts for l2Execution"
+        }
+        validateForks(proverToml.l2Execution.forks)
         if (proverToml.isFileTransport) {
           requireFsDirectories(
             proverToml.l2Execution.toFileBasedProverConfigToml(),
@@ -252,12 +265,7 @@ data class ProverToml(
     }
   }
 
-  private fun validateForks(forkName: String, forks: List<GuestForkToml>) {
-    (listOf(forkName) + forks.map { it.forkName }).zipWithNext().forEach { (previous, next) ->
-      require(next.isNotBlank() && next != previous) {
-        "l2Execution.forks: fork $next must be named and differ from the fork before it, $previous"
-      }
-    }
+  private fun validateForks(forks: List<GuestForkToml>) {
     forks.zipWithNext().forEach { (previous, next) ->
       require(next.activationTimestamp > previous.activationTimestamp) {
         "l2Execution.forks must be in strictly increasing activation-timestamp order: " +
@@ -266,6 +274,12 @@ data class ProverToml(
       }
     }
   }
+
+  private fun parseSystemContracts(systemContracts: Map<String, String>): SystemContracts =
+    requireNotNull(SystemContracts.fromEthConfig(systemContracts)) {
+      "system-contracts must define every one of ${SystemContracts.ETH_CONFIG_KEYS}, " +
+        "except both Amsterdam builder contracts before Amsterdam: $systemContracts"
+    }
 
   /** The activation timestamps of the l2-execution forks of this prover and of [new]. */
   val l2ExecutionForkActivationTimestamps: List<Instant>

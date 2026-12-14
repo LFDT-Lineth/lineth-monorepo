@@ -33,20 +33,8 @@ internal class L2ExecutionProofRequestDtoMapper(
   private val firstFork =
     GuestForkConfig(forkName = forkName, activationTimestamp = Instant.DISTANT_PAST, programId = guestProgramId)
 
-  private fun forkAt(timestamp: Instant): GuestForkConfig =
-    laterForks.lastOrNull { it.activationTimestamp <= timestamp } ?: firstFork
-
   override fun invoke(request: L2ExecutionProofRequestV1): SafeFuture<L2ExecutionProofRequestDto> {
-    val fork = forkAt(request.startBlockTimestamp)
-    val endBlockFork = forkAt(request.endBlockTimestamp)
-    if (endBlockFork != fork) {
-      return SafeFuture.failedFuture(
-        IllegalArgumentException(
-          "conflation ${request.startBlockNumber}..${request.endBlockNumber} spans the activation of fork " +
-            "${endBlockFork.forkName} at ${endBlockFork.activationTimestamp}",
-        ),
-      )
-    }
+    val fork = laterForks.lastOrNull { it.activationTimestamp <= request.startBlockTimestamp } ?: firstFork
     val payloads = request.executions.map { executionInfo ->
       val statelessInputDto = StatelessInputDto(
         newPayloadRequest = NewPayloadRequestDto(

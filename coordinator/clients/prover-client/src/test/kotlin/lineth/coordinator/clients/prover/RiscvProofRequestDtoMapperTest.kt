@@ -146,35 +146,6 @@ class RiscvProofRequestDtoMapperTest {
   }
 
   @Test
-  fun `L2ExecutionProofRequestDtoMapper rejects a conflation that spans a fork`() {
-    val request = l2Request()
-    val execution = request.executions.single()
-    val nextBlockTimestamp = execution.executionPayload.timestamp + 12UL
-    val spanningRequest = request.copy(
-      executions = listOf(
-        execution,
-        execution.copy(
-          blockNumber = execution.blockNumber + 1UL,
-          executionPayload = execution.executionPayload.copy(
-            blockNumber = execution.blockNumber + 1UL,
-            timestamp = nextBlockTimestamp,
-          ),
-        ),
-      ),
-    )
-    val mapper = L2ExecutionProofRequestDtoMapper(
-      "0x05a",
-      RiscvProverClientTestFixtures.PROVING_SYSTEM_VERSION,
-      l2MessageServiceAddress,
-      "Osaka",
-      listOf(GuestForkConfig("Amsterdam", Instant.fromEpochSeconds(nextBlockTimestamp.toLong()), "0x0a3")),
-    )
-
-    assertThatThrownBy { mapper.invoke(spanningRequest).get() }
-      .hasStackTraceContaining("conflation 1000501..1000502 spans the activation of fork Amsterdam")
-  }
-
-  @Test
   fun `L2ExecutionProofRequestDtoMapper throws on unsupported forced-transaction inclusion result`() {
     val badRequest = l2Request(acceptance = ForcedTransactionInclusionResult.BadPrecompile)
 

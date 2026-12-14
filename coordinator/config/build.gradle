@@ -18,6 +18,8 @@ dependencies {
   // (e.g. CoordinatorConfig.smartContractErrors, ConflationConfig.tracesLimits) and are used
   api project(':jvm-libs:linea:core:domain-models')
   api project(':jvm-libs:linea:core:traces')
+  // SystemContracts, the system contracts configured for an L2 fork
+  api project(':jvm-libs:linea:clients:interfaces')
   // FIXME: the blob compressor interfaces shall be moved into dedicated interfaces module
   api project(':jvm-libs:linea:blob-compressor')
   api "build.linea:blob-shnarf-calculator:${libs.versions.blobShnarfCalculator.get()}"

@@ -25,7 +25,6 @@ import lineth.coordination.riscv.aggregation.RollupAggregationProofPoller
 import lineth.coordination.riscv.aggregation.RollupAggregationResumePoint
 import lineth.coordination.riscv.da.FakeDaCompressorFactory
 import lineth.coordination.riscv.da.FakeDaStreamFactory
-import lineth.coordination.riscv.execution.EthConfigSystemContractsProvider
 import lineth.coordination.riscv.execution.ExecutionProofGeneratingCoordinator
 import lineth.coordination.riscv.execution.L2ExecutionProofHandler
 import lineth.coordination.riscv.execution.L2ExecutionRequestBuilderImpl
@@ -150,18 +149,16 @@ class ConflationAppV2(
 
     val l2ExecutionProverClient = proverClientFactory.l2ExecutionProverClient()
 
+    val l2ExecutionConfig = riscvProverConfig.l2Execution
+    checkForkSchedule(l2Clients.ethConfig.ethConfig().get(), chainId, l2ExecutionConfig)
     val requestBuilder = L2ExecutionRequestBuilderImpl(
       executionWitnessClient = l2Clients.executionWitness,
       executionPayloadClient = l2Clients.executionPayload,
       forcedTransactionsDao = forcedTransactionsDao,
       chainId = chainId,
-      systemContractsProvider = EthConfigSystemContractsProvider(
-        ethConfigClient = l2Clients.ethConfig,
-        chainId = chainId,
-        forkActivationTimes = riscvProverConfig.l2Execution.laterForks.map {
-          it.activationTimestamp.epochSeconds.toULong()
-        },
-      ),
+      systemContractsAt = { blockTimestamp ->
+        requireNotNull(l2ExecutionConfig.forkAt(Instant.fromEpochSeconds(blockTimestamp.toLong())).systemContracts)
+      },
     )
 
     val batchProofHandler = BatchProofHandlerImpl(batchesRepository)

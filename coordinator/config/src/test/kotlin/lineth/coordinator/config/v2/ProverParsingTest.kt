@@ -1,5 +1,6 @@
 package lineth.coordinator.config.v2
 
+import linea.ethapi.SystemContracts
 import lineth.coordinator.config.v2.toml.ProverToml
 import lineth.coordinator.config.v2.toml.ProverToml.FileBasedProverConfigToml
 import lineth.coordinator.config.v2.toml.ProverToml.L2ExecutionProverConfigToml
@@ -13,6 +14,25 @@ import kotlin.time.Instant
 
 class ProverParsingTest {
   companion object {
+    val osakaSystemContracts = mapOf(
+      "BEACON_ROOTS_ADDRESS" to "0x000f3df6d732807ef1319fb7b8bb8522d0beac02",
+      "HISTORY_STORAGE_ADDRESS" to "0x0000f90827f1c53a10cb7a02335b175320002935",
+      "DEPOSIT_CONTRACT_ADDRESS" to "0x00000000219ab540356cbb839cbe05303d7705fa",
+      "WITHDRAWAL_REQUEST_PREDEPLOY_ADDRESS" to "0x00000961ef480eb55e80d19ad83579a64c007002",
+      "CONSOLIDATION_REQUEST_PREDEPLOY_ADDRESS" to "0x0000bbddc7ce488642fb579f8b00f3a590007251",
+    )
+    val amsterdamSystemContracts = osakaSystemContracts +
+      mapOf(
+        "BUILDER_DEPOSIT_CONTRACT_ADDRESS" to "0x0000bff46984e3725691fa540a8c7589300d8282",
+        "BUILDER_EXIT_CONTRACT_ADDRESS" to "0x000064d678505ad48f8ccb093bc65613800e8282",
+      )
+
+    private fun Map<String, String>.toInlineToml() =
+      entries.joinToString(", ", prefix = "{ ", postfix = " }") { (key, value) -> "$key = \"$value\"" }
+
+    val osakaSystemContractsToml = osakaSystemContracts.toInlineToml()
+    val amsterdamSystemContractsToml = amsterdamSystemContracts.toInlineToml()
+
     val preRiscvToml =
       """
       [prover]
@@ -144,6 +164,7 @@ class ProverParsingTest {
       enable-request-files-cleanup = true
       [prover.l2-execution]
       programId = "0xdeadbeef1"
+      system-contracts = $osakaSystemContractsToml
       fs-requests-directory = "/data/riscv-prover/execution/requests"
       fs-responses-directory = "/data/riscv-prover/execution/responses"
       [prover.rollup]
@@ -168,6 +189,7 @@ class ProverParsingTest {
         enableRequestFilesCleanup = true,
         l2Execution = L2ExecutionProverConfigToml(
           programId = "0xdeadbeef1",
+          systemContracts = osakaSystemContracts,
           fsRequestsDirectory = "/data/riscv-prover/execution/requests",
           fsResponsesDirectory = "/data/riscv-prover/execution/responses",
         ),
@@ -191,6 +213,7 @@ class ProverParsingTest {
       fork-name = "amsterdam"
       [prover.l2-execution]
       programId = "0xdeadbeef1"
+      system-contracts = $osakaSystemContractsToml
       fs-requests-directory = "/data/riscv-prover/execution/requests"
       fs-responses-directory = "/data/riscv-prover/execution/responses"
       [prover.rollup]
@@ -210,6 +233,7 @@ class ProverParsingTest {
         provingSystemVersion = "0xabcdef123",
         l2Execution = L2ExecutionProverConfigToml(
           programId = "0xdeadbeef1",
+          systemContracts = osakaSystemContracts,
           fsRequestsDirectory = "/data/riscv-prover/execution/requests",
           fsResponsesDirectory = "/data/riscv-prover/execution/responses",
         ),
@@ -232,10 +256,12 @@ class ProverParsingTest {
         fork-name = "Amsterdam"
         activation-timestamp = 1758083127
         program-id = "0xdeadbeef4"
+        system-contracts = $amsterdamSystemContractsToml
         [[prover.l2-execution.forks]]
         fork-name = "Bogota"
         activation-timestamp = 1758083200
         program-id = "0xdeadbeef5"
+        system-contracts = $amsterdamSystemContractsToml
         """.trimIndent()
 
     val switchPreRiscvToRiscvToml =
@@ -257,6 +283,7 @@ class ProverParsingTest {
       fork-name = "amsterdam"
       [prover.new.l2-execution]
       programId = "0xdeadbeef1"
+      system-contracts = $osakaSystemContractsToml
       fs-requests-directory = "/data/riscv-prover/execution/requests"
       fs-responses-directory = "/data/riscv-prover/execution/responses"
       [prover.new.rollup]
@@ -290,6 +317,7 @@ class ProverParsingTest {
           provingSystemVersion = "0xabcdef123",
           l2Execution = L2ExecutionProverConfigToml(
             programId = "0xdeadbeef1",
+            systemContracts = osakaSystemContracts,
             fsRequestsDirectory = "/data/riscv-prover/execution/requests",
             fsResponsesDirectory = "/data/riscv-prover/execution/responses",
           ),
@@ -383,13 +411,26 @@ class ProverParsingTest {
   fun `should parse the l2-execution forks`() {
     val l2Execution = parseConfig<WrapperConfig>(tomlWithForks).prover.reified()
       .currentProver.riscvConfig!!.l2Execution
+    val osaka = SystemContracts.fromEthConfig(osakaSystemContracts)!!
+    val amsterdam = SystemContracts.fromEthConfig(amsterdamSystemContracts)!!
+    val amsterdamFork = GuestForkConfig("Amsterdam", Instant.fromEpochSeconds(1758083127), "0xdeadbeef4", amsterdam)
+    val bogotaFork = GuestForkConfig("Bogota", Instant.fromEpochSeconds(1758083200), "0xdeadbeef5", amsterdam)
 
-    assertThat(l2Execution.forkName).isEqualTo("Osaka")
-    assertThat(l2Execution.programId).isEqualTo("0xdeadbeef1")
-    assertThat(l2Execution.laterForks).containsExactly(
-      GuestForkConfig("Amsterdam", Instant.fromEpochSeconds(1758083127), "0xdeadbeef4"),
-      GuestForkConfig("Bogota", Instant.fromEpochSeconds(1758083200), "0xdeadbeef5"),
-    )
+    assertThat(l2Execution.laterForks).containsExactly(amsterdamFork, bogotaFork)
+    assertThat(l2Execution.forkAt(Instant.fromEpochSeconds(1758083126)))
+      .isEqualTo(GuestForkConfig("Osaka", Instant.DISTANT_PAST, "0xdeadbeef1", osaka))
+    assertThat(l2Execution.forkAt(Instant.fromEpochSeconds(1758083127))).isEqualTo(amsterdamFork)
+    assertThat(l2Execution.forkAt(Instant.fromEpochSeconds(1758083300))).isEqualTo(bogotaFork)
+  }
+
+  @Test
+  fun `should reject riscv l2-execution without system contracts`() {
+    val prover = parseConfig<WrapperConfig>(tomlMinimal.replace("system-contracts = $osakaSystemContractsToml\n", ""))
+      .prover
+
+    assertThatThrownBy { prover.reified() }
+      .isInstanceOf(IllegalArgumentException::class.java)
+      .hasMessage("Prover type of RISCV must configure systemContracts for l2Execution")
   }
 
   @Test
@@ -399,15 +440,6 @@ class ProverParsingTest {
     assertThatThrownBy { prover.reified() }
       .isInstanceOf(IllegalArgumentException::class.java)
       .hasMessageContaining("l2Execution.forks must be in strictly increasing activation-timestamp order")
-  }
-
-  @Test
-  fun `should reject an l2-execution fork named like the fork before it`() {
-    val prover = parseConfig<WrapperConfig>(tomlWithForks.replace("\"Bogota\"", "\"Amsterdam\"")).prover
-
-    assertThatThrownBy { prover.reified() }
-      .isInstanceOf(IllegalArgumentException::class.java)
-      .hasMessageContaining("fork Amsterdam must be named and differ from the fork before it, Amsterdam")
   }
 
   @Test
@@ -468,6 +500,7 @@ class ProverParsingTest {
       fork-name = "amsterdam"
       [prover.new.l2-execution]
       programId = "0xdeadbeef1"
+      system-contracts = $osakaSystemContractsToml
       fs-requests-directory = "/data/riscv-prover/execution/requests"
       fs-responses-directory = "/data/riscv-prover/execution/responses"
       [prover.new.rollup]
@@ -494,6 +527,7 @@ class ProverParsingTest {
       fork-name = "amsterdam"
       [prover.new.l2-execution]
       programId = "0xdeadbeef1"
+      system-contracts = $osakaSystemContractsToml
       fs-requests-directory = "/data/riscv-prover/execution/requests"
       fs-responses-directory = "/data/riscv-prover/execution/responses"
       [prover.new.rollup]

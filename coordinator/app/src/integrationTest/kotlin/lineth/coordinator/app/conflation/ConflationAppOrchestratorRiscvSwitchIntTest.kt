@@ -458,7 +458,10 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
     val pollingInterval = 50.milliseconds
     val riscvProver = base.proversConfig.currentProver.riscvConfig!!.let { riscv ->
       riscv.copy(
-        l2Execution = riscv.l2Execution.copy(pollingInterval = pollingInterval),
+        l2Execution = riscv.l2Execution.copy(
+          pollingInterval = pollingInterval,
+          systemContracts = RiscvProverClientTestFixtures.SYSTEM_CONTRACTS,
+        ),
         rollup = riscv.rollup.copy(pollingInterval = pollingInterval),
         rollupAggregation = riscv.rollupAggregation.copy(pollingInterval = pollingInterval),
       )

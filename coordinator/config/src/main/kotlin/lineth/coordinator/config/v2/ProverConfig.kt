@@ -1,5 +1,6 @@
 package lineth.coordinator.config.v2
 
+import linea.ethapi.SystemContracts
 import java.nio.file.Path
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -56,8 +57,8 @@ data class RiscvProverConfig(
 }
 
 /**
- * RISC-V prover settings of one proof type. [programId] is the guest of [forkName]; for l2-execution, [laterForks]
- * lists the forks that follow it, each with its own guest.
+ * RISC-V prover settings of one proof type. [programId] is the guest of [forkName]. For l2-execution,
+ * [systemContracts] are those of [forkName], and [laterForks] lists the forks that follow it.
  */
 data class FileBasedRiscvProverConfig(
   val fileBased: FileBasedProverConfig?,
@@ -65,8 +66,14 @@ data class FileBasedRiscvProverConfig(
   val provingSystemVersion: String,
   val forkName: String,
   val laterForks: List<GuestForkConfig> = emptyList(),
+  val systemContracts: SystemContracts? = null,
   val pollingInterval: Duration = fileBased?.pollingInterval ?: DEFAULT_POLLING_INTERVAL,
 ) {
+  /** The fork in effect at [timestamp]: [forkName] until the first of [laterForks] activates. */
+  fun forkAt(timestamp: Instant): GuestForkConfig =
+    laterForks.lastOrNull { it.activationTimestamp <= timestamp }
+      ?: GuestForkConfig(forkName, Instant.DISTANT_PAST, programId, systemContracts)
+
   fun requireFileBased(): FileBasedProverConfig =
     requireNotNull(fileBased) {
       "Prover transport is not supported by the file-based prover client factory; " +
@@ -78,11 +85,12 @@ data class FileBasedRiscvProverConfig(
   }
 }
 
-/** An L2 EVM fork, from [activationTimestamp] on, and the guest program that proves its blocks. */
+/** An L2 EVM fork, from [activationTimestamp] on, the guest program that proves its blocks and its system contracts. */
 data class GuestForkConfig(
   val forkName: String,
   val activationTimestamp: Instant,
   val programId: String,
+  val systemContracts: SystemContracts? = null,
 )
 
 data class FileBasedProverConfig(
