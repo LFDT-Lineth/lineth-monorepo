@@ -2,7 +2,6 @@ package lineth.da
 
 import linea.jvm.offsetOf
 import org.assertj.core.api.Assertions.assertThat
-import org.assertj.core.api.Assertions.assertThatCode
 import org.junit.jupiter.api.Test
 import java.nio.file.Path
 
@@ -22,9 +21,9 @@ class LinethDaDecompressorLibraryTest {
   @Test
   fun `the bundled library has the ABI version of the binding`() {
     nativeCodecVersions.forEach { version ->
-      assertThatCode {
-        LinethDaDecompressorLibrary.load(ZigDaDecompressorFactory.bundle.libraryFile(version))
-      }.doesNotThrowAnyException()
+      val library = LinethDaDecompressorLibrary.load(ZigDaDecompressorFactory.bundle.libraryFile(version))
+
+      assertThat(library.abiVersion()).isEqualTo(LinethDaDecompressorLibrary.ABI_VERSION)
     }
   }
 
