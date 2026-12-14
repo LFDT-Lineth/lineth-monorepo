@@ -53,7 +53,7 @@ describe("TestMessageSentEventProcessor", () => {
   // selector: 0x26dfbc20, recipient: 0x5eeea0e70ffe4f5419477056023c4b0aca016562, amount: 100000
   const funcFragment = "function receiveFromOtherLayer(address recipient, uint256 amount)";
   const encodedCalldata =
-    "0x26dfbc200000000000000000000000005eeea0e70ffe4f5419477056023c4b0aca01656200000000000000000000000000000000000000000000000000000000000186a0";
+    "0x26dfbc200000000000000000000000005eeea0e70ffe4f5419477056023c4b0aca01656200000000000000000000000000000000000000000000000000000000000186a0" as const;
 
   beforeEach(() => {
     messageSentEventProcessor = new TestMessageSentEventProcessor(
@@ -300,7 +300,7 @@ describe("TestMessageSentEventProcessor", () => {
 
     it("Should start from the latest stored message, then continue after the last fetched block", async () => {
       const processor = newProcessor(DEFAULT_INITIAL_FROM_BLOCK);
-      databaseService.getLatestMessageSent.mockResolvedValue(new Message({ ...testMessage, sentBlockNumber: 50 }));
+      databaseService.getLatestMessageSent.mockResolvedValue(testMessage({ sentBlockNumber: 50 }));
       provider.getBlockNumber.mockResolvedValue(1000);
       l1LogClientMock.getMessageSentEvents.mockResolvedValue([]);
 
@@ -326,7 +326,7 @@ describe("TestMessageSentEventProcessor", () => {
       const processor = newProcessor(100);
       provider.getBlockNumber.mockResolvedValue(1000);
       l1LogClientMock.getMessageSentEvents.mockResolvedValue([testMessageSentEvent]);
-      const rejected = new Message({ ...testMessage, sentBlockNumber: 105 });
+      const rejected = testMessage({ sentBlockNumber: 105 });
       databaseService.insertMessage.mockRejectedValueOnce(
         new DatabaseAccessError(
           DatabaseRepoName.MessageRepository,
@@ -362,7 +362,7 @@ describe("TestMessageSentEventProcessor", () => {
       const processor = newProcessor(100);
       l1LogClientMock.getMessageSentEvents.mockResolvedValue([testMessageSentEvent]);
       provider.getBlockNumber.mockResolvedValueOnce(1000).mockResolvedValueOnce(104).mockResolvedValueOnce(1000);
-      const rejected = Object.assign(new Message({ ...testMessage, sentBlockNumber: 105 }), { logIndex: 7 });
+      const rejected = Object.assign(testMessage({ sentBlockNumber: 105 }), { logIndex: 7 });
       databaseService.insertMessage.mockRejectedValueOnce(
         new DatabaseAccessError(
           DatabaseRepoName.MessageRepository,

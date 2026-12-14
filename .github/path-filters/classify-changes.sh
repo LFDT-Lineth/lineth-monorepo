@@ -16,7 +16,7 @@
 #
 # Each file falls in the first class it matches; a file matching none is production code.
 #
-#   neutral      docs                                   -> neither
+#   neutral      docs, tests of the image-build scripts -> neither (those have their own workflow)
 #   build-only   Dockerfile, image recipe and scripts   -> build
 #   test-only    test sources, CI wiring                -> test
 #   production   everything else                        -> test and build
@@ -28,7 +28,10 @@
 set -euo pipefail
 
 is_neutral() {
-  [[ "$1" =~ \.(md|mdx)$ || "$1" =~ ^docs/ ]]
+  [[ "$1" =~ \.(md|mdx)$ || "$1" =~ ^docs/ ]] ||
+    # Under scripts/docker/, which is image recipe (build-only, below), but they test the script and
+    # run in docker-scripts-tests.yml: editing one changes no image and no component's tests.
+    [[ "$1" =~ ^scripts/docker/tests/ ]]
 }
 
 is_build_only() {

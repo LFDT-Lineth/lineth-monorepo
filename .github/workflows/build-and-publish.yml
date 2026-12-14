@@ -149,7 +149,7 @@ jobs:
     secrets: inherit
 
   linea_besu_package_build_and_upload:
-    uses: ./.github/workflows/linea-besu-package-build-and-upload.yml
+    uses: ./.github/workflows/lineth-besu-package-build-and-upload.yml
     if: ${{ inputs.build_linea_besu_package == 'true' }}
     with:
       release_version: 'dev'

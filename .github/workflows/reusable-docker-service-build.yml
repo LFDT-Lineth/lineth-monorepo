@@ -120,7 +120,9 @@ jobs:
       # Fields of .github/docker-services.json. The image recipe is applied by the docker-build-publish
       # action (scripts/docker/build-image.sh --service) and is not read here:
       #   image_name, docker_context, dockerfile_path, build_args, build_contexts, push_platforms,
-      #   node (true: NODE_VERSION build arg from .nvmrc)
+      #   provenance, node (true: NODE_VERSION build arg from .nvmrc)
+      # The registry also holds entries for images that have their own workflow (alltools,
+      # linea-besu-package); they carry only these recipe fields and are rejected below.
       # Read by this workflow only (CI plumbing):
       #   dockerhub_oidc_var  repository variable with the Docker Hub OIDC connection used to push
       #   gradle_project      Gradle project whose `:app:installDist` must run first ("" = no JVM build);
@@ -134,7 +136,14 @@ jobs:
         env:
           COMPONENT: ${{ inputs.component }}
         run: |
-          cfg=$(jq -ce --arg c "$COMPONENT" '.[$c] // error("unknown component: " + $c)' .github/docker-services.json)
+          # An entry without dockerhub_oidc_var only describes how to build an image (alltools,
+          # linea-besu-package): it has its own workflow and no runner/environment mapping here.
+          cfg=$(jq -ce --arg c "$COMPONENT" '
+            (.[$c] // error("unknown component: " + $c))
+            | if has("dockerhub_oidc_var") then .
+              else error("component " + $c + " is not built by this workflow: its registry entry has no CI wiring")
+              end
+          ' .github/docker-services.json)
           echo "cfg=$cfg" >> "$GITHUB_OUTPUT"
 
       - name: Login to Docker Hub

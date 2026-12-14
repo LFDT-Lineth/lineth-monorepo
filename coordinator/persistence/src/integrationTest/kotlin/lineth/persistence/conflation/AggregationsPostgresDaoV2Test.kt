@@ -101,6 +101,20 @@ class AggregationsPostgresDaoV2Test : CleanDbTestSuiteParallel() {
   }
 
   @Test
+  fun `getAggregationsToFinalize returns the same aggregations as getProofsToFinalize, with their records`() {
+    val aggregation1 = aggregationV2(1UL, 10UL)
+    val aggregation2 = aggregationV2(11UL, 20UL).copy(startBlockTimestamp = blockTime - 10.seconds, batchCount = 5UL)
+    val newer = aggregationV2(21UL, 30UL, endBlockTimestamp = blockTime.plus(60.seconds))
+    val gapped = aggregationV2(32UL, 40UL)
+    listOf(aggregation1, aggregation2, newer, gapped).forEach { dao.saveNewAggregation(it).get() }
+
+    assertThat(dao.getAggregationsToFinalize(1L, blockTime, 10).get()).isEqualTo(listOf(aggregation1, aggregation2))
+    assertThat(dao.getAggregationsToFinalize(11L, blockTime, 1).get()).isEqualTo(listOf(aggregation2))
+    assertThat(dao.getAggregationsToFinalize(1L, blockTime.plus(60.seconds), 10).get())
+      .isEqualTo(listOf(aggregation1, aggregation2, newer))
+  }
+
+  @Test
   fun `findAggregationProofByEndBlockNumber returns the proof or null`() {
     val aggregation1 = aggregationV2(1UL, 10UL)
     val aggregation2 = aggregationV2(11UL, 20UL)

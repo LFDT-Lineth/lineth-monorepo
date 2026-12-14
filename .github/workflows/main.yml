@@ -198,7 +198,7 @@ jobs:
       needs.plan.outputs.besu-commit-changed == 'true' &&
       needs.plan.outputs.has-changes-requiring-build == 'true' &&
       needs.plan.outputs.commit_tag != ''
-    uses: ./.github/workflows/prepare-linea-besu-maven.yml
+    uses: ./.github/workflows/prepare-lineth-besu-maven.yml
 
   testing:
     permissions:
@@ -342,7 +342,7 @@ jobs:
       contents: write
       actions: read
       packages: write
-    uses: ./.github/workflows/linea-besu-build-and-publish.yml
+    uses: ./.github/workflows/lineth-besu-build-and-publish.yml
     secrets: inherit
 
   cleanup-deployments:

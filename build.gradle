@@ -210,7 +210,7 @@ allprojects {
     systemProperty("L1_RPC_URL", "http://localhost:8445")
     systemProperty("L2_RPC_URL", "http://localhost:8545")
     systemProperty("L1_GENESIS", "docker/config/l1-node/el/genesis.json")
-    systemProperty("L2_GENESIS", "docker/config/linea-local-dev-genesis-PoA-besu.json")
+    systemProperty("L2_GENESIS", "docker/config/lineth-local-dev-genesis-PoA-besu.json")
 
     // Shared Vert.x options for every test JVM, picked up by vertx-junit5's VertxExtension
     // (VertxExtension-injected Vertx instances only; code calling Vertx.vertx() directly is unaffected).

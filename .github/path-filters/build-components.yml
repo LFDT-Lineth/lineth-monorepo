@@ -112,7 +112,7 @@ smart-contracts:
 linea-sequencer-plugin:
   - 'linea-besu/plugins/linea-sequencer/**'
   - 'linea-besu/plugins/sequencer-interfaces/**'
-  - '.github/workflows/linea-sequencer-plugin-testing.yml'
+  - '.github/workflows/lineth-sequencer-plugin-testing.yml'
   - 'buildSrc/**'
   - 'gradle/**'
   - 'build.gradle'

@@ -47,7 +47,7 @@ inputs:
     required: false
     default: ''
   provenance:
-    description: 'Buildx provenance attestation setting (e.g. "false"). Leave empty for the buildx default.'
+    description: 'Buildx provenance attestation setting (e.g. "false"). Leave empty for the service entry''s setting, or the buildx default.'
     required: false
     default: ''
   requires_qemu:
@@ -92,7 +92,9 @@ runs:
         IS_MAIN_REF: ${{ github.ref == 'refs/heads/main' }}
         PUSH_IMAGE: ${{ inputs.push_image }}
         DOCKERFILE_PATH: ${{ inputs.dockerfile_path }}
-        DOCKER_CONTEXT: ${{ inputs.docker_context }}
+        # Not DOCKER_CONTEXT: that is the Docker CLI's context-name variable, and this env is inherited
+        # by the `docker buildx` the script runs.
+        LINETH_BUILD_CONTEXT_DIR: ${{ inputs.docker_context }}
         BUILD_ARGS: ${{ inputs.build_args }}
         BUILD_CONTEXTS: ${{ inputs.build_contexts }}
         BUILD_SECRETS: ${{ inputs.build_secrets }}
@@ -123,7 +125,7 @@ runs:
           ARGS+=(--service "${DOCKER_SERVICE}")
           if [[ -n "${IMAGE_NAME}" ]]; then ARGS+=(--image-name "${IMAGE_NAME}"); fi
           if [[ -n "${DOCKERFILE_PATH}" ]]; then ARGS+=(--dockerfile "${DOCKERFILE_PATH}"); fi
-          if [[ -n "${DOCKER_CONTEXT}" ]]; then ARGS+=(--context "${DOCKER_CONTEXT}"); fi
+          if [[ -n "${LINETH_BUILD_CONTEXT_DIR}" ]]; then ARGS+=(--context "${LINETH_BUILD_CONTEXT_DIR}"); fi
         fi
         if [[ "${PUSH_IMAGE}" == "true" ]]; then
           ARGS+=(--push)
