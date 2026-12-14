@@ -25,6 +25,8 @@ class ConflationParsingTest {
     fun invalidL2ExecutionsSettings(): Stream<Arguments> =
       Stream.of(
         Arguments.of("blocks-limit = 0", "blocksLimit must be > 0"),
+        Arguments.of("deadline = \"PT0S\"", "deadline must be > 0"),
+        Arguments.of("", "at least one of blocksLimit or deadline must be set"),
       )
 
     @JvmStatic
@@ -447,10 +449,23 @@ class ConflationParsingTest {
       """
       [conflation.l2-executions]
       blocks-limit = 5
+      deadline = "PT6S"
       """.trimIndent()
 
     assertThat(parseConfig<WrapperConfig>(toml).conflation.l2Executions!!.reified())
-      .isEqualTo(ConflationConfig.L2Executions(blocksLimit = 5u))
+      .isEqualTo(ConflationConfig.L2Executions(blocksLimit = 5u, deadline = 6.seconds))
+  }
+
+  @Test
+  fun `should accept an l2 executions section with only a deadline`() {
+    val toml =
+      """
+      [conflation.l2-executions]
+      deadline = "PT6S"
+      """.trimIndent()
+
+    assertThat(parseConfig<WrapperConfig>(toml).conflation.l2Executions!!.reified())
+      .isEqualTo(ConflationConfig.L2Executions(deadline = 6.seconds))
   }
 
   @ParameterizedTest

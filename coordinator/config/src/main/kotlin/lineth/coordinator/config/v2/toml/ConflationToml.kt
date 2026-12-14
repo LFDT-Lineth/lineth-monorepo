@@ -95,7 +95,7 @@ data class ConflationToml(
   val riscvStartingBlockTimestampInclusive: Instant? = null,
   @param:ConfigSection(
     "Batches: the conflations whose blocks one l2-execution proof covers. Required when " +
-      "riscv-starting-block-timestamp-inclusive is set.",
+      "riscv-starting-block-timestamp-inclusive is set; every limit is optional, but at least one must be set.",
   )
   val l2Executions: L2ExecutionsToml? = null,
   @param:ConfigSection(
@@ -122,9 +122,10 @@ data class ConflationToml(
     }
     // A rollup spanning more blocks than the aggregation blocks-limit stops the aggregation stage, so the limit must
     // fit the largest rollup the lower stages can cut.
-    if (rollupAggregation != null && l2Executions != null) {
+    val batchBlocksLimit = l2Executions?.blocksLimit
+    if (rollupAggregation != null && batchBlocksLimit != null) {
       val conflationsLimit = rollup?.conflationsLimit
-      val maxRollupBlocks = l2Executions.blocksLimit.toULong() * (conflationsLimit ?: 1u).toULong()
+      val maxRollupBlocks = batchBlocksLimit.toULong() * (conflationsLimit ?: 1u).toULong()
       require(rollupAggregation.blocksLimit.toULong() >= maxRollupBlocks) {
         if (conflationsLimit != null) {
           "conflation.rollup-aggregation.blocks-limit=${rollupAggregation.blocksLimit} must be >= " +
@@ -138,10 +139,21 @@ data class ConflationToml(
   }
 
   data class L2ExecutionsToml(
-    @param:ConfigDoc(description = "Maximum number of L2 blocks in a batch.", example = "2")
-    val blocksLimit: UInt,
+    @param:ConfigDoc(
+      description = "Maximum number of L2 blocks in a batch. Omit for no block-count limit.",
+      example = "2",
+    )
+    val blocksLimit: UInt? = null,
+    @param:ConfigDoc(
+      description = "Ends the open batch once its first block is this old and no newer block has come within " +
+        "conflation.conflation-deadline-last-block-confirmation-delay; checked every " +
+        "conflation.conflation-deadline-check-interval. Omit to disable it.",
+      example = "PT6S",
+    )
+    val deadline: Duration? = null,
   ) {
-    fun reified(): ConflationConfig.L2Executions = ConflationConfig.L2Executions(blocksLimit = blocksLimit)
+    fun reified(): ConflationConfig.L2Executions =
+      ConflationConfig.L2Executions(blocksLimit = blocksLimit, deadline = deadline)
   }
 
   data class BlobCompressionToml(
@@ -331,9 +343,9 @@ data class ConflationToml(
     val rollupsLimit: UInt = ConflationConfig.RollupAggregation.MAX_ROLLUPS_LIMIT,
     @param:ConfigDoc(
       description = "Maximum number of blocks an aggregation spans, at most 65535: its L2 messaging block offsets " +
-        "are 16-bit. Must be at least conflation.l2-executions.blocks-limit × " +
-        "conflation.rollup.conflations-limit (or conflation.l2-executions.blocks-limit without a conflations " +
-        "limit), so every rollup fits.",
+        "are 16-bit. When conflation.l2-executions.blocks-limit is set, must be at least " +
+        "conflation.l2-executions.blocks-limit × conflation.rollup.conflations-limit (or " +
+        "conflation.l2-executions.blocks-limit without a conflations limit), so every rollup fits.",
       default = "65535",
     )
     val blocksLimit: UInt = ConflationConfig.RollupAggregation.MAX_BLOCKS_LIMIT,
