@@ -88,8 +88,9 @@ E2E_TEST_TIMEOUT := 40m
 E2E_FALLBACK_IMAGE_TAG :=
 # CI always runs dev-zkvm with prover-ray and the guests built from this commit (see e2e-ci-build-images
 # and e2e-ci-build-%-guest), so the suite never runs against a stale prover-ray.
-# The coordinator of this commit is built and run too when the commit changes it (E2E_BUILD_COORDINATOR=true, set by
-# the run-e2e-tests action, manual runs included); otherwise the stack runs the one pinned in docker/compose-riscv.yml.
+# The coordinator of this commit runs too when the commit changes it: main.yml's docker-build image, or on a manual
+# run one built here (E2E_BUILD_COORDINATOR=true, set by the run-e2e-tests action); otherwise the stack runs the one
+# pinned in docker/compose-riscv.yml.
 export LINETH_RISCV_PROVER_MODE := dev-zkvm
 export LINETH_PROVER_RAY_TAG := $(E2E_IMAGE_TAG)
 ifeq ($(E2E_BUILD_COORDINATOR),true)
