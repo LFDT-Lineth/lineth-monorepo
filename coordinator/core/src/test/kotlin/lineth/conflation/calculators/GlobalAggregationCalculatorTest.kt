@@ -983,6 +983,30 @@ class GlobalAggregationCalculatorTest {
   }
 
   @Test
+  fun `when the blob after a hard fork fills the proof limit then the aggregation still ends before the fork`() {
+    val hardForkTimestamp = Instant.fromEpochMilliseconds(2000)
+    val actualAggregations = mutableListOf<AggregationInterval>()
+    val globalAggregationCalculator = aggregationCalculator(
+      proofLimit = 10u,
+      hardForkTimestamps = listOf(hardForkTimestamp),
+      initialTimestamp = Instant.fromEpochMilliseconds(1000),
+    ) { blobsToAggregate ->
+      actualAggregations.add(blobsToAggregate)
+      SafeFuture.completedFuture(Unit)
+    }
+
+    // 6 proofs before the fork, then 4 after it: the second blob fills the proof limit.
+    globalAggregationCalculator.newUnit(
+      blobCounters(1u, 10u, 5u, hardForkTimestamp.minus(150.milliseconds), hardForkTimestamp.minus(100.milliseconds)),
+    )
+    globalAggregationCalculator.newUnit(
+      blobCounters(11u, 20u, 3u, hardForkTimestamp.plus(100.milliseconds), hardForkTimestamp.plus(150.milliseconds)),
+    )
+
+    assertThat(actualAggregations).containsExactly(AggregationInterval(1u, 10u))
+  }
+
+  @Test
   fun `when blob timestamp equals hard fork timestamp then trigger aggregation`() {
     val initialTimestamp = Instant.fromEpochMilliseconds(1000)
     val hardForkTimestamp = Instant.fromEpochMilliseconds(2000)

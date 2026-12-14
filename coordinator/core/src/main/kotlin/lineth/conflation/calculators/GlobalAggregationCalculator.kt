@@ -95,7 +95,9 @@ class GlobalAggregationCalculator<T : AggregationUnit>(
       syncAggregationTrigger.mapNotNull { it.checkAggregationTrigger(unit) }
 
     if (aggregationTriggers.isNotEmpty()) {
-      val aggregationTrigger = aggregationTriggers.first()
+      // Cut at the earliest end: a hard fork ends the aggregation before this unit, which the proof limit or a
+      // target end block, firing on the same unit, would include.
+      val aggregationTrigger = aggregationTriggers.minBy { it.aggregation.endBlockNumber }
       handleAggregationTrigger(aggregationTrigger)
     } else {
       // Only add the new unit to the trigger calculators if there was no aggregation trigger.
