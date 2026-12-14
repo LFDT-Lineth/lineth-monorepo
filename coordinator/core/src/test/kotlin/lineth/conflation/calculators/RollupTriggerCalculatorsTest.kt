@@ -32,13 +32,15 @@ class RollupTriggerCalculatorsTest {
 
   @Test
   fun `data limit sums the block RLP bytes across conflations, allows reaching the limit, and resets`() {
-    val calculator = RollupTriggerCalculatorByDataLimit(60_000UL)
+    val calculator = RollupTriggerCalculatorByUncompressedDataLimit(60_000UL)
     calculator.appendConflation(withBlockRlpBytes(1UL, 3UL, 20_000UL))
     calculator.appendConflation(withBlockRlpBytes(4UL, 5UL, 25_000UL))
 
     // 45k so far: 15k reaches the limit exactly, 15k + 1 byte exceeds it, although every frame is a single byte.
     assertThat(calculator.checkOverflow(withBlockRlpBytes(6UL, 8UL, 15_000UL))).isNull()
-    assertThat(calculator.checkOverflow(withBlockRlpBytes(6UL, 8UL, 15_001UL))).isEqualTo(RollupTrigger.DATA_LIMIT)
+    assertThat(
+      calculator.checkOverflow(withBlockRlpBytes(6UL, 8UL, 15_001UL)),
+    ).isEqualTo(RollupTrigger.DATA_LIMIT_UNCOMPRESSED)
     assertThat(calculator.checkTrigger(compressed(6UL, 8UL).conflation)).isNull()
     calculator.reset()
     assertThat(calculator.checkOverflow(withBlockRlpBytes(6UL, 8UL, 60_000UL))).isNull()
@@ -72,7 +74,9 @@ class RollupTriggerCalculatorsTest {
 
   @Test
   fun `sum triggers need the compressed conflation`() {
-    assertThatThrownBy { RollupTriggerCalculatorByDataLimit(1UL).appendConflation(compressed(1UL, 2UL).conflation) }
+    assertThatThrownBy {
+      RollupTriggerCalculatorByUncompressedDataLimit(1UL).appendConflation(compressed(1UL, 2UL).conflation)
+    }
       .isInstanceOf(UnsupportedOperationException::class.java)
   }
 
