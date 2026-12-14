@@ -372,7 +372,7 @@ File-based prover request/response directories and switch-over settings.
 | `prover.execution.fs-requests-directory` | Directory the coordinator writes prover request files to. Required when transport is `file`. Example: `/data/prover/v3/execution/requests`. | `String?` | no | - | active |
 | `prover.execution.fs-responses-directory` | Directory the coordinator reads prover response files from. Required when transport is `file`. Example: `/data/prover/v3/execution/responses`. | `String?` | no | - | active |
 | `prover.execution.program-id` | Guest program identifier for the RISC-V prover. Example: `0xabcdef1234567890`. | `String?` | no | - | active |
-| `prover.fork-name` | L2 EVM fork name included in RISC-V execution proof requests (e.g. "amsterdam"). Example: `amsterdam`. | `String?` | no | - | active |
+| `prover.fork-name` | L2 EVM fork name included in RISC-V execution proof requests: "Osaka" or "Amsterdam". Example: `Osaka`. | `String?` | no | - | active |
 | `prover.fs-inprogress-proving-suffix-pattern` | Regex matching filenames a prover has claimed and is working on, so the coordinator treats them as in-progress. | `String` | no | `\.inprogress\.prover.*` | active |
 | `prover.fs-inprogress-request-writing-suffix` | Filename suffix appended while the coordinator is still writing a request file, so provers ignore partially-written requests. | `String` | no | `.inprogress_coordinator_writing` | active |
 | `prover.fs-polling-interval` | Interval between scans of the prover response directories for new responses. | `Duration` | no | `PT15S` | active |
@@ -387,7 +387,7 @@ File-based prover request/response directories and switch-over settings.
 | `prover.new.execution.fs-requests-directory` | Directory the coordinator writes prover request files to. Required when transport is `file`. Example: `/data/prover/v3/execution/requests`. | `String?` | no | - | active |
 | `prover.new.execution.fs-responses-directory` | Directory the coordinator reads prover response files from. Required when transport is `file`. Example: `/data/prover/v3/execution/responses`. | `String?` | no | - | active |
 | `prover.new.execution.program-id` | Guest program identifier for the RISC-V prover. Example: `0xabcdef1234567890`. | `String?` | no | - | active |
-| `prover.new.fork-name` | L2 EVM fork name included in RISC-V execution proof requests (e.g. "amsterdam"). Example: `amsterdam`. | `String?` | no | - | active |
+| `prover.new.fork-name` | L2 EVM fork name included in RISC-V execution proof requests: "Osaka" or "Amsterdam". Example: `Osaka`. | `String?` | no | - | active |
 | `prover.new.fs-inprogress-proving-suffix-pattern` | Regex matching filenames a prover has claimed and is working on, so the coordinator treats them as in-progress. | `String` | no | `\.inprogress\.prover.*` | active |
 | `prover.new.fs-inprogress-request-writing-suffix` | Filename suffix appended while the coordinator is still writing a request file, so provers ignore partially-written requests. | `String` | no | `.inprogress_coordinator_writing` | active |
 | `prover.new.fs-polling-interval` | Interval between scans of the prover response directories for new responses. | `Duration` | no | `PT15S` | active |

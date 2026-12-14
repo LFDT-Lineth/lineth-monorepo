@@ -1,5 +1,11 @@
 ## [unreleased]
 
+### 🐛 Bug Fixes
+
+- *(coordinator)* Seal the last pre-RISC-V batch at the RISC-V cutover without conflating the cutover block (#4770)
+- *(coordinator)* Review fixes for the riscv finalization coordinator (follow-up to #4768) (#4798)
+## [3.4.0] - 2026-12-14
+
 ### 🚀 Features
 
 - *(coordinator)* Generalize the aggregation calculator over its units (#4726)

@@ -62,6 +62,10 @@ fun <TxData> mapToDomain(web3jBlock: EthBlock.Block, txsMapper: (EthBlock.Block)
     parentBeaconBlockRoot = web3jBlock.parentBeaconBlockRoot?.decodeHex(),
     slotNumber = web3jBlock.slotNumber?.toULong(),
     blockAccessListHash = web3jBlock.blockAccessListHash?.decodeHex(),
+    withdrawalsRoot = web3jBlock.withdrawalsRoot?.decodeHex(),
+    blobGasUsed = web3jBlock.blobGasUsedRaw?.let { web3jBlock.blobGasUsed.toULong() },
+    excessBlobGas = web3jBlock.excessBlobGasRaw?.let { web3jBlock.excessBlobGas.toULong() },
+    requestsHash = web3jBlock.requestsHash?.decodeHex(),
   )
   return block
 }

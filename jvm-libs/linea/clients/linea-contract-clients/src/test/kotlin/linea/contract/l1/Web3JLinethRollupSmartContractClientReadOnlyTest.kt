@@ -149,6 +149,49 @@ class Web3JLinethRollupSmartContractClientReadOnlyTest {
     assertThat(upgradingClient.currentDataRollingHash(BlockParameter.Tag.LATEST).get()).isEqualTo(v9DataRollingHash)
   }
 
+  @Test
+  fun `finalized state is read with the contract version at the requested block`() {
+    l1Client.setLogs(
+      listOf(
+        event(l1Block = 1_000UL, l2FinalizedBlockNumber = 100UL, forcedTransactionNumber = 5UL),
+        event(l1Block = 3_000UL, l2FinalizedBlockNumber = 200UL, forcedTransactionNumber = 9UL),
+      ),
+    )
+    l1Client.setLatestBlockTag(6_000UL)
+    val web3j = mock<Web3j>()
+    // only the V8 path's read is answered: the V9 storage getters and eth_getBlockByNumber are not mocked, so a
+    // read at a block that still runs V8 fails if the V9 path is taken
+    whenever(web3j.ethCall(any(), any())).thenAnswer { invocation ->
+      val data = invocation.getArgument<Transaction>(0).data
+      require(data.startsWith(methodId("currentL2BlockNumber"))) { "unexpected eth_call data=$data" }
+      mock<Request<*, EthCall>> { on { send() } doReturn EthCall().apply { result = uint256Result(200) } }
+    }
+    // Upgraded to V9 at LATEST, while block 4_000 still runs V8.
+    val upgradingClient = object : Web3JLinethRollupSmartContractClientReadOnly(
+      web3j = web3j,
+      contractAddress = contractAddress,
+      ethLogsSearcher = EthLogsSearcherImpl(vertx = vertx, ethApiClient = l1Client),
+    ) {
+      override fun fetchSmartContractVersion(
+        blockParameter: BlockParameter,
+      ): SafeFuture<LinethRollupContractVersion> =
+        SafeFuture.completedFuture(
+          if (blockParameter == BlockParameter.Tag.LATEST) {
+            LinethRollupContractVersion.V9
+          } else {
+            LinethRollupContractVersion.V8
+          },
+        )
+    }
+    val v8Block = BlockParameter.BlockNumber(4_000UL)
+
+    assertThat(upgradingClient.getLatestFinalizedState(v8Block).get())
+      .extracting({ it.blockNumber }, { it.forcedTransactionNumber })
+      .containsExactly(200UL, 9UL)
+    assertThat(upgradingClient.getFinalizedStateData(v8Block).get())
+      .isEqualTo(FinalizedStateDataProvider.FinalizedStateData(blockNumber = 200UL, forcedTransactionNumber = 9UL))
+  }
+
   private fun uint256Result(value: Long): String = "0x" + TypeEncoder.encode(Uint256(value))
 
   /**

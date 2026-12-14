@@ -432,11 +432,11 @@ only the mismatch between its output and the public-input hash would reject it.
   new program VK is *added* alongside the old one, so in-flight proofs from either version keep finalizing during rollout.
 - **Periodic cleanup:** decommissioned program VKs (no longer produced, nothing in flight) are removed.
 
-**Fork upgrades ride on this mechanism.** The EVM fork is hardcoded into the l2-execution guest binary, so one
-conflation = one fork = one exec guest program, and a new fork is approved by adding its program VK
-to `approvedProgramVks`. The approval check is aggregation-grained: different rollup proofs folded into one
-rollup-aggregation proof may carry different (all-approved) guest program VKs, so conflations spanning a fork boundary can
-finalize together in one call, each proving against its own fork rules.
+**Fork upgrades ride on this mechanism.** The EVM fork is hardcoded into the l2-execution guest binary, Osaka or
+Amsterdam, and the guest rejects a block of another fork, so one conflation = one fork = one exec guest program, and a
+new fork is approved by adding its program VK to `approvedProgramVks`. The approval check is aggregation-grained:
+different rollup proofs folded into one rollup-aggregation proof may carry different (all-approved) guest program VKs,
+so conflations spanning a fork boundary can finalize together in one call, each proving against its own fork rules.
 
 ---
 
@@ -520,7 +520,7 @@ SSZ-encodes it into the length-delimited bytes the guest reads — the prover's
 encode step — and `run_l2_execution_guest` decodes them back with
 `decode_stateless_input_ssz`. The readable `chainConfig` carries
 `{chainId, forkName}` only; the encoder reconstructs the full SSZ fork config
-(the guest validates only the fork index). Optional witness `keys` are JSON-only
+(the guest validates only the fork index, which must be its own fork's). Optional witness `keys` are JSON-only
 debug documentation and are not carried by the canonical stateless-input SSZ
 schema.
 
