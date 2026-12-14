@@ -19,6 +19,8 @@ import (
 	"github.com/consensys/gnark-crypto/ecc/bn254/kzg"
 	"github.com/consensys/gnark/backend/plonk"
 	"github.com/consensys/gnark/constraint"
+	"github.com/consensys/gnark/frontend"
+	"github.com/consensys/gnark/frontend/cs/scs"
 	"github.com/consensys/gnark/test/unsafekzg"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -123,14 +125,31 @@ func TestWrapper(t *testing.T) {
 	})
 }
 
+// tinyCircuit is a small circuit to size the SRS. Its chain of
+// multiplications keeps the Lagrange SRS a few points long, so that the bit
+// reversal in the Lagrange check is not the identity.
+type tinyCircuit struct {
+	X frontend.Variable `gnark:",public"`
+}
+
+func (c *tinyCircuit) Define(api frontend.API) error {
+	y := c.X
+	for range 8 {
+		y = api.Mul(y, c.X)
+	}
+	api.AssertIsEqual(y, c.X)
+	return nil
+}
+
 // TestLoadSRS writes a test SRS in the dump format and checks it reads back,
 // with the Lagrange SRS read from its file or computed from the canonical one.
 func TestLoadSRS(t *testing.T) {
-	if testing.Short() {
-		t.Skip("compiles the wrapper circuit")
-	}
-	ccs, err := gnark.Compile(newSystem(t))
+	ccs, err := frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder, &tinyCircuit{})
 	require.NoError(t, err)
+	_, sizeLagrange := plonk.SRSSize(ccs)
+	// Below 4 points, bit reversal is the identity and an ordering bug in the
+	// Lagrange check would go unnoticed.
+	require.GreaterOrEqual(t, sizeLagrange, 4, "the test circuit is too small")
 	srs, srsLagrange := newSRS(t, ccs)
 
 	dir := t.TempDir()
