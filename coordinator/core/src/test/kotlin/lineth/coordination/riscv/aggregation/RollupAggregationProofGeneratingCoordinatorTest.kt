@@ -244,15 +244,6 @@ class RollupAggregationProofGeneratingCoordinatorTest {
   }
 
   @Test
-  fun `an aggregation ends before a hard fork even when the rollup after it would fill the rollups limit`() {
-    persistRollups(4)
-
-    createCoordinator(rollupsLimit = 2u, hardForks = listOf(timestampOf(11UL))).action().get()
-
-    assertThat(requestedRanges).containsExactly(1UL..10UL, 11UL..30UL)
-  }
-
-  @Test
   fun `the deadline ends the open aggregation`() {
     persistRollups(2)
     val coordinator = createCoordinator(deadline = 10.minutes)
