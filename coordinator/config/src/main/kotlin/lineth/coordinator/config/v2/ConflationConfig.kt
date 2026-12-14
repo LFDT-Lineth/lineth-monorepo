@@ -41,9 +41,11 @@ data class ConflationConfig(
   /** RISC-V batches: the conflations whose blocks one l2-execution proof covers. */
   data class L2Executions(
     val blocksLimit: UInt,
+    val dataLimit: ULong? = null,
   ) {
     init {
       require(blocksLimit > 0u) { "blocksLimit must be > 0" }
+      require(dataLimit == null || dataLimit > 0UL) { "dataLimit must be > 0" }
     }
   }
 

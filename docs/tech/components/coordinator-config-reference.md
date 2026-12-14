@@ -39,6 +39,7 @@ Block conflation, blob compression, and proof aggregation settings.
 | `conflation.l2-endpoint` | L2 endpoint used for conflation. Falls back to defaults.l2-endpoint. Example: `http://sequencer:8545`. | `URL?` | no | - | active |
 | `conflation.l2-engine-endpoint` | L2 Engine API endpoint for RISC-V payload bodies; required by ConflationAppV2. JWT-protected endpoints require an authenticating proxy; this client does not generate JWT tokens. Example: `http://sequencer:8550`. | `URL?` | no | - | active |
 | `conflation.l2-executions.blocks-limit` | Maximum number of L2 blocks in a RISC-V batch. Example: `2`. | `UInt` | yes | - | active |
+| `conflation.l2-executions.data-limit` | Maximum uncompressed bytes in a RISC-V batch: the RLP of its blocks. A single block over the limit forms a batch on its own. Omit for no limit. Example: `1048576`. | `ULong?` | no | - | active |
 | `conflation.l2-fetch-blocks-limit` | Maximum number of L2 blocks to fetch that are unproven and held in memory. Omit for no limit. Example: `4000`. | `UInt?` | no | - | active |
 | `conflation.l2-logs-endpoint` | L2 endpoint used for eth_getLogs during conflation. Falls back to l2-endpoint/defaults. Example: `http://sequencer:8545`. | `URL?` | no | - | active |
 | `conflation.l2-request-retries.backoff-delay` | Delay between retry attempts. Example: `PT1S`. | `Duration` | no | `PT1S` | active |

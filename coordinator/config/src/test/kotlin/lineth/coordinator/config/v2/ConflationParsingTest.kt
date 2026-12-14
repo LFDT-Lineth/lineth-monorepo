@@ -25,6 +25,7 @@ class ConflationParsingTest {
     fun invalidL2ExecutionsSettings(): Stream<Arguments> =
       Stream.of(
         Arguments.of("blocks-limit = 0", "blocksLimit must be > 0"),
+        Arguments.of("blocks-limit = 2\ndata-limit = 0", "dataLimit must be > 0"),
       )
 
     @JvmStatic
@@ -57,6 +58,7 @@ class ConflationParsingTest {
 
       [conflation.l2-executions]
       blocks-limit = 3
+      data-limit = 1048576
 
       [conflation.blob-compression]
       blob-size-limit = 102_400 # 100KB
@@ -91,7 +93,7 @@ class ConflationParsingTest {
         forceStopConflationAtBlockInclusive = 5000u,
         forceStopConflationAtBlockTimestampInclusive = Instant.fromEpochSeconds(1758083130),
         riscvStartingBlockTimestampInclusive = Instant.fromEpochSeconds(1758083131),
-        l2Executions = ConflationToml.L2ExecutionsToml(blocksLimit = 3u),
+        l2Executions = ConflationToml.L2ExecutionsToml(blocksLimit = 3u, dataLimit = 1_048_576UL),
         blobCompression =
         ConflationToml.BlobCompressionToml(
           blobSizeLimit = 102_400U,
@@ -226,7 +228,7 @@ class ConflationParsingTest {
       .isEqualTo(Instant.fromEpochSeconds(1758083131))
     assertThat(domainConfig.blocksLimit).isEqualTo(2u)
     assertThat(domainConfig.l2Executions)
-      .isEqualTo(ConflationConfig.L2Executions(blocksLimit = 3u))
+      .isEqualTo(ConflationConfig.L2Executions(blocksLimit = 3u, dataLimit = 1_048_576UL))
 
     val domainConfigMinimal = configMinimal.copy(l2Endpoint = "http://l2-node:8545".toURL()).reified(
       defaults = DefaultsToml(),
@@ -442,7 +444,7 @@ class ConflationParsingTest {
   }
 
   @Test
-  fun `should parse and reify the l2 executions section`() {
+  fun `should parse the l2 executions section without a data limit`() {
     val toml =
       """
       [conflation.l2-executions]
@@ -467,6 +469,35 @@ class ConflationParsingTest {
     }
 
     assertThat(error.message).isEqualTo(expectedMessage)
+  }
+
+  @Test
+  fun `should reject a rollup data limit below the l2 executions data limit`() {
+    val toml =
+      """
+      [conflation.l2-executions]
+      blocks-limit = 2
+      data-limit = 1000
+      [conflation.rollup]
+      data-limit = 999
+      """.trimIndent()
+
+    assertThat(assertThrows<ConfigException> { parseConfig<WrapperConfig>(toml) }.message)
+      .contains("conflation.rollup.data-limit=999 must be >= conflation.l2-executions.data-limit=1000")
+  }
+
+  @Test
+  fun `should accept a rollup data limit at or above the l2 executions data limit`() {
+    val toml =
+      """
+      [conflation.l2-executions]
+      blocks-limit = 2
+      data-limit = 1000
+      [conflation.rollup]
+      data-limit = 1000
+      """.trimIndent()
+
+    assertThat(parseConfig<WrapperConfig>(toml).conflation.rollup!!.dataLimit).isEqualTo(1000UL)
   }
 
   @Test

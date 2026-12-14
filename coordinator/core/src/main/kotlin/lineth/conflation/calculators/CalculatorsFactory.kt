@@ -220,6 +220,7 @@ object CalculatorsFactory {
     lastConflatedBlockNumber: ULong,
     lastConflatedTimestamp: Instant,
     blocksPerBatch: UInt,
+    dataLimit: ULong?,
     metricsFacade: MetricsFacade,
     safeBlockNumberProvider: ConflationSafeBlockNumberProvider,
     timestampBasedHardForks: List<Instant>,
@@ -243,7 +244,10 @@ object CalculatorsFactory {
     }
     val conflationCalculator = GlobalBlockConflationCalculator(
       lastBlockNumber = lastConflatedBlockNumber,
-      syncCalculators = syncCalculators + listOf(ConflationTriggerCalculatorByCoinbase()) + extraSyncCalculators,
+      syncCalculators = syncCalculators +
+        listOfNotNull(dataLimit?.let(::ConflationTriggerCalculatorByUncompressedDataLimit)) +
+        listOf(ConflationTriggerCalculatorByCoinbase()) +
+        extraSyncCalculators,
       deferredTriggerConflationCalculators = emptyList(),
       emptyTracesCounters = TracesCountersV5.EMPTY_TRACES_COUNT,
     )

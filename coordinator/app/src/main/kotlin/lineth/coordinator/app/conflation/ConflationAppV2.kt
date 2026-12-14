@@ -139,6 +139,7 @@ class ConflationAppV2(
         Instant.fromEpochSeconds(lastProcessedBlocks.lastConflatedBlock.timestamp.toLong()),
       ),
       blocksPerBatch = l2Executions.blocksLimit,
+      dataLimit = l2Executions.dataLimit,
       metricsFacade = metricsFacade,
       safeBlockNumberProvider = forcedTransactionsApp.conflationSafeBlockNumberProvider,
       extraSyncCalculators = emptyList(),

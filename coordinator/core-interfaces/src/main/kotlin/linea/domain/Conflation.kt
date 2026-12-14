@@ -68,9 +68,12 @@ enum class ConflationTrigger(val triggerPriority: Int) {
   COINBASE_CHANGE(3),
   HARD_FORK(4),
   DATA_LIMIT(5),
-  TRACES_LIMIT(6),
-  TIME_LIMIT(7),
-  BLOCKS_LIMIT(8),
+
+  // RISC-V batches: the batch's uncompressed bytes, the RLP of its blocks, would exceed the limit.
+  DATA_LIMIT_UNCOMPRESSED(6),
+  TRACES_LIMIT(7),
+  TIME_LIMIT(8),
+  BLOCKS_LIMIT(9),
 }
 
 data class ConflationCalculationResult(

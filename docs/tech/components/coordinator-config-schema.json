@@ -242,6 +242,16 @@
         "deprecated": false,
         "replacement": null
       },
+      "conflation.l2-executions.data-limit": {
+        "type": "ULong?",
+        "section": false,
+        "required": false,
+        "default": null,
+        "description": "Maximum uncompressed bytes in a RISC-V batch: the RLP of its blocks. A single block over the limit forms a batch on its own. Omit for no limit.",
+        "example": "1048576",
+        "deprecated": false,
+        "replacement": null
+      },
       "conflation.l2-fetch-blocks-limit": {
         "type": "UInt?",
         "section": false,

@@ -135,13 +135,30 @@ data class ConflationToml(
         }
       }
     }
+    // A rollup holds at least one whole batch, so a rollup data limit below the batch one would make every large batch
+    // a rollup on its own.
+    val rollupDataLimit = rollup?.dataLimit
+    val l2ExecutionsDataLimit = l2Executions?.dataLimit
+    if (rollupDataLimit != null && l2ExecutionsDataLimit != null) {
+      require(rollupDataLimit >= l2ExecutionsDataLimit) {
+        "conflation.rollup.data-limit=$rollupDataLimit must be >= " +
+          "conflation.l2-executions.data-limit=$l2ExecutionsDataLimit"
+      }
+    }
   }
 
   data class L2ExecutionsToml(
     @param:ConfigDoc(description = "Maximum number of L2 blocks in a RISC-V batch.", example = "2")
     val blocksLimit: UInt,
+    @param:ConfigDoc(
+      description = "Maximum uncompressed bytes in a RISC-V batch: the RLP of its blocks. A single block over the " +
+        "limit forms a batch on its own. Omit for no limit.",
+      example = "1048576",
+    )
+    val dataLimit: ULong? = null,
   ) {
-    fun reified(): ConflationConfig.L2Executions = ConflationConfig.L2Executions(blocksLimit = blocksLimit)
+    fun reified(): ConflationConfig.L2Executions =
+      ConflationConfig.L2Executions(blocksLimit = blocksLimit, dataLimit = dataLimit)
   }
 
   data class BlobCompressionToml(
