@@ -21,7 +21,7 @@ enum class RollupTrigger {
    * Adding the next conflation would exceed the uncompressed bytes a rollup may hold: the RLP of its blocks, which the
    * rollup proof request carries. Bounds the block data the rollup guest decodes.
    */
-  DATA_LIMIT,
+  DATA_LIMIT_UNCOMPRESSED,
 
   /** Adding the next conflation would exceed the gas a rollup may hold, bounding the work it attests to. */
   GAS_LIMIT,
