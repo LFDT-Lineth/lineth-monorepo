@@ -11,7 +11,7 @@ on:
       - '.github/actions/setup-arithmetization-riscv/**'
       - '.github/actions/setup-zig/**'
       - 'riscv-guests/.zigversion'
-      - '.github/workflows/arithmetization-*.yml'
+      - '.github/workflows/arithmetization-riscv-act4-test.yml'
   push:
     branches:
      - main
@@ -22,7 +22,7 @@ on:
      - '.github/actions/setup-arithmetization-riscv/**'
      - '.github/actions/setup-zig/**'
      - 'riscv-guests/.zigversion'
-     - '.github/workflows/arithmetization-*.yml'
+     - '.github/workflows/arithmetization-riscv-act4-test.yml'
   workflow_call:
     inputs:
       zkc-ref:
@@ -57,7 +57,7 @@ jobs:
         with:
           zkc-ref: ${{ inputs.zkc-ref }}
           # Share caches for go.mod-pinned runs from trusted refs; fork PRs and custom ZKC refs must not write to shared caches.
-          cache-save: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && inputs.zkc-ref == '' }}
+          cache-save: auto
 
       - name: Install Sail
         run: make -C arithmetization install-sail

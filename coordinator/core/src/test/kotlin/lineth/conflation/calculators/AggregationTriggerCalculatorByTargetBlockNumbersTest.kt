@@ -1,6 +1,6 @@
 package lineth.conflation.calculators
 
-import linea.domain.BlobsToAggregate
+import linea.domain.AggregationInterval
 import linea.domain.blobCounters
 import org.apache.logging.log4j.Logger
 import org.assertj.core.api.Assertions.assertThat
@@ -60,7 +60,7 @@ class AggregationTriggerCalculatorByTargetBlockNumbersTest {
       .isEqualTo(
         AggregationTrigger(
           aggregationTriggerType = AggregationTriggerType.TARGET_BLOCK_NUMBER,
-          aggregation = BlobsToAggregate(15uL, 20uL),
+          aggregation = AggregationInterval(15uL, 20uL),
         ),
       )
   }
@@ -71,7 +71,7 @@ class AggregationTriggerCalculatorByTargetBlockNumbersTest {
       .isEqualTo(
         AggregationTrigger(
           aggregationTriggerType = AggregationTriggerType.TARGET_BLOCK_NUMBER,
-          aggregation = BlobsToAggregate(20uL, 20uL),
+          aggregation = AggregationInterval(20uL, 20uL),
         ),
       )
   }

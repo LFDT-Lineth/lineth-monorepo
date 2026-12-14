@@ -23,7 +23,7 @@ type Pipeline = keyof typeof PIPELINE_DIRS;
 const execFileAsync = promisify(execFile);
 
 // Must match the prover-ray config mounted by `make start-env-with-riscv`.
-const proverMode = process.env.RISCV_PROVER_MODE ?? "dev-zkvm";
+const proverMode = process.env.LINETH_RISCV_PROVER_MODE ?? "dev-zkvm";
 const proofTimeoutMs = proverMode === "dev-zkvm" ? 20 * 60_000 : 2 * 60_000;
 // conflation.rollup.deadline in coordinator-config-riscv.toml, plus proving.
 const rollupTimeoutMs = proofTimeoutMs + 5 * 60_000;
@@ -105,7 +105,7 @@ type Rollup = { startBlockNumber: number; endBlockNumber: number };
 async function queryCoordinatorDb(sql: string): Promise<number[][]> {
   const { stdout } = await execFileAsync(
     "docker",
-    ["exec", "postgres", "psql", "-U", "postgres", "-d", "linea_coordinator", "-tAF,", "-c", sql],
+    ["exec", "postgres", "psql", "-U", "postgres", "-d", "lineth_coordinator", "-tAF,", "-c", sql],
     { timeout: 10_000 },
   );
   return stdout
@@ -234,7 +234,7 @@ async function expectProvenBatch(receipt: TransactionReceipt) {
   const request: ExecutionRequest = JSON.parse(await readProverFile("execution", "requests-done", archivedName));
   const { startBlockNumber, endBlockNumber } = request.metadata;
   expect(request.guestProgramId).toMatch(/^0x[0-9a-f]{64}$/i);
-  expect(request.proofRequest.chainConfig).toMatchObject({ chainId: context.getL2ChainId(), forkName: "Amsterdam" });
+  expect(request.proofRequest.chainConfig).toMatchObject({ chainId: context.getL2ChainId(), forkName: "Osaka" });
   const input = request.proofRequest.payloads
     .map((payload) => payload.statelessInput)
     .find((entry) => BigInt(entry.newPayloadRequest.executionPayload.blockNumber) === receipt.blockNumber);

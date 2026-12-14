@@ -39,7 +39,7 @@ data class BlobsSubmissionV9(
   }
 }
 
-data class FinalizationDataV9(
+data class FinalizationDataV5(
   val aggregatedProof: ByteArray,
   val proofType: UInt,
   val parentBlockHash: ByteArray,
@@ -68,7 +68,7 @@ data class FinalizationDataV9(
     if (this === other) return true
     if (javaClass != other?.javaClass) return false
 
-    other as FinalizationDataV9
+    other as FinalizationDataV5
 
     if (!aggregatedProof.contentEquals(other.aggregatedProof)) return false
     if (proofType != other.proofType) return false
@@ -94,7 +94,7 @@ data class FinalizationDataV9(
     if (!endDataRollingHash.contentEquals(other.endDataRollingHash)) return false
     if (startOffset != other.startOffset) return false
     if (endOffset != other.endOffset) return false
-    if (l2MerkleRoots != other.l2MerkleRoots) return false
+    if (!l2MerkleRoots.byteArrayListEquals(other.l2MerkleRoots)) return false
     if (!filteredAddresses.byteArrayListEquals(other.filteredAddresses)) return false
     if (!verifierKeys.byteArrayListEquals(other.verifierKeys)) return false
     if (!l2MessagingBlocksOffsets.contentEquals(other.l2MessagingBlocksOffsets)) return false
@@ -163,7 +163,7 @@ interface LinethFinalizationSmartContractClient :
    * @param preflightWithEthCall when true will call eth_call to prevalidate the transaction does not revert
    */
   fun finalizeBlocksV9(
-    data: FinalizationDataV9,
+    data: FinalizationDataV5,
     gasPriceCaps: GasPriceCaps?,
     preflightWithEthCall: Boolean = true,
   ): SafeFuture<String>

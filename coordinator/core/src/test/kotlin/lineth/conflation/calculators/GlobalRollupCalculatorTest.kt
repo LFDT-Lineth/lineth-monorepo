@@ -53,7 +53,7 @@ class GlobalRollupCalculatorTest {
 
   @Test
   fun `an overflow trigger ends the rollup before the next conflation`() {
-    val pipeline = Pipeline(rollupTriggers = listOf(RollupTriggerCalculatorByDataLimit(120_000UL)))
+    val pipeline = Pipeline(rollupTriggers = listOf(RollupTriggerCalculatorByUncompressedDataLimit(120_000UL)))
 
     pipeline.feed(a, b)
 
@@ -64,7 +64,7 @@ class GlobalRollupCalculatorTest {
 
   @Test
   fun `an oversized conflation forms a rollup on its own`() {
-    val pipeline = Pipeline(rollupTriggers = listOf(RollupTriggerCalculatorByDataLimit(100_000UL)))
+    val pipeline = Pipeline(rollupTriggers = listOf(RollupTriggerCalculatorByUncompressedDataLimit(100_000UL)))
     val oversized = conflation(4UL, 6UL, 200_000)
     val small = conflation(7UL, 8UL, 10_000)
 
@@ -104,7 +104,7 @@ class GlobalRollupCalculatorTest {
   @Test
   fun `a blob that starts and ends inside one conflation has no cut and stays in that conflation's rollup`() {
     // blob1 = [A, start of B], blob2 = [middle of B], blob3 = [end of B, C].
-    val pipeline = Pipeline(rollupTriggers = listOf(RollupTriggerCalculatorByDataLimit(50_000UL)))
+    val pipeline = Pipeline(rollupTriggers = listOf(RollupTriggerCalculatorByUncompressedDataLimit(50_000UL)))
     val small = conflation(1UL, 2UL, 10_000)
     val spanning = conflation(3UL, 7UL, 2 * BLOB_PAYLOAD_CAPACITY)
     val next = conflation(8UL, 9UL, 5_000)

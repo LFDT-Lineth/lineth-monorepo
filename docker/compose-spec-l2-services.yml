@@ -1,5 +1,5 @@
 # To debug inside the network and volumes:
-# docker run --rm -it --network=docker_linea -v=linea-local-dev:/data -v=linea-logs:/logs weibeld/ubuntu-networking bash
+# docker run --rm -it --network=lineth_lineth -v=lineth-local-dev:/data -v=lineth-logs:/logs weibeld/ubuntu-networking bash
 
 services:
   l2-genesis-initialization:
@@ -50,7 +50,7 @@ services:
       - "8080:8080"
     networks:
       l1network:
-      linea:
+      lineth:
         ipv4_address: 11.11.11.210
     deploy:
       resources:
@@ -62,7 +62,7 @@ services:
   sequencer:
     hostname: sequencer
     container_name: sequencer
-    image: ${BESU_PACKAGE_IMAGE_NAME:-consensys/linea-besu-package}:${LINEA_BESU_PACKAGE_TAG:-3.0.0-20261126-1b20d71}
+    image: ${BESU_PACKAGE_IMAGE_NAME:-consensys/linea-besu-package}:${LINETH_BESU_PACKAGE_TAG:-3.0.0-20261126-1b20d71}
     profiles: [ "l2", "l2-bc", "debug", "external-to-monorepo" ]
     depends_on:
       l2-genesis-initialization:
@@ -90,11 +90,11 @@ services:
       - --plugin-linea-rejected-tx-endpoint=http://transaction-exclusion-api:8080
       - --plugin-linea-node-type=SEQUENCER
     volumes:
-      - ./config/linea-besu-sequencer/sequencer.config.toml:/var/lib/besu/sequencer.config.toml:ro
-      - ./config/linea-besu-sequencer/deny-list.txt:/var/lib/besu/deny-list.txt:ro
-      - ./config/linea-besu-sequencer/key:/var/lib/besu/key:ro
-      - ./config/linea-besu-sequencer/log4j.xml:/var/lib/besu/log4j.xml:ro
-      - ./config/linea-besu-sequencer/tls-files:/var/lib/besu/tls-files/
+      - ./config/lineth-besu-sequencer/sequencer.config.toml:/var/lib/besu/sequencer.config.toml:ro
+      - ./config/lineth-besu-sequencer/deny-list.txt:/var/lib/besu/deny-list.txt:ro
+      - ./config/lineth-besu-sequencer/key:/var/lib/besu/key:ro
+      - ./config/lineth-besu-sequencer/log4j.xml:/var/lib/besu/log4j.xml:ro
+      - ./config/lineth-besu-sequencer/tls-files:/var/lib/besu/tls-files/
       - ./config/common/traces-limits-v5.toml:/var/lib/besu/traces-limits.toml:ro
       - ./config/l2-genesis-initialization:/initialization/:ro
     deploy:
@@ -105,7 +105,7 @@ services:
           memory: 768M
     networks:
       l1network:
-      linea:
+      lineth:
         ipv4_address: 11.11.11.101
 
   l2-node:
@@ -134,7 +134,7 @@ services:
     entrypoint: [ "sh", "/scripts/node.sh", "1337", "/genesis.json", "0x0", "0x1C9C380", "0xF4240" ]
     volumes:
       - ./geth/scripts:/scripts:ro
-      - ./config/linea-local-dev-genesis-PoA-geth.json:/genesis.json:ro
+      - ./config/lineth-local-dev-genesis-PoA-geth.json:/genesis.json:ro
       - ./geth/geth-l2-node.key:/boot.key:ro
       - local-dev:/data/
     deploy:
@@ -144,13 +144,13 @@ services:
         reservations:
           memory: 512M
     networks:
-      linea:
+      lineth:
         ipv4_address: 11.11.11.209
 
   l2-node-besu:
     hostname: l2-node-besu
     container_name: l2-node-besu
-    image: ${BESU_PACKAGE_IMAGE_NAME:-consensys/linea-besu-package}:${LINEA_BESU_PACKAGE_TAG:-3.0.0-20261126-1b20d71}
+    image: ${BESU_PACKAGE_IMAGE_NAME:-consensys/linea-besu-package}:${LINETH_BESU_PACKAGE_TAG:-3.0.0-20261126-1b20d71}
     profiles: [ "l2", "l2-bc", "debug", "external-to-monorepo" ]
     depends_on:
       sequencer:
@@ -181,7 +181,7 @@ services:
       - --bootnodes=enode://14408801a444dafc44afbccce2eb755f902aed3b5743fed787b3c790e021fef28b8c827ed896aa4e8fb46e22bd67c39f994a73768b4b382f8597b0d44370e15d@11.11.11.101:30303
     volumes:
       - ./config/l2-node-besu/l2-node-besu-config.toml:/var/lib/besu/l2-node-besu.config.toml:ro
-      - ./config/linea-besu-sequencer/deny-list.txt:/var/lib/besu/deny-list.txt:ro
+      - ./config/lineth-besu-sequencer/deny-list.txt:/var/lib/besu/deny-list.txt:ro
       - ./config/l2-node-besu/log4j.xml:/var/lib/besu/log4j.xml:ro
       - ./config/common/traces-limits-v5.toml:/var/lib/besu/traces-limits.toml:ro
       - ./config/l2-genesis-initialization:/initialization/:ro
@@ -194,13 +194,13 @@ services:
           memory: 1024M
     networks:
       l1network:
-      linea:
+      lineth:
         ipv4_address: 11.11.11.119
 
   prover-v3: # prover compatible with the traces from zkbesu
     container_name: prover-v3
     hostname: prover-v3
-    image: consensys/linea-prover:${LINEA_PROVER_TAG:-2.0.0-20261130-7af172a}
+    image: consensys/linea-prover:${LINETH_PROVER_TAG:-2.0.0-20261130-7af172a}
     platform: linux/amd64
     # to avoid spinning up on CI for now
     profiles: [ "l2" ]
@@ -215,13 +215,13 @@ services:
       - ./config/prover/v3/prover-config.toml:/opt/linea/prover/config.toml:ro
       - ../prover/prover-assets:/opt/linea/prover/prover-assets:ro
     networks:
-      linea:
+      lineth:
         ipv4_address: 11.11.11.109
 
   postman:
     container_name: postman
     hostname: postman
-    image: consensys/linea-postman:${LINEA_POSTMAN_TAG:-1.0.1-20260629-7358b2f}
+    image: consensys/linea-postman:${LINETH_POSTMAN_TAG:-1.0.1-20260629-7358b2f}
     profiles: [ "l2", "debug" ]
     restart: on-failure
     ports:
@@ -241,13 +241,13 @@ services:
     networks:
       l1network:
         ipv4_address: 10.10.10.222
-      linea:
+      lineth:
         ipv4_address: 11.11.11.222
 
   coordinator:
     hostname: coordinator
     container_name: coordinator
-    image: ${LINEA_COORDINATOR_IMAGE_NAME:-consensys/linea-coordinator}:${LINEA_COORDINATOR_TAG:-3.0.0-20261126-20d2e5e}
+    image: ${LINETH_COORDINATOR_IMAGE_NAME:-consensys/linea-coordinator}:${LINETH_COORDINATOR_TAG:-3.0.0-20261126-20d2e5e}
     profiles: [ "l2", "debug" ]
     depends_on:
       l2-genesis-initialization:
@@ -320,7 +320,7 @@ services:
     networks:
       l1network:
         ipv4_address: 10.10.10.106
-      linea:
+      lineth:
         ipv4_address: 11.11.11.106
 
   web3signer:
@@ -350,7 +350,7 @@ services:
         reservations:
           memory: 150M
     networks:
-      - linea
+      - lineth
 
   postgres:
     image: postgres:18.3
@@ -391,11 +391,11 @@ services:
       - ./postgres/init:/docker-entrypoint-initdb.d/
       - ./postgres/conf/:/etc/postgresql/
     networks:
-      - linea
+      - lineth
       - l1network
 
   shomei:
-    image: consensys/linea-shomei:${LINEA_SHOMEI_TAG:-3.3.0}
+    image: consensys/linea-shomei:${LINETH_SHOMEI_TAG:-3.3.0}
     hostname: shomei
     container_name: shomei
     profiles: [ "l2", "l2-bc", "external-to-monorepo" ]
@@ -412,7 +412,7 @@ services:
       timeout: 1s
       retries: 60
     networks:
-      linea:
+      lineth:
         ipv4_address: 11.11.11.114
     environment:
       LOG4J_CONFIGURATION_FILE: /log4j.xml
@@ -437,7 +437,7 @@ services:
           memory: 384M
 
   shomei-frontend:
-    image: consensys/linea-shomei:${LINEA_SHOMEI_TAG:-3.3.0}
+    image: consensys/linea-shomei:${LINETH_SHOMEI_TAG:-3.3.0}
     hostname: shomei-frontend
     container_name: shomei-frontend
     profiles: [ "l2", "l2-bc", "external-to-monorepo" ]
@@ -455,7 +455,7 @@ services:
       timeout: 1s
       retries: 60
     networks:
-      linea:
+      lineth:
         ipv4_address: 11.11.11.107
     environment:
       LOG4J_CONFIGURATION_FILE: /log4j.xml
@@ -488,7 +488,7 @@ services:
   transaction-exclusion-api:
     hostname: transaction-exclusion-api
     container_name: transaction-exclusion-api
-    image: consensys/linea-transaction-exclusion-api:${LINEA_TRANSACTION_EXCLUSION_API_TAG:-2.0.0-20261126-3c7bbcb}
+    image: consensys/linea-transaction-exclusion-api:${LINETH_TRANSACTION_EXCLUSION_API_TAG:-2.0.0-20261126-3c7bbcb}
     profiles: [ "l2", "debug" ]
     restart: on-failure
     depends_on:
@@ -508,7 +508,7 @@ services:
         reservations:
           memory: 320M
     networks:
-      linea:
+      lineth:
         ipv4_address: 11.11.11.110
 
   ########################
@@ -587,7 +587,7 @@ services:
         ipv4_address: 10.10.10.205
 
   zkbesu-shomei-sr:
-    image: ${BESU_PACKAGE_IMAGE_NAME:-consensys/linea-besu-package}:${LINEA_BESU_PACKAGE_TAG:-3.0.0-20261126-1b20d71}
+    image: ${BESU_PACKAGE_IMAGE_NAME:-consensys/linea-besu-package}:${LINETH_BESU_PACKAGE_TAG:-3.0.0-20261126-1b20d71}
     hostname: zkbesu-shomei-sr
     container_name: zkbesu-shomei-sr
     profiles: [ "staterecovery", "external-to-monorepo" ]
@@ -607,7 +607,7 @@ services:
     networks:
       l1network:
         ipv4_address: 10.10.10.206
-      linea:
+      lineth:
         ipv4_address: 11.11.11.116
     environment:
       LOG4J_CONFIGURATION_FILE: /var/lib/besu/log4j.xml
@@ -638,11 +638,11 @@ services:
     volumes:
       - ./config/zkbesu-shomei/zkbesu-config.toml:/var/lib/besu/zkbesu-config.toml:ro
       - ./config/zkbesu-shomei/log4j-staterecovery.xml:/var/lib/besu/log4j.xml:ro
-      - ./config/linea-local-dev-genesis-PoA-besu.json/:/var/lib/besu/genesis.json:ro
+      - ./config/lineth-local-dev-genesis-PoA-besu.json/:/var/lib/besu/genesis.json:ro
       - ../linea-besu/plugins/state-recovery/besu-plugin/build/libs/linea-staterecovery-besu-plugin-SNAPSHOT.jar:/opt/besu/plugins/linea-staterecovery-besu-plugin-SNAPSHOT.jar
 
   shomei-sr:
-    image: consensys/linea-shomei:${LINEA_SHOMEI_TAG:-3.3.0}
+    image: consensys/linea-shomei:${LINETH_SHOMEI_TAG:-3.3.0}
     hostname: shomei-sr
     container_name: shomei-sr
     profiles: [ "staterecovery", "external-to-monorepo" ]
@@ -659,7 +659,7 @@ services:
       timeout: 1s
       retries: 60
     networks:
-      linea:
+      lineth:
         ipv4_address: 11.11.11.117
     environment:
       LOG4J_CONFIGURATION_FILE: /log4j.xml

@@ -13,13 +13,11 @@ import lineth.coordinator.clients.prover.serialization.ProofToFinalizeJsonRespon
 import lineth.persistence.AggregationsDao
 import net.consensys.linea.async.toSafeFuture
 import tech.pegasys.teku.infrastructure.async.SafeFuture
-import kotlin.time.Clock
 import kotlin.time.Instant
 
 class PostgresAggregationsDao(
   connection: SqlClient,
-  clock: Clock = Clock.System,
-) : PostgresAggregationsDaoG<ProofToFinalize>(connection, clock), AggregationsDao {
+) : PostgresAggregationsDaoG<ProofToFinalize>(connection), AggregationsDao {
 
   private val selectBatchesAndBlobsForAggregation = connection.preparedQuery(
     """

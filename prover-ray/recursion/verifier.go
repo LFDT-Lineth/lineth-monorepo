@@ -386,6 +386,8 @@ func (v *Verifier) check(a wiop.VerifierAction) error {
 		v.assertEq(v.cell(a.Cell), v.m.Const(E6Cell(a.Expected.Ext)))
 	case *E6Check:
 		v.checkE6(a)
+	case *pcs.CommitmentCheck:
+		return v.checkCommitment(a)
 	case *pcs.OpeningVerifierAction:
 		if !v.skipPCS {
 			return v.checkPCS(a)
@@ -467,6 +469,26 @@ func (v *Verifier) checkE6(a *E6Check) {
 	}
 	sums := v.m.MulAddChain(v.scalar(field.Zero()), lanes, basis)
 	v.assertEq(sums[len(sums)-1], v.cell(a.Cell))
+}
+
+// checkCommitment: each cell is its limb of the commitment to the round, the
+// digest cell of the round's commitment input, or zero for a round without
+// one (see [pcs.CommitmentCheck]).
+func (v *Verifier) checkCommitment(a *pcs.CommitmentCheck) error {
+	if _, err := a.Commitment(v.sys, nil); err != nil {
+		return err
+	}
+	d, ok := v.commitments[a.Round]
+	if !ok {
+		d = v.m.Const(Cell{})
+	}
+	for i, c := range a.Cells {
+		if c.IsExtension() {
+			return fmt.Errorf("the commitment cell %q is an extension cell", c.Context.Path())
+		}
+		v.assertEq(v.m.Lanes(d, i, KindScalar), v.cell(c))
+	}
+	return nil
 }
 
 // tableModules returns the module of each table, as the row limits count

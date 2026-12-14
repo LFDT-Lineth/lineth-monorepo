@@ -58,11 +58,16 @@ Block conflation, blob compression, and proof aggregation settings.
 | `conflation.proof-aggregation.wait-for-no-l2-activity-to-trigger-aggregation` | Whether to wait for a period of no L2 activity before triggering an aggregation. | `Boolean` | no | `false` | active |
 | `conflation.proof-aggregation.wait-target-block-l1-finalization` | Whether to wait for the target block to be finalized on L1 before aggregating. | `Boolean` | no | `false` | active |
 | `conflation.riscv-starting-block-timestamp-inclusive` | RISC-V starting block timestamp (inclusive). Example: `2027-01-01T00:00:00Z`. | `Instant?` | no | - | active |
+| `conflation.rollup-aggregation.blocks-limit` | Maximum number of blocks an aggregation spans, at most 65535: its L2 messaging block offsets are 16-bit. Must be at least conflation.blocks-limit × conflation.rollup.conflations-limit (or conflation.blocks-limit without a conflations limit), so every rollup fits. | `UInt` | no | `65535` | active |
+| `conflation.rollup-aggregation.deadline` | Maximum time, from the first block's timestamp, an aggregation stays open before it is ended. Rollups reach the aggregation stage only once their proof is persisted, so set it well above the rollup proving time, or every aggregation holds a single rollup. Omit to disable. Example: `PT2H`. | `Duration?` | no | - | active |
+| `conflation.rollup-aggregation.polling-interval` | Interval between rollup aggregation stage ticks. | `Duration` | no | `PT1S` | active |
+| `conflation.rollup-aggregation.rollups-limit` | Maximum number of rollups in an aggregation, at most 1024. Lower it to what the aggregation prover can recursively verify. | `UInt` | no | `1024` | active |
+| `conflation.rollup-aggregation.wait-for-no-l2-activity-to-trigger-aggregation` | Whether the deadline also waits for L2 to stop producing blocks, as conflation.proof-aggregation.wait-for-no-l2-activity-to-trigger-aggregation does. | `Boolean` | no | `false` | active |
 | `conflation.rollup.blob-deadline` | Maximum time, from the first block's timestamp, a blob stays open before it is flushed. Batches reach the DA stream only once their execution proof is persisted, so set it well above the execution proving time, or every blob holds a single conflation. Omit to disable. Example: `PT10M`. | `Duration?` | no | - | active |
 | `conflation.rollup.blob-target-end-blocks` | L2 block numbers that must end a blob. Omit for none. Example: `[]`. | `List<ULong>` | no | - | active |
 | `conflation.rollup.conflations-limit` | Maximum number of conflations in a rollup. Omit for no limit. Example: `10`. | `UInt?` | no | - | active |
 | `conflation.rollup.da-codec` | DA stream codec version: `v0.1.0`, or `fake-v1` for the pure-Kotlin stand-in used in tests. | `String` | no | `v0.1.0` | active |
-| `conflation.rollup.data-limit` | Maximum DA bytes in a rollup: the conflations' segments, length prefixes included. Omit for no limit. Example: `786432`. | `ULong?` | no | - | active |
+| `conflation.rollup.data-limit` | Maximum uncompressed bytes in a rollup: the RLP of its blocks. Omit for no limit. Example: `4194304`. | `ULong?` | no | - | active |
 | `conflation.rollup.deadline` | Maximum time, from the first block's timestamp, a rollup stays open before it is ended. Batches reach the DA stream only once their execution proof is persisted, so set it well above the execution proving time, or every rollup holds a single conflation. Omit to disable. Example: `PT30M`. | `Duration?` | no | - | active |
 | `conflation.rollup.gas-limit` | Maximum gas used in a rollup. Omit for no limit. Example: `300000000`. | `ULong?` | no | - | active |
 | `conflation.rollup.max-conflations-to-feed-per-tick` | Maximum number of persisted batches fed into the DA stream per tick. | `UInt` | no | `100` | active |
@@ -367,7 +372,7 @@ File-based prover request/response directories and switch-over settings.
 | `prover.execution.fs-requests-directory` | Directory the coordinator writes prover request files to. Required when transport is `file`. Example: `/data/prover/v3/execution/requests`. | `String?` | no | - | active |
 | `prover.execution.fs-responses-directory` | Directory the coordinator reads prover response files from. Required when transport is `file`. Example: `/data/prover/v3/execution/responses`. | `String?` | no | - | active |
 | `prover.execution.program-id` | Guest program identifier for the RISC-V prover. Example: `0xabcdef1234567890`. | `String?` | no | - | active |
-| `prover.fork-name` | L2 EVM fork name included in RISC-V execution proof requests (e.g. "amsterdam"). Example: `amsterdam`. | `String?` | no | - | active |
+| `prover.fork-name` | L2 EVM fork name included in RISC-V execution proof requests: "Osaka" or "Amsterdam". Example: `Osaka`. | `String?` | no | - | active |
 | `prover.fs-inprogress-proving-suffix-pattern` | Regex matching filenames a prover has claimed and is working on, so the coordinator treats them as in-progress. | `String` | no | `\.inprogress\.prover.*` | active |
 | `prover.fs-inprogress-request-writing-suffix` | Filename suffix appended while the coordinator is still writing a request file, so provers ignore partially-written requests. | `String` | no | `.inprogress_coordinator_writing` | active |
 | `prover.fs-polling-interval` | Interval between scans of the prover response directories for new responses. | `Duration` | no | `PT15S` | active |
@@ -382,7 +387,7 @@ File-based prover request/response directories and switch-over settings.
 | `prover.new.execution.fs-requests-directory` | Directory the coordinator writes prover request files to. Required when transport is `file`. Example: `/data/prover/v3/execution/requests`. | `String?` | no | - | active |
 | `prover.new.execution.fs-responses-directory` | Directory the coordinator reads prover response files from. Required when transport is `file`. Example: `/data/prover/v3/execution/responses`. | `String?` | no | - | active |
 | `prover.new.execution.program-id` | Guest program identifier for the RISC-V prover. Example: `0xabcdef1234567890`. | `String?` | no | - | active |
-| `prover.new.fork-name` | L2 EVM fork name included in RISC-V execution proof requests (e.g. "amsterdam"). Example: `amsterdam`. | `String?` | no | - | active |
+| `prover.new.fork-name` | L2 EVM fork name included in RISC-V execution proof requests: "Osaka" or "Amsterdam". Example: `Osaka`. | `String?` | no | - | active |
 | `prover.new.fs-inprogress-proving-suffix-pattern` | Regex matching filenames a prover has claimed and is working on, so the coordinator treats them as in-progress. | `String` | no | `\.inprogress\.prover.*` | active |
 | `prover.new.fs-inprogress-request-writing-suffix` | Filename suffix appended while the coordinator is still writing a request file, so provers ignore partially-written requests. | `String` | no | `.inprogress_coordinator_writing` | active |
 | `prover.new.fs-polling-interval` | Interval between scans of the prover response directories for new responses. | `Duration` | no | `PT15S` | active |

@@ -2,9 +2,7 @@ package lineth.submission
 
 import linea.contract.l1.BlobsSubmissionV9
 import linea.contract.l1.LinethRollupSmartContractClient
-import linea.domain.BlobData
 import linea.domain.BlobSubmittedEvent
-import linea.domain.RiscvRollupRecord
 import linea.domain.gas.GasPriceCaps
 import linea.kotlin.encodeHex
 import lineth.gaspricing.GasPriceCapProviderV2
@@ -15,8 +13,12 @@ import java.util.function.Consumer
 import kotlin.time.Clock
 
 /**
- * Submits each rollup's blobs in stream order. A blob shared with the previous rollup is submitted with that rollup,
- * the one it ends, so it is skipped here: a rollup's end rolling hash must be anchored on L1 for it to finalize.
+ * Submits blobs in stream order, packing up to [targetBlobsPerTransaction] blobs per transaction, across rollups.
+ * A transaction ends at an aggregation's last blob: the contract stores only the data rolling hash of a transaction's
+ * last blob, and the aggregation's end data rolling hash must be stored for it to finalize.
+ *
+ * Like `chunkBlobs` in V1, it holds back a trailing transaction with fewer than [targetBlobsPerTransaction] blobs that
+ * does not end an aggregation, so a later tick can fill it with the blobs that follow.
  */
 class BlobSubmitterAsEIP4844MultipleBlobsPerTxV2(
   private val contract: LinethRollupSmartContractClient,
@@ -27,83 +29,80 @@ class BlobSubmitterAsEIP4844MultipleBlobsPerTxV2(
 ) : BlobSubmitterV2 {
   private val log: Logger = LogManager.getLogger(this::class.java)
 
-  override fun submitBlobs(blobsChunks: List<RiscvRollupRecord>): SafeFuture<List<String>> {
-    return blobsChunks
-      .fold(SafeFuture.completedFuture(emptyList())) { chainOfFutures, blobRecord ->
-        val newChainOfFutures = chainOfFutures
+  override fun submitBlobs(blobs: List<BlobToSubmit>): SafeFuture<List<String>> {
+    return transactionsToSubmit(blobs)
+      .fold(SafeFuture.completedFuture(emptyList())) { chainOfFutures, txBlobs ->
+        chainOfFutures
           .thenCompose { listOfTxHashes ->
-            submitBlobRecordInTxs(blobRecord)
-              .thenApply { txHashes -> listOfTxHashes + txHashes }
+            submitBlobsInSingleTx(txBlobs, isEthCall = false)
+              .thenApply { txHash -> listOfTxHashes + txHash }
           }
-        newChainOfFutures
       }
   }
 
-  private fun blobsToSubmit(blobRecord: RiscvRollupRecord): List<BlobData> =
-    if (blobRecord.parentSharedBlobCarryOverTailBytes > 0u) blobRecord.blobsData.drop(1) else blobRecord.blobsData
+  override fun submitBlobCall(blobs: List<BlobToSubmit>): SafeFuture<*> {
+    val firstTxBlobs = transactionsToSubmit(blobs).firstOrNull()
+      ?: return SafeFuture.completedFuture(null)
+    return submitBlobsInSingleTx(firstTxBlobs, isEthCall = true)
+  }
 
-  private fun submitBlobRecordInTxs(
-    blobRecord: RiscvRollupRecord,
-    isEthCall: Boolean = false,
-  ): SafeFuture<List<String>> {
-    if (blobsToSubmit(blobRecord).isEmpty()) {
+  /**
+   * Groups [blobs] into transactions, leaving out the last one when it has fewer than [targetBlobsPerTransaction]
+   * blobs and does not end an aggregation. Such a transaction only arises when the blobs to submit on a tick are capped
+   * partway through an aggregation; its blobs are submitted on a later tick, packed with the blobs after them.
+   *
+   * This cannot stall submission: the blobs per tick are at least [targetBlobsPerTransaction], so the first transaction
+   * is either full or ends an aggregation, and is never left out.
+   */
+  private fun transactionsToSubmit(blobs: List<BlobToSubmit>): List<List<BlobToSubmit>> {
+    val transactions = groupIntoTransactions(blobs, targetBlobsPerTransaction.toInt())
+    val lastTxBlobs = transactions.lastOrNull() ?: return transactions
+    return if (lastTxBlobs.size < targetBlobsPerTransaction.toInt() && !lastTxBlobs.last().endsAggregation) {
       log.debug(
-        "rollup={} has no new blobs: its only blob was submitted with the previous rollup",
-        blobRecord.intervalString(),
+        "holding back underfilled transaction until a later tick: rollups={} blobs={} targetBlobsPerTransaction={}",
+        rollupsIntervalString(lastTxBlobs),
+        lastTxBlobs.size,
+        targetBlobsPerTransaction,
       )
-      return SafeFuture.completedFuture(emptyList())
+      transactions.dropLast(1)
+    } else {
+      transactions
     }
+  }
+
+  private fun submitBlobsInSingleTx(txBlobs: List<BlobToSubmit>, isEthCall: Boolean): SafeFuture<String> {
+    // the transaction's first blob is from its earliest rollup
+    val startBlockTimestamp = txBlobs.first().startBlockTimestamp
     return (
       if (isEthCall) {
-        gasPriceCapProvider?.getGasPriceCapsWithCoefficient(blobRecord.startBlockTimestamp)
+        gasPriceCapProvider?.getGasPriceCapsWithCoefficient(startBlockTimestamp)
       } else {
-        gasPriceCapProvider?.getGasPriceCaps(blobRecord.startBlockTimestamp)
+        gasPriceCapProvider?.getGasPriceCaps(startBlockTimestamp)
       } ?: SafeFuture.completedFuture(null)
       )
-      .thenCompose<List<String>> { gasPriceCaps ->
-        val chunkedBlobs = blobsToSubmit(blobRecord).chunked(targetBlobsPerTransaction.toInt())
-        (if (isEthCall) listOf(chunkedBlobs.first()) else chunkedBlobs)
-          .fold(SafeFuture.completedFuture(emptyList())) { chainOfFutures, blobs ->
-            val newChainOfFutures = chainOfFutures
-              .thenCompose { listOfTxHashes ->
-                submitBlobsInSingleTx(
-                  blobs = blobs.map { it.blobBytes },
-                  parentDataRollingHash = blobs.first().parentDataRollingHash,
-                  storedDataRollingHash = blobs.last().dataRollingHash,
-                  blobRecord = blobRecord,
-                  gasPriceCaps = gasPriceCaps,
-                  isEthCall = isEthCall,
-                )
-                  .thenApply { txHash -> listOfTxHashes + txHash }
-              }
-            newChainOfFutures
-          }
-      }
+      .thenCompose { gasPriceCaps -> submitBlobsInSingleTx(txBlobs, gasPriceCaps, isEthCall) }
       .thenPeek {
         if (!isEthCall) {
-          val blobSubmittedEvent = BlobSubmittedEvent(
-            endBlockNumber = blobRecord.endBlockNumber,
-            endBlockTimestamp = blobRecord.endBlockTimestamp,
-            submissionTimestamp = clock.now(),
-          )
-          blobSubmittedEventConsumer.accept(blobSubmittedEvent)
+          emitBlobSubmittedEvent(txBlobs, blobSubmittedEventConsumer, clock.now())
         }
       }
   }
 
   private fun submitBlobsInSingleTx(
-    blobs: List<ByteArray>,
-    parentDataRollingHash: ByteArray,
-    storedDataRollingHash: ByteArray,
-    blobRecord: RiscvRollupRecord,
+    txBlobs: List<BlobToSubmit>,
     gasPriceCaps: GasPriceCaps?,
-    isEthCall: Boolean = false,
+    isEthCall: Boolean,
   ): SafeFuture<String> {
     val nonce = contract.currentNonce()
+    val rollupsInterval = rollupsIntervalString(txBlobs)
+    val parentDataRollingHash = txBlobs.first().blobData.parentDataRollingHash
+    val storedDataRollingHash = txBlobs.last().blobData.dataRollingHash
     log.debug(
-      "{}submitting blobs: rollup={} parentDataRollingHash={} storedDataRollingHash={} nonce={} gasPriceCaps={}",
+      "{}submitting blobs: rollups={} blobs={} parentDataRollingHash={} storedDataRollingHash={} nonce={} " +
+        "gasPriceCaps={}",
       if (isEthCall) "eth_call " else "",
-      blobRecord.intervalString(),
+      rollupsInterval,
+      txBlobs.size,
       parentDataRollingHash.encodeHex(),
       storedDataRollingHash.encodeHex(),
       nonce,
@@ -111,26 +110,22 @@ class BlobSubmitterAsEIP4844MultipleBlobsPerTxV2(
     )
 
     val blobData = BlobsSubmissionV9(
-      blobs = blobs,
+      blobs = txBlobs.map { it.blobData.blobBytes },
       parentDataRollingHash = parentDataRollingHash,
       storedDataRollingHash = storedDataRollingHash,
     )
 
     return contract.submitBlobsV9(blobData, gasPriceCaps, preflightWithEthCall = false, onlyEthCall = isEthCall)
       .whenException { th ->
-        logSubmissionError(
-          log,
-          blobRecord.intervalString(),
-          th,
-          isEthCall = isEthCall,
-        )
+        logSubmissionError(log, rollupsInterval, th, isEthCall = isEthCall)
       }
       .thenPeek { transactionHash ->
         log.info(
-          "{}: rollup={} transactionHash={}, parentDataRollingHash={}" +
+          "{}: rollups={} blobs={} transactionHash={} parentDataRollingHash={} " +
             "storedDataRollingHash={} nonce={} gasPriceCaps={}",
           if (isEthCall) "eth_call blobs submission passed" else "blobs submitted",
-          blobRecord.intervalString(),
+          rollupsInterval,
+          txBlobs.size,
           transactionHash,
           parentDataRollingHash.encodeHex(),
           storedDataRollingHash.encodeHex(),
@@ -138,9 +133,5 @@ class BlobSubmitterAsEIP4844MultipleBlobsPerTxV2(
           gasPriceCaps,
         )
       }
-  }
-
-  override fun submitBlobCall(blobRecord: RiscvRollupRecord): SafeFuture<*> {
-    return submitBlobRecordInTxs(blobRecord, true)
   }
 }

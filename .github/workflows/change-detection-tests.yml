@@ -1,0 +1,57 @@
+name: "Change detection tests"
+
+# Lints and unit-tests .github/path-filters/classify-changes.sh, which main.yml's `plan` job uses
+# to decide per component whether a change runs its tests, builds its image, or both. A wrong
+# rule there silently skips a build, so the rules are pinned the same way production code is.
+# Path-triggered rather than part of main.yml so that it only costs a runner when the script, its
+# tests or the filters change.
+
+permissions:
+  contents: read
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - ".github/path-filters/**"
+      - ".github/workflows/change-detection-tests.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/path-filters/**"
+      - ".github/workflows/change-detection-tests.yml"
+
+concurrency:
+  group: change-detection-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  classify-changes:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: gha-lfdt-lineth-ss-ubuntu-24-amd64-small
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout monorepo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install shellcheck, bats-core and jq
+        run: |
+          set -euo pipefail
+          sudo apt-get update -y
+          sudo apt-get install -y shellcheck bats jq
+
+      - name: shellcheck
+        run: shellcheck -x .github/path-filters/classify-changes.sh
+
+      - name: bats
+        run: |
+          set -euo pipefail
+          mapfile -t suites < <(find .github/path-filters/tests -type f -name '*.bats' | sort)
+          if [[ "${#suites[@]}" -eq 0 ]]; then
+            echo "::error::No bats suites found to run"
+            exit 1
+          fi
+          printf '%s\n' "${suites[@]}"
+          bats "${suites[@]}"

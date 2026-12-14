@@ -2,7 +2,7 @@
 #
 # Lists Besu profile names (one per *.toml file) under a profiles directory, as a JSON array
 # suitable for a GitHub Actions matrix. Shared by:
-#   - lineth-monorepo/.github/workflows/reusable-linea-besu-package-run-test.yml
+#   - lineth-monorepo/.github/workflows/reusable-lineth-besu-package-run-test.yml
 #   - lineth-enterprise/.github/workflows/e-besu-package-run-test.yml (via the mirrored
 #     scripts/docker/ copy — see .github/actions/e-checkout-and-setup-lineth-monorepo)
 #

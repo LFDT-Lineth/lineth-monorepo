@@ -1,12 +1,10 @@
 import { ILogger } from "@lfdt-lineth/shared-utils";
 import { BlockNumber, type BlockTag, type PublicClient } from "viem";
 
-import { GasFees } from "../../../../core/clients/blockchain/IGasProvider";
 import { IProvider } from "../../../../core/clients/blockchain/IProvider";
 import {
   Address,
   Hash,
-  Hex,
   Block,
   TransactionReceipt,
   TransactionRequest,
@@ -77,26 +75,5 @@ export class ViemProvider implements IProvider {
       this.logger.debug("Failed to fetch transaction.", { transactionHash, error });
       return null;
     }
-  }
-
-  public async call(transactionRequest: TransactionRequest): Promise<Hex> {
-    const { data } = await this.client.call({
-      account: transactionRequest.from,
-      to: transactionRequest.to,
-      data: transactionRequest.data,
-      value: transactionRequest.value,
-      gas: transactionRequest.gasLimit,
-      maxFeePerGas: transactionRequest.maxFeePerGas,
-      maxPriorityFeePerGas: transactionRequest.maxPriorityFeePerGas,
-    });
-    return data ?? "0x";
-  }
-
-  public async getFees(): Promise<GasFees> {
-    const fees = await this.client.estimateFeesPerGas();
-    return {
-      maxFeePerGas: fees.maxFeePerGas,
-      maxPriorityFeePerGas: fees.maxPriorityFeePerGas,
-    };
   }
 }

@@ -65,8 +65,8 @@ cp -a $LOCAL_TRACER_DIST_FOLDER/. .
 
 ## Temporarily disabled the fetch of staterecovery plugin
 ## as the plugin needed to release with besu >= 26.8.1 with Vertx v5
-# echo "getting linea_staterecovery_plugin_version: $LINEA_STATERECOVERY_PLUGIN_VERSION"
-# wget -nv https://github.com/LFDT-Lineth/lineth-monorepo/releases/download/linea-staterecovery-v$LINEA_STATERECOVERY_PLUGIN_VERSION/linea-staterecovery-besu-plugin-v$LINEA_STATERECOVERY_PLUGIN_VERSION.jar
+# echo "getting linea_staterecovery_plugin_version: $LINETH_STATERECOVERY_PLUGIN_VERSION"
+# wget -nv https://github.com/LFDT-Lineth/lineth-monorepo/releases/download/linea-staterecovery-v$LINETH_STATERECOVERY_PLUGIN_VERSION/linea-staterecovery-besu-plugin-v$LINETH_STATERECOVERY_PLUGIN_VERSION.jar
 
 echo "getting shomei_plugin_version: $SHOMEI_PLUGIN_VERSION"
 wget -nv https://github.com/Consensys/besu-shomei-plugin/releases/download/v$SHOMEI_PLUGIN_VERSION/besu-shomei-plugin-v$SHOMEI_PLUGIN_VERSION.zip

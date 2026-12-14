@@ -43,9 +43,12 @@ type RecursionMerger struct {
 // NewRecursionMerger compiles the leaf and internal programs for the
 // public-input layout of sys, a compiled RISCV-ZKC system (see
 // risc5.CheckPublicInputs), verifying their children with the verifiers
-// newVerifier returns. Both programs are compiled with opts, on top of the
-// size-obliviousness the in-machine verifier of their proofs needs, so that
-// they share their PCS parameters. The root programs are compiled apart, by
+// newVerifier returns. With verifier.New, sys must be compiled with a
+// size-oblivious PCS (pcs.WithSizeOblivious), as the full mode of package
+// backend compiles it: the leaf program then has the internal one's chips.
+// Both programs are compiled with opts, on top of the size-obliviousness the
+// in-machine verifier of their proofs needs, so that they share their PCS
+// parameters. The root programs are compiled apart, by
 // [RecursionMerger.NewRoot].
 func NewRecursionMerger(
 	sys *wiop.System, newVerifier verifier.Constructor, opts ...compilers.Option,

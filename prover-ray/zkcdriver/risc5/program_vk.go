@@ -1,12 +1,10 @@
 package risc5
 
 import (
-	"errors"
-	"fmt"
-
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver"
 	"github.com/sirupsen/logrus"
 )
@@ -15,9 +13,11 @@ import (
 // commitment to [zkcdriver.ProgramRound].
 const NumProgramVK = len(field.Octuplet{})
 
-// ErrProgramVKMismatch is returned by [ProgramVKChecker] when the public
-// program VK differs from the commitment to [zkcdriver.ProgramRound].
-var ErrProgramVKMismatch = errors.New("risc5: program VK mismatch")
+// ErrProgramVKMismatch is returned by the verifier when the public program VK
+// differs from the commitment to [zkcdriver.ProgramRound]: it is
+// [pcs.ErrCommitmentMismatch], which the [pcs.CommitmentCheck] of the VK
+// returns.
+var ErrProgramVKMismatch = pcs.ErrCommitmentMismatch
 
 // RegisterProgramVK registers the commitment to [zkcdriver.ProgramRound], which
 // holds the decoded program only, as the [ProgramVKPI] public inputs of sys.
@@ -39,15 +39,17 @@ func RegisterProgramVK(sys *wiop.System) {
 		round = sys.Rounds[zkcdriver.ProgramRound]
 	)
 
-	for i := range NumProgramVK {
-		cell := round.NewLazyCell(ctx.Childf("vk-%d", i), false,
+	cells := make([]*wiop.Cell, NumProgramVK)
+	for i := range cells {
+		cells[i] = round.NewLazyCell(ctx.Childf("vk-%d", i), false,
 			func(rt *wiop.Runtime) field.Gen {
 				return field.ElemFromBase(programCommitment(rt)[i])
 			})
-		sys.RegisterPublicInputs(ProgramVKPI, cell, i)
+		sys.RegisterPublicInputs(ProgramVKPI, cells[i], i)
 	}
 
-	round.RegisterVerifierAction(&ProgramVKChecker{})
+	// a check every verifier knows, the in-machine one included
+	round.RegisterVerifierAction(&pcs.CommitmentCheck{Round: zkcdriver.ProgramRound, Cells: cells})
 }
 
 // programCommitment returns the commitment to [zkcdriver.ProgramRound]: zero
@@ -59,36 +61,6 @@ func programCommitment(rt *wiop.Runtime) field.Octuplet {
 			zkcdriver.ProgramRound)
 	}
 	return rt.Commitments[zkcdriver.ProgramRound]
-}
-
-// programVKCell returns the public-input cell carrying limb i of the program
-// verification key.
-func programVKCell(sys *wiop.System, i int) *wiop.Cell {
-	cell, pos := sys.LookupPublicInputByTag(ProgramVKPI, i)
-	if pos < 0 {
-		utils.Panic("risc5: missing program-vk-%d", i)
-	}
-	if cell.IsExtension() {
-		utils.Panic("risc5: program-vk-%d must not be an extension-field value", i)
-	}
-	return cell
-}
-
-// ProgramVKChecker is a verifier action checking that the [ProgramVKPI] cells
-// equal the commitment to [zkcdriver.ProgramRound].
-type ProgramVKChecker struct{}
-
-// Check implements the [wiop.VerifierAction] interface for [ProgramVKChecker].
-func (*ProgramVKChecker) Check(rt *wiop.Runtime) error {
-	commitment := programCommitment(rt)
-	for i := range commitment {
-		//an extension value is rejected
-		v := rt.GetCellValue(programVKCell(rt.System, i))
-		if !v.IsBase() || commitment[i] != v.AsBase() {
-			return fmt.Errorf("%w: program-vk-%d", ErrProgramVKMismatch, i)
-		}
-	}
-	return nil
 }
 
 // GetProgramVK returns the program verification key read from the public

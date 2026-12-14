@@ -52,7 +52,7 @@ Each guest verifies the proof type of the layer below: a devmode proof below `de
 - `shard_workers` sets how many shards are traced and checked at the same time (default: one). Memory measured with 500000 instructions per shard:
   - each shard in progress: about 30 to 35 GiB;
   - plus the trace checkpoints, shared by all the shards: about 85 MB per shard of the block.
-  - Measured on r8a.24xlarge with the blocks in `riscv-guests/l2_execution/test/testdata/`: `stateless_input.ssz`, `block_amsterdam_175k.ssz`, `block_amsterdam_786k.ssz`, `block_amsterdam_51584_500k.ssz` and `block_amsterdam_52861_2M.ssz`.
+  - Measured on r8a.24xlarge with `stateless_input.ssz` in `riscv-guests/l2_execution/test/testdata/` and `block_amsterdam_200k.ssz`, `block_amsterdam_330k.ssz`, `block_amsterdam_51584_280k.ssz` and `block_amsterdam_52861_2M.ssz` in `riscv-guests/l2_execution/test/testdata/devnet7/`.
 - Checks every shard against every constraint, compiled as in `full` but without the commitment (PCS).
 - With shards, the mock conglomeration checks that:
   - the shards agree on the guest output;

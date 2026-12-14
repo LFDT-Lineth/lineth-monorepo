@@ -1,4 +1,4 @@
 export interface IPoller {
   start(): Promise<void>;
-  stop(): void;
+  stop(): Promise<void>;
 }

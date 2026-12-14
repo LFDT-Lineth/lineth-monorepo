@@ -21,6 +21,17 @@ import kotlin.time.Instant
 
 class ConflationParsingTest {
   companion object {
+    @JvmStatic
+    fun invalidRollupAggregationSettings(): Stream<Arguments> =
+      Stream.of(
+        Arguments.of("polling-interval = \"PT0S\"", "pollingInterval must be > 0"),
+        Arguments.of("rollups-limit = 0", "rollupsLimit must be in 1..1024"),
+        Arguments.of("rollups-limit = 1025", "rollupsLimit must be in 1..1024"),
+        Arguments.of("blocks-limit = 0", "blocksLimit must be in 1..65535"),
+        Arguments.of("blocks-limit = 65536", "blocksLimit must be in 1..65535"),
+        Arguments.of("deadline = \"PT0S\"", "deadline must be > 0"),
+      )
+
     val toml =
       """
       [conflation]
@@ -271,6 +282,134 @@ class ConflationParsingTest {
     assertThrows<IllegalArgumentException> {
       parseConfig<WrapperConfig>(toml).conflation.rollup!!.reified()
     }
+  }
+
+  @Test
+  fun `should parse and reify the rollup aggregation section`() {
+    val toml =
+      """
+      [conflation.rollup]
+      [conflation.rollup-aggregation]
+      polling-interval = "PT2S"
+      rollups-limit = 64
+      blocks-limit = 30000
+      deadline = "PT2H"
+      wait-for-no-l2-activity-to-trigger-aggregation = true
+      """.trimIndent()
+
+    val rollupAggregation = parseConfig<WrapperConfig>(toml).conflation.rollupAggregation!!.reified()
+
+    assertThat(rollupAggregation).isEqualTo(
+      ConflationConfig.RollupAggregation(
+        pollingInterval = 2.seconds,
+        rollupsLimit = 64u,
+        blocksLimit = 30_000u,
+        deadline = 120.minutes,
+        waitForNoL2ActivityToTriggerAggregation = true,
+      ),
+    )
+  }
+
+  @Test
+  fun `should default the rollup aggregation section to the spec limits without a deadline`() {
+    val toml =
+      """
+      [conflation.rollup]
+      [conflation.rollup-aggregation]
+      """.trimIndent()
+
+    assertThat(parseConfig<WrapperConfig>(toml).conflation.rollupAggregation!!.reified()).isEqualTo(
+      ConflationConfig.RollupAggregation(
+        pollingInterval = 1.seconds,
+        rollupsLimit = 1024u,
+        blocksLimit = 65_535u,
+        deadline = null,
+        waitForNoL2ActivityToTriggerAggregation = false,
+      ),
+    )
+    assertThat(parseConfig<WrapperConfig>("[conflation.rollup]").conflation.rollupAggregation).isNull()
+  }
+
+  @Test
+  fun `should reject a rollup aggregation section without a rollup section`() {
+    val toml =
+      """
+      [conflation.rollup-aggregation]
+      """.trimIndent()
+
+    val error = assertThrows<ConfigException> { parseConfig<WrapperConfig>(toml) }
+
+    assertThat(error.message).contains("conflation.rollup-aggregation requires conflation.rollup")
+  }
+
+  @Test
+  fun `should reject a rollup aggregation blocks limit below the largest rollup`() {
+    val withConflationsLimit =
+      """
+      [conflation]
+      blocks-limit = 100
+      [conflation.rollup]
+      conflations-limit = 10
+      [conflation.rollup-aggregation]
+      blocks-limit = 999
+      """.trimIndent()
+    val withoutConflationsLimit =
+      """
+      [conflation]
+      blocks-limit = 100
+      [conflation.rollup]
+      [conflation.rollup-aggregation]
+      blocks-limit = 99
+      """.trimIndent()
+
+    assertThat(assertThrows<ConfigException> { parseConfig<WrapperConfig>(withConflationsLimit) }.message)
+      .contains(
+        "conflation.rollup-aggregation.blocks-limit=999 must be >= " +
+          "conflation.blocks-limit × conflation.rollup.conflations-limit = 1000",
+      )
+    assertThat(assertThrows<ConfigException> { parseConfig<WrapperConfig>(withoutConflationsLimit) }.message)
+      .contains("conflation.rollup-aggregation.blocks-limit=99 must be >= conflation.blocks-limit = 100")
+  }
+
+  @Test
+  fun `should accept a rollup aggregation blocks limit that fits the largest rollup`() {
+    val atTheLimit =
+      """
+      [conflation]
+      blocks-limit = 100
+      [conflation.rollup]
+      conflations-limit = 10
+      [conflation.rollup-aggregation]
+      blocks-limit = 1000
+      """.trimIndent()
+    val withoutConflationBlocksLimit =
+      """
+      [conflation.rollup]
+      conflations-limit = 10
+      [conflation.rollup-aggregation]
+      blocks-limit = 1
+      """.trimIndent()
+
+    assertThat(parseConfig<WrapperConfig>(atTheLimit).conflation.rollupAggregation!!.blocksLimit).isEqualTo(1000u)
+    assertThat(parseConfig<WrapperConfig>(withoutConflationBlocksLimit).conflation.rollupAggregation!!.blocksLimit)
+      .isEqualTo(1u)
+  }
+
+  @ParameterizedTest
+  @MethodSource("invalidRollupAggregationSettings")
+  fun `should reject an invalid rollup aggregation setting`(setting: String, expectedMessage: String) {
+    val toml =
+      """
+      [conflation.rollup]
+      [conflation.rollup-aggregation]
+      $setting
+      """.trimIndent()
+
+    val error = assertThrows<IllegalArgumentException> {
+      parseConfig<WrapperConfig>(toml).conflation.rollupAggregation!!.reified()
+    }
+
+    assertThat(error.message).isEqualTo(expectedMessage)
   }
 
   @Test
