@@ -110,6 +110,15 @@ internal class LinethDaDecompressorLibrary private constructor(path: Path) {
 
     private const val ABI_VERSION_SYMBOL = "lineth_da_decompressor_abi_version"
 
+    /**
+     * The `lineth_da_decompressor` libraries and dictionaries this jar bundles, each library extracted and loaded once.
+     */
+    internal val bundle = DaCodecBundle(
+      LinethDaDecompressorLibrary::class.java.classLoader,
+      "lineth_da_decompressor",
+      { load(it) },
+    ) { DaDecompressorException(DaDecompressorErrorType.INVALID_ARGUMENT, it) }
+
     fun load(path: Path, abiVersion: Int = ABI_VERSION): LinethDaDecompressorLibrary =
       LinethDaDecompressorLibrary(path).also { it.native.requireAbiVersion(ABI_VERSION_SYMBOL, abiVersion) }
   }

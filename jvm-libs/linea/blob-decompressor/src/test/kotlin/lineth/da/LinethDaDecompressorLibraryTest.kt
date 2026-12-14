@@ -21,7 +21,7 @@ class LinethDaDecompressorLibraryTest {
   @Test
   fun `the bundled library has the ABI version of the binding`() {
     nativeCodecVersions.forEach { version ->
-      val library = LinethDaDecompressorLibrary.load(ZigDaDecompressorFactory.bundle.libraryFile(version))
+      val library = LinethDaDecompressorLibrary.load(LinethDaDecompressorLibrary.bundle.libraryFile(version))
 
       assertThat(library.abiVersion()).isEqualTo(LinethDaDecompressorLibrary.ABI_VERSION)
     }
@@ -29,7 +29,7 @@ class LinethDaDecompressorLibraryTest {
 
   @Test
   fun `a library of another ABI version is refused at load`() {
-    val bundled = ZigDaDecompressorFactory.bundle.libraryFile(DaCodecVersion.V1)
+    val bundled = LinethDaDecompressorLibrary.bundle.libraryFile(DaCodecVersion.V1)
 
     expectError(DaDecompressorErrorType.INTERNAL, "ABI version ${LinethDaDecompressorLibrary.ABI_VERSION}") {
       LinethDaDecompressorLibrary.load(bundled, abiVersion = LinethDaDecompressorLibrary.ABI_VERSION + 1)

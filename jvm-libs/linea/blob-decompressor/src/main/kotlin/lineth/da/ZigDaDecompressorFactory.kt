@@ -12,13 +12,7 @@ class ZigDaDecompressorFactory private constructor(
     ZigDaDecompressor(version, bundle.library(version), bundle.dictionary(version))
 
   companion object {
-    internal val bundle = DaCodecBundle(
-      ZigDaDecompressorFactory::class.java.classLoader,
-      "lineth_da_decompressor",
-      { LinethDaDecompressorLibrary.load(it) },
-    ) { DaDecompressorException(DaDecompressorErrorType.INVALID_ARGUMENT, it) }
-
     /** The libraries bundled in this jar, each extracted and loaded once. */
-    val bundled = ZigDaDecompressorFactory(bundle)
+    val bundled = ZigDaDecompressorFactory(LinethDaDecompressorLibrary.bundle)
   }
 }
