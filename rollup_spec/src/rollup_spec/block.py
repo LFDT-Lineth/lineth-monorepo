@@ -230,10 +230,11 @@ class StatelessChainConfig:
     L2MessageService address and coinbase. The guest must reject a payload whose
     stateless `chain_id` disagrees with the proof-range chain config. `active_fork`
     is the resolved `ProtocolFork` decoded from the SSZ `chain_config.active_fork`
-    index (validated to be the spec's single supported fork — see `fork.py`).
+    index (validated to be a supported fork — see `fork.py`); the guest rejects a
+    payload of a fork other than its own.
     """
     chain_id: U64
-    active_fork: ProtocolFork = ProtocolFork.Amsterdam
+    active_fork: ProtocolFork
 
 
 @dataclass

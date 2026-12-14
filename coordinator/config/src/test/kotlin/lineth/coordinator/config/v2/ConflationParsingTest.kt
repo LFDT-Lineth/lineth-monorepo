@@ -26,6 +26,8 @@ class ConflationParsingTest {
       Stream.of(
         Arguments.of("blocks-limit = 0", "blocksLimit must be > 0"),
         Arguments.of("blocks-limit = 2\ndata-limit = 0", "dataLimit must be > 0"),
+        Arguments.of("deadline = \"PT0S\"", "deadline must be > 0"),
+        Arguments.of("", "at least one of blocksLimit, dataLimit or deadline must be set"),
       )
 
     @JvmStatic
@@ -444,15 +446,40 @@ class ConflationParsingTest {
   }
 
   @Test
-  fun `should parse the l2 executions section without a data limit`() {
+  fun `should parse and reify the l2 executions section`() {
     val toml =
       """
       [conflation.l2-executions]
       blocks-limit = 5
+      deadline = "PT6S"
       """.trimIndent()
 
     assertThat(parseConfig<WrapperConfig>(toml).conflation.l2Executions!!.reified())
-      .isEqualTo(ConflationConfig.L2Executions(blocksLimit = 5u))
+      .isEqualTo(ConflationConfig.L2Executions(blocksLimit = 5u, deadline = 6.seconds))
+  }
+
+  @Test
+  fun `should accept an l2 executions section with only a data limit`() {
+    val toml =
+      """
+      [conflation.l2-executions]
+      data-limit = 1048576
+      """.trimIndent()
+
+    assertThat(parseConfig<WrapperConfig>(toml).conflation.l2Executions!!.reified())
+      .isEqualTo(ConflationConfig.L2Executions(dataLimit = 1_048_576UL))
+  }
+
+  @Test
+  fun `should accept an l2 executions section with only a deadline`() {
+    val toml =
+      """
+      [conflation.l2-executions]
+      deadline = "PT6S"
+      """.trimIndent()
+
+    assertThat(parseConfig<WrapperConfig>(toml).conflation.l2Executions!!.reified())
+      .isEqualTo(ConflationConfig.L2Executions(deadline = 6.seconds))
   }
 
   @ParameterizedTest

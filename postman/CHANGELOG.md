@@ -12,6 +12,7 @@
 ### 🚜 Refactor
 
 - *(postman)* Pollers, shutdown, metrics, RPC load (#4751)
+- *(postman)* Single direction pipeline, status table (#4771)
 
 ### ⚙️ Miscellaneous Tasks
 

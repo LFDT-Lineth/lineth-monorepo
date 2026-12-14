@@ -48,7 +48,7 @@ class LocalStackConfigsParsingTest {
       assertThat(configs.conflation.l2Executions).isEqualTo(ConflationConfig.L2Executions(blocksLimit = 2u))
       assertThat(configs.proversConfig.currentProver.preRiscvConfig).isNull()
       configs.proversConfig.currentProver.riscvConfig!!.l2Execution.also { execution ->
-        assertThat(execution.forkName).isEqualTo("Amsterdam")
+        assertThat(execution.forkName).isEqualTo("Osaka")
         assertThat(execution.fileBased!!.requestsDirectory)
           .isEqualTo(Path.of("/data/prover/riscv/execution/requests"))
       }

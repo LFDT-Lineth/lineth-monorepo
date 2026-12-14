@@ -69,6 +69,9 @@
 - *(coordinator)* Wire the RISC-V rollup aggregation stage (#4764)
 - *(coordinator)* Read the aggregation program VK and the program VKs (#4767)
 - *(coordinator)* Add blob submission coordinator V2 and update risc… (#4759)
+- *(coordinator)* Finalization submission coordinator riscv (#4768)
+- *(coordinator)* Count uncompressed block RLP bytes in the rollup data limit (#4795)
+- *(coordinator)* Add the conflation.l2-executions section for RISC-V batches (#4809)
 
 ### 🐛 Bug Fixes
 
@@ -142,6 +145,8 @@
 - *(postman)* Claim recovery, L1 fee cap, blocked claims (#4583)
 - *(postman)* Dead code, config defaults, linea estimate gas default (#4762)
 - *(coordinator)* Stop RISC-V stages uniformly and log their errors once (#4776)
+- *(coordinator)* Seal the last pre-RISC-V batch at the RISC-V cutover without conflating the cutover block (#4770)
+- *(coordinator)* Review fixes for the riscv finalization coordinator (follow-up to #4768) (#4798)
 
 ### 🚜 Refactor
 
@@ -159,6 +164,7 @@
 - *(coordinator, prover-ray, riscv-guest)* Rename the DA carry-over fields to match DaStreamPosition (#4556)
 - *(coordinator)* Rename the per-blob prevDataRollingHash to parentDataRollingHash (#4602)
 - *(postman)* Pollers, shutdown, metrics, RPC load (#4751)
+- *(postman)* Single direction pipeline, status table (#4771)
 
 ### ⚡ Performance
 

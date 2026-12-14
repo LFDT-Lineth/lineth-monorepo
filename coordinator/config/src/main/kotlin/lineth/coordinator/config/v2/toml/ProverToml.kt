@@ -60,8 +60,8 @@ data class ProverToml(
   )
   val fsPollingTimeout: Duration = Duration.INFINITE,
   @param:ConfigDoc(
-    description = "L2 EVM fork name included in RISC-V execution proof requests (e.g. \"amsterdam\").",
-    example = "amsterdam",
+    description = "L2 EVM fork name included in RISC-V execution proof requests: \"Osaka\" or \"Amsterdam\".",
+    example = "Osaka",
   )
   val forkName: String? = null,
   @param:ConfigDoc(

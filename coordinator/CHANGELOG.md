@@ -2,11 +2,23 @@
 
 ### 🚀 Features
 
+- *(coordinator)* Count uncompressed block RLP bytes in the rollup data limit (#4795)
+- *(coordinator)* Add the conflation.l2-executions section for RISC-V batches (#4809)
+
+### 🐛 Bug Fixes
+
+- *(coordinator)* Seal the last pre-RISC-V batch at the RISC-V cutover without conflating the cutover block (#4770)
+- *(coordinator)* Review fixes for the riscv finalization coordinator (follow-up to #4768) (#4798)
+## [3.4.0] - 2026-12-14
+
+### 🚀 Features
+
 - *(coordinator)* Generalize the aggregation calculator over its units (#4726)
 - *(coordinator)* Add the RISC-V rollup aggregation proof stage (#4733)
 - *(coordinator)* Wire the RISC-V rollup aggregation stage (#4764)
 - *(coordinator)* Read the aggregation program VK and the program VKs (#4767)
 - *(coordinator)* Add blob submission coordinator V2 and update risc… (#4759)
+- *(coordinator)* Finalization submission coordinator riscv (#4768)
 
 ### 🐛 Bug Fixes
 
