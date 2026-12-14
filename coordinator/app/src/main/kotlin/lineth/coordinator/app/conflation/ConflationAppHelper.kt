@@ -186,17 +186,16 @@ object ConflationAppHelper {
   }
 
   /**
-   * Completes once L1 has finalized the last pre-RISC-V block, polling [latestL1FinalizedBlock] every
-   * [pollingInterval]. L1 cannot finalize a RISC-V block before the RISC-V pipeline has proven one, so finding one
-   * instead is an error.
+   * Completes once L1 has finalized the last pre-RISC-V block or a RISC-V block, polling [latestL1FinalizedBlock] every
+   * [pollingInterval], with the cutover status then.
    */
-  fun awaitLastPreRiscvBlockFinalized(
+  fun awaitRiscvCutoverCrossed(
     vertx: Vertx,
     pollingInterval: Duration,
     riscvCutoverTimestamp: Instant,
     latestL1FinalizedBlock: () -> ULong,
     l2EthClient: EthApiClient,
-  ): SafeFuture<RiscvCutoverStatus.LastPreRiscvBlockFinalized> =
+  ): SafeFuture<RiscvCutoverStatus> =
     AsyncRetryer.retry<RiscvCutoverStatus>(
       vertx = vertx,
       backoffDelay = pollingInterval,
@@ -210,7 +209,27 @@ object ConflationAppHelper {
           l2EthClient = l2EthClient,
         )
       }
-    }.thenApply { status ->
+    }
+
+  /**
+   * Completes once L1 has finalized the last pre-RISC-V block, polling [latestL1FinalizedBlock] every
+   * [pollingInterval]. L1 cannot finalize a RISC-V block before the RISC-V pipeline has proven one, so finding one
+   * instead is an error.
+   */
+  fun awaitLastPreRiscvBlockFinalized(
+    vertx: Vertx,
+    pollingInterval: Duration,
+    riscvCutoverTimestamp: Instant,
+    latestL1FinalizedBlock: () -> ULong,
+    l2EthClient: EthApiClient,
+  ): SafeFuture<RiscvCutoverStatus.LastPreRiscvBlockFinalized> =
+    awaitRiscvCutoverCrossed(
+      vertx = vertx,
+      pollingInterval = pollingInterval,
+      riscvCutoverTimestamp = riscvCutoverTimestamp,
+      latestL1FinalizedBlock = latestL1FinalizedBlock,
+      l2EthClient = l2EthClient,
+    ).thenApply { status ->
       status as? RiscvCutoverStatus.LastPreRiscvBlockFinalized
         ?: throw IllegalStateException("expected L1 to finalize the last pre-RISC-V block, but got $status")
     }
