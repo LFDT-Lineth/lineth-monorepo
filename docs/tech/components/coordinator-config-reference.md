@@ -67,7 +67,7 @@ Block conflation, blob compression, and proof aggregation settings.
 | `conflation.rollup.blob-target-end-blocks` | L2 block numbers that must end a blob. Omit for none. Example: `[]`. | `List<ULong>` | no | - | active |
 | `conflation.rollup.conflations-limit` | Maximum number of conflations in a rollup. Omit for no limit. Example: `10`. | `UInt?` | no | - | active |
 | `conflation.rollup.da-codec` | DA stream codec version: `v0.1.0`, or `fake-v1` for the pure-Kotlin stand-in used in tests. | `String` | no | `v0.1.0` | active |
-| `conflation.rollup.data-limit` | Maximum DA bytes in a rollup: the conflations' segments, length prefixes included. Omit for no limit. Example: `786432`. | `ULong?` | no | - | active |
+| `conflation.rollup.data-limit` | Maximum uncompressed bytes in a rollup: the RLP of its blocks. Omit for no limit. Example: `4194304`. | `ULong?` | no | - | active |
 | `conflation.rollup.deadline` | Maximum time, from the first block's timestamp, a rollup stays open before it is ended. Batches reach the DA stream only once their execution proof is persisted, so set it well above the execution proving time, or every rollup holds a single conflation. Omit to disable. Example: `PT30M`. | `Duration?` | no | - | active |
 | `conflation.rollup.gas-limit` | Maximum gas used in a rollup. Omit for no limit. Example: `300000000`. | `ULong?` | no | - | active |
 | `conflation.rollup.max-conflations-to-feed-per-tick` | Maximum number of persisted batches fed into the DA stream per tick. | `UInt` | no | `100` | active |

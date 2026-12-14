@@ -12,10 +12,10 @@ import lineth.conflation.calculators.BlobTriggerCalculatorByHardForkTimestamp
 import lineth.conflation.calculators.BlobTriggerCalculatorByTargetBlockNumbers
 import lineth.conflation.calculators.RollupTriggerCalculator
 import lineth.conflation.calculators.RollupTriggerCalculatorByConflationCount
-import lineth.conflation.calculators.RollupTriggerCalculatorByDataLimit
 import lineth.conflation.calculators.RollupTriggerCalculatorByGas
 import lineth.conflation.calculators.RollupTriggerCalculatorByTargetBlockNumbers
 import lineth.conflation.calculators.RollupTriggerCalculatorByTxCount
+import lineth.conflation.calculators.RollupTriggerCalculatorByUncompressedDataLimit
 import lineth.coordination.riscv.RiscvCutoverStatus
 import lineth.coordinator.config.v2.ConflationConfig
 import lineth.coordinator.config.v2.ForcedTransactionsConfig
@@ -147,7 +147,7 @@ object ConflationAppHelper {
       if (aggregationTargetEndBlockNumbers.isNotEmpty()) {
         add(RollupTriggerCalculatorByTargetBlockNumbers(aggregationTargetEndBlockNumbers))
       }
-      config.dataLimit?.let { add(RollupTriggerCalculatorByDataLimit(it)) }
+      config.dataLimit?.let { add(RollupTriggerCalculatorByUncompressedDataLimit(it)) }
       config.gasLimit?.let { add(RollupTriggerCalculatorByGas(it)) }
       config.txCountLimit?.let { add(RollupTriggerCalculatorByTxCount(it)) }
     }

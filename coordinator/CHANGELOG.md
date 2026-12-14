@@ -1,5 +1,9 @@
 ## [unreleased]
 
+### 🚀 Features
+
+- *(coordinator)* Count uncompressed block RLP bytes in the rollup data limit (#4795)
+
 ### 🐛 Bug Fixes
 
 - *(coordinator)* Seal the last pre-RISC-V batch at the RISC-V cutover without conflating the cutover block (#4770)

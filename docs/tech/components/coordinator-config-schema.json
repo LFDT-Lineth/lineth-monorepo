@@ -557,8 +557,8 @@
         "section": false,
         "required": false,
         "default": null,
-        "description": "Maximum DA bytes in a rollup: the conflations' segments, length prefixes included. Omit for no limit.",
-        "example": "786432",
+        "description": "Maximum uncompressed bytes in a rollup: the RLP of its blocks. Omit for no limit.",
+        "example": "4194304",
         "deprecated": false,
         "replacement": null
       },
