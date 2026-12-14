@@ -71,6 +71,7 @@
 - *(coordinator)* Add blob submission coordinator V2 and update risc… (#4759)
 - *(coordinator)* Finalization submission coordinator riscv (#4768)
 - *(coordinator)* Count uncompressed block RLP bytes in the rollup data limit (#4795)
+- *(coordinator)* Add the conflation.l2-executions section for RISC-V batches (#4809)
 
 ### 🐛 Bug Fixes
 
