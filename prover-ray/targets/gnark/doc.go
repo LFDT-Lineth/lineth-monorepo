@@ -2,8 +2,9 @@
 // proof ([wiop.WrapperCircuit]): the proof of an aggregation job goes to L1,
 // where only a BN254 PLONK proof can be verified.
 //
-// [Setup] compiles the wrapper of a system and runs the PLONK setup on a
-// caller-supplied KZG SRS ([LoadSRS] reads one from disk). [Wrapper.WriteAssets]
+// [Compile] compiles the wrapper of a system; [Setup] runs the PLONK setup of
+// the compiled wrapper on a caller-supplied KZG SRS ([LoadSRS] reads one from
+// disk, sized for the compiled wrapper). [Wrapper.WriteAssets]
 // stores the compiled circuit, the proving key, the verifying key and the
 // Solidity verifier in one directory; [LoadAssets] reads the circuit and the
 // proving key back. [Wrapper.Prove] proves a wiop proof and verifies the

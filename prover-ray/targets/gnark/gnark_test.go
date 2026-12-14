@@ -76,7 +76,7 @@ func TestWrapper(t *testing.T) {
 	ccs, err := gnark.Compile(sys)
 	require.NoError(t, err)
 	srs, srsLagrange := newSRS(t, ccs)
-	w, err := gnark.Setup(sys, srs, srsLagrange)
+	w, err := gnark.Setup(sys, ccs, srs, srsLagrange)
 	require.NoError(t, err)
 
 	proof, pub := newProof(t, sys)

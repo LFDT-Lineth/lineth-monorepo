@@ -39,13 +39,9 @@ func Compile(sys *wiop.System) (constraint.ConstraintSystem, error) {
 	return ccs, nil
 }
 
-// Setup compiles the wrapper circuit of sys and runs the PLONK setup on the
-// canonical and Lagrange KZG SRS (see [LoadSRS]).
-func Setup(sys *wiop.System, srs, srsLagrange kzg.SRS) (*Wrapper, error) {
-	ccs, err := Compile(sys)
-	if err != nil {
-		return nil, err
-	}
+// Setup runs the PLONK setup of the wrapper circuit of sys, compiled to ccs
+// by [Compile], on the canonical and Lagrange KZG SRS (see [LoadSRS]).
+func Setup(sys *wiop.System, ccs constraint.ConstraintSystem, srs, srsLagrange kzg.SRS) (*Wrapper, error) {
 	pk, _, err := plonk.Setup(ccs, srs, srsLagrange)
 	if err != nil {
 		return nil, fmt.Errorf("gnark: PLONK setup: %w", err)
