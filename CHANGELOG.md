@@ -144,6 +144,7 @@
 - *(postman)* Dead code, config defaults, linea estimate gas default (#4762)
 - *(coordinator)* Stop RISC-V stages uniformly and log their errors once (#4776)
 - *(coordinator)* Seal the last pre-RISC-V batch at the RISC-V cutover without conflating the cutover block (#4770)
+- *(coordinator)* Review fixes for the riscv finalization coordinator (follow-up to #4768) (#4798)
 
 ### 🚜 Refactor
 
