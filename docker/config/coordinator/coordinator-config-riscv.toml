@@ -22,7 +22,7 @@ deadline = "PT10M"
 [prover]
 type = "riscv"
 proving-system-version = "riscv-local"
-fork-name = "Amsterdam"
+fork-name = "Osaka"
 [prover.l2-execution]
 program-id = "0x0000000000000000000000000000000000000000000000000000000000000000"
 # The L2 genesis system contracts, as eth_config reports them; checked against it at startup.

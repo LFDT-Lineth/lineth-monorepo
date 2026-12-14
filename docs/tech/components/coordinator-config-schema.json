@@ -3577,7 +3577,7 @@
         "section": false,
         "required": false,
         "default": null,
-        "description": "L2 EVM fork of the blocks before the first of `l2-execution.forks`, included in RISC-V execution proof requests.",
+        "description": "L2 EVM fork of the blocks before the first of `l2-execution.forks`, included in RISC-V execution proof requests: \"Osaka\" or \"Amsterdam\".",
         "example": "Osaka",
         "deprecated": false,
         "replacement": null
@@ -3787,7 +3787,7 @@
         "section": false,
         "required": false,
         "default": null,
-        "description": "L2 EVM fork of the blocks before the first of `l2-execution.forks`, included in RISC-V execution proof requests.",
+        "description": "L2 EVM fork of the blocks before the first of `l2-execution.forks`, included in RISC-V execution proof requests: \"Osaka\" or \"Amsterdam\".",
         "example": "Osaka",
         "deprecated": false,
         "replacement": null
