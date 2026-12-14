@@ -133,11 +133,12 @@ class ForeignFunctionsTest {
   }
 
   @Test
-  fun `a bound symbol is called and an expected ABI version is accepted`() {
+  fun `a bound symbol is called, and its value is the ABI version the library reports and accepts`() {
     val library = NativeLibrary(systemLibrary(), ::refused)
 
     val reported = library.bind(INT_SYMBOL, JAVA_INT).invoke() as Int
 
+    assertThat(library.abiVersion(INT_SYMBOL)).isEqualTo(reported)
     library.requireAbiVersion(INT_SYMBOL, reported)
   }
 

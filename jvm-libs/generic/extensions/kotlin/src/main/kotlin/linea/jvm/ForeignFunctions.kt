@@ -99,9 +99,12 @@ class NativeLibrary(
     return linker.downcallHandle(symbol, descriptor)
   }
 
+  /** The ABI version that the library's [symbol], a function returning it, reports. */
+  fun abiVersion(symbol: String): Int = bind(symbol, JAVA_INT).invoke() as Int
+
   /** Checks that the library's [symbol], a function returning its ABI version, reports [expected]. */
   fun requireAbiVersion(symbol: String, expected: Int) {
-    val actual = bind(symbol, JAVA_INT).invoke() as Int
+    val actual = abiVersion(symbol)
     if (actual != expected) {
       throw failure("the library $path has ABI version $actual, the binding is written for $expected", null)
     }

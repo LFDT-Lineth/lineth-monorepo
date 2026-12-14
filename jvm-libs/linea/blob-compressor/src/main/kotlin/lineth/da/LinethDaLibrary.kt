@@ -142,11 +142,16 @@ internal class LinethDaLibrary private constructor(path: Path) {
     sealedBlobsFreeHandle.invoke(sealed)
   }
 
+  /** The `LINETH_DA_ABI_VERSION` the library was built with. */
+  fun abiVersion(): Int = native.abiVersion(ABI_VERSION_SYMBOL)
+
   companion object {
     /** The `LINETH_DA_ABI_VERSION` of the header this binding is written for. */
     const val ABI_VERSION = 1
 
+    private const val ABI_VERSION_SYMBOL = "lineth_da_abi_version"
+
     fun load(path: Path, abiVersion: Int = ABI_VERSION): LinethDaLibrary =
-      LinethDaLibrary(path).also { it.native.requireAbiVersion("lineth_da_abi_version", abiVersion) }
+      LinethDaLibrary(path).also { it.native.requireAbiVersion(ABI_VERSION_SYMBOL, abiVersion) }
   }
 }
