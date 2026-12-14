@@ -83,12 +83,6 @@ on:
         default: true
       has-changes-requiring-e2e-testing:
         type: string
-      # riscv only: the caller's docker-build already built the coordinator of this commit if it changed, so the
-      # action does not detect and build it itself. Unset on a manual run, where the action does.
-      coordinator_from_docker_build:
-        required: false
-        type: boolean
-        default: false
     outputs:
       tests_outcome:
         value: ${{ jobs.run-e2e-tests.outputs.tests_outcome }}
@@ -123,5 +117,4 @@ jobs:
           e2e-tests-with-ssh: ${{ inputs.e2e-tests-with-ssh }}
           e2e-tests-logs-dump: ${{ inputs.e2e-tests-logs-dump }}
           e2e-tests-containers-list: ${{ inputs.e2e-tests-containers-list }}
-          detect-coordinator-changes: ${{ !inputs.coordinator_from_docker_build }}
           dockerhub_oidc_connection_id: ${{ github.event.pull_request.head.repo.fork != true && vars.DOCKERHUB_OIDC_CONNECTIONID_PULL || '' }}

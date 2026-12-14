@@ -325,7 +325,6 @@ jobs:
       stack: riscv
       linea_besu_package_tag: ${{ needs.docker-build.outputs.linea_besu_package_tag }}
       e2e-tests-logs-dump: true
-      coordinator_from_docker_build: true
     secrets: inherit
 
   publish-linea-besu-after-run-tests-success:
