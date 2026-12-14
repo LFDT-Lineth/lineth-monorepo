@@ -24,7 +24,7 @@ Calldata DA (`CalldataOnlyDaRollup`, Validium, test harnesses) uses `submitDataA
 
 **Note:** L1 no longer runs the EIP-4844 point-evaluation precompile for DA acceptance; blob DA still requires a real blob-carrying transaction so `blobhash(i)` is non-zero.
 
-**Note:** only the final `dataRollingHash` of each submission is anchored on-chain (`_dataRollingHashExists`); intermediate per-chunk folds within a multi-blob submission are not separately persisted. There is no `EMPTY_HASH` special case: the first valid parent is anchored explicitly — the deterministic genesis `keccak256(EMPTY_HASH || initialBlockHash)` seeded at initialization on fresh networks, or the legacy finalized shnarf migrated by `reinitializeLineaRollupV10` on in-place upgrades (see below).
+**Note:** only the final `dataRollingHash` of each submission is anchored on-chain (`_dataRollingHashExists`); intermediate per-chunk folds within a multi-blob submission are not separately persisted. The first valid parent is anchored explicitly — `EMPTY_HASH` at initialization on fresh networks, or the legacy finalized shnarf migrated by `reinitializeLineaRollupV10` on in-place upgrades (see below). A finalization can therefore only end in the last blob of a submission transaction.
 
 ---
 

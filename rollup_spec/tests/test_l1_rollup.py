@@ -29,6 +29,7 @@ from rollup_spec.l1_rollup import (
     FinalizationSubmission,
     LinethRollupState,
     PlonkVerifier,
+    anchor_submission,
     compute_public_input,
     finalize_rollup,
     reinitialize_linea_rollup_v10,
@@ -291,15 +292,49 @@ def test_finalize_rollup_same_data_rolling_hash_accepts_tail_progress() -> None:
     assert state.current_data_tail_bytes == _FINAL_SHARED_BLOB_CARRY_OVER_TAIL_BYTES
 
 
-def test_seed_genesis_position_anchors_genesis() -> None:
-    # Fresh-network genesis: the dataRollingHash is deterministically seeded from the genesis
-    # block hash (`keccak256(EMPTY_HASH || initialBlockHash)`), anchored, and the block hash
-    # is stored. Tail bytes stay 0 and there is no legacy shnarf to migrate.
+def test_anchor_submission_anchors_only_the_final_data_rolling_hash() -> None:
+    # A three-blob transaction folds every blob but anchors only the last fold, so a
+    # finalization ending in the middle blob reverts and one ending in the last blob passes.
+    blob_x, blob_y, blob_z = (Hash32(bytes([b]) * 32) for b in (0x01, 0x02, 0x03))
     state = _base_state(approved_program_vks=set())
-    state.current_data_rolling_hash = _ZERO_HASH
+    state.anchored_data_rolling_hashes = {_PARENT_DATA_ROLLING_HASH}
+    r_x = keccak256(_PARENT_DATA_ROLLING_HASH + blob_x)
+    r_y = keccak256(r_x + blob_y)
+    r_z = anchor_submission(state, _PARENT_DATA_ROLLING_HASH, [blob_x, blob_y, blob_z])
+    assert r_z == keccak256(r_y + blob_z)
+    assert state.anchored_data_rolling_hashes == {_PARENT_DATA_ROLLING_HASH, r_z}
+
+    submission = _base_submission(program_vks=[])
+    submission.public_inputs.end_data_rolling_hash = r_y
+    with pytest.raises(Exception, match="not anchored"):
+        _finalize(state, submission)
+
+    submission.public_inputs.end_data_rolling_hash = r_z
+    _finalize(state, submission)  # must not raise
+
+
+def test_anchor_submission_rejects_invalid_submissions() -> None:
+    blob = Hash32(bytes([0x01]) * 32)
+    state = _base_state(approved_program_vks=set())
+    state.anchored_data_rolling_hashes = {_PARENT_DATA_ROLLING_HASH}
+    with pytest.raises(Exception, match="BlobSubmissionDataIsMissing"):
+        anchor_submission(state, _PARENT_DATA_ROLLING_HASH, [])
+    with pytest.raises(Exception, match="ParentDataRollingHashNotAnchored"):
+        anchor_submission(state, _END_DATA_ROLLING_HASH, [blob])
+    anchor_submission(state, _PARENT_DATA_ROLLING_HASH, [blob])
+    with pytest.raises(Exception, match="DataRollingHashAlreadyAnchored"):
+        anchor_submission(state, _PARENT_DATA_ROLLING_HASH, [blob])
+
+
+def test_seed_genesis_position_anchors_genesis() -> None:
+    # Fresh-network genesis: the dataRollingHash starts at EMPTY_HASH, which is anchored so the
+    # first submission has a parent, and the block hash is stored. Tail bytes stay 0 and there
+    # is no legacy shnarf to migrate.
+    state = _base_state(approved_program_vks=set())
+    state.current_data_rolling_hash = _PARENT_DATA_ROLLING_HASH
     state.block_hashes.clear()
     genesis_hash = seed_genesis_position(state, _PARENT_BLOCK_HASH, U64(1000500))
-    assert genesis_hash == keccak256(_ZERO_HASH + _PARENT_BLOCK_HASH)
+    assert genesis_hash == _ZERO_HASH
     assert state.current_data_rolling_hash == genesis_hash
     assert state.current_data_tail_bytes == 0
     assert genesis_hash in state.anchored_data_rolling_hashes

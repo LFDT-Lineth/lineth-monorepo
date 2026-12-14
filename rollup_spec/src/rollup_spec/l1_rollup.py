@@ -201,19 +201,27 @@ def snark_public_inputs(public_input_hash: Hash32, aggregation_program_vk: Hash3
     ]
 
 
-def anchor_chunk_submission(
+def anchor_submission(
     state: LinethRollupState,
     parent_data_rolling_hash: Hash32,
-    chunk_hash: Hash32,
+    chunk_hashes: List[Hash32],
 ) -> Hash32:
     """
-    Anchor one submitted chunk (§3.6): fold `chunk_hash` into the dataRollingHash chain
-    and record the result as anchored. Called once per chunk in a submission
-    transaction (`submitBlobs(bytes32 _parentDataRollingHash, bytes32 _finalDataRollingHash)` folds
-    `blobhash(i)` for each `i` this same way on-chain; the caller loops over
-    multiple chunks in one submission itself).
+    Anchor one submission transaction (§5.1, §5.2): fold every chunk hash in order into the
+    dataRollingHash chain and anchor only the final value (`_submitBlobs` folds `blobhash(i)`
+    for every blob of the transaction; `_submitDataAsCalldata` submits a single chunk). The
+    intermediate folds are never anchored, so a finalization can only end in the last chunk of
+    a submission transaction (§5).
     """
-    end_data_rolling_hash = DataRollingHashWitness(parent_data_rolling_hash, chunk_hash).hash()
+    if not chunk_hashes:
+        raise Exception("BlobSubmissionDataIsMissing")
+    if parent_data_rolling_hash not in state.anchored_data_rolling_hashes:
+        raise Exception("ParentDataRollingHashNotAnchored")
+    end_data_rolling_hash = parent_data_rolling_hash
+    for chunk_hash in chunk_hashes:
+        end_data_rolling_hash = DataRollingHashWitness(end_data_rolling_hash, chunk_hash).hash()
+    if end_data_rolling_hash in state.anchored_data_rolling_hashes:
+        raise Exception("DataRollingHashAlreadyAnchored")
     state.anchored_data_rolling_hashes.add(end_data_rolling_hash)
     return end_data_rolling_hash
 
@@ -226,17 +234,15 @@ def seed_genesis_position(
     """
     Fresh-network genesis seeding (`__LinethRollup_init`, new testnets / local / CI).
 
-    The genesis DA stream position is seeded deterministically from the genesis block
-    hash — `current_data_rolling_hash = keccak256(EMPTY_HASH || initialBlockHash)` (the
-    `EfficientLeftRightKeccak._efficientKeccak(EMPTY_HASH, initialBlockHash)` fold) — and
-    anchored into `_dataRollingHashExists` so the first submission can chain from it.
-    `current_data_tail_bytes` stays `0` (fresh-start) and
+    The genesis DA stream position is `current_data_rolling_hash = EMPTY_HASH` (no chunks
+    folded yet), and `EMPTY_HASH` is anchored into `_dataRollingHashExists` so the first
+    submission can chain from it. `current_data_tail_bytes` stays `0` (fresh-start) and
     `current_finalized_shnarf_deprecated` stays `ZERO_HASH32` (no legacy shnarf to migrate).
-    The genesis block hash is also anchored into `block_hashes`.
+    The genesis block hash is anchored into `block_hashes`.
     """
     if initial_block_hash == ZERO_HASH32:
         raise Exception("initialBlockHash cannot be the zero hash")
-    genesis_data_rolling_hash = keccak256(ZERO_HASH32 + initial_block_hash)
+    genesis_data_rolling_hash = ZERO_HASH32
     state.current_data_rolling_hash = genesis_data_rolling_hash
     state.current_data_tail_bytes = 0
     state.anchored_data_rolling_hashes.add(genesis_data_rolling_hash)
@@ -327,7 +333,7 @@ def finalize_rollup(
         if not pi.parent_shared_blob_carry_over_tail_bytes > pi.final_shared_blob_carry_over_tail_bytes:
             raise Exception("invalid data tail progression")
     if pi.end_data_rolling_hash not in state.anchored_data_rolling_hashes:
-        raise Exception("endDataRollingHash was not anchored by a chunk submission")
+        raise Exception("endDataRollingHash was not anchored by a submission")
 
     # Execution rooting, with the one-time migration path (§5.4):
     # `blockHashes[lastFinalizedBlock]` is the authoritative anchor on the new path.

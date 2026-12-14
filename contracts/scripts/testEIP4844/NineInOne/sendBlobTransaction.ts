@@ -54,13 +54,6 @@ function foldDataRollingHash(parentDataRollingHash: string, blobHash: string): s
 }
 
 /**
- * Mirrors `__LinethRollup_init`: the genesis dataRollingHash is keccak256(EMPTY_HASH || initialBlockHash).
- */
-function computeGenesisDataRollingHash(initialBlockHash: string): string {
-  return foldDataRollingHash(ethers.ZeroHash, initialBlockHash);
-}
-
-/**
  * EIP-4844 versioned blob hash from a KZG commitment: 0x01 || sha256(commitment)[1:].
  * This is what `blobhash()` returns on-chain for the blob carrying this commitment.
  */
@@ -76,8 +69,8 @@ function computeBlobVersionedHash(commitment: string): string {
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function buildBlobChain(dataSet: any[]): BlobEntry[] {
-  const initialBlockHash = dataSet[0].parentStateRootHash;
-  let parentDataRollingHash = computeGenesisDataRollingHash(initialBlockHash);
+  // Mirrors `__LinethRollup_init`: the genesis dataRollingHash is EMPTY_HASH.
+  let parentDataRollingHash = ethers.ZeroHash;
 
   return dataSet.map((data) => {
     const compressedData = ethers.hexlify(ethers.decodeBase64(data.compressedData));
