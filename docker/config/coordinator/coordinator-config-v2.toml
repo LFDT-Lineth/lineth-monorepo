@@ -87,7 +87,7 @@ fs-responses-directory = "/data/prover/v3/aggregation/responses"
 #[prover.new]
 #type = "riscv"
 #proving-system-version = "0xabcdef1"
-#fork-name = "amsterdam"
+#fork-name = "Osaka"
 ## Only one of switch-block-number-inclusive and switch-block-timestamp may be set (Instant, e.g. epoch seconds or ISO-8601).
 ##switch-block-number-inclusive=1000
 ## If switch from pre RISC-V to RISC-V, switch-block-timestamp needs to be same as riscv-starting-block-timestamp-inclusive

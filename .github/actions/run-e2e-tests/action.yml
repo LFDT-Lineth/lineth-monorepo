@@ -124,6 +124,30 @@ runs:
         E2E_STACK: ${{ inputs.stack }}
       run: make e2e-ci-pull-external-images
 
+    # The riscv stack builds and runs the coordinator of this commit when the commit changes it: the coordinator
+    # filter of main.yml's plan, diffed against main on a manual run.
+    - name: Detect coordinator changes
+      id: coordinator-changes
+      if: ${{ inputs.stack == 'riscv' }}
+      uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+      with:
+        working-directory: ${{ inputs.working-directory }}
+        base: ${{ github.event_name == 'workflow_dispatch' && 'refs/heads/main' || github.ref }}
+        filters: .github/path-filters/build-components.yml
+
+    - name: Select the coordinator of this commit
+      if: ${{ steps.coordinator-changes.outputs.coordinator == 'true' }}
+      shell: bash
+      run: echo "E2E_BUILD_COORDINATOR=true" >> "$GITHUB_ENV"
+
+    - name: Setup Java and Gradle for the coordinator
+      if: ${{ steps.coordinator-changes.outputs.coordinator == 'true' }}
+      uses: ./.github/actions/setup-java-and-gradle
+
+    - name: Setup Besu in maven local for the coordinator
+      if: ${{ steps.coordinator-changes.outputs.coordinator == 'true' }}
+      uses: ./.github/actions/setup-besu-maven-local
+
     - name: Build local images
       shell: bash
       working-directory: ${{ inputs.working-directory }}
