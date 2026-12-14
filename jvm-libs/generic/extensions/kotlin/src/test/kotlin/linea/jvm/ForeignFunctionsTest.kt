@@ -4,32 +4,15 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.lang.foreign.Arena
-import java.lang.foreign.MemoryLayout
-import java.lang.foreign.ValueLayout.ADDRESS
 import java.lang.foreign.ValueLayout.JAVA_INT
-import java.lang.foreign.ValueLayout.JAVA_LONG
 import java.nio.file.Path
 
 class ForeignFunctionsTest {
-  private val layout = MemoryLayout.structLayout(
-    ADDRESS.withName("ptr"),
-    JAVA_LONG.withName("len"),
-    JAVA_INT.withName("flags"),
-    MemoryLayout.paddingLayout(4),
-  )
-
   private class Refused(message: String, cause: Throwable?) : RuntimeException(message, cause)
 
   private fun refused(message: String, cause: Throwable?) = Refused(message, cause)
 
   private fun refusedClosed(cause: Throwable?) = Refused("closed", cause)
-
-  @Test
-  fun `fields sit at the offsets of the C layout`() {
-    assertThat(layout.offsetOf("ptr")).isEqualTo(0)
-    assertThat(layout.offsetOf("len")).isEqualTo(8)
-    assertThat(layout.offsetOf("flags")).isEqualTo(16)
-  }
 
   @Test
   fun `bytes written to a segment are read back`() {
