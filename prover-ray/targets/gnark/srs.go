@@ -39,13 +39,17 @@ func LoadSRS(ccs constraint.ConstraintSystem, canonicalPath, lagrangePath string
 		lagrange, err := toLagrange(canonical, sizeLagrange)
 		return canonical, lagrange, err
 	}
+	// The Lagrange SRS depends on the domain size, so it must be exactly sizeLagrange.
 	lagrange := &kzg.SRS{}
-	if err := readFile(lagrangePath, readDump(lagrange)); err != nil {
+	if err := readFile(lagrangePath, readDump(lagrange, sizeLagrange+1)); err != nil {
 		return nil, nil, err
 	}
-	if len(lagrange.Pk.G1) != sizeLagrange {
+	if n := len(lagrange.Pk.G1); n > sizeLagrange {
+		return nil, nil, fmt.Errorf("gnark: Lagrange SRS %q has more than %d points",
+			lagrangePath, sizeLagrange)
+	} else if n < sizeLagrange {
 		return nil, nil, fmt.Errorf("gnark: Lagrange SRS %q has %d points, want %d",
-			lagrangePath, len(lagrange.Pk.G1), sizeLagrange)
+			lagrangePath, n, sizeLagrange)
 	}
 	if err := checkLagrange(canonical, lagrange); err != nil {
 		return nil, nil, fmt.Errorf("gnark: Lagrange SRS %q: %w", lagrangePath, err)

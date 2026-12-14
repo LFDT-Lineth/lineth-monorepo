@@ -179,7 +179,7 @@ func TestLoadSRS(t *testing.T) {
 		_, _, err := gnark.LoadSRS(ccs, canonicalPath, canonicalPath)
 		_, sizeLagrange := plonk.SRSSize(ccs)
 		assert.EqualError(t, err,
-			fmt.Sprintf("gnark: Lagrange SRS %q has %d points, want %d", canonicalPath, len(srs.Pk.G1), sizeLagrange),
+			fmt.Sprintf("gnark: Lagrange SRS %q has more than %d points", canonicalPath, sizeLagrange),
 			"a Lagrange SRS of the wrong size must be rejected")
 	})
 
