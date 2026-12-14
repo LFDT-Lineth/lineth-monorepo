@@ -74,7 +74,7 @@ jobs:
         timeout-minutes: 10
         env:
           ZKC_REF: ""
-          INPUT: test/testdata/block_amsterdam_175k.ssz
+          INPUT: test/testdata/devnet7/block_amsterdam_175k.ssz
           FORK: amsterdam
           KECCAK_ACCEL: false
           ZKC_TRACE_FLAGS: "--stats -vv --sharding interpreter:500000"
@@ -87,7 +87,7 @@ jobs:
         timeout-minutes: 15
         env:
           ZKC_REF: ""
-          INPUT: test/testdata/block_amsterdam_51584_500k.ssz
+          INPUT: test/testdata/devnet7/block_amsterdam_51584_500k.ssz
           FORK: amsterdam
           KECCAK_ACCEL: false
           ZKC_TRACE_FLAGS: "--stats -vv --sharding interpreter:500000"
