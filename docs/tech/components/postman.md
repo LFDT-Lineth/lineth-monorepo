@@ -107,6 +107,8 @@ SENT → ANCHORED → TRANSACTION_SIZE_COMPUTED* → PENDING → CLAIMED_SUCCESS
 
 *`TRANSACTION_SIZE_COMPUTED` applies only to L1→L2 messages. For L2→L1, the flow is `ANCHORED` → `PENDING`.
 
+The full list of allowed transitions is `MESSAGE_STATUS_TRANSITIONS` in `postman/src/core/enums/MessageEnums.ts`; `Message.edit` throws on any other.
+
 | Status | Meaning |
 |--------|---------|
 | `SENT` | Event detected on source chain, inserted into DB |

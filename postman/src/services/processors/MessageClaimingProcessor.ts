@@ -90,6 +90,11 @@ export class MessageClaimingProcessor implements IMessageClaimingProcessor {
         return;
       if (await this.handleRateLimitExceeded(nextMessageToClaim, isRateLimitExceeded)) return;
 
+      // Checked before broadcasting: if edit() threw after claim(), the catch would roll back a nonce already in use.
+      if (!nextMessageToClaim.canTransitionTo(MessageStatus.PENDING)) {
+        throw new Error(`Message cannot be claimed from status ${nextMessageToClaim.status}.`);
+      }
+
       nonce = await this.nonceManager.acquireNonce();
 
       this.logger.debug("Executing claim transaction.", {

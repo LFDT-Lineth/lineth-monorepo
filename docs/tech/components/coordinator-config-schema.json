@@ -3597,8 +3597,8 @@
         "section": false,
         "required": false,
         "default": null,
-        "description": "L2 EVM fork name included in RISC-V execution proof requests (e.g. \"amsterdam\").",
-        "example": "amsterdam",
+        "description": "L2 EVM fork name included in RISC-V execution proof requests: \"Osaka\" or \"Amsterdam\".",
+        "example": "Osaka",
         "deprecated": false,
         "replacement": null
       },
@@ -3787,8 +3787,8 @@
         "section": false,
         "required": false,
         "default": null,
-        "description": "L2 EVM fork name included in RISC-V execution proof requests (e.g. \"amsterdam\").",
-        "example": "amsterdam",
+        "description": "L2 EVM fork name included in RISC-V execution proof requests: \"Osaka\" or \"Amsterdam\".",
+        "example": "Osaka",
         "deprecated": false,
         "replacement": null
       },
