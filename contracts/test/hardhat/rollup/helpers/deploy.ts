@@ -1,5 +1,4 @@
 import { loadFixture } from "@nomicfoundation/hardhat-network-helpers";
-import { DeployProxyOptions } from "@openzeppelin/hardhat-upgrades/src/utils";
 import { PRECOMPILES_ADDRESSES } from "contracts/common/constants";
 import {
   LINETH_ROLLUP_V8_PAUSE_TYPES_ROLES,
@@ -12,10 +11,8 @@ import {
   AddressFilter,
   CallForwardingProxy,
   ForcedTransactionGateway,
-  LinethRollupV9Stub,
   TestLinethRollup,
   TestValidium,
-  ValidiumV3Stub,
 } from "contracts/typechain-types";
 import { toBeHex } from "ethers";
 import { artifacts, ethers } from "hardhat";
@@ -48,8 +45,6 @@ import {
 } from "../../common/constants";
 import { deployUpgradableFromFactory } from "../../common/deployment";
 import { LinethRollupInitializationData, PauseTypeRole } from "../../common/types";
-
-type UnsafeAllow = NonNullable<DeployProxyOptions["unsafeAllow"]>[number];
 
 export async function deployRevertingVerifier(scenario: bigint): Promise<string> {
   const revertingVerifierFactory = await ethers.getContractFactory("RevertingVerifier");
@@ -117,12 +112,7 @@ export async function deployValidiumFixture() {
   return deployValidiumContract<TestValidium>("TestValidium");
 }
 
-export async function deployValidiumV3StubFixture() {
-  // The stub inherits `initialize` from Validium rather than declaring its own.
-  return deployValidiumContract<ValidiumV3Stub>("ValidiumV3Stub", ["missing-initializer"]);
-}
-
-async function deployValidiumContract<T>(contractName: string, extraUnsafeAllow: UnsafeAllow[] = []) {
+async function deployValidiumContract<T>(contractName: string) {
   const { securityCouncil, nonAuthorizedAccount } = await loadFixture(getAccountsFixture);
   const roleAddresses = await loadFixture(getValidiumRoleAddressesFixture);
 
@@ -149,7 +139,7 @@ async function deployValidiumContract<T>(contractName: string, extraUnsafeAllow:
 
   const validium = (await deployUpgradableFromFactory(contractName, [initializationData], {
     initializer: VALIDIUM_INITIALIZE_SIGNATURE,
-    unsafeAllow: ["constructor", "incorrect-initializer-order", ...extraUnsafeAllow],
+    unsafeAllow: ["constructor", "incorrect-initializer-order"],
   })) as unknown as T;
 
   return { verifier, validium, addressFilter };
@@ -166,12 +156,7 @@ export async function deployLinethRollupFixture() {
   return deployLinethRollupContract<TestLinethRollup>("TestLinethRollup");
 }
 
-export async function deployLinethRollupV9StubFixture() {
-  // The stub inherits `initialize` from LinethRollup rather than declaring its own.
-  return deployLinethRollupContract<LinethRollupV9Stub>("LinethRollupV9Stub", ["missing-initializer"]);
-}
-
-async function deployLinethRollupContract<T>(contractName: string, extraUnsafeAllow: UnsafeAllow[] = []) {
+async function deployLinethRollupContract<T>(contractName: string) {
   const { securityCouncil, nonAuthorizedAccount } = await loadFixture(getAccountsFixture);
   const roleAddresses = await loadFixture(getRoleAddressesFixture);
 
@@ -203,7 +188,7 @@ async function deployLinethRollupContract<T>(contractName: string, extraUnsafeAl
     [initializationData, FALLBACK_OPERATOR_ADDRESS, yieldManager],
     {
       initializer: LINETH_ROLLUP_INITIALIZE_SIGNATURE,
-      unsafeAllow: ["constructor", "incorrect-initializer-order", ...extraUnsafeAllow],
+      unsafeAllow: ["constructor", "incorrect-initializer-order"],
     },
   )) as unknown as T;
 

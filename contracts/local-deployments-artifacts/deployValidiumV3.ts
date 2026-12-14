@@ -1,10 +1,8 @@
 import * as dotenv from "dotenv";
 import { ethers } from "ethers";
+import path from "path";
 
-import {
-  abi as LinethRollupV9StubAbi,
-  bytecode as LinethRollupV9StubBytecode,
-} from "./dynamic-artifacts/LinethRollupV9Stub.json";
+import { abi as ValidiumV3Abi, bytecode as ValidiumV3Bytecode } from "./dynamic-artifacts/ValidiumV3.json";
 import {
   contractName as AddressFilterContractName,
   abi as AddressFilterAbi,
@@ -24,17 +22,21 @@ import {
   bytecode as TransparentUpgradeableProxyBytecode,
 } from "./static-artifacts/TransparentUpgradeableProxy.json";
 import {
-  LINETH_ROLLUP_V8_PAUSE_TYPES_ROLES,
-  LINETH_ROLLUP_V8_UNPAUSE_TYPES_ROLES,
-  LINETH_ROLLUP_V8_ROLES,
+  VALIDIUM_PAUSE_TYPES_ROLES,
+  VALIDIUM_UNPAUSE_TYPES_ROLES,
+  VALIDIUM_ROLES,
   OPERATOR_ROLE,
   YIELD_PROVIDER_STAKING_ROLE,
   ADDRESS_ZERO,
-  DEAD_ADDRESS,
   PRECOMPILES_ADDRESSES,
   FORCED_TRANSACTION_SENDER_ROLE,
 } from "../common/constants";
-import { deployContractFromArtifacts, getDeployNonceFromEnv, getInitializerData } from "../common/helpers/deployments";
+import {
+  deployContractFromArtifacts,
+  getDeployNonceFromEnv,
+  getInitializerData,
+  loadArtifactFromDirectory,
+} from "../common/helpers/deployments";
 import { getBooleanEnvVarOrDefault, getEnvVarOrDefault, getRequiredEnvVar } from "../common/helpers/environment";
 import { resolveOneModelFeeOverrides } from "../common/helpers/feeOverrides";
 import {
@@ -48,50 +50,44 @@ dotenv.config();
 
 async function main() {
   const networkName = getDeploymentNetworkName();
-  const linethRollupInitialBlockHash = getRequiredEnvVar("INITIAL_L2_BLOCK_HASH");
-  const linethRollupInitialL2BlockNumber = getRequiredEnvVar("INITIAL_L2_BLOCK_NUMBER");
-  const linethRollupSecurityCouncil = requireAddressFromRegistryOrEnv(
+  const verifierName = getRequiredEnvVar("VERIFIER_CONTRACT_NAME");
+  const validiumInitialBlockHash = getRequiredEnvVar("INITIAL_L2_BLOCK_HASH");
+  const validiumInitialL2BlockNumber = getRequiredEnvVar("INITIAL_L2_BLOCK_NUMBER");
+  const validiumSecurityCouncil = requireAddressFromRegistryOrEnv(
     networkName,
     "L1_SECURITY_COUNCIL",
     "L1_SECURITY_COUNCIL",
   );
-  const linethRollupOperators = requireAddressesFromRegistryOrEnv(
-    networkName,
-    "LINETH_ROLLUP_OPERATORS",
-    "LINETH_ROLLUP_OPERATORS",
-  );
-  const linethRollupRateLimitPeriodInSeconds = getRequiredEnvVar("LINETH_ROLLUP_RATE_LIMIT_PERIOD");
-  const linethRollupRateLimitAmountInWei = getRequiredEnvVar("LINETH_ROLLUP_RATE_LIMIT_AMOUNT");
-  const linethRollupGenesisTimestamp = getRequiredEnvVar("L2_GENESIS_TIMESTAMP");
+  const validiumOperators = requireAddressesFromRegistryOrEnv(networkName, "VALIDIUM_OPERATORS", "VALIDIUM_OPERATORS");
+  const validiumRateLimitPeriodInSeconds = getRequiredEnvVar("VALIDIUM_RATE_LIMIT_PERIOD");
+  const validiumRateLimitAmountInWei = getRequiredEnvVar("VALIDIUM_RATE_LIMIT_AMOUNT");
+  const validiumGenesisTimestamp = getRequiredEnvVar("L2_GENESIS_TIMESTAMP");
 
   // The default true preserves existing local deploy behavior; the quickstart opts into false to skip the gateway.
   const deployForcedTransactionGateway = getBooleanEnvVarOrDefault("DEPLOY_FORCED_TRANSACTION_GATEWAY", true);
 
-  const multiCallAddress = "0xcA11bde05977b3631167028862bE2a173976CA11";
-  const linethRollupName = "LinethRollupV9Stub";
-  const linethRollupImplementationName = "LinethRollupV9StubImplementation";
+  const validiumName = "ValidiumV3";
+  const validiumImplementationName = "ValidiumV3Implementation";
   const forcedTransactionGatewayName = "ForcedTransactionGateway";
 
-  const pauseTypeRoles = getEnvVarOrDefault("LINETH_ROLLUP_PAUSE_TYPES_ROLES", LINETH_ROLLUP_V8_PAUSE_TYPES_ROLES);
-  const unpauseTypeRoles = getEnvVarOrDefault(
-    "LINETH_ROLLUP_UNPAUSE_TYPES_ROLES",
-    LINETH_ROLLUP_V8_UNPAUSE_TYPES_ROLES,
-  );
+  const pauseTypeRoles = getEnvVarOrDefault("VALIDIUM_PAUSE_TYPES_ROLES", VALIDIUM_PAUSE_TYPES_ROLES);
+  const unpauseTypeRoles = getEnvVarOrDefault("VALIDIUM_UNPAUSE_TYPES_ROLES", VALIDIUM_UNPAUSE_TYPES_ROLES);
 
   // Use random hardcoded address until we introduce YieldManager E2E tests
   const automationServiceAddress = "0x3A9f0c2b8e7D4F6e1b5a9C2e0Fd7a4B6C8e9F1A2";
   const defaultRoleAddresses = [
-    ...generateRoleAssignments(LINETH_ROLLUP_V8_ROLES, linethRollupSecurityCouncil, [
-      { role: OPERATOR_ROLE, addresses: linethRollupOperators },
+    ...generateRoleAssignments(VALIDIUM_ROLES, validiumSecurityCouncil, [
+      { role: OPERATOR_ROLE, addresses: validiumOperators },
     ]),
     { role: YIELD_PROVIDER_STAKING_ROLE, addressWithRole: automationServiceAddress },
   ];
-  const roleAddresses = getEnvVarOrDefault("LINETH_ROLLUP_ROLE_ADDRESSES", defaultRoleAddresses);
+  const roleAddresses = getEnvVarOrDefault("VALIDIUM_ROLE_ADDRESSES", defaultRoleAddresses);
 
-  // No real RISC-V guest-program keys exist yet. submitBlobs/finalizeBlocks are no-op
-  // stubs on this contract, so a key is never actually checked against a proof - a randomly
-  // generated placeholder is enough to satisfy initialization.
+  // No real RISC-V guest-program keys exist yet and no local stack finalizes against this deployment, so a
+  // randomly generated placeholder is enough to satisfy initialization.
   const programKeys = [ethers.hexlify(ethers.randomBytes(32))];
+
+  const verifierArtifacts = loadArtifactFromDirectory(path.join(__dirname, "./dynamic-artifacts"), verifierName);
 
   const provider = new ethers.JsonRpcProvider(process.env.RPC_URL);
 
@@ -104,19 +100,17 @@ async function main() {
 
   const walletNonce = await getDeployNonceFromEnv(wallet, "L1_NONCE");
 
-  const [linethRollupImplementation, proxyAdmin, addressFilter] = await Promise.all([
-    deployContractFromArtifacts(
-      linethRollupImplementationName,
-      LinethRollupV9StubAbi,
-      LinethRollupV9StubBytecode,
-      wallet,
-      {
-        nonce: walletNonce,
-        ...feeOverrides,
-      },
-    ),
-    deployContractFromArtifacts(ProxyAdminContractName, ProxyAdminAbi, ProxyAdminBytecode, wallet, {
+  const [verifier, validiumImplementation, proxyAdmin, addressFilter] = await Promise.all([
+    deployContractFromArtifacts(verifierName, verifierArtifacts.abi, verifierArtifacts.bytecode, wallet, {
+      nonce: walletNonce,
+      ...feeOverrides,
+    }),
+    deployContractFromArtifacts(validiumImplementationName, ValidiumV3Abi, ValidiumV3Bytecode, wallet, {
       nonce: walletNonce + 1,
+      ...feeOverrides,
+    }),
+    deployContractFromArtifacts(ProxyAdminContractName, ProxyAdminAbi, ProxyAdminBytecode, wallet, {
+      nonce: walletNonce + 2,
       ...feeOverrides,
     }),
     deployContractFromArtifacts(
@@ -124,60 +118,55 @@ async function main() {
       AddressFilterAbi,
       AddressFilterBytecode,
       wallet,
-      linethRollupSecurityCouncil,
+      validiumSecurityCouncil,
       PRECOMPILES_ADDRESSES,
       {
-        nonce: walletNonce + 2,
+        nonce: walletNonce + 3,
         ...feeOverrides,
       },
     ),
   ]);
 
-  const [proxyAdminAddress, linethRollupImplementationAddress, addressFilterAddress] = await Promise.all([
+  const [proxyAdminAddress, verifierAddress, validiumImplementationAddress, addressFilterAddress] = await Promise.all([
     proxyAdmin.getAddress(),
-    linethRollupImplementation.getAddress(),
+    verifier.getAddress(),
+    validiumImplementation.getAddress(),
     addressFilter.getAddress(),
   ]);
 
-  const initializer = getInitializerData(LinethRollupV9StubAbi, "initialize", [
+  const initializer = getInitializerData(ValidiumV3Abi, "initialize", [
     {
-      initialBlockHash: linethRollupInitialBlockHash,
-      initialL2BlockNumber: linethRollupInitialL2BlockNumber,
-      genesisTimestamp: linethRollupGenesisTimestamp,
-      // finalizeBlocks is a no-op stub here, so the verifier is never invoked - DEAD_ADDRESS is a
-      // non-zero placeholder that satisfies the zero-address check without deploying a real verifier.
-      defaultVerifier: DEAD_ADDRESS,
-      rateLimitPeriodInSeconds: linethRollupRateLimitPeriodInSeconds,
-      rateLimitAmountInWei: linethRollupRateLimitAmountInWei,
+      initialBlockHash: validiumInitialBlockHash,
+      initialL2BlockNumber: validiumInitialL2BlockNumber,
+      genesisTimestamp: validiumGenesisTimestamp,
+      defaultVerifier: verifierAddress,
+      rateLimitPeriodInSeconds: validiumRateLimitPeriodInSeconds,
+      rateLimitAmountInWei: validiumRateLimitAmountInWei,
       roleAddresses,
       pauseTypeRoles,
       unpauseTypeRoles,
       programKeys,
-      defaultAdmin: linethRollupSecurityCouncil,
+      defaultAdmin: validiumSecurityCouncil,
       dataRollingHashProvider: ADDRESS_ZERO,
       addressFilter: addressFilterAddress,
     },
-    // Liveness recovery operator
-    multiCallAddress,
-    // Use random hardcoded address temporarily until we introduce YieldManager to E2E tests
-    "0xB7De4A2cf9E1c6a0B5f8d3e7a9C4B1a2e6d0f5C8",
   ]);
 
-  const linethRollupContract = await deployContractFromArtifacts(
-    linethRollupName,
+  const validiumContract = await deployContractFromArtifacts(
+    validiumName,
     TransparentUpgradeableProxyAbi,
     TransparentUpgradeableProxyBytecode,
     wallet,
-    linethRollupImplementationAddress,
+    validiumImplementationAddress,
     proxyAdminAddress,
     initializer,
     {
-      nonce: walletNonce + 3,
+      nonce: walletNonce + 4,
       ...feeOverrides,
     },
   );
 
-  const linethRollupAddress = await linethRollupContract.getAddress();
+  const validiumAddress = await validiumContract.getAddress();
 
   if (deployForcedTransactionGateway) {
     const destinationChainId = getRequiredEnvVar("FORCED_TRANSACTION_GATEWAY_L2_CHAIN_ID");
@@ -190,13 +179,13 @@ async function main() {
     const securityCouncilPrivateKey = getRequiredEnvVar("SECURITY_COUNCIL_PRIVATE_KEY");
 
     const args = [
-      linethRollupAddress,
+      validiumAddress,
       destinationChainId,
       l2BlockBuffer,
       minGasLimit,
       maxGasLimit,
       maxInputLengthBuffer,
-      linethRollupSecurityCouncil,
+      validiumSecurityCouncil,
       addressFilterAddress,
       l2BlockDurationSeconds,
       blockNumberDeadlineBuffer,
@@ -209,19 +198,19 @@ async function main() {
       wallet,
       ...args,
       {
-        nonce: walletNonce + 4,
+        nonce: walletNonce + 5,
         ...feeOverrides,
       },
     );
 
     const forcedTransactionGatewayAddress = await forcedTransactionGateway.getAddress();
     const securityCouncilWallet = new ethers.Wallet(securityCouncilPrivateKey, provider);
-    const linethRollup = new ethers.Contract(linethRollupAddress, LinethRollupV9StubAbi, securityCouncilWallet);
+    const validium = new ethers.Contract(validiumAddress, ValidiumV3Abi, securityCouncilWallet);
 
     console.log(
       `Granting FORCED_TRANSACTION_SENDER_ROLE to ForcedTransactionGateway at ${forcedTransactionGatewayAddress}...`,
     );
-    const grantRoleTx = await linethRollup.grantRole(
+    const grantRoleTx = await validium.grantRole(
       FORCED_TRANSACTION_SENDER_ROLE,
       forcedTransactionGatewayAddress,
       feeOverrides,
@@ -231,7 +220,7 @@ async function main() {
   } else {
     console.log(
       "DEPLOY_FORCED_TRANSACTION_GATEWAY=false; skipping ForcedTransactionGateway deploy. " +
-        "The next L1 deploy starts after the LinethRollup proxy nonce.",
+        "The next L1 deploy starts after the Validium proxy nonce.",
     );
   }
 }

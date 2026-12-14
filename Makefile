@@ -52,7 +52,7 @@ start-env-with-riscv:
 	fi
 	$(MAKE) start-env COMPOSE_FILE="$(LINETH_RISCV_COMPOSE_FILE)" \
 		L1_CONTRACT_VERSION=9 LINETH_PROTOCOL_CONTRACTS_ONLY=true \
-		LINETH_L1_CONTRACT_DEPLOYMENT_TARGET=deploy-lineth-rollup-v9-stub \
+		LINETH_L1_CONTRACT_DEPLOYMENT_TARGET=deploy-lineth-rollup-v9 \
 		DEPLOY_FORCED_TRANSACTION_GATEWAY=false
 	# The coordinator needs the deployed L1 contract, so it starts last. dev-zkvm
 	# stages the guests and gives the coordinator their Program IDs. The rollup guest

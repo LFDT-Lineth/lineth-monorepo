@@ -186,7 +186,7 @@ export async function deployLegacyForcedTransactionGateway(
 
 /**
  * Deploys the V9 ForcedTransactionGateway (10-field transaction struct, no access list) from the static artifact
- * as `deployLinethRollupV9Stub.ts` does.
+ * as `deployLinethRollupV9.ts` does.
  */
 export async function deployV9ForcedTransactionGateway(
   admin: SignerWithAddress,

@@ -69,11 +69,7 @@ deploy-lineth-rollup-v7: deploy-lineth-rollup-v7_1
 deploy-lineth-rollup-v8:
 		$(MAKE) deploy-lineth-rollup L1_CONTRACT_VERSION=8
 
-# Lets the default LINETH_L1_CONTRACT_DEPLOYMENT_TARGET (deploy-lineth-rollup-v$(L1_CONTRACT_VERSION)) resolve for
-# L1_CONTRACT_VERSION=9 until a non-stub V9 local deployment exists.
-deploy-lineth-rollup-v9: deploy-lineth-rollup-v9-stub
-
-deploy-lineth-rollup-v9-stub:
+deploy-lineth-rollup-v9:
 		# WARNING: FOR LOCAL DEV ONLY - DO NOT REUSE THESE KEYS ELSEWHERE
 		# Deploys the V9 ForcedTransactionGateway (10-field transaction struct, no access list).
 		# FORCED_TRANSACTION_GATEWAY_MIN_GAS_LIMIT=70000 is the worst-case intrinsic gas of a transaction the gateway
@@ -82,13 +78,13 @@ deploy-lineth-rollup-v9-stub:
 		#   calldata floor (EIP-7623):   21000 base + 40 x L                                   = 61000
 		#   MIN_GAS_LIMIT >= max(69064, 61000) = 69064, rounded up to 70000.
 		# Recompute if the max input length changes. See docs/deployment/l1/forced-transaction-gateway.md.
-		# Deploys LinethRollupV9Stub, a temporary placeholder rollup implementation whose
-		# submitBlobs/finalizeBlocks are no-ops. No PlonkVerifier is deployed and guest-program
-		# program keys are randomly generated, since neither is exercised by this stub.
+		# Deploys LinethRollup V9 with IntegrationTestTrueVerifier. Guest-program program keys are randomly generated:
+		# the local RISC-V stack disables L1 blob and aggregation submission, so no finalization checks them.
 		export FORK_TIMESTAMP=$$(cat docker/config/l2-genesis-initialization/fork-timestamp.txt 2>/dev/null || true) && \
 		cd $(contracts_package_dir); \
 		DEPLOYER_PRIVATE_KEY=$${DEPLOYMENT_PRIVATE_KEY:-0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80} \
 		RPC_URL=http:\\localhost:8445/ \
+		VERIFIER_CONTRACT_NAME=IntegrationTestTrueVerifier \
 		INITIAL_L2_BLOCK_HASH=0x01d9afcd495c870f3ae9d8362cd0257a7de2057055058183596719285cae6101 \
 		INITIAL_L2_BLOCK_NUMBER=0 \
 		L2_GENESIS_TIMESTAMP=$${FORK_TIMESTAMP:-1683325137} \
@@ -104,7 +100,7 @@ deploy-lineth-rollup-v9-stub:
 		FORCED_TRANSACTION_L2_BLOCK_DURATION_SECONDS=2 \
 		FORCED_TRANSACTION_BLOCK_NUMBER_DEADLINE_BUFFER=10 \
 		SECURITY_COUNCIL_PRIVATE_KEY=0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6 \
-		pnpm exec ts-node local-deployments-artifacts/deployLinethRollupV9Stub.ts
+		pnpm exec ts-node local-deployments-artifacts/deployLinethRollupV9.ts
 
 deploy-validium: L1_CONTRACT_VERSION:=2
 deploy-validium:
@@ -129,17 +125,17 @@ deploy-validium-v1:
 deploy-validium-v2:
 		$(MAKE) deploy-validium L1_CONTRACT_VERSION=2
 
-deploy-validium-v3-stub:
+deploy-validium-v3:
 		# WARNING: FOR LOCAL DEV ONLY - DO NOT REUSE THESE KEYS ELSEWHERE
-		# FORCED_TRANSACTION_GATEWAY_MIN_GAS_LIMIT=70000 is derived as in deploy-lineth-rollup-v9-stub above
+		# FORCED_TRANSACTION_GATEWAY_MIN_GAS_LIMIT=70000 is derived as in deploy-lineth-rollup-v9 above
 		# (worst-case intrinsic gas for 1000 input bytes, rounded up).
-		# Deploys ValidiumV3Stub, a temporary placeholder Validium implementation whose
-		# acceptDataRollingHash/finalizeBlocks are no-ops. No PlonkVerifier is deployed and guest-program
-		# program keys are randomly generated, since neither is exercised by this stub.
+		# Deploys Validium V3 with IntegrationTestTrueVerifier. Guest-program program keys are randomly generated,
+		# since no local stack finalizes against this deployment yet.
 		export FORK_TIMESTAMP=$$(cat docker/config/l2-genesis-initialization/fork-timestamp.txt 2>/dev/null || true) && \
 		cd $(contracts_package_dir); \
 		DEPLOYER_PRIVATE_KEY=$${DEPLOYMENT_PRIVATE_KEY:-0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80} \
 		RPC_URL=http:\\localhost:8445/ \
+		VERIFIER_CONTRACT_NAME=IntegrationTestTrueVerifier \
 		INITIAL_L2_BLOCK_HASH=0x01d9afcd495c870f3ae9d8362cd0257a7de2057055058183596719285cae6101 \
 		INITIAL_L2_BLOCK_NUMBER=0 \
 		L2_GENESIS_TIMESTAMP=$${FORK_TIMESTAMP:-1683325137} \
@@ -155,7 +151,7 @@ deploy-validium-v3-stub:
 		FORCED_TRANSACTION_L2_BLOCK_DURATION_SECONDS=2 \
 		FORCED_TRANSACTION_BLOCK_NUMBER_DEADLINE_BUFFER=10 \
 		SECURITY_COUNCIL_PRIVATE_KEY=0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6 \
-		pnpm exec ts-node local-deployments-artifacts/deployValidiumV3Stub.ts
+		pnpm exec ts-node local-deployments-artifacts/deployValidiumV3.ts
 
 deploy-l2messageservice:
 		# WARNING: FOR LOCAL DEV ONLY - DO NOT REUSE THESE KEYS ELSEWHERE

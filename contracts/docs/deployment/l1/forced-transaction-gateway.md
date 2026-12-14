@@ -85,7 +85,7 @@ The gateway is not upgradeable, and its `submitForcedTransaction` ABI differs be
 | Transaction struct | 11 fields, including `accessList` | 10 fields, no `accessList` |
 | Minimum gas limit | Fixed at 21000 in the bytecode | `MIN_GAS_LIMIT`, set at deployment |
 | Local artifact | `static-artifacts/ForcedTransactionGatewayMimc.json` | `static-artifacts/ForcedTransactionGateway.json` |
-| Local make target | `deploy-lineth-rollup-v8` | `deploy-lineth-rollup-v9` (`deploy-lineth-rollup-v9-stub`) |
+| Local make target | `deploy-lineth-rollup-v8` | `deploy-lineth-rollup-v9` |
 
 The two structs encode to different function selectors, so a client must use the ABI matching the deployed gateway. `scripts/operational/forcedTransactions/sendForcedTransaction.ts` detects the version on-chain. In both versions the L2 transaction must be signed over an empty access list.
 

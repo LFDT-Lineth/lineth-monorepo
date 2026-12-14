@@ -101,26 +101,4 @@ export const overrides = {
       evmVersion: "osaka",
     },
   },
-  "src/rollup/LinethRollupV9Stub.sol": {
-    version: "0.8.39",
-    settings: {
-      viaIR: useViaIR,
-      optimizer: {
-        enabled: true,
-        runs: 200,
-      },
-      evmVersion: "osaka",
-    },
-  },
-  "src/rollup/ValidiumV3Stub.sol": {
-    version: "0.8.39",
-    settings: {
-      viaIR: useViaIR,
-      optimizer: {
-        enabled: true,
-        runs: 200,
-      },
-      evmVersion: "osaka",
-    },
-  },
 };

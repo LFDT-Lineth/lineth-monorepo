@@ -43,7 +43,7 @@ class LocalStackConfigsParsingTest {
       ),
       enforceStrict = true,
     ).also { configs ->
-      assertThat(configs.protocol.l1.contractAddress).isEqualTo("0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9")
+      assertThat(configs.protocol.l1.contractAddress).isEqualTo("0xDc64a140Aa3E981100a9becA4E685f962f0cF6C9")
       assertThat(configs.conflation.riscvStartingBlockTimestampInclusive).isEqualTo(Instant.fromEpochSeconds(0))
       assertThat(configs.proversConfig.currentProver.preRiscvConfig).isNull()
       configs.proversConfig.currentProver.riscvConfig!!.l2Execution.also { execution ->

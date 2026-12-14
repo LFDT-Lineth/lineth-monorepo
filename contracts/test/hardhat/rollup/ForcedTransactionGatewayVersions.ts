@@ -4,7 +4,7 @@
  * The gateway's `submitForcedTransaction` ABI differs between versions:
  *   - V8 (`deploy-lineth-rollup-v8`): LinethRollupV8 + the legacy Mimc-linked gateway, whose transaction struct has
  *     11 fields (it carries an access list) and whose gas floor is fixed in the bytecode.
- *   - V9 (`deploy-lineth-rollup-v9-stub`): LinethRollupV9Stub + the current gateway, whose transaction struct has
+ *   - V9 (`deploy-lineth-rollup-v9`): LinethRollupV9 + the current gateway, whose transaction struct has
  *     10 fields (no access list) and whose gas floor is set at deployment.
  *
  * These tests deploy each pairing from `local-deployments-artifacts`, as the deployment scripts do, and check that
@@ -35,8 +35,8 @@ import {
   v9InitData,
 } from "./helpers";
 import LinethRollupV8Artifact from "../../../local-deployments-artifacts/dynamic-artifacts/LinethRollupV8.json";
-import LinethRollupV9StubArtifact from "../../../local-deployments-artifacts/dynamic-artifacts/LinethRollupV9Stub.json";
-import ValidiumV3StubArtifact from "../../../local-deployments-artifacts/dynamic-artifacts/ValidiumV3Stub.json";
+import LinethRollupV9Artifact from "../../../local-deployments-artifacts/dynamic-artifacts/LinethRollupV9.json";
+import ValidiumV3Artifact from "../../../local-deployments-artifacts/dynamic-artifacts/ValidiumV3.json";
 import AddressFilterArtifact from "../../../local-deployments-artifacts/static-artifacts/AddressFilter.json";
 import ForcedTransactionGatewayArtifact from "../../../local-deployments-artifacts/static-artifacts/ForcedTransactionGateway.json";
 import LegacyForcedTransactionGatewayArtifact from "../../../local-deployments-artifacts/static-artifacts/ForcedTransactionGatewayMimc.json";
@@ -97,7 +97,7 @@ describe("ForcedTransactionGateway version conformance (deployed artifacts)", ()
   async function deployV9Fixture() {
     const addressFilter = await deployAddressFilterArtifact(admin, securityCouncil.address);
     const { proxy: rollup, proxyAddress } = await deployArtifactProxy(
-      LinethRollupV9StubArtifact as { abi: InterfaceAbi; bytecode: string },
+      LinethRollupV9Artifact as { abi: InterfaceAbi; bytecode: string },
       (verifier) => [
         v9InitData(verifier, operator.address, securityCouncil.address, addressFilter),
         operator.address,
@@ -170,7 +170,7 @@ describe("ForcedTransactionGateway version conformance (deployed artifacts)", ()
     });
   });
 
-  describe("V9 fresh deploy: LinethRollupV9Stub + gateway", () => {
+  describe("V9 fresh deploy: LinethRollupV9 + gateway", () => {
     it("Deploys LinethRollup 9.0 with the deployment-configured gas floor", async () => {
       const { rollup, gateway } = await loadFixture(deployV9Fixture);
       expect(await rollup.CONTRACT_VERSION()).to.equal("9.0");
@@ -234,8 +234,8 @@ describe("ForcedTransactionGateway version conformance (deployed artifacts)", ()
     const cases: [string, { abi: unknown }][] = [
       ["ForcedTransactionGateway", ForcedTransactionGatewayArtifact],
       ["AddressFilter", AddressFilterArtifact],
-      ["LinethRollupV9Stub", LinethRollupV9StubArtifact],
-      ["ValidiumV3Stub", ValidiumV3StubArtifact],
+      ["LinethRollup", LinethRollupV9Artifact],
+      ["Validium", ValidiumV3Artifact],
     ];
 
     for (const [contractName, localArtifact] of cases) {
