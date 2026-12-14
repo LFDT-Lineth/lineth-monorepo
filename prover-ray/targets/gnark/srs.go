@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"slices"
 
 	"github.com/consensys/gnark-crypto/ecc"
 	"github.com/consensys/gnark-crypto/ecc/bn254"
@@ -62,22 +61,19 @@ func LoadSRS(ccs constraint.ConstraintSystem, canonicalPath, lagrangePath string
 // form.
 func checkLagrange(canonical, lagrange *kzg.SRS) error {
 	n := len(lagrange.Pk.G1)
-	values := make([]fr.Element, n)
-	for i := range values {
-		if _, err := values[i].SetRandom(); err != nil {
-			return fmt.Errorf("sampling the check polynomial: %w", err)
-		}
+	v := make(fr.Vector, n)
+	if err := v.SetRandom(); err != nil {
+		return fmt.Errorf("sampling the check polynomial: %w", err)
 	}
-	// Lagrange point i is the basis polynomial at ω^i, in natural order.
-	coeffs := slices.Clone(values)
-	fft.NewDomain(uint64(n)).FFTInverse(coeffs, fft.DIF)
-	utils.BitReverse(coeffs)
-
 	var fromValues, fromCoeffs bn254.G1Affine
-	if _, err := fromValues.MultiExp(lagrange.Pk.G1, values, ecc.MultiExpConfig{}); err != nil {
+	if _, err := fromValues.MultiExp(lagrange.Pk.G1, v, ecc.MultiExpConfig{}); err != nil {
 		return err
 	}
-	if _, err := fromCoeffs.MultiExp(canonical.Pk.G1[:n], coeffs, ecc.MultiExpConfig{}); err != nil {
+	// In place, v becomes the coefficients, in natural order: Lagrange point i
+	// is the basis polynomial at ω^i.
+	fft.NewDomain(uint64(n), fft.WithoutPrecompute()).FFTInverse(v, fft.DIF)
+	utils.BitReverse(v)
+	if _, err := fromCoeffs.MultiExp(canonical.Pk.G1[:n], v, ecc.MultiExpConfig{}); err != nil {
 		return err
 	}
 	if !fromValues.Equal(&fromCoeffs) {
