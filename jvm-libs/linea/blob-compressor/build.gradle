@@ -40,6 +40,8 @@ test {
   inputs.files(daTestBlocks).withPropertyName("daTestBlocks")
 }
 
+def linethDaRelease = libs.versions.linethDa.get()
+
 downloadNativeLibs {
   fetchLibs {
     urls = [
@@ -49,7 +51,7 @@ downloadNativeLibs {
     libs = ["blob_compressor"]
   }
   fetchLibs {
-    url = "https://github.com/LFDT-Lineth/lineth-monorepo/releases/download/releases/riscv-lineth-da/v0.1.0-rc1/lineth-da-libs-v0.1.0-rc1.zip"
+    url = "https://github.com/LFDT-Lineth/lineth-monorepo/releases/download/releases/riscv-lineth-da/v${linethDaRelease}/lineth-da-libs-v${linethDaRelease}.zip"
     libs = ["lineth_da"]
     dictionaries = ["v2025-04-21.bin"]
   }
