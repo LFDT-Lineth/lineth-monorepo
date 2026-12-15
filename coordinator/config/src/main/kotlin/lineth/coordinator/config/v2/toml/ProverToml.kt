@@ -132,7 +132,8 @@ data class ProverToml(
     )
     val programId: String? = null,
     @param:ConfigDoc(
-      description = "System contracts of `fork-name`, keyed by their `eth_config` names. Required for riscv. " +
+      description = "System contracts of `fork-name`, keyed by their `eth_config` names. Required for riscv, " +
+        "except in `prover.new` when the current prover is riscv too: the new prover keeps the current ones. " +
         "At startup the coordinator checks them, and those of `forks`, against the node's `eth_config`.",
       example = "{ BEACON_ROOTS_ADDRESS = \"0x000f3df6d732807ef1319fb7b8bb8522d0beac02\", ... }",
     )
@@ -306,9 +307,19 @@ data class ProverToml(
         "l2Execution.forks cannot be combined with a switch from a RISC-V prover to another one: " +
           "list every fork in l2Execution.forks instead"
       }
+      require(this.new.l2Execution?.systemContracts == null) {
+        "new.l2Execution.systemContracts cannot be set in a switch from a RISC-V prover to another one: " +
+          "the system contracts belong to the EVM fork, so the new prover keeps those of l2Execution"
+      }
+    }
+    // A switch between RISC-V provers changes the guests, not the EVM fork: the new prover keeps the system contracts.
+    val next = if (this.type == ProverType.RISCV && this.new?.l2Execution != null) {
+      this.new.copy(l2Execution = this.new.l2Execution.copy(systemContracts = this.l2Execution?.systemContracts))
+    } else {
+      this.new
     }
     validateProverToml(this)
-    this.new?.run(::validateProverToml)
+    next?.run(::validateProverToml)
 
     fun buildGenericProverConfig(proverToml: ProverToml): ProverConfig {
       return ProverConfig(
@@ -327,7 +338,7 @@ data class ProverToml(
 
     return ProversConfig(
       currentProver = buildGenericProverConfig(this),
-      nextProver = this.new?.let { buildGenericProverConfig(it) },
+      nextProver = next?.let { buildGenericProverConfig(it) },
       switchBlockNumberInclusive = mergedSwitchBlockNumberInclusive,
       switchBlockTimestamp = mergedSwitchBlockTimestamp,
       enableRequestFilesCleanup = this.enableRequestFilesCleanup,

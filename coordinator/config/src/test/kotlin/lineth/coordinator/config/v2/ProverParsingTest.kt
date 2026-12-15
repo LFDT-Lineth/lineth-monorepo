@@ -452,6 +452,23 @@ class ProverParsingTest {
       .hasMessageContaining("l2Execution.forks cannot be combined with a switch from a RISC-V prover to another one")
   }
 
+  @Test
+  fun `should keep the system contracts of the current prover in a riscv to riscv switch`() {
+    val newGuests = configMinimal.copy(
+      switchBlockTimestamp = Instant.fromEpochSeconds(1758083300),
+      l2Execution = configMinimal.l2Execution!!.copy(programId = "0xdeadbeef4", systemContracts = null),
+    )
+
+    val nextL2Execution = configMinimal.copy(new = newGuests).reified().nextProver!!.riscvConfig!!.l2Execution
+    assertThat(nextL2Execution.programId).isEqualTo("0xdeadbeef4")
+    assertThat(nextL2Execution.systemContracts).isEqualTo(SystemContracts.fromEthConfig(osakaSystemContracts))
+
+    val newWithSystemContracts = newGuests.copy(l2Execution = configMinimal.l2Execution)
+    assertThatThrownBy { configMinimal.copy(new = newWithSystemContracts).reified() }
+      .isInstanceOf(IllegalArgumentException::class.java)
+      .hasMessageContaining("new.l2Execution.systemContracts cannot be set in a switch from a RISC-V prover")
+  }
+
   // --- switching from pre-riscv to riscv provers ---
 
   @Test
