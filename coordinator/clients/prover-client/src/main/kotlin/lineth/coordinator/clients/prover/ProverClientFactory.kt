@@ -352,7 +352,7 @@ class DefaultProverClientFactory(
       transport = buildL2ExecutionProofTransport(proverConfig),
       provingSystem = proverConfig.provingSystemVersion,
       l2MessageServiceAddress = l2MessageServiceAddress,
-      forkAt = proverConfig::forkAt,
+      guestAt = proverConfig::guestAt,
     )
   }
 
@@ -363,7 +363,7 @@ class DefaultProverClientFactory(
     return RollupProverClient(
       transport = buildRollupProofTransport(proverConfig),
       l2ExecutionProofProvider = buildL2ExecutionProofTransport(l2ExecutionProverConfig)::findResponse,
-      guestProgramId = proverConfig.programId,
+      programIdAt = { proverConfig.guestAt(it).programId },
       provingSystem = proverConfig.provingSystemVersion,
       chainId = chainId.toLong(),
     )
@@ -376,7 +376,7 @@ class DefaultProverClientFactory(
     return RollupAggregationProverClient(
       transport = buildRollupAggregationProofTransport(proverConfig),
       rollupProofProvider = buildRollupProofTransport<FileBasedRollupProofRequestDto>(rollupProverConfig)::findResponse,
-      guestProgramId = proverConfig.programId,
+      programIdAt = { proverConfig.guestAt(it).programId },
       provingSystem = proverConfig.provingSystemVersion,
     )
   }

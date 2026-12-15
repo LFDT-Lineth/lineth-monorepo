@@ -10,7 +10,7 @@ import linea.domain.BlockIntervalProofIndex
 import linea.ethapi.SystemContracts
 import linea.kotlin.decodeHex
 import linea.kotlin.encodeHex
-import lineth.coordinator.config.v2.GuestForkConfig
+import lineth.coordinator.config.v2.GuestConfig
 import org.apache.logging.log4j.LogManager
 import org.apache.logging.log4j.Logger
 import tech.pegasys.teku.infrastructure.async.SafeFuture
@@ -20,15 +20,15 @@ import kotlin.time.Instant
  * Maps a [L2ExecutionProofRequestV1] domain request to the RISC-V l2-execution proof request DTO described by
  * `rollup_spec/src/rollup_spec/prover_io/schemas/getZkL2ExecutionProofV1.request.schema.json`.
  *
- * The request names the fork in effect at its first block, as [forkAt] gives it, and that fork's guest.
+ * The request names the guest in effect at its first block, as [guestAt] gives it, and that guest's fork.
  */
 internal class L2ExecutionProofRequestDtoMapper(
   private val provingSystem: String,
   private val l2MessageServiceAddress: String,
-  private val forkAt: (Instant) -> GuestForkConfig,
+  private val guestAt: (Instant) -> GuestConfig,
 ) : (L2ExecutionProofRequestV1) -> SafeFuture<L2ExecutionProofRequestDto> {
   override fun invoke(request: L2ExecutionProofRequestV1): SafeFuture<L2ExecutionProofRequestDto> {
-    val fork = forkAt(request.startBlockTimestamp)
+    val guest = guestAt(request.startBlockTimestamp)
     val payloads = request.executions.map { executionInfo ->
       val statelessInputDto = StatelessInputDto(
         newPayloadRequest = NewPayloadRequestDto(
@@ -48,7 +48,7 @@ internal class L2ExecutionProofRequestDtoMapper(
     }
 
     val dto = L2ExecutionProofRequestDto(
-      guestProgramId = fork.programId,
+      guestProgramId = guest.programId,
       provingSystem = provingSystem,
       proofRequest = L2ExecutionProofRequestParamsDto(
         parentFtxRollingHash = request.parentFtxRollingHash.encodeHex(),
@@ -57,7 +57,7 @@ internal class L2ExecutionProofRequestDtoMapper(
           l2MessageServiceAddress = l2MessageServiceAddress,
           coinbase = request.coinbase,
           chainId = request.chainId.toLong(),
-          forkName = fork.forkName,
+          forkName = guest.forkName,
           systemContracts = request.systemContracts.toDto(),
         ),
         payloads = payloads,
@@ -118,10 +118,10 @@ class L2ExecutionProverClient(
   transport: L2ExecutionProofTransport,
   provingSystem: String,
   l2MessageServiceAddress: String,
-  /** The l2-execution fork in effect at a block timestamp, with its guest. */
-  forkAt: (Instant) -> GuestForkConfig,
+  /** The l2-execution guest in effect at a block timestamp, with its fork. */
+  guestAt: (Instant) -> GuestConfig,
   proofRequestDtoMapper: (L2ExecutionProofRequestV1) -> SafeFuture<L2ExecutionProofRequestDto> =
-    L2ExecutionProofRequestDtoMapper(provingSystem, l2MessageServiceAddress, forkAt),
+    L2ExecutionProofRequestDtoMapper(provingSystem, l2MessageServiceAddress, guestAt),
   proofResponseDtoMapper: (L2ExecutionProofResponseDto) -> L2ExecutionProofResponseV1 =
     L2ExecutionProofResponseDtoMapper,
   hashFunction: HashFunction = Sha256HashFunction(),

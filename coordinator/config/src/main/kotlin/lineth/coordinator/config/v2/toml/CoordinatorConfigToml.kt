@@ -54,10 +54,11 @@ data class CoordinatorConfigFilesToml(
       }
     }
     val hardForks = conflation.proofAggregation.timestampBasedHardForks.toSet()
-    val forksNotCut = prover.l2ExecutionForkActivationTimestamps.filterNot(hardForks::contains)
-    require(forksNotCut.isEmpty()) {
+    val upgradesNotCut = prover.guestUpgradeActivationTimestamps.filterNot(hardForks::contains)
+    require(upgradesNotCut.isEmpty()) {
       "conflation.proofAggregation.timestampBasedHardForks must contain the activation timestamp of every " +
-        "prover.l2Execution.forks entry, so no conflation spans a fork: missing $forksNotCut"
+        "prover.guestUpgrades entry, so no conflation, rollup or aggregation spans a guest change: " +
+        "missing $upgradesNotCut"
     }
   }
 }

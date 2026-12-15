@@ -249,19 +249,23 @@ class ProverParsingTest {
         ),
       )
 
-    val tomlWithForks =
+    // A rollup guest fix within Osaka, the Amsterdam fork, then an l2-execution and rollup-aggregation guest fix
+    // within Amsterdam.
+    val tomlWithGuestUpgrades =
       tomlMinimal.replace("fork-name = \"amsterdam\"", "fork-name = \"Osaka\"") + "\n" +
         """
-        [[prover.l2-execution.forks]]
-        fork-name = "Amsterdam"
+        [[prover.guest-upgrades]]
+        activation-timestamp = 1758083100
+        rollup-program-id = "0xdeadbeef6"
+        [[prover.guest-upgrades]]
         activation-timestamp = 1758083127
-        program-id = "0xdeadbeef4"
+        fork-name = "Amsterdam"
         system-contracts = $amsterdamSystemContractsToml
-        [[prover.l2-execution.forks]]
-        fork-name = "Bogota"
+        l2-execution-program-id = "0xdeadbeef4"
+        [[prover.guest-upgrades]]
         activation-timestamp = 1758083200
-        program-id = "0xdeadbeef5"
-        system-contracts = $amsterdamSystemContractsToml
+        l2-execution-program-id = "0xdeadbeef5"
+        rollup-aggregation-program-id = "0xdeadbeef7"
         """.trimIndent()
 
     val switchPreRiscvToRiscvToml =
@@ -405,22 +409,26 @@ class ProverParsingTest {
     ).isEqualTo(configMinimal)
   }
 
-  // --- l2-execution forks ---
+  // --- guest upgrades ---
 
   @Test
-  fun `should parse the l2-execution forks`() {
-    val l2Execution = parseConfig<WrapperConfig>(tomlWithForks).prover.reified()
-      .currentProver.riscvConfig!!.l2Execution
+  fun `should put each guest upgrade in effect from its activation`() {
+    val riscv = parseConfig<WrapperConfig>(tomlWithGuestUpgrades).prover.reified().currentProver.riscvConfig!!
     val osaka = SystemContracts.fromEthConfig(osakaSystemContracts)!!
     val amsterdam = SystemContracts.fromEthConfig(amsterdamSystemContracts)!!
-    val amsterdamFork = GuestForkConfig("Amsterdam", Instant.fromEpochSeconds(1758083127), "0xdeadbeef4", amsterdam)
-    val bogotaFork = GuestForkConfig("Bogota", Instant.fromEpochSeconds(1758083200), "0xdeadbeef5", amsterdam)
+    fun guestsAt(epochSeconds: Long) = Instant.fromEpochSeconds(epochSeconds).let { at ->
+      listOf(riscv.l2Execution, riscv.rollup, riscv.rollupAggregation).map { it.guestAt(at).programId }
+    }
 
-    assertThat(l2Execution.laterForks).containsExactly(amsterdamFork, bogotaFork)
-    assertThat(l2Execution.forkAt(Instant.fromEpochSeconds(1758083126)))
-      .isEqualTo(GuestForkConfig("Osaka", Instant.DISTANT_PAST, "0xdeadbeef1", osaka))
-    assertThat(l2Execution.forkAt(Instant.fromEpochSeconds(1758083127))).isEqualTo(amsterdamFork)
-    assertThat(l2Execution.forkAt(Instant.fromEpochSeconds(1758083300))).isEqualTo(bogotaFork)
+    assertThat(guestsAt(1758083099)).containsExactly("0xdeadbeef1", "0xdeadbeef2", "0xdeadbeef3")
+    assertThat(guestsAt(1758083100)).containsExactly("0xdeadbeef1", "0xdeadbeef6", "0xdeadbeef3")
+    assertThat(guestsAt(1758083127)).containsExactly("0xdeadbeef4", "0xdeadbeef6", "0xdeadbeef3")
+    assertThat(guestsAt(1758083200)).containsExactly("0xdeadbeef5", "0xdeadbeef6", "0xdeadbeef7")
+    assertThat(riscv.l2Execution.guestAt(Instant.fromEpochSeconds(1758083126)))
+      .isEqualTo(GuestConfig(Instant.fromEpochSeconds(1758083100), "0xdeadbeef1", "Osaka", osaka))
+    assertThat(riscv.l2Execution.guestAt(Instant.fromEpochSeconds(1758083300)))
+      .isEqualTo(GuestConfig(Instant.fromEpochSeconds(1758083200), "0xdeadbeef5", "Amsterdam", amsterdam))
+    assertThat(riscv.rollup.guestAt(Instant.fromEpochSeconds(1758083300)).systemContracts).isNull()
   }
 
   @Test
@@ -434,52 +442,48 @@ class ProverParsingTest {
   }
 
   @Test
-  fun `should reject l2-execution forks out of activation order`() {
-    val prover = parseConfig<WrapperConfig>(tomlWithForks.replace("1758083200", "1758083127")).prover
+  fun `should reject invalid guest upgrades`() {
+    val amsterdamAgain = "fork-name = \"Amsterdam\"\nsystem-contracts = $amsterdamSystemContractsToml\n" +
+      "rollup-aggregation-program-id"
+    mapOf(
+      tomlWithGuestUpgrades.replace("1758083200", "1758083127") to
+        "guestUpgrades must be in strictly increasing activation-timestamp order",
+      tomlWithGuestUpgrades.replace("rollup-program-id = \"0xdeadbeef6\"", "") to
+        "guestUpgrades entry at 2025-09-17T04:25:00Z must set at least one of l2ExecutionProgramId",
+      tomlWithGuestUpgrades.replace("system-contracts = $amsterdamSystemContractsToml\n", "") to
+        "guestUpgrades entry at 2025-09-17T04:25:27Z must set forkName and systemContracts together",
+      tomlWithGuestUpgrades.replace("l2-execution-program-id = \"0xdeadbeef4\"", "rollup-program-id = \"0x1\"") to
+        "guestUpgrades entry at 2025-09-17T04:25:27Z starts fork Amsterdam, so it must set l2ExecutionProgramId",
+      tomlWithGuestUpgrades.replace("rollup-aggregation-program-id", amsterdamAgain) to
+        "guestUpgrades entry at 2025-09-17T04:26:40Z sets forkName=Amsterdam, the fork already in effect",
+    ).forEach { (toml, message) ->
+      assertThatThrownBy { parseConfig<WrapperConfig>(toml).prover.reified() }
+        .isInstanceOf(IllegalArgumentException::class.java)
+        .hasMessageContaining(message)
+    }
+  }
+
+  @Test
+  fun `should reject guest upgrades on a pre-riscv prover`() {
+    val prover = preRiscvConfigMinimal.copy(
+      guestUpgrades = listOf(ProverToml.GuestUpgradeToml(Instant.fromEpochSeconds(1000), rollupProgramId = "0x1")),
+    )
 
     assertThatThrownBy { prover.reified() }
       .isInstanceOf(IllegalArgumentException::class.java)
-      .hasMessageContaining("l2Execution.forks must be in strictly increasing activation-timestamp order")
+      .hasMessage("Prover type of PRE-RISCV cannot configure guestUpgrades: guests are a RISC-V concept")
   }
 
   @Test
-  fun `should reject l2-execution forks combined with a riscv to riscv switch`() {
-    val riscvNew = configMinimal.copy(switchBlockTimestamp = Instant.fromEpochSeconds(1758083300))
-    val prover = parseConfig<WrapperConfig>(tomlWithForks).prover.copy(new = riscvNew)
-
-    assertThatThrownBy { prover.reified() }
-      .isInstanceOf(IllegalArgumentException::class.java)
-      .hasMessageContaining("l2Execution.forks cannot be combined with a switch from a RISC-V prover to another one")
-  }
-
-  @Test
-  fun `should keep the system contracts of the current prover in a riscv to riscv switch`() {
-    val newGuests = configMinimal.copy(
+  fun `should reject a switch from a riscv prover`() {
+    val riscvNew = configMinimal.copy(
       switchBlockTimestamp = Instant.fromEpochSeconds(1758083300),
-      l2Execution = configMinimal.l2Execution!!.copy(programId = "0xdeadbeef4", systemContracts = null),
+      l2Execution = configMinimal.l2Execution!!.copy(programId = "0xdeadbeef4"),
     )
 
-    val nextL2Execution = configMinimal.copy(new = newGuests).reified().nextProver!!.riscvConfig!!.l2Execution
-    assertThat(nextL2Execution.programId).isEqualTo("0xdeadbeef4")
-    assertThat(nextL2Execution.systemContracts).isEqualTo(SystemContracts.fromEthConfig(osakaSystemContracts))
-
-    val newWithSystemContracts = newGuests.copy(l2Execution = configMinimal.l2Execution)
-    assertThatThrownBy { configMinimal.copy(new = newWithSystemContracts).reified() }
+    assertThatThrownBy { configMinimal.copy(new = riscvNew).reified() }
       .isInstanceOf(IllegalArgumentException::class.java)
-      .hasMessageContaining("new.l2Execution.systemContracts cannot be set in a switch from a RISC-V prover")
-  }
-
-  @Test
-  fun `should reject a riscv to riscv switch that changes the fork`() {
-    val newFork = configMinimal.copy(
-      switchBlockTimestamp = Instant.fromEpochSeconds(1758083300),
-      forkName = "Bogota",
-      l2Execution = configMinimal.l2Execution!!.copy(systemContracts = null),
-    )
-
-    assertThatThrownBy { configMinimal.copy(new = newFork).reified() }
-      .isInstanceOf(IllegalArgumentException::class.java)
-      .hasMessageContaining("new.forkName must be forkName in a switch from a RISC-V prover to another one")
+      .hasMessageContaining("prover.new cannot follow a RISC-V prover")
   }
 
   // --- switching from pre-riscv to riscv provers ---
@@ -585,6 +589,6 @@ class ProverParsingTest {
 
     assertThatThrownBy { prover.reified() }
       .isInstanceOf(IllegalArgumentException::class.java)
-      .hasMessage("Prover type of new must be RISCV if the current prover type is RISCV")
+      .hasMessageContaining("prover.new cannot follow a RISC-V prover")
   }
 }

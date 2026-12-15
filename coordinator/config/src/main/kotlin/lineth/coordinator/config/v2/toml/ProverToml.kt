@@ -5,7 +5,7 @@ import linea.config.docs.ConfigSection
 import linea.ethapi.SystemContracts
 import lineth.coordinator.config.v2.FileBasedProverConfig
 import lineth.coordinator.config.v2.FileBasedRiscvProverConfig
-import lineth.coordinator.config.v2.GuestForkConfig
+import lineth.coordinator.config.v2.GuestConfig
 import lineth.coordinator.config.v2.PreRiscvProverConfig
 import lineth.coordinator.config.v2.ProverConfig
 import lineth.coordinator.config.v2.ProversConfig
@@ -62,8 +62,8 @@ data class ProverToml(
   )
   val fsPollingTimeout: Duration = Duration.INFINITE,
   @param:ConfigDoc(
-    description = "L2 EVM fork of the blocks before the first of `l2-execution.forks`, included in RISC-V " +
-      "execution proof requests: \"Osaka\" or \"Amsterdam\".",
+    description = "L2 EVM fork of the blocks before the first `guest-upgrades` entry that sets a `fork-name`, " +
+      "included in RISC-V execution proof requests: \"Osaka\" or \"Amsterdam\".",
     example = "Osaka",
   )
   val forkName: String? = null,
@@ -72,6 +72,16 @@ data class ProverToml(
     example = "0xabcdef1234567890",
   )
   val provingSystemVersion: String? = null,
+  @param:ConfigDoc(
+    description = "RISC-V only. The guest changes after the guests of `l2-execution`, `rollup` and " +
+      "`rollup-aggregation`, in activation order. Each entry has an `activation-timestamp` and sets at least one of " +
+      "`l2-execution-program-id`, `rollup-program-id` and `rollup-aggregation-program-id`; a guest it leaves out " +
+      "stays the same. An entry that starts a new L2 EVM fork also sets its `fork-name`, its `system-contracts` " +
+      "and `l2-execution-program-id`. Each proof is requested from the guests in effect at its first block, so " +
+      "every activation timestamp must also be in `conflation.proof-aggregation.timestamp-based-hard-forks`.",
+    default = "[]",
+  )
+  val guestUpgrades: List<GuestUpgradeToml> = emptyList(),
   @param:ConfigDoc(
     description = "Whether to delete request files after their responses are processed.",
     default = "false",
@@ -127,36 +137,29 @@ data class ProverToml(
     )
     val fsResponsesDirectory: String? = null,
     @param:ConfigDoc(
-      description = "Guest program identifier of the l2-execution guest of `fork-name`.",
+      description = "Guest program identifier of the l2-execution guest, until a `guest-upgrades` entry changes it.",
       example = "0xabcdef1234567890",
     )
     val programId: String? = null,
     @param:ConfigDoc(
-      description = "System contracts of `fork-name`, keyed by their `eth_config` names. Required for riscv, " +
-        "except in `prover.new` when the current prover is riscv too: the new prover keeps the current ones. " +
-        "At startup the coordinator checks them, and those of `forks`, against the node's `eth_config`.",
+      description = "System contracts of `fork-name`, keyed by their `eth_config` names. Required for riscv. " +
+        "At startup the coordinator checks them, and those of the forks in `guest-upgrades`, against the node's " +
+        "`eth_config`.",
       example = "{ BEACON_ROOTS_ADDRESS = \"0x000f3df6d732807ef1319fb7b8bb8522d0beac02\", ... }",
     )
     val systemContracts: Map<String, String>? = null,
-    @param:ConfigDoc(
-      description = "The L2 EVM forks after `fork-name`, in activation order, each with `fork-name`, " +
-        "`activation-timestamp`, the `program-id` of its guest and its `system-contracts`. " +
-        "A conflation is proven by the guest of the fork in effect at its first block. " +
-        "Each activation timestamp must also be in " +
-        "`conflation.proof-aggregation.timestamp-based-hard-forks`, so no conflation spans a fork.",
-      default = "[]",
-    )
-    val forks: List<GuestForkToml> = emptyList(),
   ) {
     fun toFileBasedProverConfigToml(): FileBasedProverConfigToml =
       FileBasedProverConfigToml(fsRequestsDirectory, fsResponsesDirectory, programId)
   }
 
-  data class GuestForkToml(
-    val forkName: String,
+  data class GuestUpgradeToml(
     val activationTimestamp: Instant,
-    val programId: String,
-    val systemContracts: Map<String, String>,
+    val l2ExecutionProgramId: String? = null,
+    val rollupProgramId: String? = null,
+    val rollupAggregationProgramId: String? = null,
+    val forkName: String? = null,
+    val systemContracts: Map<String, String>? = null,
   )
 
   val isFileTransport: Boolean get() = transport.equals(RiscvProverConfig.FILE_TRANSPORT, ignoreCase = true)
@@ -195,24 +198,39 @@ data class ProverToml(
       proofAggregation = t.toFileBasedProverConfig(t.proofAggregation!!),
     )
 
-  private fun toProverConfig(t: ProverToml): RiscvProverConfig =
-    RiscvProverConfig(
-      l2Execution = t.toRiscvProverConfig(
-        t.l2Execution!!.toFileBasedProverConfigToml(),
-        t.l2Execution.programId!!,
-        t.forkName!!,
-      )
-        .copy(
-          laterForks = t.l2Execution.forks.map {
-            GuestForkConfig(it.forkName, it.activationTimestamp, it.programId, parseSystemContracts(it.systemContracts))
-          },
-          systemContracts = parseSystemContracts(t.l2Execution.systemContracts!!),
-        ),
-      rollup = t.toRiscvProverConfig(t.rollup!!, t.rollup.programId!!, t.forkName),
-      rollupAggregation =
-      t.toRiscvProverConfig(t.rollupAggregation!!, t.rollupAggregation.programId!!, t.forkName),
+  private fun toProverConfig(t: ProverToml): RiscvProverConfig {
+    val l2Execution = t.toRiscvProverConfig(
+      t.l2Execution!!.toFileBasedProverConfigToml(),
+      t.l2Execution.programId!!,
+      t.forkName!!,
+    ).copy(systemContracts = parseSystemContracts(t.l2Execution.systemContracts!!))
+    return RiscvProverConfig(
+      l2Execution = l2Execution.withLaterGuests(t.guestUpgrades, GuestUpgradeToml::l2ExecutionProgramId),
+      rollup = t.toRiscvProverConfig(t.rollup!!, t.rollup.programId!!, t.forkName)
+        .withLaterGuests(t.guestUpgrades, GuestUpgradeToml::rollupProgramId),
+      rollupAggregation = t.toRiscvProverConfig(t.rollupAggregation!!, t.rollupAggregation.programId!!, t.forkName)
+        .withLaterGuests(t.guestUpgrades, GuestUpgradeToml::rollupAggregationProgramId),
       transport = t.transport,
     )
+  }
+
+  /** Every [upgrades] entry, as the guest of this proof type it puts in effect: what it leaves out stays the same. */
+  private fun FileBasedRiscvProverConfig.withLaterGuests(
+    upgrades: List<GuestUpgradeToml>,
+    programIdOf: (GuestUpgradeToml) -> String?,
+  ): FileBasedRiscvProverConfig {
+    val laterGuests = upgrades.runningFold(guestAt(Instant.DISTANT_PAST)) { previous, upgrade ->
+      GuestConfig(
+        activationTimestamp = upgrade.activationTimestamp,
+        programId = programIdOf(upgrade) ?: previous.programId,
+        forkName = upgrade.forkName ?: previous.forkName,
+        systemContracts = previous.systemContracts?.let { current ->
+          upgrade.systemContracts?.let(::parseSystemContracts) ?: current
+        },
+      )
+    }.drop(1)
+    return copy(laterGuests = laterGuests)
+  }
 
   private fun requireFsDirectories(vararg blocks: FileBasedProverConfigToml) {
     require(blocks.all { it.fsRequestsDirectory != null && it.fsResponsesDirectory != null }) {
@@ -224,6 +242,9 @@ data class ProverToml(
   fun validateProverToml(proverToml: ProverToml) {
     when (proverToml.type) {
       ProverType.PRE_RISCV -> {
+        require(proverToml.guestUpgrades.isEmpty()) {
+          "Prover type of PRE-RISCV cannot configure guestUpgrades: guests are a RISC-V concept"
+        }
         require(
           proverToml.execution != null &&
             proverToml.blobCompression != null && proverToml.proofAggregation != null,
@@ -254,7 +275,7 @@ data class ProverToml(
         require(proverToml.l2Execution.systemContracts != null) {
           "Prover type of RISCV must configure systemContracts for l2Execution"
         }
-        validateForks(proverToml.l2Execution.forks)
+        validateGuestUpgrades(proverToml.forkName, proverToml.guestUpgrades)
         if (proverToml.isFileTransport) {
           requireFsDirectories(
             proverToml.l2Execution.toFileBasedProverConfigToml(),
@@ -266,12 +287,39 @@ data class ProverToml(
     }
   }
 
-  private fun validateForks(forks: List<GuestForkToml>) {
-    forks.zipWithNext().forEach { (previous, next) ->
+  private fun validateGuestUpgrades(forkName: String, upgrades: List<GuestUpgradeToml>) {
+    upgrades.zipWithNext().forEach { (previous, next) ->
       require(next.activationTimestamp > previous.activationTimestamp) {
-        "l2Execution.forks must be in strictly increasing activation-timestamp order: " +
-          "${next.forkName} at ${next.activationTimestamp} follows ${previous.forkName} at " +
-          "${previous.activationTimestamp}"
+        "guestUpgrades must be in strictly increasing activation-timestamp order: " +
+          "${next.activationTimestamp} follows ${previous.activationTimestamp}"
+      }
+    }
+    var currentForkName = forkName
+    upgrades.forEach { upgrade ->
+      val at = upgrade.activationTimestamp
+      require(
+        listOfNotNull(
+          upgrade.l2ExecutionProgramId,
+          upgrade.rollupProgramId,
+          upgrade.rollupAggregationProgramId,
+        ).isNotEmpty(),
+      ) {
+        "guestUpgrades entry at $at must set at least one of l2ExecutionProgramId, rollupProgramId and " +
+          "rollupAggregationProgramId"
+      }
+      require((upgrade.forkName == null) == (upgrade.systemContracts == null)) {
+        "guestUpgrades entry at $at must set forkName and systemContracts together: the system contracts belong " +
+          "to the EVM fork"
+      }
+      if (upgrade.forkName != null) {
+        require(upgrade.forkName != currentForkName) {
+          "guestUpgrades entry at $at sets forkName=${upgrade.forkName}, the fork already in effect"
+        }
+        require(upgrade.l2ExecutionProgramId != null) {
+          "guestUpgrades entry at $at starts fork ${upgrade.forkName}, so it must set l2ExecutionProgramId: " +
+            "each fork has its own l2-execution guest"
+        }
+        currentForkName = upgrade.forkName
       }
     }
   }
@@ -282,11 +330,9 @@ data class ProverToml(
         "except both Amsterdam builder contracts before Amsterdam: $systemContracts"
     }
 
-  /** The activation timestamps of the l2-execution forks of this prover and of [new]. */
-  val l2ExecutionForkActivationTimestamps: List<Instant>
-    get() = listOfNotNull(this, new).flatMap { prover ->
-      prover.l2Execution?.forks.orEmpty().map { it.activationTimestamp }
-    }
+  /** The activation timestamps of the guest upgrades of this prover and of [new]. */
+  val guestUpgradeActivationTimestamps: List<Instant>
+    get() = listOfNotNull(this, new).flatMap { prover -> prover.guestUpgrades.map { it.activationTimestamp } }
 
   fun reified(): ProversConfig {
     val mergedSwitchBlockNumberInclusive = switchBlockNumberInclusive ?: new?.switchBlockNumberInclusive
@@ -299,31 +345,12 @@ data class ProverToml(
         "prover.new must be configured if either switchBlockNumberInclusive or switchBlockTimestamp is set"
       }
     }
-    if (this.type == ProverType.RISCV && this.new != null) {
-      require(this.new.type == ProverType.RISCV) {
-        "Prover type of new must be RISCV if the current prover type is RISCV"
-      }
-      require(this.l2Execution?.forks.isNullOrEmpty() && this.new.l2Execution?.forks.isNullOrEmpty()) {
-        "l2Execution.forks cannot be combined with a switch from a RISC-V prover to another one: " +
-          "list every fork in l2Execution.forks instead"
-      }
-      require(this.new.forkName == this.forkName) {
-        "new.forkName must be forkName in a switch from a RISC-V prover to another one: " +
-          "it changes the guests, not the fork. List a new fork in l2Execution.forks instead"
-      }
-      require(this.new.l2Execution?.systemContracts == null) {
-        "new.l2Execution.systemContracts cannot be set in a switch from a RISC-V prover to another one: " +
-          "the system contracts belong to the EVM fork, so the new prover keeps those of l2Execution"
-      }
-    }
-    // A switch between RISC-V provers changes the guests, not the EVM fork: the new prover keeps the system contracts.
-    val next = if (this.type == ProverType.RISCV && this.new?.l2Execution != null) {
-      this.new.copy(l2Execution = this.new.l2Execution.copy(systemContracts = this.l2Execution?.systemContracts))
-    } else {
-      this.new
+    require(this.type != ProverType.RISCV || this.new == null) {
+      "prover.new cannot follow a RISC-V prover: schedule guest changes, within an EVM fork or at a new one, " +
+        "in prover.guestUpgrades"
     }
     validateProverToml(this)
-    next?.run(::validateProverToml)
+    this.new?.run(::validateProverToml)
 
     fun buildGenericProverConfig(proverToml: ProverToml): ProverConfig {
       return ProverConfig(
@@ -342,7 +369,7 @@ data class ProverToml(
 
     return ProversConfig(
       currentProver = buildGenericProverConfig(this),
-      nextProver = next?.let { buildGenericProverConfig(it) },
+      nextProver = this.new?.let { buildGenericProverConfig(it) },
       switchBlockNumberInclusive = mergedSwitchBlockNumberInclusive,
       switchBlockTimestamp = mergedSwitchBlockTimestamp,
       enableRequestFilesCleanup = this.enableRequestFilesCleanup,

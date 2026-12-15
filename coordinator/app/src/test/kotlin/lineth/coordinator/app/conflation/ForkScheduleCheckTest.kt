@@ -4,7 +4,7 @@ import linea.ethapi.EthConfig
 import linea.ethapi.ForkConfig
 import linea.ethapi.SystemContracts
 import lineth.coordinator.config.v2.FileBasedRiscvProverConfig
-import lineth.coordinator.config.v2.GuestForkConfig
+import lineth.coordinator.config.v2.GuestConfig
 import org.assertj.core.api.Assertions.assertThatCode
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -31,18 +31,20 @@ class ForkScheduleCheckTest {
     provingSystemVersion = "riscv-local",
     forkName = "Osaka",
     systemContracts = SystemContracts.fromEthConfig(osakaContracts),
-    laterForks = listOf(
-      GuestForkConfig(
-        "Amsterdam",
+    laterGuests = listOf(
+      // a guest upgrade within Osaka, which the node does not see
+      GuestConfig(Instant.fromEpochSeconds(50), "0x05b", "Osaka", SystemContracts.fromEthConfig(osakaContracts)),
+      GuestConfig(
         Instant.fromEpochSeconds(100),
         "0x0a3",
-        SystemContracts.fromEthConfig(amsterdamContracts)!!,
+        "Amsterdam",
+        SystemContracts.fromEthConfig(amsterdamContracts),
       ),
     ),
   )
 
   @Test
-  fun `accepts a node on the configured forks, before and after the fork`() {
+  fun `accepts a node on the configured forks, before and after the fork and a guest upgrade`() {
     assertThatCode {
       checkForkSchedule(EthConfig(current = osaka, next = amsterdam, last = amsterdam), CHAIN_ID, l2Execution)
       checkForkSchedule(EthConfig(current = amsterdam, next = null, last = null), CHAIN_ID, l2Execution)
@@ -57,7 +59,17 @@ class ForkScheduleCheckTest {
 
     assertThatThrownBy { checkForkSchedule(ethConfig, CHAIN_ID, l2Execution) }
       .hasMessageContaining(
-        "eth_config schedules a fork at 1970-01-01T00:02:00Z that is not in prover.l2-execution.forks",
+        "eth_config schedules a fork at 1970-01-01T00:02:00Z that is not in prover.guest-upgrades",
+      )
+  }
+
+  @Test
+  fun `rejects a fork the node schedules at a guest upgrade within a fork`() {
+    val ethConfig = EthConfig(current = osaka, next = amsterdam.copy(activationTime = 50UL), last = null)
+
+    assertThatThrownBy { checkForkSchedule(ethConfig, CHAIN_ID, l2Execution) }
+      .hasMessageContaining(
+        "eth_config schedules a fork at 1970-01-01T00:00:50Z that is not in prover.guest-upgrades",
       )
   }
 

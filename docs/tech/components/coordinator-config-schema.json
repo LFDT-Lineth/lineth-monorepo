@@ -3607,7 +3607,7 @@
         "section": false,
         "required": false,
         "default": null,
-        "description": "L2 EVM fork of the blocks before the first of `l2-execution.forks`, included in RISC-V execution proof requests: \"Osaka\" or \"Amsterdam\".",
+        "description": "L2 EVM fork of the blocks before the first `guest-upgrades` entry that sets a `fork-name`, included in RISC-V execution proof requests: \"Osaka\" or \"Amsterdam\".",
         "example": "Osaka",
         "deprecated": false,
         "replacement": null
@@ -3652,22 +3652,22 @@
         "deprecated": false,
         "replacement": null
       },
+      "prover.guest-upgrades": {
+        "type": "List<GuestUpgradeToml>",
+        "section": false,
+        "required": false,
+        "default": "[]",
+        "description": "RISC-V only. The guest changes after the guests of `l2-execution`, `rollup` and `rollup-aggregation`, in activation order. Each entry has an `activation-timestamp` and sets at least one of `l2-execution-program-id`, `rollup-program-id` and `rollup-aggregation-program-id`; a guest it leaves out stays the same. An entry that starts a new L2 EVM fork also sets its `fork-name`, its `system-contracts` and `l2-execution-program-id`. Each proof is requested from the guests in effect at its first block, so every activation timestamp must also be in `conflation.proof-aggregation.timestamp-based-hard-forks`.",
+        "example": null,
+        "deprecated": false,
+        "replacement": null
+      },
       "prover.l2-execution": {
         "type": "L2ExecutionProverConfigToml?",
         "section": true,
         "required": false,
         "default": null,
         "description": "L2 execution RISC-V prover config.",
-        "example": null,
-        "deprecated": false,
-        "replacement": null
-      },
-      "prover.l2-execution.forks": {
-        "type": "List<GuestForkToml>",
-        "section": false,
-        "required": false,
-        "default": "[]",
-        "description": "The L2 EVM forks after `fork-name`, in activation order, each with `fork-name`, `activation-timestamp`, the `program-id` of its guest and its `system-contracts`. A conflation is proven by the guest of the fork in effect at its first block. Each activation timestamp must also be in `conflation.proof-aggregation.timestamp-based-hard-forks`, so no conflation spans a fork.",
         "example": null,
         "deprecated": false,
         "replacement": null
@@ -3697,7 +3697,7 @@
         "section": false,
         "required": false,
         "default": null,
-        "description": "Guest program identifier of the l2-execution guest of `fork-name`.",
+        "description": "Guest program identifier of the l2-execution guest, until a `guest-upgrades` entry changes it.",
         "example": "0xabcdef1234567890",
         "deprecated": false,
         "replacement": null
@@ -3707,7 +3707,7 @@
         "section": false,
         "required": false,
         "default": null,
-        "description": "System contracts of `fork-name`, keyed by their `eth_config` names. Required for riscv, except in `prover.new` when the current prover is riscv too: the new prover keeps the current ones. At startup the coordinator checks them, and those of `forks`, against the node's `eth_config`.",
+        "description": "System contracts of `fork-name`, keyed by their `eth_config` names. Required for riscv. At startup the coordinator checks them, and those of the forks in `guest-upgrades`, against the node's `eth_config`.",
         "example": "{ BEACON_ROOTS_ADDRESS = \"0x000f3df6d732807ef1319fb7b8bb8522d0beac02\", ... }",
         "deprecated": false,
         "replacement": null
@@ -3817,7 +3817,7 @@
         "section": false,
         "required": false,
         "default": null,
-        "description": "L2 EVM fork of the blocks before the first of `l2-execution.forks`, included in RISC-V execution proof requests: \"Osaka\" or \"Amsterdam\".",
+        "description": "L2 EVM fork of the blocks before the first `guest-upgrades` entry that sets a `fork-name`, included in RISC-V execution proof requests: \"Osaka\" or \"Amsterdam\".",
         "example": "Osaka",
         "deprecated": false,
         "replacement": null
@@ -3862,22 +3862,22 @@
         "deprecated": false,
         "replacement": null
       },
+      "prover.new.guest-upgrades": {
+        "type": "List<GuestUpgradeToml>",
+        "section": false,
+        "required": false,
+        "default": "[]",
+        "description": "RISC-V only. The guest changes after the guests of `l2-execution`, `rollup` and `rollup-aggregation`, in activation order. Each entry has an `activation-timestamp` and sets at least one of `l2-execution-program-id`, `rollup-program-id` and `rollup-aggregation-program-id`; a guest it leaves out stays the same. An entry that starts a new L2 EVM fork also sets its `fork-name`, its `system-contracts` and `l2-execution-program-id`. Each proof is requested from the guests in effect at its first block, so every activation timestamp must also be in `conflation.proof-aggregation.timestamp-based-hard-forks`.",
+        "example": null,
+        "deprecated": false,
+        "replacement": null
+      },
       "prover.new.l2-execution": {
         "type": "L2ExecutionProverConfigToml?",
         "section": true,
         "required": false,
         "default": null,
         "description": "L2 execution RISC-V prover config.",
-        "example": null,
-        "deprecated": false,
-        "replacement": null
-      },
-      "prover.new.l2-execution.forks": {
-        "type": "List<GuestForkToml>",
-        "section": false,
-        "required": false,
-        "default": "[]",
-        "description": "The L2 EVM forks after `fork-name`, in activation order, each with `fork-name`, `activation-timestamp`, the `program-id` of its guest and its `system-contracts`. A conflation is proven by the guest of the fork in effect at its first block. Each activation timestamp must also be in `conflation.proof-aggregation.timestamp-based-hard-forks`, so no conflation spans a fork.",
         "example": null,
         "deprecated": false,
         "replacement": null
@@ -3907,7 +3907,7 @@
         "section": false,
         "required": false,
         "default": null,
-        "description": "Guest program identifier of the l2-execution guest of `fork-name`.",
+        "description": "Guest program identifier of the l2-execution guest, until a `guest-upgrades` entry changes it.",
         "example": "0xabcdef1234567890",
         "deprecated": false,
         "replacement": null
@@ -3917,7 +3917,7 @@
         "section": false,
         "required": false,
         "default": null,
-        "description": "System contracts of `fork-name`, keyed by their `eth_config` names. Required for riscv, except in `prover.new` when the current prover is riscv too: the new prover keeps the current ones. At startup the coordinator checks them, and those of `forks`, against the node's `eth_config`.",
+        "description": "System contracts of `fork-name`, keyed by their `eth_config` names. Required for riscv. At startup the coordinator checks them, and those of the forks in `guest-upgrades`, against the node's `eth_config`.",
         "example": "{ BEACON_ROOTS_ADDRESS = \"0x000f3df6d732807ef1319fb7b8bb8522d0beac02\", ... }",
         "deprecated": false,
         "replacement": null

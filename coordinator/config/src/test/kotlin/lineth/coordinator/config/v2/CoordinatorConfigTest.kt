@@ -87,14 +87,14 @@ class CoordinatorConfigTest {
   }
 
   @Test
-  fun `should fail to parse full configs if an l2-execution fork is not a hard fork`() {
-    // ConflationParsingTest.toml has the hard fork at 1758083127 but not the one at 1758083200
+  fun `should fail to parse full configs if a guest upgrade is not a hard fork`() {
+    // ConflationParsingTest.toml has the hard fork at 1758083127 but not those at 1758083100 and 1758083200
     val toml =
       """
       ${DefaultsParsingTest.toml}
       ${ProtocolParsingTest.toml}
       ${ConflationParsingTest.toml}
-      ${ProverParsingTest.tomlWithForks}
+      ${ProverParsingTest.tomlWithGuestUpgrades}
       ${TracesParsingTest.toml}
       ${StateManagerParsingTest.toml}
       ${Type2StateProofProviderParsingTest.toml}
@@ -110,7 +110,8 @@ class CoordinatorConfigTest {
       .isInstanceOf(ConfigException::class.java)
       .hasMessageContaining(
         "conflation.proofAggregation.timestampBasedHardForks must contain the activation timestamp of every " +
-          "prover.l2Execution.forks entry, so no conflation spans a fork: missing [2025-09-17T04:26:40Z]",
+          "prover.guestUpgrades entry, so no conflation, rollup or aggregation spans a guest change: " +
+          "missing [2025-09-17T04:25:00Z, 2025-09-17T04:26:40Z]",
       )
   }
 

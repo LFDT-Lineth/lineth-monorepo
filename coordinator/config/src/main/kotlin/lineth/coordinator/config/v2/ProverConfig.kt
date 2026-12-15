@@ -57,27 +57,22 @@ data class RiscvProverConfig(
 }
 
 /**
- * RISC-V prover settings of one proof type. [programId] is the guest of [forkName]. For l2-execution,
- * [systemContracts] are those of [forkName], and [laterForks] lists the forks that follow it.
+ * RISC-V prover settings of one proof type. Until the first of [laterGuests] activates, [programId] is its guest and
+ * [forkName] the L2 EVM fork; for l2-execution, [systemContracts] are that fork's system contracts.
  */
 data class FileBasedRiscvProverConfig(
   val fileBased: FileBasedProverConfig?,
   val programId: String,
   val provingSystemVersion: String,
   val forkName: String,
-  val laterForks: List<GuestForkConfig> = emptyList(),
+  val laterGuests: List<GuestConfig> = emptyList(),
   val systemContracts: SystemContracts? = null,
   val pollingInterval: Duration = fileBased?.pollingInterval ?: DEFAULT_POLLING_INTERVAL,
 ) {
-  /** The l2-execution fork in effect at [timestamp]: [forkName] until the first of [laterForks] activates. */
-  fun forkAt(timestamp: Instant): GuestForkConfig =
-    laterForks.lastOrNull { it.activationTimestamp <= timestamp }
-      ?: GuestForkConfig(
-        forkName,
-        Instant.DISTANT_PAST,
-        programId,
-        requireNotNull(systemContracts) { "l2-execution system contracts are not configured" },
-      )
+  /** The guest in effect at [timestamp]: [programId] until the first of [laterGuests] activates. */
+  fun guestAt(timestamp: Instant): GuestConfig =
+    laterGuests.lastOrNull { it.activationTimestamp <= timestamp }
+      ?: GuestConfig(Instant.DISTANT_PAST, programId, forkName, systemContracts)
 
   fun requireFileBased(): FileBasedProverConfig =
     requireNotNull(fileBased) {
@@ -90,12 +85,15 @@ data class FileBasedRiscvProverConfig(
   }
 }
 
-/** An L2 EVM fork, from [activationTimestamp] on, the guest program that proves its blocks and its system contracts. */
-data class GuestForkConfig(
-  val forkName: String,
+/**
+ * From [activationTimestamp] on, the guest program [programId] proves the blocks of the L2 EVM fork [forkName].
+ * [systemContracts] are the fork's system contracts, set for l2-execution only.
+ */
+data class GuestConfig(
   val activationTimestamp: Instant,
   val programId: String,
-  val systemContracts: SystemContracts,
+  val forkName: String,
+  val systemContracts: SystemContracts?,
 )
 
 data class FileBasedProverConfig(

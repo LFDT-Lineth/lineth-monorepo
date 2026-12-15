@@ -13,13 +13,16 @@ import lineth.coordinator.clients.prover.BlockIntervalDto.Companion.toDto
 import org.apache.logging.log4j.LogManager
 import org.apache.logging.log4j.Logger
 import tech.pegasys.teku.infrastructure.async.SafeFuture
+import kotlin.time.Instant
 
 /**
  * Maps a [RollupProofRequestV1] domain request to the RISC-V rollup proof request DTO described by
  * `rollup_spec/src/rollup_spec/prover_io/schemas/getZkRollupProofV1.request.schema.json`.
+ *
+ * The request names the guest in effect at its first block, as [programIdAt] gives it.
  */
 class RollupProofRequestDtoMapper(
-  private val guestProgramId: String,
+  private val programIdAt: (Instant) -> String,
   private val provingSystem: String,
   private val chainId: Long,
   private val l2ExecutionProofProvider: ProofProvider<L2ExecutionProofResponseDto>? = null,
@@ -45,7 +48,7 @@ class RollupProofRequestDtoMapper(
     return SafeFuture.collectAll(l2ExecutionProofFutures.stream())
       .thenApply { l2ExecutionProofResponseDtos ->
         FileBasedRollupProofRequestDto(
-          guestProgramId = guestProgramId,
+          guestProgramId = programIdAt(request.startBlockTimestamp),
           provingSystem = provingSystem,
           proofRequest = RollupProofRequestParamsDto(
             chainId = chainId,
@@ -101,12 +104,13 @@ typealias RollupProofTransport =
 class RollupProverClient(
   transport: RollupProofTransport,
   l2ExecutionProofProvider: ProofProvider<L2ExecutionProofResponseDto>?,
-  guestProgramId: String,
+  /** The rollup guest in effect at a block timestamp. */
+  programIdAt: (Instant) -> String,
   provingSystem: String,
   chainId: Long,
   proofRequestDtoMapper: (RollupProofRequestV1) -> SafeFuture<FileBasedRollupProofRequestDto> =
     RollupProofRequestDtoMapper(
-      guestProgramId,
+      programIdAt,
       provingSystem,
       chainId,
       l2ExecutionProofProvider,
