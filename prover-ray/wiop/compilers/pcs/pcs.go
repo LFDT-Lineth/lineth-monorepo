@@ -388,11 +388,8 @@ func merge(sys *wiop.System, opts []Option) (compileOptions, error) {
 	if !cfg.merkleHashSet {
 		cfg.merkleHash, cfg.merkleHashSet = pre.merkleHash, pre.merkleHashSet
 	}
-	if cfg.moduleGroups && cfg.elisionEnabled {
-		return cfg, fmt.Errorf("pcs: WithModuleGroups conflicts with WithColumnElision")
-	}
-	if cfg.moduleGroups && cfg.merkleCap.capped() {
-		return cfg, fmt.Errorf("pcs: WithModuleGroups conflicts with Merkle cap %v", cfg.merkleCap)
+	if err := validateCompileOptions(cfg); err != nil {
+		return cfg, err
 	}
 	return cfg, nil
 }
