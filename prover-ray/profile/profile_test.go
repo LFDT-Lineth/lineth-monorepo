@@ -19,6 +19,7 @@ func TestForMode(t *testing.T) {
 	assert.Equal(t, NameFull, full.Name)
 	assert.Equal(t, uint64(1), full.FirstShardSize)
 	assert.Equal(t, uint64(1_000_000), full.ShardSize)
+	assert.Equal(t, Arities{Leaf: 3, Internal: 6, Root: 1}, full.Arities)
 	require.NoError(t, full.Validate())
 
 	devPartial, err := ForMode("dev-partial")
@@ -26,6 +27,7 @@ func TestForMode(t *testing.T) {
 	assert.Equal(t, NameDevPartial, devPartial.Name)
 	assert.Equal(t, full.FirstShardSize, devPartial.FirstShardSize, "dev-partial splits shards at the same points as full")
 	assert.Equal(t, full.ShardSize, devPartial.ShardSize)
+	assert.Equal(t, full.Arities, devPartial.Arities, "dev-partial merges at the same arities as full")
 	assert.Nil(t, devPartial.Shard)
 	assert.Nil(t, devPartial.Node)
 	require.NoError(t, devPartial.Validate())
@@ -79,6 +81,7 @@ func TestBuiltinProfiles_ValidAndResolved(t *testing.T) {
 	testProf := Test()
 	require.NoError(t, testProf.Validate())
 	assert.Equal(t, NameTest, testProf.Name)
+	assert.Equal(t, full.Arities, testProf.Arities)
 	testShard, err := pcs.Resolve(testProf.Shard...)
 	require.NoError(t, err)
 	assert.Equal(t, 2, testShard.FRINumQueries)
@@ -125,6 +128,22 @@ func TestValidate_Errors(t *testing.T) {
 		"first non-zero rest zero": {
 			Test().WithShardSizes(1, 0),
 			"must both be zero or both non-zero",
+		},
+		"zero leaf arity": {
+			Test().WithArities(Arities{Leaf: 0, Internal: 6, Root: 1}),
+			"leaf arity 0 must be at least 1",
+		},
+		"internal arity below 2": {
+			Test().WithArities(Arities{Leaf: 3, Internal: 1, Root: 1}),
+			"internal arity 1 must be at least 2",
+		},
+		"zero root arity": {
+			Test().WithArities(Arities{Leaf: 3, Internal: 6, Root: 0}),
+			"root arity 0 must be between 1 and internal arity 6",
+		},
+		"root arity exceeds internal": {
+			Test().WithArities(Arities{Leaf: 3, Internal: 6, Root: 7}),
+			"root arity 7 must be between 1 and internal arity 6",
 		},
 		"conflicting shard PCS": {
 			func() SystemProfile {
@@ -204,6 +223,15 @@ func TestMarshalJSON_ChangesWhenAnyOptionChanges(t *testing.T) {
 		},
 		"shardSize": func(p SystemProfile) SystemProfile {
 			return p.WithShardSize(500_000)
+		},
+		"arity_leaf": func(p SystemProfile) SystemProfile {
+			return p.WithArities(Arities{Leaf: 4, Internal: 6, Root: 1})
+		},
+		"arity_internal": func(p SystemProfile) SystemProfile {
+			return p.WithArities(Arities{Leaf: 3, Internal: 4, Root: 1})
+		},
+		"arity_root": func(p SystemProfile) SystemProfile {
+			return p.WithArities(Arities{Leaf: 3, Internal: 6, Root: 2})
 		},
 		"shard_friQueries": func(p SystemProfile) SystemProfile {
 			p.Shard = []pcs.Option{pcs.WithRSBlowup(2), pcs.WithFRINumQueries(100), pcs.WithSizeOblivious()}

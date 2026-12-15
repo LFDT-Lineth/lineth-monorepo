@@ -1,6 +1,6 @@
 // Package profile holds the compiled-in proving system profiles: the
-// circuit-shaping parameters (shard sizes and PCS options) pinned by a
-// prover-ray release.
+// circuit-shaping parameters (shard sizes, recursion arities, and PCS options)
+// pinned by a prover-ray release.
 //
 // Production and dev modes with circuits ("full" and "dev-partial") obtain
 // their profile via [ForMode], [Full], or [DevPartial]. [Test] is reachable
@@ -37,7 +37,44 @@ const (
 	testFirstShardSize uint64 = 1
 	testShardSize      uint64 = 100
 	testFRINumQueries         = 2
+
+	defaultLeafArity     = 3
+	defaultInternalArity = 6
+	defaultRootArity     = 1
 )
+
+// Arities holds the child counts of the conglomeration tree's recursion
+// programs: the maximum number of shard proofs per leaf node, merged nodes
+// per internal node, and merged nodes under the root.
+type Arities struct {
+	Leaf     int `json:"leaf"`
+	Internal int `json:"internal"`
+	Root     int `json:"root"`
+}
+
+// Validate checks that a defines a valid conglomeration tree: Leaf >= 1,
+// Internal >= 2 (so internal merges strictly reduce the node count), and
+// 1 <= Root <= Internal.
+func (a Arities) Validate() error {
+	if a.Leaf < 1 {
+		return fmt.Errorf("leaf arity %d must be at least 1", a.Leaf)
+	}
+	if a.Internal < 2 {
+		return fmt.Errorf("internal arity %d must be at least 2", a.Internal)
+	}
+	if a.Root < 1 || a.Root > a.Internal {
+		return fmt.Errorf("root arity %d must be between 1 and internal arity %d", a.Root, a.Internal)
+	}
+	return nil
+}
+
+func defaultArities() Arities {
+	return Arities{
+		Leaf:     defaultLeafArity,
+		Internal: defaultInternalArity,
+		Root:     defaultRootArity,
+	}
+}
 
 // SystemProfile holds every circuit-shaping parameter of one proving mode.
 // A nil Shard or Node slice means that stage compiles without a PCS (as in
@@ -46,6 +83,7 @@ type SystemProfile struct {
 	Name           string
 	FirstShardSize uint64
 	ShardSize      uint64
+	Arities        Arities
 	Shard          []pcs.Option
 	Node           []pcs.Option
 	Roots          map[targets.Target][]pcs.Option
@@ -57,6 +95,7 @@ func Full() SystemProfile {
 		Name:           NameFull,
 		FirstShardSize: productionFirstShardSize,
 		ShardSize:      productionShardSize,
+		Arities:        defaultArities(),
 		Shard: []pcs.Option{
 			pcs.WithRSParams(pcs.RSParamsBlowup2),
 			pcs.WithSizeOblivious(),
@@ -80,14 +119,15 @@ func Full() SystemProfile {
 	}
 }
 
-// DevPartial returns the dev-partial profile: the same shard sizes as [Full]
-// so traces split at the same points, no shard or node PCS, and the devmode
-// Zig root PCS options.
+// DevPartial returns the dev-partial profile: the same shard sizes and arities
+// as [Full] so traces split and merge at the same points, no shard or node
+// PCS, and the devmode Zig root PCS options.
 func DevPartial() SystemProfile {
 	return SystemProfile{
 		Name:           NameDevPartial,
 		FirstShardSize: productionFirstShardSize,
 		ShardSize:      productionShardSize,
+		Arities:        defaultArities(),
 		Roots: map[targets.Target][]pcs.Option{
 			targets.Zig: {
 				pcs.WithRSBlowup(pcs.RSParamsBlowup2.Blowup),
@@ -107,6 +147,7 @@ func Test() SystemProfile {
 		Name:           NameTest,
 		FirstShardSize: testFirstShardSize,
 		ShardSize:      testShardSize,
+		Arities:        defaultArities(),
 		Shard: []pcs.Option{
 			pcs.WithRSBlowup(pcs.RSParamsBlowup2.Blowup),
 			pcs.WithFRINumQueries(testFRINumQueries),
@@ -153,6 +194,7 @@ func (p SystemProfile) IsZero() bool {
 	return p.Name == "" &&
 		p.FirstShardSize == 0 &&
 		p.ShardSize == 0 &&
+		p.Arities == (Arities{}) &&
 		len(p.Shard) == 0 &&
 		len(p.Node) == 0 &&
 		len(p.Roots) == 0
@@ -218,9 +260,17 @@ func (p SystemProfile) WithoutSharding() SystemProfile {
 	return p.WithShardSizes(0, 0)
 }
 
+// WithArities returns a copy of p with Arities set to a.
+func (p SystemProfile) WithArities(a Arities) SystemProfile {
+	out := p.clone()
+	out.Arities = a
+	return out
+}
+
 type profileJSON struct {
 	FirstShardSize uint64                          `json:"firstShardSize"`
 	ShardSize      uint64                          `json:"shardSize"`
+	Arities        Arities                         `json:"arities"`
 	Shard          *pcs.Settings                   `json:"shard,omitempty"`
 	Node           *pcs.Settings                   `json:"node,omitempty"`
 	Roots          map[targets.Target]pcs.Settings `json:"roots,omitempty"`
@@ -233,10 +283,15 @@ func (p SystemProfile) resolveJSON() (profileJSON, error) {
 			p.Name, p.FirstShardSize, p.ShardSize,
 		)
 	}
+	if err := p.Arities.Validate(); err != nil {
+		return profileJSON{}, fmt.Errorf("profile %q arities: %w", p.Name, err)
+	}
 	out := profileJSON{
 		FirstShardSize: p.FirstShardSize,
 		ShardSize:      p.ShardSize,
+		Arities:        p.Arities,
 	}
+
 	if p.Shard != nil {
 		s, err := pcs.Resolve(p.Shard...)
 		if err != nil {
