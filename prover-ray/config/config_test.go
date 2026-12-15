@@ -34,21 +34,32 @@ requests_root_dir = "/opt/lineth/prover-ray/requests"
 	assert.Equal(t, "/data/guests", cfg.GuestsDir)
 }
 
-// TestNewConfigFromFile_Shards checks that shard_size and shard_workers are
-// top-level settings.
-func TestNewConfigFromFile_Shards(t *testing.T) {
+// TestNewConfigFromFile_ShardWorkers checks that shard_workers is a top-level
+// setting, and that removed shard_size keys fail with a clear error.
+func TestNewConfigFromFile_ShardWorkers(t *testing.T) {
 	const (
 		version   = "version = \"0.0.0-riscv\"\n"
-		shards    = "shard_size = 500000\nshard_workers = 10\n"
+		workers   = "shard_workers = 10\n"
 		execution = "[execution]\nprover_mode = \"dev-partial\"\n"
 	)
-	cfg, err := NewConfigFromFile(writeConfig(t, version+shards+execution))
+	cfg, err := NewConfigFromFile(writeConfig(t, version+workers+execution))
 	require.NoError(t, err)
-	assert.Equal(t, uint64(500000), cfg.ShardSize)
 	assert.Equal(t, 10, cfg.ShardWorkers)
 
-	_, err = NewConfigFromFile(writeConfig(t, version+execution+shards))
-	require.ErrorContains(t, err, "shard_size", "shard_size is not a pipeline setting")
+	_, err = NewConfigFromFile(writeConfig(t, version+execution+workers))
+	require.ErrorContains(t, err, "shard_workers", "shard_workers is not a pipeline setting")
+}
+
+func TestNewConfigFromFile_ShardSizeRejected(t *testing.T) {
+	_, err := NewConfigFromFile(writeConfig(t, `
+version = "0.0.0-riscv"
+shard_size = 500000
+
+[execution]
+prover_mode = "dev-partial"
+`))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "shard_size", "shard_size moved to the compiled-in profile and must be rejected")
 }
 
 // TestNewConfigFromFile_GoGen checks that gogen is a top-level setting, on by default.

@@ -46,9 +46,9 @@ Each guest verifies the proof type of the layer below: a devmode proof below `de
 
 ### dev-partial
 
-- Runs the guest and traces it, in pieces called shards when `shard_size` is set. A real block needs it.
-- `shard_size` and `shard_workers` are top-level settings, like `gogen`, for every pipeline.
-- `dev-mock` and `dev-zkvm` ignore `shard_size` and `shard_workers`. The prover logs a warning at startup when an ignored setting is set.
+- Runs the guest and traces it in pieces called shards; the shard sizes come from the compiled-in `dev-partial` profile (matching `full`).
+- `shard_workers` is a top-level setting, like `gogen`, for every pipeline.
+- `dev-mock` and `dev-zkvm` ignore `shard_workers`. The prover logs a warning at startup when an ignored setting is set.
 - `shard_workers` sets how many shards are traced and checked at the same time (default: one). Memory measured with 500000 instructions per shard:
   - each shard in progress: about 30 to 35 GiB;
   - plus the trace checkpoints, shared by all the shards: about 85 MB per shard of the block.
@@ -82,7 +82,7 @@ Each guest verifies the proof type of the layer below: a devmode proof below `de
 - Same output, much faster: a 2M-gas block runs in about 1s instead of 78s.
 - The first run in a new container builds the code (a few seconds); later runs reuse the Go build cache in `/tmp/go-build`.
 - The prover image includes the Go toolchain. Outside the image, when `gogen` is on, the prover does not start if `go` is not on `PATH`. Set `gogen = false` to use the interpreter.
-- With `shard_size` set, the tracing fast pass in `dev-partial` (the checkpoints for the shards) also uses gogen. Tracing each shard still uses the interpreter.
+- The tracing fast pass in `dev-partial` (the checkpoints for the shards) also uses gogen. Tracing each shard still uses the interpreter.
 - A job builds each gogen binary once and removes it when it ends.
 
 Sample configs: `prover-ray/config/config-dev-mock.toml`, `config-dev-zkvm.toml`, `config-dev-partial.toml`.

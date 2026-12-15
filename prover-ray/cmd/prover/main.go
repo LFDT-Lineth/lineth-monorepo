@@ -71,7 +71,6 @@ func loadConfig(configPath string) (*config.Config, string, error) {
 type pipeline struct {
 	mode            backend.ProverMode
 	requestsRootDir string
-	shardSize       uint64
 	shardWorkers    int
 	gogen           bool
 	guestsDir       string
@@ -93,7 +92,6 @@ func pipelineFor(cfg *config.Config, t backend.ProofType) (p pipeline, ok bool) 
 		return pipeline{
 			mode:            backend.ProverMode(cfg.Execution.ProverMode),
 			requestsRootDir: cfg.Execution.RequestsRootDir,
-			shardSize:       cfg.ShardSize,
 			shardWorkers:    cfg.ShardWorkers,
 			gogen:           cfg.GoGen,
 			guestsDir:       cfg.GuestsDir,
@@ -106,7 +104,6 @@ func pipelineFor(cfg *config.Config, t backend.ProofType) (p pipeline, ok bool) 
 		return pipeline{
 			mode:            backend.ProverMode(cfg.Rollup.ProverMode),
 			requestsRootDir: cfg.Rollup.RequestsRootDir,
-			shardSize:       cfg.ShardSize,
 			shardWorkers:    cfg.ShardWorkers,
 			gogen:           cfg.GoGen,
 			guestsDir:       cfg.GuestsDir,
@@ -119,7 +116,6 @@ func pipelineFor(cfg *config.Config, t backend.ProofType) (p pipeline, ok bool) 
 		return pipeline{
 			mode:            backend.ProverMode(cfg.Aggregation.ProverMode),
 			requestsRootDir: cfg.Aggregation.RequestsRootDir,
-			shardSize:       cfg.ShardSize,
 			shardWorkers:    cfg.ShardWorkers,
 			gogen:           cfg.GoGen,
 			guestsDir:       cfg.GuestsDir,
@@ -133,8 +129,9 @@ func pipelineFor(cfg *config.Config, t backend.ProofType) (p pipeline, ok bool) 
 // in-process Core, and returns that Core for the caller to close.
 func buildRunner(version string, p pipeline) (*jobadapter.Runner, *backend.Core, error) {
 	core, err := backend.New(backend.Config{
-		Mode: p.mode, GuestsDir: p.guestsDir, ShardSize: p.shardSize, ShardWorkers: p.shardWorkers, GoGen: p.gogen,
+		Mode: p.mode, GuestsDir: p.guestsDir, ShardWorkers: p.shardWorkers, GoGen: p.gogen,
 	})
+
 	if err != nil {
 		return nil, nil, fmt.Errorf("building prover core: %w", err)
 	}

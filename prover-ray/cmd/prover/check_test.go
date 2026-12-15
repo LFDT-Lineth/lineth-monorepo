@@ -36,29 +36,26 @@ func TestCheckPipeline_Accepts(t *testing.T) {
 		typ backend.ProofType
 		p   pipeline
 	}{
-		"execution in dev-mock":          {backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevMock}},
-		"execution in dev-zkvm":          {backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevZkVM}},
-		"execution in dev-partial":       {backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevPartial}},
-		"dev-partial, sharded":           {backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevPartial, shardSize: 500000}},
-		"full, sharded":                  {backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeFull, shardSize: 500000}},
-		"rollup in dev-mock":             {backend.ProofTypeRollup, pipeline{mode: backend.ProverModeDevMock}},
-		"rollup in dev-zkvm":             {backend.ProofTypeRollup, pipeline{mode: backend.ProverModeDevZkVM}},
-		"rollup in dev-partial, sharded": {backend.ProofTypeRollup, pipeline{mode: backend.ProverModeDevPartial, shardSize: 500000}},
-		"aggregation in dev-mock":        {backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeDevMock}},
-		"aggregation in dev-zkvm":        {backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeDevZkVM}},
-		"aggregation in dev-partial, sharded": {
-			backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeDevPartial, shardSize: 500000},
-		},
+		"execution in dev-mock":      {backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevMock}},
+		"execution in dev-zkvm":      {backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevZkVM}},
+		"execution in dev-partial":   {backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevPartial}},
+		"execution in full":          {backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeFull}},
+		"rollup in dev-mock":         {backend.ProofTypeRollup, pipeline{mode: backend.ProverModeDevMock}},
+		"rollup in dev-zkvm":         {backend.ProofTypeRollup, pipeline{mode: backend.ProverModeDevZkVM}},
+		"rollup in dev-partial":      {backend.ProofTypeRollup, pipeline{mode: backend.ProverModeDevPartial}},
+		"aggregation in dev-mock":    {backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeDevMock}},
+		"aggregation in dev-zkvm":    {backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeDevZkVM}},
+		"aggregation in dev-partial": {backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeDevPartial}},
 		// full is not ready on any layer, but stays startable while it is built.
 		"aggregation in full": {backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeFull}},
 		"dev-partial, 10 shard workers": {
-			backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevPartial, shardSize: 500000, shardWorkers: 10},
+			backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevPartial, shardWorkers: 10},
 		},
 		"full, 10 shard workers": {
-			backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeFull, shardSize: 500000, shardWorkers: 10},
+			backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeFull, shardWorkers: 10},
 		},
 		// One worker is the default, one shard at a time: nothing is ignored.
-		"one shard worker without shard_size": {
+		"one shard worker in dev-partial": {
 			backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevPartial, shardWorkers: 1},
 		},
 		"one shard worker in dev-mock": {
@@ -83,14 +80,6 @@ func TestCheckPipeline_Warns(t *testing.T) {
 		p    pipeline
 		want string
 	}{
-		"shard_size in dev-mock": {
-			pipeline{mode: backend.ProverModeDevMock, shardSize: 500000},
-			"shard_size is ignored in execution.prover_mode \"dev-mock\"",
-		},
-		"shard_size in dev-zkvm": {
-			pipeline{mode: backend.ProverModeDevZkVM, shardSize: 500000},
-			"shard_size is ignored in execution.prover_mode \"dev-zkvm\"",
-		},
 		"shard_workers in dev-mock": {
 			pipeline{mode: backend.ProverModeDevMock, shardWorkers: 10},
 			"shard_workers is ignored in execution.prover_mode \"dev-mock\"",
@@ -99,11 +88,8 @@ func TestCheckPipeline_Warns(t *testing.T) {
 			pipeline{mode: backend.ProverModeDevZkVM, shardWorkers: 10},
 			"shard_workers is ignored in execution.prover_mode \"dev-zkvm\"",
 		},
-		"shard_workers without shard_size": {
-			pipeline{mode: backend.ProverModeDevPartial, shardWorkers: 10},
-			"shard_workers is ignored without shard_size: there is one shard",
-		},
 	}
+
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			warnings, err := checkPipeline(backend.ProofTypeL2Execution, tc.p)

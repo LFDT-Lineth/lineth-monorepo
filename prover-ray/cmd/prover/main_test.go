@@ -345,10 +345,9 @@ func TestPipelineFor_GuestsDir(t *testing.T) {
 	}
 }
 
-// TestPipelineFor_Shards checks that the top-level shard settings reach every pipeline.
-func TestPipelineFor_Shards(t *testing.T) {
+// TestPipelineFor_ShardWorkers checks that top-level shard_workers reaches every pipeline.
+func TestPipelineFor_ShardWorkers(t *testing.T) {
 	cfg := &config.Config{
-		ShardSize:    500000,
 		ShardWorkers: 10,
 		Execution:    config.Execution{ProverMode: string(backend.ProverModeDevPartial)},
 		Rollup:       config.Pipeline{ProverMode: string(backend.ProverModeDevMock)},
@@ -357,7 +356,6 @@ func TestPipelineFor_Shards(t *testing.T) {
 	for _, typ := range proofTypes {
 		p, ok := pipelineFor(cfg, typ)
 		require.True(t, ok, "%s should be configured", typ)
-		assert.Equal(t, uint64(500000), p.shardSize, "%s should use the top-level shard_size", typ)
 		assert.Equal(t, 10, p.shardWorkers, "%s should use the top-level shard_workers", typ)
 	}
 }
