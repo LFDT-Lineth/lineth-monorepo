@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"os"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -77,9 +76,7 @@ type r5Recursion struct {
 // The shard proof is of the all-in-one minimal ELF, which does not call the
 // accelerator: the verifier's cost depends on the system, not on the trace
 // (the opening is size-oblivious). As in the node programs, the shard system
-// and the program are compiled size-oblivious, and the shard system drops
-// risc5.ProgramVKChecker, which the in-machine verifier does not support yet
-// (8 equality checks: negligible).
+// and the program are compiled size-oblivious, with the program VK check.
 //
 //	R5_RECURSION=1 R5_AIR=baseline R5_RECURSION_SLOTS=max go test ./recursion -run '^TestR5Recursion_FieldOp$' -v -timeout 0
 //	R5_RECURSION=1 R5_AIR=field-op R5_RECURSION_SLOTS=max go test ./recursion -run '^TestR5Recursion_FieldOp$' -v -timeout 0
@@ -136,12 +133,6 @@ func measureR5Recursion(t *testing.T, air string, binf *embedded.BinaryFile, slo
 		compilers.ConfigureMessageBus(messagebus.WithoutSharedRandomness()),
 		compilers.ConfigurePCS(pcs.WithSizeOblivious())))
 	risc5.CheckPublicInputs(sys)
-	for _, r := range sys.Rounds {
-		r.VerifierActions = slices.DeleteFunc(r.VerifierActions, func(a wiop.VerifierAction) bool {
-			_, ok := a.(*risc5.ProgramVKChecker)
-			return ok
-		})
-	}
 	for _, b := range pcs.CommittedBatches(sys) {
 		for _, col := range b.Round.Columns {
 			res.columns++

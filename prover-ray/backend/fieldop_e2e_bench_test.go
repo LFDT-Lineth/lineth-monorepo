@@ -46,6 +46,7 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/risc5"
+	"github.com/LFDT-Lineth/zkc/pkg/ir"
 	"github.com/LFDT-Lineth/zkc/pkg/util"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm"
 	"github.com/stretchr/testify/require"
@@ -68,7 +69,8 @@ const (
 	e2eGoGenEnv          = "FIELDOP_E2E_GOGEN"            // 0 runs execute and the fast pass on the interpreter (default gogen)
 	e2eSetupOnlyEnv      = "FIELDOP_E2E_SETUP_ONLY"       // 1 stops after the setup, on the first block: the programs' sizes, cheap
 	e2eFastPassOnlyEnv   = "FIELDOP_E2E_FASTPASS_ONLY"    // 1 stops after the fast pass: the shard counts, cheap
-	e2eTraceOnlyEnv      = "FIELDOP_E2E_TRACE_ONLY"       // 1 traces every shard, without proof: trace times and field ops
+	e2eTraceOnlyEnv      = "FIELDOP_E2E_TRACE_ONLY"       // 1 traces the shards (FIELDOP_E2E_SHARDS), without proof: trace times, field ops, profile
+	e2eUnpaddedEnv       = "FIELDOP_E2E_UNPADDED"         // 1 traces without zkc's padding (trace only): the modules' logical rows
 	e2eDirEnv            = "FIELDOP_E2E_DIR"              // report folder (default prover-ray/fieldop-e2e/<time>)
 
 	// Set by the parent for each run process.
@@ -136,6 +138,8 @@ type e2eSettings struct {
 	setupOnly      bool
 	fastPassOnly   bool
 	traceOnly      bool
+	shards         string // FIELDOP_E2E_SHARDS, for a trace-only run
+	unpadded       bool   // FIELDOP_E2E_UNPADDED, for a trace-only run
 }
 
 func e2eSettingsFromEnv(t *testing.T) e2eSettings {
@@ -153,6 +157,8 @@ func e2eSettingsFromEnv(t *testing.T) e2eSettings {
 		setupOnly:      os.Getenv(e2eSetupOnlyEnv) == "1",
 		fastPassOnly:   os.Getenv(e2eFastPassOnlyEnv) == "1",
 		traceOnly:      os.Getenv(e2eTraceOnlyEnv) == "1",
+		shards:         os.Getenv(e2eShardsEnv),
+		unpadded:       os.Getenv(e2eUnpaddedEnv) == "1",
 	}
 	if v := os.Getenv(e2eModesEnv); v != "" {
 		s.modes = strings.Split(v, ",")
@@ -170,6 +176,10 @@ func e2eSettingsFromEnv(t *testing.T) e2eSettings {
 	}
 	require.Contains(t, []string{e2eNode, e2eMock}, s.recursion, e2eRecursionEnv)
 	require.Contains(t, slices.Sorted(maps.Keys(e2eRootTargets)), s.root, e2eRootEnv)
+	require.True(t, s.shards == "" || s.traceOnly, "%s needs %s=1: the root covers every shard", e2eShardsEnv,
+		e2eTraceOnlyEnv)
+	require.True(t, !s.unpadded || s.traceOnly, "%s needs %s=1: a proof needs the padding", e2eUnpaddedEnv,
+		e2eTraceOnlyEnv)
 	if !s.pcs || s.fastPassOnly || s.traceOnly {
 		// Checked shards have no proof to verify; the fast pass or the traces
 		// alone merge nothing.
@@ -207,9 +217,12 @@ type e2eRecord struct {
 	Recursion      string `json:"recursion"`
 	Root           string `json:"root,omitempty"` // the root's target verifier, with the node recursion
 	GoGen          bool   `json:"gogen"`
+	// Unpadded is a trace-only run traced without zkc's padding: its zkc rows
+	// are the modules' logical rows (see FIELDOP_E2E_UNPADDED).
+	Unpadded bool `json:"unpadded,omitempty"`
 
 	// The shard system: committed columns and opened width W (felts per row:
-	// a base column is 1, an extension column 6). Zero without the PCS.
+	// a base column is 1, an extension column 6).
 	Columns int `json:"columns"`
 	Width   int `json:"width"`
 	// Programs is the size of the recursion programs compiled: leaf,
@@ -251,8 +264,16 @@ type e2eShard struct {
 	// ProveSec is the proof and its native verification, or the check without
 	// the PCS.
 	ProveSec float64 `json:"proveSec"`
-	Cells    uint64  `json:"cells"`
-	Largest  string  `json:"largest"`
+	// Cells is the zkc trace's cells: the rows times the registers of every
+	// module but the static ones, before the padding to a power of two and
+	// without the columns the prover-ray compilers add.
+	Cells   uint64 `json:"cells"`
+	Largest string `json:"largest"`
+	// CommittedCells is the cells the shard's proof commits (see
+	// [e2eCommittedCells]), and Modules the rows of each module of the shard
+	// system in it: the trace profile, which the run's modules CSV details.
+	CommittedCells uint64           `json:"committedCells,omitempty"`
+	Modules        []e2eShardModule `json:"modules,omitempty"`
 	// FieldOps counts the shard's field accelerator calls (see [e2eFieldOps]).
 	FieldOps e2eFieldOpCounts `json:"fieldOps"`
 }
@@ -353,30 +374,49 @@ func (m e2eMerge) totalSec() float64 {
 // A run is one mode on one block, in its own process, as [Core.Prove] would
 // do it: execute and the fast pass (both with gogen, as #4717 does), then the
 // shards, FIELDOP_E2E_WORKERS at a time, each traced, proved and verified with
-// the PCS and given to the production [conglomeration.Reducer] (leaf arity 3,
-// tree arity 6) as it is done, which merges with the production node programs
-// (see [e2eNodeMerger]), FIELDOP_E2E_MERGES_IN_FLIGHT merges at a time; then
-// the tail: the merges left after the last shard, and the root. The setup
+// the PCS and given to the production [conglomeration.Reducer] (leaf arity
+// [node.LeafArity], tree arity [node.Arity], root arity [node.RootArity]) as
+// it is done, which merges with the production node programs (see
+// [e2eNodeMerger]), FIELDOP_E2E_MERGES_IN_FLIGHT merges at a time; then the
+// tail: the merges left after the last shard, and the root. The setup
 // (compiling the AIR, the shard system and the recursion programs, and a
 // first execute and fast pass that build the gogen binaries) is timed apart:
 // it is one-off.
 //
-// The shard system is compiled size-oblivious, as recursion needs, and drops
-// risc5.ProgramVKChecker, which the in-machine verifier does not support yet
-// (8 equality checks), in both modes and both recursions.
+// The shard system is compiled as the full mode compiles it: size-oblivious,
+// as recursion needs, with the program VK check (pcs.CommitmentCheck, which
+// the in-machine verifier runs), in both modes and both recursions.
 // FIELDOP_E2E_RECURSION=mock uses the mock merger instead (no recursion),
 // FIELDOP_E2E_PCS=0 checks the shards instead of proving them, as dev-partial
 // does (a constraint check of the accelerator on real blocks),
 // FIELDOP_E2E_SETUP_ONLY=1 stops after the setup (whether the leaf program
 // fits, in minutes), FIELDOP_E2E_FASTPASS_ONLY=1 after the fast pass (the
-// shard counts, in minutes) and FIELDOP_E2E_TRACE_ONLY=1 after tracing every
-// shard (the trace times and the field ops, without proving).
+// shard counts, in minutes) and FIELDOP_E2E_TRACE_ONLY=1 after tracing the
+// shards (the trace times, the field ops and the trace profile, without
+// proving; FIELDOP_E2E_SHARDS, e.g. "0-9,40", selects some, and
+// FIELDOP_E2E_UNPADDED=1 traces without zkc's padding to a power of two, so
+// that the profile has each module's logical rows).
 //
 // The report goes to FIELDOP_E2E_DIR, by default a new folder in
 // prover-ray/fieldop-e2e (git-ignored): report.md, e2e.jsonl (a record per
 // run: every step, shard and merge, and the programs' sizes), and the record
 // and log of each run. Peak memory is read from /proc on Linux only (-1
 // elsewhere).
+//
+// Each run also writes the trace profile of its shards (see
+// fieldop_e2e_profile_test.go), next to its record:
+//
+//   - <mode>-<block>.columns.csv: a row per column of the shard system, with
+//     its module, kind (a zkc register, or a column a prover-ray compiler adds:
+//     nonnative digits and carries, lookup multiplicities, log-derivative and
+//     bus accumulators, quotients), felts per row, and whether a proof commits
+//     it. W is the felts' sum: every query opens a row of every column.
+//   - <mode>-<block>.modules.csv: a row per shard, module and kind of column,
+//     with the module's height in the zkc trace, its rows in the proof (padded
+//     to a power of two) and the cells a proof commits for those columns. A
+//     proving run reads the rows from each proof; a trace-only run computes
+//     them from the trace, checked on its first shard against a runtime it
+//     assigns but does not commit.
 //
 // From prover-ray/backend, with Go on the PATH (gogen builds Go binaries):
 //
@@ -471,8 +511,8 @@ func e2eHeader(s e2eSettings) string {
 	recursion := "none (mock merger)"
 	if s.recursion == e2eNode {
 		recursion = fmt.Sprintf("the production node programs (leaf of %d shard proofs, internal of %d nodes, "+
-			"root for the %s verifier) with the in-machine wiop verifier, every merge proved and verified",
-			node.LeafArity, node.Arity, s.root)
+			"root of %d node for the %s verifier) with the in-machine wiop verifier, every merge proved and verified",
+			node.LeafArity, node.Arity, node.RootArity, s.root)
 	}
 	fmt.Fprintf(&b, "Shard size %d, %d shards in progress at once, %d merges in flight; %s; recursion: %s; "+
 		"execute and fast pass with gogen %t.\n\n", s.shardSize, s.workers, s.mergesInFlight, proof, recursion, s.gogen)
@@ -483,14 +523,21 @@ func e2eHeader(s e2eSettings) string {
 	case s.fastPassOnly:
 		b.WriteString("**Fast pass only**: each run stops after the fast pass, for the shard counts.\n\n")
 	case s.traceOnly:
-		b.WriteString("**Trace only**: each run traces every shard and stops, without proof, check or merge, for the " +
-			"trace times and field ops.\n\n")
+		shards := "every shard"
+		if s.shards != "" {
+			shards = "shards " + s.shards
+		}
+		fmt.Fprintf(&b, "**Trace only**: each run traces %s and stops, without proof, check or merge, for the "+
+			"trace times, the field ops and the trace profile.\n\n", shards)
+		if s.unpadded {
+			b.WriteString("**Unpadded**: the shards are traced without zkc's padding to a power of two, so that the " +
+				"zkc rows are each module's logical rows; the committed rows are modelled from them.\n\n")
+		}
 	}
 	for _, m := range s.modes {
 		fmt.Fprintf(&b, "- **%s**: %s (`%s`).\n", m, e2eModes[m].what, os.Getenv(e2eModes[m].elfEnv))
 	}
-	b.WriteString("\nNot sound, for cost only: the shard system drops `risc5.ProgramVKChecker`, which the in-machine " +
-		"verifier does not run yet, and has no shared randomness, as the full prover mode.\n")
+	b.WriteString("\nNot sound, for cost only: the shard system has no shared randomness, as the full prover mode.\n")
 	return b.String()
 }
 
@@ -547,7 +594,7 @@ func e2eRunOne(t *testing.T, run string) {
 	rec := e2eRecord{
 		Mode: modeName, AIR: mode.air, ELF: os.Getenv(mode.elfEnv), Block: block,
 		ShardSize: s.shardSize, Workers: s.workers, MergesInFlight: s.mergesInFlight,
-		PCS: s.pcs, Recursion: s.recursion, GoGen: s.gogen, Result: "did not finish",
+		PCS: s.pcs, Recursion: s.recursion, GoGen: s.gogen, Unpadded: s.unpadded, Result: "did not finish",
 	}
 	if s.recursion == e2eNode {
 		rec.Root = s.root
@@ -604,14 +651,22 @@ func e2eRunBlock(t *testing.T, s e2eSettings, mode e2eMode, rec *e2eRecord, save
 		driver *zkcdriver.ZkCDriver
 	)
 	if err := setup("compile the shard system", func() error {
+		// Without a proof, the PCS is left out: a trace-only run sizes the
+		// shards' modules on a runtime it does not commit (see e2eSizeShard).
+		// The PCS adds no column, so the columns and W are the same.
+		shardSettings := s
+		shardSettings.pcs = s.pcs && !s.traceOnly
 		var err error
-		sys, driver, err = e2eShardSystem(binf, s)
+		sys, driver, err = e2eShardSystem(binf, shardSettings)
 		return err
 	}); err != nil {
 		return err.Error()
 	}
-	if s.pcs {
-		rec.Columns, rec.Width, _ = e2eSystemSize(sys)
+	rec.Columns, rec.Width, _ = e2eSystemSize(sys)
+	// The trace profile's files, next to the run's record.
+	profileBase := strings.TrimSuffix(os.Getenv(e2eRecordEnv), ".json")
+	if err := e2eWriteColumnsCSV(profileBase+".columns.csv", sys); err != nil {
+		return "the columns' profile: " + err.Error()
 	}
 	save()
 
@@ -672,6 +727,11 @@ func e2eRunBlock(t *testing.T, s e2eSettings, mode e2eMode, rec *e2eRecord, save
 	// gogen builds a binary at its first use, for execute and for the fast
 	// pass: a first run of both, in the setup, keeps the builds out of the
 	// block's steps.
+	if s.unpadded {
+		// The modules' logical rows (at least their minimums): zkc pads each to
+		// a power of two, which e2eModelSizes does as the prover would.
+		driver.TracingConfig = driver.TracingConfig.WithPadding(ir.NaryRowPadding(0))
+	}
 	if gogen != nil {
 		err := setup("gogen: build, execute and fast pass", func() error {
 			if _, _, err := executeGuestPublicInputs(c.driver.BinaryFile, inputs, ProofTypeL2Execution, gogen); err != nil {
@@ -725,12 +785,21 @@ func e2eRunBlock(t *testing.T, s e2eSettings, mode e2eMode, rec *e2eRecord, save
 	if !s.traceOnly {
 		reducer = conglomeration.NewReducer(c.merger, s.mergesInFlight)
 	}
-	err = e2eRun(&rec.Steps, "shards", func() error { return e2eShards(t, c, lazyTrace, s.workers, reducer, rec) })
+	selected, err := e2eSelectedShards(s.shards, rec.NumShards)
+	if err != nil {
+		return err.Error()
+	}
+	err = e2eRun(&rec.Steps, "shards", func() error {
+		return e2eShards(t, c, lazyTrace, selected, s.workers, reducer, rec)
+	})
 	slices.SortFunc(rec.Shards, func(a, b e2eShard) int { return cmp.Compare(a.Index, b.Index) })
 	if nodes != nil {
 		rec.Merges = nodes.records()
 	}
 	save()
+	if perr := e2eWriteModulesCSV(profileBase+".modules.csv", sys, *rec); perr != nil {
+		t.Logf("the modules' profile: %v", perr)
+	}
 	if err != nil {
 		return err.Error()
 	}
@@ -753,17 +822,38 @@ func e2eRunBlock(t *testing.T, s e2eSettings, mode e2eMode, rec *e2eRecord, save
 	if err != nil {
 		return "tail: " + err.Error()
 	}
-	// The root publishes the shard proofs' public inputs (then, for the node
-	// programs, the key box), which bind the guest output: the executed one.
-	if _, err := c.devmodePublicInputs(rootNode.Pub, out[:guestOutputHashSize]); err != nil {
+	// The root's public inputs bind the guest output: the executed one.
+	rootSys := sys
+	if nodes != nil {
+		rootSys = nodes.root.Sys
+	}
+	if err := e2eCheckGuestOutput(rootSys, rootNode.Pub, out[:guestOutputHashSize]); err != nil {
 		return "public inputs: " + err.Error()
 	}
 	return e2ePass
 }
 
-// e2eShardSystem compiles the R5 shard system of binf as full does, but
-// size-oblivious (with the PCS) and without risc5.ProgramVKChecker, or without
-// the PCS as dev-partial does.
+// e2eCheckGuestOutput checks that the guest output hash in the public inputs
+// pub of a root proof over rootSys is hash: the root program publishes its
+// statement under the shard system's tags, the mock root the shard system's
+// public inputs.
+func e2eCheckGuestOutput(rootSys *wiop.System, pub wiop.PublicInput, hash []byte) error {
+	for i, b := range hash {
+		_, pos := rootSys.LookupPublicInputByTag(risc5.GuestPublicOutputsPI, i)
+		if pos < 0 || pos >= len(pub) {
+			return fmt.Errorf("no guest output byte %d in the root's public inputs", i)
+		}
+		var e field.Element
+		e.SetUint64(uint64(b))
+		if diff := pub[pos].Sub(field.ElemFromBase(e)); !diff.IsZero() {
+			return fmt.Errorf("the root's guest output byte %d is %v, the executed one %d", i, pub[pos], b)
+		}
+	}
+	return nil
+}
+
+// e2eShardSystem compiles the R5 shard system of binf as full does (with the
+// size-oblivious PCS), or without the PCS as dev-partial does.
 func e2eShardSystem(binf *embedded.BinaryFile, s e2eSettings) (*wiop.System, *zkcdriver.ZkCDriver, error) {
 	bin, err := binf.MarshalBinary()
 	if err != nil {
@@ -783,12 +873,6 @@ func e2eShardSystem(binf *embedded.BinaryFile, s e2eSettings) (*wiop.System, *zk
 		return nil, nil, fmt.Errorf("compiling the shard system: %w", err)
 	}
 	risc5.CheckPublicInputs(sys)
-	for _, r := range sys.Rounds {
-		r.VerifierActions = slices.DeleteFunc(r.VerifierActions, func(a wiop.VerifierAction) bool {
-			_, ok := a.(*risc5.ProgramVKChecker)
-			return ok
-		})
-	}
 	return sys, driver, nil
 }
 
@@ -822,17 +906,20 @@ func e2eSystemSize(sys *wiop.System) (columns, width int, cells uint64) {
 	return columns, width, cells
 }
 
-// e2eShards traces and proves every shard, workers at a time, and gives each
-// to reducer when it is done, as [Core.proveShards] does. With a nil reducer
-// it only traces them.
+// e2eShards traces and proves the selected shards, workers at a time, and
+// gives each to reducer when it is done, as [Core.proveShards] does, recording
+// the modules of each proof (the trace profile). With a nil reducer it only
+// traces them, and sizes their modules from the trace (see [e2eModelSizes],
+// checked against a runtime on the first shard).
 func e2eShards(
-	t *testing.T, c *Core, lazyTrace zkcdriver.LazyTrace, workers int, reducer *conglomeration.Reducer, rec *e2eRecord,
+	t *testing.T, c *Core, lazyTrace zkcdriver.LazyTrace, selected []uint, workers int,
+	reducer *conglomeration.Reducer, rec *e2eRecord,
 ) error {
 	t.Helper()
 	var mu sync.Mutex
 	shards, ctx := errgroup.WithContext(context.Background())
 	shards.SetLimit(max(workers, 1))
-	for i := range rec.NumShards {
+	for _, i := range selected {
 		shards.Go(func() error {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -856,8 +943,19 @@ func e2eShards(
 			)
 			if reducer != nil {
 				start = time.Now()
-				proof, pub, err = c.proveShard(shard)
+				proof, pub, stats.Modules, err = e2eProveShard(c, shard)
 				stats.ProveSec = time.Since(start).Seconds()
+			} else {
+				// The size model, checked once against a runtime.
+				if i == selected[0] {
+					err = e2eCheckModelSizes(c.sys, c.driver, shard)
+				}
+				if err == nil {
+					stats.Modules, err = e2eModelSizes(c.sys, shard)
+				}
+			}
+			if stats.Modules != nil {
+				stats.CommittedCells = e2eCommittedCells(c.sys, stats.Modules)
 			}
 			mu.Lock()
 			rec.Shards = append(rec.Shards, stats)
@@ -866,8 +964,9 @@ func e2eShards(
 			if err != nil {
 				return fmt.Errorf("shard %d: %w", i, err)
 			}
-			t.Logf("shard %d: trace %.1f s, prove %.1f s, largest %s, field ops (MUL, DIV, SQRT) %v: %d of %d",
-				i, stats.TraceSec, stats.ProveSec, stats.Largest, stats.FieldOps.byOp(), done, rec.NumShards)
+			t.Logf("shard %d: trace %.1f s, prove %.1f s, largest %s, %.1fM committed cells, field ops (MUL, DIV, SQRT) "+
+				"%v: %d of %d", i, stats.TraceSec, stats.ProveSec, stats.Largest, float64(stats.CommittedCells)/1e6,
+				stats.FieldOps.byOp(), done, len(selected))
 			if reducer == nil {
 				return nil
 			}
@@ -970,8 +1069,9 @@ var e2eRoles = map[wiop.PublicInputTag]node.Op{
 // builds them. The leaf program verifies [node.LeafArity] shard proofs, the
 // internal program [node.Arity] leaf or internal node proofs (the latter
 // under the key and heights of its key box), and the root program, compiled
-// for the root's target verifier, [node.Arity] node proofs, with the root
-// checks. An unused slot verifies a copy of the first child.
+// for the root's target verifier, [node.RootArity] node proofs, with the root
+// checks, publishing the statement only. An unused slot verifies a copy of
+// the first child.
 //
 // It proves a merge as RecursionMerger.Merge does (the child kinds, the
 // program, its key), but step by step, to time each, and without the host's
@@ -1177,9 +1277,12 @@ type e2eSummary struct {
 	fieldOps                                   e2eFieldOpCounts
 	execute, fastPass, shardsWall, tail, total float64
 	traceMean, proveMean, shardWork            float64
-	leaves, leafMean, leafProveMean            float64
-	internals, internalMean, root              float64
-	mergeWork, work, peak, setup               float64
+	// The shards' cells: of the zkc trace, and committed (summed over the
+	// shards with a profile), in millions.
+	zkcCellsMean, committedMean, committed float64
+	leaves, leafMean, leafProveMean        float64
+	internals, internalMean, root          float64
+	mergeWork, work, peak, setup           float64
 	// The recursion programs, by kind.
 	programs map[string]e2eProgram
 }
@@ -1210,13 +1313,21 @@ func summarize(r e2eRecord) e2eSummary {
 	for _, st := range r.Setup {
 		s.setup += st.Sec
 	}
-	var trace, prove float64
+	var trace, prove, zkcCells, profiled float64
 	for _, sh := range r.Shards {
 		trace += sh.TraceSec
 		prove += sh.ProveSec
+		zkcCells += float64(sh.Cells) / 1e6
+		if sh.CommittedCells > 0 {
+			s.committed += float64(sh.CommittedCells) / 1e6
+			profiled++
+		}
 	}
 	if n := float64(len(r.Shards)); n > 0 {
-		s.traceMean, s.proveMean = trace/n, prove/n
+		s.traceMean, s.proveMean, s.zkcCellsMean = trace/n, prove/n, zkcCells/n
+	}
+	if profiled > 0 {
+		s.committedMean = s.committed / profiled
 	}
 	s.shardWork = trace + prove
 	var leaf, leafProve, internal float64
@@ -1300,6 +1411,9 @@ func renderE2EReport(header string, modes []string, recs []e2eRecord) string {
 		{"Shards", func(s e2eSummary) float64 { return s.shards }, "%.0f"},
 		{"Committed columns of the shard system", func(s e2eSummary) float64 { return s.columns }, "%.0f"},
 		{"Opened width W", func(s e2eSummary) float64 { return s.width }, "%.0f"},
+		{"zkc trace cells per shard (mean)", func(s e2eSummary) float64 { return s.zkcCellsMean }, "%.1f M"},
+		{"Committed cells per shard (mean)", func(s e2eSummary) float64 { return s.committedMean }, "%.1f M"},
+		{"Committed cells (Σ shards)", func(s e2eSummary) float64 { return s.committed }, "%.0f M"},
 		{"Field ops: MUL", func(s e2eSummary) float64 { return s.mul }, "%.0f"},
 		{"Field ops: DIV", func(s e2eSummary) float64 { return s.div }, "%.0f"},
 		{"Field ops: SQRT", func(s e2eSummary) float64 { return s.sqrt }, "%.0f"},

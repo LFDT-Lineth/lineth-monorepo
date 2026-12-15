@@ -18,8 +18,8 @@ import (
 // TestE2ENodeMerger runs the merger of TestFieldOp_EndToEnd on real proofs of
 // a small shard program, as node.TestRealVerifier does: two leaves over three
 // shards, an internal node over a leaf, an internal node over that internal
-// node and the other leaf, then the root, whose public inputs combine the
-// shards'. It checks the records of each merge, and that a root that does not
+// node and the other leaf, then the root, which publishes the shards'
+// statement. It checks the records of each merge, and that a root that does not
 // cover every shard is rejected.
 func TestE2ENodeMerger(t *testing.T) {
 	if testing.Short() {
@@ -78,12 +78,8 @@ func TestE2ENodeMerger(t *testing.T) {
 	root, err := m.Finalize([]conglomeration.Node{int2}, 3)
 	require.NoError(t, err, "the root over the internal node")
 	require.NoError(t, m.root.Verify(root.Proof, root.Pub), "the root proof should verify")
-	require.Equal(t, shards[0].Pub[:3], root.Pub[:3], "the root should propagate the output and VK")
-	product := root.Pub[3].AsExt()
-	require.True(t, product.IsOne(), "the root should multiply the bus products to one")
-	box, err := node.KeyBoxOf(root.Pub)
-	require.NoError(t, err)
-	require.Equal(t, m.internal.KeyBox(), box, "the root should publish the internal program's key box")
+	require.Equal(t, shards[0].Pub[:len(l.Statement())], root.Pub,
+		"the root should publish the statement only: the output and VK")
 
 	recs := m.records()
 	kinds := make([]string, len(recs))
