@@ -148,6 +148,7 @@
 - *(coordinator)* Stop RISC-V stages uniformly and log their errors once (#4776)
 - *(coordinator)* Seal the last pre-RISC-V batch at the RISC-V cutover without conflating the cutover block (#4770)
 - *(coordinator)* Review fixes for the riscv finalization coordinator (follow-up to #4768) (#4798)
+- *(coordinator)* End an aggregation before a hard fork when another trigger fires on the same unit (#4806)
 
 ### 🚜 Refactor
 
