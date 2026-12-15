@@ -86,28 +86,27 @@ class CoordinatorConfigTest {
     assertThat(parseConfig<CoordinatorConfigFilesToml>(toml)).isEqualTo(config)
   }
 
-  private fun fullTomlWithProver(proverToml: String) =
-    """
-    ${DefaultsParsingTest.toml}
-    ${ProtocolParsingTest.toml}
-    ${ConflationParsingTest.toml}
-    $proverToml
-    ${TracesParsingTest.toml}
-    ${StateManagerParsingTest.toml}
-    ${Type2StateProofProviderParsingTest.toml}
-    ${L1FinalizationMonitorParsingTest.toml}
-    ${L1SubmissionConfigParsingTest.toml}
-    ${MessageAnchoringConfigParsingTest.toml}
-    ${ForcedTransactionsConfigParsingTest.toml}
-    ${L2NetWorkingGasPricingConfigParsingTest.toml}
-    ${DataBaseConfigParsingTest.toml}
-    ${ApiConfigParsingTest.toml}
-    """.trimIndent()
-
   @Test
   fun `should fail to parse full configs if an l2-execution fork is not a hard fork`() {
     // ConflationParsingTest.toml has the hard fork at 1758083127 but not the one at 1758083200
-    assertThatThrownBy { parseConfig<CoordinatorConfigFilesToml>(fullTomlWithProver(ProverParsingTest.tomlWithForks)) }
+    val toml =
+      """
+      ${DefaultsParsingTest.toml}
+      ${ProtocolParsingTest.toml}
+      ${ConflationParsingTest.toml}
+      ${ProverParsingTest.tomlWithForks}
+      ${TracesParsingTest.toml}
+      ${StateManagerParsingTest.toml}
+      ${Type2StateProofProviderParsingTest.toml}
+      ${L1FinalizationMonitorParsingTest.toml}
+      ${L1SubmissionConfigParsingTest.toml}
+      ${MessageAnchoringConfigParsingTest.toml}
+      ${ForcedTransactionsConfigParsingTest.toml}
+      ${L2NetWorkingGasPricingConfigParsingTest.toml}
+      ${DataBaseConfigParsingTest.toml}
+      ${ApiConfigParsingTest.toml}
+      """.trimIndent()
+    assertThatThrownBy { parseConfig<CoordinatorConfigFilesToml>(toml) }
       .isInstanceOf(ConfigException::class.java)
       .hasMessageContaining(
         "conflation.proofAggregation.timestampBasedHardForks must contain the activation timestamp of every " +

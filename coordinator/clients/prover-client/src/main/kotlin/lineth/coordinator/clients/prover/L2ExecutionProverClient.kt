@@ -20,21 +20,15 @@ import kotlin.time.Instant
  * Maps a [L2ExecutionProofRequestV1] domain request to the RISC-V l2-execution proof request DTO described by
  * `rollup_spec/src/rollup_spec/prover_io/schemas/getZkL2ExecutionProofV1.request.schema.json`.
  *
- * The request names the fork in effect at its first block and that fork's guest: [forkName] and [guestProgramId]
- * until the first of [laterForks] activates.
+ * The request names the fork in effect at its first block, as [forkAt] gives it, and that fork's guest.
  */
 internal class L2ExecutionProofRequestDtoMapper(
-  guestProgramId: String,
   private val provingSystem: String,
   private val l2MessageServiceAddress: String,
-  forkName: String,
-  private val laterForks: List<GuestForkConfig> = emptyList(),
+  private val forkAt: (Instant) -> GuestForkConfig,
 ) : (L2ExecutionProofRequestV1) -> SafeFuture<L2ExecutionProofRequestDto> {
-  private val firstFork =
-    GuestForkConfig(forkName = forkName, activationTimestamp = Instant.DISTANT_PAST, programId = guestProgramId)
-
   override fun invoke(request: L2ExecutionProofRequestV1): SafeFuture<L2ExecutionProofRequestDto> {
-    val fork = laterForks.lastOrNull { it.activationTimestamp <= request.startBlockTimestamp } ?: firstFork
+    val fork = forkAt(request.startBlockTimestamp)
     val payloads = request.executions.map { executionInfo ->
       val statelessInputDto = StatelessInputDto(
         newPayloadRequest = NewPayloadRequestDto(
@@ -122,13 +116,12 @@ typealias L2ExecutionProofTransport =
  */
 class L2ExecutionProverClient(
   transport: L2ExecutionProofTransport,
-  guestProgramId: String,
   provingSystem: String,
   l2MessageServiceAddress: String,
-  forkName: String,
-  laterForks: List<GuestForkConfig> = emptyList(),
+  /** The l2-execution fork in effect at a block timestamp, with its guest. */
+  forkAt: (Instant) -> GuestForkConfig,
   proofRequestDtoMapper: (L2ExecutionProofRequestV1) -> SafeFuture<L2ExecutionProofRequestDto> =
-    L2ExecutionProofRequestDtoMapper(guestProgramId, provingSystem, l2MessageServiceAddress, forkName, laterForks),
+    L2ExecutionProofRequestDtoMapper(provingSystem, l2MessageServiceAddress, forkAt),
   proofResponseDtoMapper: (L2ExecutionProofResponseDto) -> L2ExecutionProofResponseV1 =
     L2ExecutionProofResponseDtoMapper,
   hashFunction: HashFunction = Sha256HashFunction(),

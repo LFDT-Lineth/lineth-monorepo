@@ -14,12 +14,10 @@ import linea.forcedtx.ForcedTransactionInclusionResult
 import linea.kotlin.encodeHex
 import linea.kotlin.toHexString
 import lineth.coordinator.clients.prover.serialization.JsonSerialization
-import lineth.coordinator.config.v2.GuestForkConfig
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.math.BigInteger
-import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 /**
@@ -51,11 +49,9 @@ class RiscvProofRequestDtoMapperTest {
     val execution = request.executions.first()
 
     val dto = L2ExecutionProofRequestDtoMapper(
-      RiscvProverClientTestFixtures.L2_EXECUTION_PROGRAM_ID,
       RiscvProverClientTestFixtures.PROVING_SYSTEM_VERSION,
       l2MessageServiceAddress,
-      forkName,
-    ).invoke(request).get()
+    ) { RiscvProverClientTestFixtures.L2_EXECUTION_FORK }.invoke(request).get()
 
     assertThat(dto).isEqualTo(
       L2ExecutionProofRequestDto(
@@ -122,27 +118,16 @@ class RiscvProofRequestDtoMapperTest {
   @Test
   fun `L2ExecutionProofRequestDtoMapper names the fork in effect at the first block and its guest`() {
     val request = l2Request()
-    val firstBlockTimestamp = request.startBlockTimestamp
-    fun guestOf(vararg laterForks: GuestForkConfig): Pair<String, String> =
-      L2ExecutionProofRequestDtoMapper(
-        "0x05a",
-        RiscvProverClientTestFixtures.PROVING_SYSTEM_VERSION,
-        l2MessageServiceAddress,
-        "Osaka",
-        laterForks.toList(),
-      ).invoke(request).get().let { it.proofRequest.chainConfig.forkName to it.guestProgramId }
+    val amsterdam = RiscvProverClientTestFixtures.L2_EXECUTION_FORK.copy(forkName = "Amsterdam", programId = "0x0a3")
+    val forkLookups = mutableListOf<Instant>()
 
-    assertThat(guestOf()).isEqualTo("Osaka" to "0x05a")
-    assertThat(guestOf(GuestForkConfig("Amsterdam", firstBlockTimestamp + 1.seconds, "0x0a3")))
-      .isEqualTo("Osaka" to "0x05a")
-    assertThat(guestOf(GuestForkConfig("Amsterdam", firstBlockTimestamp, "0x0a3")))
-      .isEqualTo("Amsterdam" to "0x0a3")
-    assertThat(
-      guestOf(
-        GuestForkConfig("Amsterdam", firstBlockTimestamp - 10.seconds, "0x0a3"),
-        GuestForkConfig("Bogota", firstBlockTimestamp, "0x0b0"),
-      ),
-    ).isEqualTo("Bogota" to "0x0b0")
+    val dto = L2ExecutionProofRequestDtoMapper(
+      RiscvProverClientTestFixtures.PROVING_SYSTEM_VERSION,
+      l2MessageServiceAddress,
+    ) { timestamp -> amsterdam.also { forkLookups += timestamp } }.invoke(request).get()
+
+    assertThat(forkLookups).containsExactly(request.startBlockTimestamp)
+    assertThat(dto.proofRequest.chainConfig.forkName to dto.guestProgramId).isEqualTo("Amsterdam" to "0x0a3")
   }
 
   @Test
@@ -151,11 +136,9 @@ class RiscvProofRequestDtoMapperTest {
 
     assertThatThrownBy {
       L2ExecutionProofRequestDtoMapper(
-        RiscvProverClientTestFixtures.L2_EXECUTION_PROGRAM_ID,
         RiscvProverClientTestFixtures.PROVING_SYSTEM_VERSION,
         l2MessageServiceAddress,
-        forkName,
-      ).invoke(badRequest)
+      ) { RiscvProverClientTestFixtures.L2_EXECUTION_FORK }.invoke(badRequest)
     }
       .isInstanceOf(IllegalArgumentException::class.java)
       .hasMessageContaining("Unsupported FTX inclusion result")

@@ -350,11 +350,9 @@ class DefaultProverClientFactory(
   private fun buildFileBasedL2ExecutionProverClient(proverConfig: FileBasedRiscvProverConfig): L2ExecutionProverClient {
     return L2ExecutionProverClient(
       transport = buildL2ExecutionProofTransport(proverConfig),
-      guestProgramId = proverConfig.programId,
       provingSystem = proverConfig.provingSystemVersion,
       l2MessageServiceAddress = l2MessageServiceAddress,
-      forkName = proverConfig.forkName,
-      laterForks = proverConfig.laterForks,
+      forkAt = proverConfig::forkAt,
     )
   }
 

@@ -527,10 +527,9 @@ class ConflationAppOrchestratorRiscvSwitchIntTest : CleanDbTestSuiteParallel() {
   ) : ProverClientFactory {
     private val l2ExecutionProver = L2ExecutionProverClient(
       transport = FakeL2ExecutionProofTransport(),
-      guestProgramId = RiscvProverClientTestFixtures.L2_EXECUTION_PROGRAM_ID,
       provingSystem = RiscvProverClientTestFixtures.PROVING_SYSTEM_VERSION,
       l2MessageServiceAddress = RiscvProverClientTestFixtures.L2_MESSAGE_SERVICE_ADDRESS,
-      forkName = RiscvProverClientTestFixtures.FORK_NAME,
+      forkAt = { RiscvProverClientTestFixtures.L2_EXECUTION_FORK },
     )
     override fun preRiscvExecutionProverClient() = error("pre-RISC-V provers are not used")
 

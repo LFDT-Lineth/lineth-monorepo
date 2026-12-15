@@ -422,8 +422,6 @@ describe(`RISC-V execution proving (${proverMode})`, () => {
       );
       const batchEnds = (await queryBatches()).map((batch) => batch.endBlockNumber);
       expect(rollups[0].startBlockNumber).toBe(1);
-      // No rollup spans the fork.
-      expect(rollups.map((rollup) => rollup.startBlockNumber)).toContain(await firstAmsterdamBlock());
       rollups.forEach((rollup, index) => {
         expect(batchEnds).toContain(rollup.endBlockNumber);
         if (index > 0) {

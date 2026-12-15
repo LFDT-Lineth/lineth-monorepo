@@ -69,10 +69,15 @@ data class FileBasedRiscvProverConfig(
   val systemContracts: SystemContracts? = null,
   val pollingInterval: Duration = fileBased?.pollingInterval ?: DEFAULT_POLLING_INTERVAL,
 ) {
-  /** The fork in effect at [timestamp]: [forkName] until the first of [laterForks] activates. */
+  /** The l2-execution fork in effect at [timestamp]: [forkName] until the first of [laterForks] activates. */
   fun forkAt(timestamp: Instant): GuestForkConfig =
     laterForks.lastOrNull { it.activationTimestamp <= timestamp }
-      ?: GuestForkConfig(forkName, Instant.DISTANT_PAST, programId, systemContracts)
+      ?: GuestForkConfig(
+        forkName,
+        Instant.DISTANT_PAST,
+        programId,
+        requireNotNull(systemContracts) { "l2-execution system contracts are not configured" },
+      )
 
   fun requireFileBased(): FileBasedProverConfig =
     requireNotNull(fileBased) {
@@ -90,7 +95,7 @@ data class GuestForkConfig(
   val forkName: String,
   val activationTimestamp: Instant,
   val programId: String,
-  val systemContracts: SystemContracts? = null,
+  val systemContracts: SystemContracts,
 )
 
 data class FileBasedProverConfig(

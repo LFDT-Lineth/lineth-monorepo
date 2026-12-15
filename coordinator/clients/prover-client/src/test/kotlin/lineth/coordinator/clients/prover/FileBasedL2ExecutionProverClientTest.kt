@@ -3,8 +3,7 @@ package lineth.coordinator.clients.prover
 import io.vertx.core.Vertx
 import io.vertx.junit5.VertxExtension
 import linea.domain.BlockIntervalProofIndex
-import lineth.coordinator.clients.prover.RiscvProverClientTestFixtures.FORK_NAME
-import lineth.coordinator.clients.prover.RiscvProverClientTestFixtures.L2_EXECUTION_PROGRAM_ID
+import lineth.coordinator.clients.prover.RiscvProverClientTestFixtures.L2_EXECUTION_FORK
 import lineth.coordinator.clients.prover.RiscvProverClientTestFixtures.L2_MESSAGE_SERVICE_ADDRESS
 import lineth.coordinator.clients.prover.RiscvProverClientTestFixtures.PROVING_SYSTEM_VERSION
 import lineth.coordinator.clients.prover.RiscvProverClientTestFixtures.fileBasedProverConfig
@@ -52,10 +51,9 @@ class FileBasedL2ExecutionProverClientTest {
     )
     client = L2ExecutionProverClient(
       transport = transport,
-      guestProgramId = L2_EXECUTION_PROGRAM_ID,
       provingSystem = PROVING_SYSTEM_VERSION,
       l2MessageServiceAddress = L2_MESSAGE_SERVICE_ADDRESS,
-      forkName = FORK_NAME,
+      forkAt = { L2_EXECUTION_FORK },
     )
   }
 
@@ -64,10 +62,9 @@ class FileBasedL2ExecutionProverClientTest {
     assertThatThrownBy {
       L2ExecutionProverClient(
         transport = transport,
-        guestProgramId = L2_EXECUTION_PROGRAM_ID,
         provingSystem = PROVING_SYSTEM_VERSION,
         l2MessageServiceAddress = "",
-        forkName = FORK_NAME,
+        forkAt = { L2_EXECUTION_FORK },
       )
     }
       .isInstanceOf(IllegalArgumentException::class.java)
@@ -85,11 +82,9 @@ class FileBasedL2ExecutionProverClientTest {
 
     val writtenDto = jsonMapper.readValue(requestFile.toFile(), L2ExecutionProofRequestDto::class.java)
     val expectedDto = L2ExecutionProofRequestDtoMapper(
-      L2_EXECUTION_PROGRAM_ID,
       PROVING_SYSTEM_VERSION,
       L2_MESSAGE_SERVICE_ADDRESS,
-      FORK_NAME,
-    ).invoke(request).get()
+    ) { L2_EXECUTION_FORK }.invoke(request).get()
     assertThat(writtenDto).isEqualTo(expectedDto)
   }
 

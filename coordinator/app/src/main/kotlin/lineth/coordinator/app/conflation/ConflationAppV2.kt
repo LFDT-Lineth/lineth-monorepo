@@ -166,7 +166,7 @@ class ConflationAppV2(
       forcedTransactionsDao = forcedTransactionsDao,
       chainId = chainId,
       systemContractsAt = { blockTimestamp ->
-        requireNotNull(l2ExecutionConfig.forkAt(Instant.fromEpochSeconds(blockTimestamp.toLong())).systemContracts)
+        l2ExecutionConfig.forkAt(Instant.fromEpochSeconds(blockTimestamp.toLong())).systemContracts
       },
     )
 

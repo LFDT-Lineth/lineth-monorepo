@@ -59,6 +59,7 @@ class ProverClientFactoryTest {
         programId = RiscvProverClientTestFixtures.L2_EXECUTION_PROGRAM_ID,
         provingSystemVersion = RiscvProverClientTestFixtures.PROVING_SYSTEM_VERSION,
         forkName = RiscvProverClientTestFixtures.FORK_NAME,
+        systemContracts = RiscvProverClientTestFixtures.SYSTEM_CONTRACTS,
       ),
       rollup = FileBasedRiscvProverConfig(
         fileBased = buildFileBasedProverConfig(proverDir.resolve("rollup")),
@@ -269,6 +270,7 @@ class ProverClientFactoryTest {
     programId = programId,
     provingSystemVersion = provingSystemVersion,
     forkName = RiscvProverClientTestFixtures.FORK_NAME,
+    systemContracts = RiscvProverClientTestFixtures.SYSTEM_CONTRACTS,
   )
 
   private fun requestFilePath(config: FileBasedProverConfig, proofIndex: BlockIntervalProofIndex): Path =
