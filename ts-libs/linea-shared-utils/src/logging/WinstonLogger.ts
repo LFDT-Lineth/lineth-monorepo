@@ -150,6 +150,18 @@ function isAxiosErrorLike(value: unknown): value is AxiosErrorLike {
   return typeof value === "object" && value !== null && (value as { isAxiosError?: unknown }).isAxiosError === true;
 }
 
+function constructorName(value: unknown): string {
+  return (value as { constructor?: { name?: string } }).constructor?.name || "Object";
+}
+
+// A non-plain response body (for example a stream) references its own request, so it is not rendered.
+function isPlainBody(data: unknown): boolean {
+  if (data === null || (typeof data !== "object" && typeof data !== "function")) return true;
+  if (Array.isArray(data)) return true;
+  const proto = Object.getPrototypeOf(data);
+  return proto === Object.prototype || proto === null;
+}
+
 /**
  * Reduces an axios error to the fields that explain a failed request. The `config` and `request`
  * properties of an axios error hold the whole request (body, headers, agent options), so none of
@@ -161,7 +173,8 @@ function summarizeAxiosError(err: AxiosErrorLike): AxiosErrorSummary {
   if (typeof err.status === "number") summary.status = err.status;
   else if (typeof err.response?.status === "number") summary.status = err.response.status;
   if (typeof err.config?.method === "string") summary.method = err.config.method.toUpperCase();
-  if (err.response?.data !== undefined) summary.response = { data: err.response.data };
+  const data = err.response?.data;
+  if (data !== undefined) summary.response = { data: isPlainBody(data) ? data : `[${constructorName(data)}]` };
   return summary;
 }
 
@@ -326,8 +339,10 @@ export class WinstonLogger implements ILogger {
     // handled structurally; everything else (e.g. `code`, `errno`, plus any
     // secrets a library attached) is redacted per-key.
     // An axios error's own properties hold the whole request, so render a summary instead.
-    const ownPropEntries: Record<string, unknown> = isAxiosErrorLike(err) ? { ...summarizeAxiosError(err) } : {};
-    if (!isAxiosErrorLike(err)) {
+    let ownPropEntries: Record<string, unknown> = {};
+    if (isAxiosErrorLike(err)) {
+      ownPropEntries = summarizeAxiosError(err);
+    } else {
       for (const key of Object.keys(err)) {
         if (ERROR_STRUCTURAL_KEYS.has(key)) continue;
         ownPropEntries[key] = (err as unknown as Record<string, unknown>)[key];
@@ -388,13 +403,16 @@ export class WinstonLogger implements ILogger {
     return params;
   }
 
-  // Winston spreads an error passed as the message into top-level metadata, which skips the error
-  // renderer. Move an axios error into `error` here, where the original object is still intact.
+  // Winston spreads an axios error into top-level metadata (as the message, or as any param), which skips
+  // the error renderer. Wrap it in `error` here, where the original object is still intact.
   private toLogArgs(message: any, params: any[]): any[] {
+    const wrapped = params.map((param) => (isAxiosErrorLike(param) ? { error: param } : param));
     if (isAxiosErrorLike(message)) {
-      return [message.message, { error: message }, ...this.normalizeParams(params)];
+      // A fixed "%s" format keeps format tokens in the message text (such as "%o") from expanding `{ error }`.
+      const text = typeof message.message === "string" ? message.message : "";
+      return ["%s", text, { error: message }, ...this.normalizeParams(wrapped)];
     }
-    return [message, ...this.normalizeParams(params)];
+    return [message, ...this.normalizeParams(wrapped)];
   }
 
   public info(message: any, ...params: any[]): void {
