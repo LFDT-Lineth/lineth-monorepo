@@ -21,7 +21,7 @@ Tests used for the numbers: `backend/zz_shard_dump_test.go` (dump and replay a s
   that dominated on Dec 3 are gone.
 - **Still on the CPU:**
   - Fiat–Shamir and small verifier-side steps;
-  - **tracing**, at about 8 s per shard on one thread (7.7 s for the shard, plus 0.4 s of fast pass; measured below).
+  - **tracing**, at about 8.3 s per shard on one thread (7.85 s for the shard, plus 0.42 s of fast pass; measured below).
 - **Correctness:** proofs are byte-identical to the CPU prover's on the full shard. The replay test compares them
   against golden bytes.
 
@@ -79,27 +79,69 @@ whole shards in parallel (r7i.8xlarge, 8 reps per worker):
 
 ### Tracing
 
-Measured on r7i.8xlarge (`TestZZTraceCost`, `mixed:40000`, mean of 3):
+Measured on r7i.8xlarge with `TestZZTraceProfile` (`backend/zz_trace_profile_test.go`, `mixed:40000`, mean of 5):
 
 | Phase | Time | Threads |
 |---|---|---|
 | Fast pass (whole guest, ≈ 1 full shard) | 0.42 s | 1 |
-| Trace one 500k shard | 7.7 s | 1 |
+| Trace one 500k shard | 7.85 s | 1 |
 | Trace-round column assignment (inside the prove; the replay stands in for it) | 0.10 s | parallel |
 
-Where the 7.7 s goes (CPU profile, zkc v1.2.37):
-- zkc interpreter re-executing the shard from its checkpoint and recording module rows: 58% (~4.5 s). Sequential;
+Where the 7.85 s goes (CPU profile, `TRACE_PROF`, zkc v1.2.37):
+- zkc interpreter re-executing the shard from its checkpoint and recording module rows: 61% (~4.8 s). Sequential;
   stays on the CPU.
-- Memory trace: 12% (~0.9 s).
-- Trace expansion of computed columns (pseudo-inverses 12%): 26% (~2.0 s). Data-parallel, a GPU candidate. zkc
+- Memory trace: 11% (~0.9 s).
+- Trace expansion of computed columns (pseudo-inverses ~12%): 23% (~1.8 s). Data-parallel, a GPU candidate. zkc
   hard-codes `WithParallelism(false)` for it in `vm.NewTraceBuilder`.
 
 ### What limits throughput now
 
-- **Tracing, on the GPU box.** Tracing takes about 8.1 s of one thread per shard (fast pass plus trace), against a
-  0.96 s GPU prove. Keeping one L40S busy needs about 8.4 vCPU of tracing alone, more than the g6e.2xlarge's 8 vCPU,
+- **Tracing, on the GPU box.** Tracing takes about 8.3 s of one thread per shard (fast pass plus trace), against a
+  0.96 s GPU prove. Keeping one L40S busy needs about 8.6 vCPU of tracing alone, more than the g6e.2xlarge's 8 vCPU,
   before the prover's own host work.
-- Not measured yet: tracing and GPU proving running together on the g6e, and the GPU prove's host CPU time.
+- Not measured yet: tracing and GPU proving running together on the g6e, the GPU prove's host CPU time, and a whole
+  block on the GPU (below).
+
+## A 2M block end to end, CPU baseline
+
+The dev-partial benchmark (`TestDevPartial_Benchmark`, from `prover-ray/dev-partial-bench-2` at `47502e85a`, not on this
+branch) on a real block: `block_amsterdam_52861_2M.ssz`, 171 shards of 500k instructions, real EVM guest, PCS on, every
+shard proved and verified. CPU build of this branch at `e8c19f585`, r7i.8xlarge (32 vCPU, 247 GiB).
+
+| | 6 workers | 10 workers |
+|---|---|---|
+| Fast pass (gogen, once per block, 1 thread) | 107 s | 107 s |
+| Shards: trace, then prove and verify, workers in parallel | 1,028 s | 932 s |
+| Merges (mock merger: no recursion or final wrap) | 0 s | 0 s |
+| **Block** | **1,138 s (19.0 min)** | **1,041 s (17.4 min)** |
+| Cost per block, on-demand (~$2.12/h) | **$0.67** | **$0.61** |
+| Mean trace per shard | 12.8 s (shard 0: 40.6 s) | 20.5 s (shard 0: 63.1 s) |
+| Mean prove and verify per shard | 22.9 s | 33.0 s |
+| Throughput | 0.166 shards/s | 0.183 shards/s |
+| Peak host memory | 198 GB | 222 GB, with `GOMEMLIMIT=225GiB` |
+
+- Shards take about shards × (trace + prove) ÷ workers: 171 × 35.7 s ÷ 6 = 1,017 s and 171 × 53.5 s ÷ 10 = 915 s.
+  Going from 6 to 10 workers slows each shard by 1.5× (they share 32 vCPU), so the block is only 9% faster.
+- Ten workers ran with `GOMEMLIMIT=225GiB` to stay inside 247 GiB; its extra GC is part of their times. Ten workers
+  without it were not run.
+- Prices are from memory: check before quoting.
+- The real EVM shards are heavier than `mixed-shard0`: their trace takes 12.8 s with 6 in flight, against 7.85 s for
+  `mixed-shard0` alone.
+- The fast pass is sequential and the same on any box: 107 s of the block before any shard starts.
+- A GPU run of the same block is not measured yet. With today's GPU code the box runs one shard worker, which traces and
+  proves its shards one after the other.
+
+Run it with the harness's two files cherry-picked (`git cherry-pick -n 47502e85a`, then `c.merger.Finalize` →
+`c.root.Finalize` and `root: mock` in `benchPCSCore`), the guest built with zig 0.16.0, and the block from this branch's
+`riscv-guests/l2_execution/test/testdata`:
+
+```
+cd prover-ray/backend
+REAL_GUEST_TESTS=1 BENCH_PCS=1 BENCH_SHARD_WORKERS=6 BENCH_BLOCK=block_amsterdam_52861_2M.ssz BENCH_MAX_SHARDS=0 \
+  BENCH_RECORD=2M.json go test ./ -run 'TestDevPartial_Benchmark$' -v -count=1 -timeout 0
+```
+
+For the GPU, add `PROVER_ACCEL=gpu`, `-tags gpu` and `BENCH_SHARD_WORKERS=1`.
 
 ## Against OpenVM and SP1
 
