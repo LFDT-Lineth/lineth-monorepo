@@ -220,7 +220,7 @@ func TestPCSVerifyGnarkPairLeaves(t *testing.T) {
 // rejected while they are built: it returns the build error, or else the
 // solver's.
 func buildAndSolvePCSCircuit(template, assignment *pcsVerifyCircuit) error {
-	modulus := ecc.BN254.ScalarField()
+	modulus := ecc.BLS12_381.ScalarField()
 	ccs, err := frontend.Compile(modulus, scs.NewBuilder, template)
 	if err != nil {
 		return err

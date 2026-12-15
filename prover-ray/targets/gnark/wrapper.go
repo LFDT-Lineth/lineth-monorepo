@@ -9,7 +9,7 @@ import (
 	"github.com/consensys/gnark-crypto/ecc"
 	"github.com/consensys/gnark-crypto/kzg"
 	"github.com/consensys/gnark/backend/plonk"
-	plonkbn254 "github.com/consensys/gnark/backend/plonk/bn254"
+	plonkbls12381 "github.com/consensys/gnark/backend/plonk/bls12-381"
 	"github.com/consensys/gnark/constraint"
 	"github.com/consensys/gnark/frontend"
 	"github.com/consensys/gnark/frontend/cs/scs"
@@ -29,10 +29,10 @@ func allocate(sys *wiop.System) *wiop.WrapperCircuit {
 	return wiop.AllocateWrapperCircuit(sys, risc5.GuestPublicOutputsPI, risc5.ProgramVKPI)
 }
 
-// Compile returns the wrapper circuit of sys compiled to a BN254 PLONK
+// Compile returns the wrapper circuit of sys compiled to a BLS12-381 PLONK
 // constraint system.
 func Compile(sys *wiop.System) (constraint.ConstraintSystem, error) {
-	ccs, err := frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder, allocate(sys))
+	ccs, err := frontend.Compile(ecc.BLS12_381.ScalarField(), scs.NewBuilder, allocate(sys))
 	if err != nil {
 		return nil, fmt.Errorf("gnark: compiling the wrapper circuit: %w", err)
 	}
@@ -63,7 +63,7 @@ func (w *Wrapper) VerifyingKey() plonk.VerifyingKey {
 // [Wrapper.VerifyingKey].
 func (w *Wrapper) Prove(proof wiop.Proof, pub wiop.PublicInput) (plonk.Proof, error) {
 	assignment := w.circuit.AssignWrapperCircuit(proof, pub)
-	full, err := frontend.NewWitness(assignment, ecc.BN254.ScalarField())
+	full, err := frontend.NewWitness(assignment, ecc.BLS12_381.ScalarField())
 	if err != nil {
 		return nil, fmt.Errorf("gnark: wrapper witness: %w", err)
 	}
@@ -91,7 +91,7 @@ func Verify(vk plonk.VerifyingKey, proof plonk.Proof, guestOutput, programVK *bi
 	public, err := frontend.NewWitness(&wiop.WrapperCircuit{
 		GuestOutput: guestOutput,
 		ProgramVK:   programVK,
-	}, ecc.BN254.ScalarField(), frontend.PublicOnly())
+	}, ecc.BLS12_381.ScalarField(), frontend.PublicOnly())
 	if err != nil {
 		return fmt.Errorf("gnark: public witness: %w", err)
 	}
@@ -101,9 +101,9 @@ func Verify(vk plonk.VerifyingKey, proof plonk.Proof, guestOutput, programVK *bi
 // EncodeSolidity writes a wrapper proof in the layout the Solidity verifier
 // of [Wrapper.WriteAssets] reads.
 func EncodeSolidity(proof plonk.Proof) ([]byte, error) {
-	p, ok := proof.(*plonkbn254.Proof)
+	p, ok := proof.(*plonkbls12381.Proof)
 	if !ok {
-		return nil, fmt.Errorf("gnark: EncodeSolidity: got a %T, want a BN254 PLONK proof", proof)
+		return nil, fmt.Errorf("gnark: EncodeSolidity: got a %T, want a BLS12-381 PLONK proof", proof)
 	}
 	return p.MarshalSolidity(), nil
 }

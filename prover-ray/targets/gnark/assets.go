@@ -60,11 +60,11 @@ func (w *Wrapper) WriteAssets(dir string) error {
 // the verifying key the proving key carries, so a proving key of another
 // circuit fails there, but not one of another setup of this circuit.
 func LoadAssets(sys *wiop.System, dir string) (*Wrapper, error) {
-	ccs := plonk.NewCS(ecc.BN254)
+	ccs := plonk.NewCS(ecc.BLS12_381)
 	if err := readFile(filepath.Join(dir, CircuitFile), readRaw(ccs)); err != nil {
 		return nil, err
 	}
-	pk := plonk.NewProvingKey(ecc.BN254)
+	pk := plonk.NewProvingKey(ecc.BLS12_381)
 	if err := readFile(filepath.Join(dir, ProvingKeyFile), readRaw(pk)); err != nil {
 		return nil, err
 	}
@@ -74,7 +74,7 @@ func LoadAssets(sys *wiop.System, dir string) (*Wrapper, error) {
 // LoadVerifyingKey reads the verifying key that [Wrapper.WriteAssets] wrote to
 // dir.
 func LoadVerifyingKey(dir string) (plonk.VerifyingKey, error) {
-	vk := plonk.NewVerifyingKey(ecc.BN254)
+	vk := plonk.NewVerifyingKey(ecc.BLS12_381)
 	if err := readFile(filepath.Join(dir, VerifyingKeyFile), readRaw(vk)); err != nil {
 		return nil, err
 	}

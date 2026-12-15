@@ -86,7 +86,7 @@ type compiledVerifier struct {
 // circuit is allocated from the System alone: no proof is needed.
 func compileVerifierCircuit(t *testing.T, sys *wiop.System) *compiledVerifier {
 	t.Helper()
-	modulus := ecc.BN254.ScalarField()
+	modulus := ecc.BLS12_381.ScalarField()
 	cv := &compiledVerifier{sys: sys, circ: wiop.AllocateVerifierCircuit(sys), modulus: modulus}
 	var err error
 	cv.ccs, err = frontend.Compile(modulus, scs.NewBuilder, cv.circ)
@@ -217,7 +217,7 @@ func TestVerifierCircuit_PCSOnly_MerkleCapMismatch(t *testing.T) {
 				err = fmt.Errorf("circuit definition panicked: %v", r)
 			}
 		}()
-		modulus := ecc.BN254.ScalarField()
+		modulus := ecc.BLS12_381.ScalarField()
 		circ := wiop.AllocateVerifierCircuit(verifierSys)
 		ccs, err := frontend.Compile(modulus, scs.NewBuilder, circ)
 		if err != nil {

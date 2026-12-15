@@ -131,7 +131,7 @@ func TestBNAuthenticateToCapBindsBottomSibling(t *testing.T) {
 		IdxBits: make([]frontend.Variable, height),
 	}
 	solve := func(assignment *bnLayerBranchCircuit) error {
-		modulus := ecc.BN254.ScalarField()
+		modulus := ecc.BLS12_381.ScalarField()
 		ccs, err := frontend.Compile(modulus, scs.NewBuilder, template)
 		require.NoError(t, err, "circuit must compile")
 		w, err := frontend.NewWitness(assignment, modulus)
@@ -147,7 +147,7 @@ func TestBNAuthenticateToCapBindsBottomSibling(t *testing.T) {
 	bottom := branch.Siblings[n-1]
 	packed := poseidon2.BNPackOctuplet(bottom)
 	target := packed.BigInt(new(big.Int))
-	modulus := ecc.BN254.ScalarField()
+	modulus := ecc.BLS12_381.ScalarField()
 	var forged circuit.Octuplet
 	acc := new(big.Int)
 	for i := range 7 {

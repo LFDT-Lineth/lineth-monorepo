@@ -3,6 +3,7 @@ package gnark
 import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/poseidon2"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/circuit"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/consensys/gnark/constraint/solver"
 	_ "github.com/consensys/gnark/std" // registers gnark's hints
 )
@@ -15,5 +16,8 @@ func init() {
 
 // hints returns the hints of this repository that the wrapper circuit uses.
 func hints() []solver.Hint {
-	return append(circuit.GetHints(), poseidon2.GetHints()...)
+	h := append(circuit.GetHints(), poseidon2.GetHints()...)
+	// TEMPORARY: the public-input reduction mod the BN254 order, see
+	// wiop/gnark_wrapper_bn254_reduction.go.
+	return append(h, wiop.GetHints()...)
 }

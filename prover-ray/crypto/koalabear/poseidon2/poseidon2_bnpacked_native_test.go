@@ -7,8 +7,8 @@ import (
 	kbcircuit "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/circuit"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/consensys/gnark-crypto/ecc"
-	"github.com/consensys/gnark-crypto/ecc/bn254/fr"
-	bnposeidon2 "github.com/consensys/gnark-crypto/ecc/bn254/fr/poseidon2"
+	"github.com/consensys/gnark-crypto/ecc/bls12-381/fr"
+	bnposeidon2 "github.com/consensys/gnark-crypto/ecc/bls12-381/fr/poseidon2"
 	"github.com/consensys/gnark/constraint/solver"
 	"github.com/consensys/gnark/frontend"
 	"github.com/consensys/gnark/frontend/cs/scs"
@@ -53,14 +53,14 @@ func TestBNDigestToPackedGnark(t *testing.T) {
 	}
 	for _, d := range ds {
 		w := &bnDigestToPackedCircuit{D: frBig(d), Packed: packedDigest(d)}
-		require.NoError(t, test.IsSolved(&bnDigestToPackedCircuit{}, w, ecc.BN254.ScalarField()),
+		require.NoError(t, test.IsSolved(&bnDigestToPackedCircuit{}, w, ecc.BLS12_381.ScalarField()),
 			"circuit must match the native packed digest of %s", d.String())
 	}
 
 	var d fr.Element
 	_, _ = d.SetRandom()
 	w := &bnDigestToPackedCircuit{D: frBig(d), Packed: new(big.Int).Add(packedDigest(d), big.NewInt(1))}
-	require.ErrorContains(t, test.IsSolved(&bnDigestToPackedCircuit{}, w, ecc.BN254.ScalarField()),
+	require.ErrorContains(t, test.IsSolved(&bnDigestToPackedCircuit{}, w, ecc.BLS12_381.ScalarField()),
 		"bnDigestToPackedCircuit).Define", "circuit must reject a wrong packed digest")
 }
 
@@ -70,7 +70,7 @@ func TestBNDigestToPackedGnark(t *testing.T) {
 func TestBNDigestToPackedGnarkRejectsNonCanonical(t *testing.T) {
 	d := fr.NewElement(5)
 	w := &bnDigestToPackedCircuit{D: frBig(d), Packed: packedDigest(d)}
-	require.NoError(t, test.IsSolved(&bnDigestToPackedCircuit{}, w, ecc.BN254.ScalarField()),
+	require.NoError(t, test.IsSolved(&bnDigestToPackedCircuit{}, w, ecc.BLS12_381.ScalarField()),
 		"honest split must satisfy the circuit")
 
 	plusR := func(m *big.Int, in, out []*big.Int) error {
@@ -79,7 +79,7 @@ func TestBNDigestToPackedGnarkRejectsNonCanonical(t *testing.T) {
 	// The packed value of the d + r split, so only the below-modulus check can
 	// reject it.
 	w.Packed = packedSplitPlusR(t, d)
-	err := test.IsSolved(&bnDigestToPackedCircuit{}, w, ecc.BN254.ScalarField(),
+	err := test.IsSolved(&bnDigestToPackedCircuit{}, w, ecc.BLS12_381.ScalarField(),
 		test.WithReplacementHint(solver.GetHintID(bnDigestSplitHint), plusR))
 	require.ErrorContains(t, err, "rangecheck", "circuit must reject the split of d + r")
 }
@@ -98,11 +98,11 @@ func (c *bnCompressToPackedCircuit) Define(api frontend.API) error {
 func TestBNCompressToPackedGnark(t *testing.T) {
 	l, r := BNPackOctuplet(randDigestOctuplet()), BNPackOctuplet(randDigestOctuplet())
 	w := &bnCompressToPackedCircuit{Left: frBig(l), Right: frBig(r), Packed: packedDigest(BNNodeCompress(l, r))}
-	require.NoError(t, test.IsSolved(&bnCompressToPackedCircuit{}, w, ecc.BN254.ScalarField()),
+	require.NoError(t, test.IsSolved(&bnCompressToPackedCircuit{}, w, ecc.BLS12_381.ScalarField()),
 		"circuit must match the native compression")
 
 	w.Left, w.Right = w.Right, w.Left
-	require.ErrorContains(t, test.IsSolved(&bnCompressToPackedCircuit{}, w, ecc.BN254.ScalarField()),
+	require.ErrorContains(t, test.IsSolved(&bnCompressToPackedCircuit{}, w, ecc.BLS12_381.ScalarField()),
 		"bnCompressToPackedCircuit).Define", "circuit must reject swapped children")
 }
 
@@ -122,7 +122,7 @@ func (c *bnPackSiblingCircuit) Define(api frontend.API) error {
 func TestBNPackSiblingGnark(t *testing.T) {
 	for _, o := range []field.Octuplet{randDigestOctuplet(), field.RandomOctuplet()} {
 		w := &bnPackSiblingCircuit{Sibling: octupletWitness(o), Packed: frBig(BNPackOctuplet(o))}
-		require.NoError(t, test.IsSolved(&bnPackSiblingCircuit{}, w, ecc.BN254.ScalarField()),
+		require.NoError(t, test.IsSolved(&bnPackSiblingCircuit{}, w, ecc.BLS12_381.ScalarField()),
 			"honest sibling must pack as natively")
 	}
 }
@@ -157,7 +157,7 @@ func TestSumPackedGnark(t *testing.T) {
 			w.Inputs[i] = kbcircuit.NewElementFromKoala(inputs[i])
 		}
 		template := &bnSumPackedCircuit{Inputs: make([]kbcircuit.Element, n)}
-		require.NoError(t, test.IsSolved(template, w, ecc.BN254.ScalarField()),
+		require.NoError(t, test.IsSolved(template, w, ecc.BLS12_381.ScalarField()),
 			"circuit must match the native packed digest of %d inputs", n)
 
 		var one field.Element
@@ -165,7 +165,7 @@ func TestSumPackedGnark(t *testing.T) {
 		changed := inputs[0]
 		changed.Add(&changed, &one)
 		w.Inputs[0] = kbcircuit.NewElementFromKoala(changed)
-		require.ErrorContains(t, test.IsSolved(template, w, ecc.BN254.ScalarField()),
+		require.ErrorContains(t, test.IsSolved(template, w, ecc.BLS12_381.ScalarField()),
 			"bnSumPackedCircuit).Define", "circuit must reject a changed input (%d inputs)", n)
 	}
 }
@@ -186,14 +186,14 @@ func TestBNCompressToPackedGnarkRejectsNonCanonical(t *testing.T) {
 		}
 	}
 	w := &bnCompressToPackedCircuit{Left: frBig(l), Right: frBig(r), Packed: packedDigest(d)}
-	require.NoError(t, test.IsSolved(&bnCompressToPackedCircuit{}, w, ecc.BN254.ScalarField()),
+	require.NoError(t, test.IsSolved(&bnCompressToPackedCircuit{}, w, ecc.BLS12_381.ScalarField()),
 		"honest compression must satisfy the circuit")
 
 	w.Packed = packedSplitPlusR(t, d)
 	plusR := func(m *big.Int, in, out []*big.Int) error {
 		return bnDigestSplitHint(m, []*big.Int{new(big.Int).Add(in[0], fr.Modulus())}, out)
 	}
-	err := test.IsSolved(&bnCompressToPackedCircuit{}, w, ecc.BN254.ScalarField(),
+	err := test.IsSolved(&bnCompressToPackedCircuit{}, w, ecc.BLS12_381.ScalarField(),
 		test.WithReplacementHint(solver.GetHintID(bnDigestSplitHint), plusR))
 	require.ErrorContains(t, err, "rangecheck", "circuit must reject the split of d + r")
 }
@@ -230,7 +230,7 @@ func TestSumPackedGnarkRejectsNonCanonicalInput(t *testing.T) {
 	h.Write(inputs...)
 
 	template := &bnSumPackedCircuit{Inputs: make([]kbcircuit.Element, n)}
-	ccs, err := frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder, template)
+	ccs, err := frontend.Compile(ecc.BLS12_381.ScalarField(), scs.NewBuilder, template)
 	require.NoError(t, err, "circuit must compile")
 
 	w := &bnSumPackedCircuit{Inputs: make([]kbcircuit.Element, n), Packed: packedDigest(h.Sum())}
@@ -239,7 +239,7 @@ func TestSumPackedGnarkRejectsNonCanonicalInput(t *testing.T) {
 	}
 	nonCanonical := new(big.Int).Add(big.NewInt(5), big.NewInt(2130706433))
 	w.Inputs[0] = kbcircuit.Element{EV: emulated.Element[emulated.KoalaBear]{Limbs: []frontend.Variable{nonCanonical}}}
-	full, err := frontend.NewWitness(w, ecc.BN254.ScalarField())
+	full, err := frontend.NewWitness(w, ecc.BLS12_381.ScalarField())
 	require.NoError(t, err, "witness must build")
 	require.NoError(t, ccs.IsSolved(full), "a non-canonical input must hash as its canonical value")
 
@@ -258,7 +258,7 @@ func TestSumPackedGnarkRejectsNonCanonicalInput(t *testing.T) {
 	}
 	slots[0] = nonCanonical
 	w.Packed = packedDigest(bnPackedSumRawSlots(slots))
-	forged, err := frontend.NewWitness(w, ecc.BN254.ScalarField())
+	forged, err := frontend.NewWitness(w, ecc.BLS12_381.ScalarField())
 	require.NoError(t, err, "witness must build")
 	err = ccs.IsSolved(forged, solver.OverrideHint(solver.GetHintID(koalaCanonicalSplitHint), keep))
 	require.ErrorContains(t, err, "is not satisfied", "circuit must reject a non-canonical split of an input")
@@ -315,6 +315,6 @@ func TestBNPackSiblingGnarkConstants(t *testing.T) {
 	for i := range w.Sibling {
 		w.Sibling[i] = kbcircuit.NewElementFromKoala(o[i])
 	}
-	require.NoError(t, test.IsSolved(&bnPackSiblingConstCircuit{}, w, ecc.BN254.ScalarField()),
+	require.NoError(t, test.IsSolved(&bnPackSiblingConstCircuit{}, w, ecc.BLS12_381.ScalarField()),
 		"constant coordinates must pack as natively")
 }

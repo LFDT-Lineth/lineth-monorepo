@@ -16,7 +16,7 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/risc5"
 	"github.com/consensys/gnark-crypto/ecc"
-	"github.com/consensys/gnark-crypto/ecc/bn254/kzg"
+	"github.com/consensys/gnark-crypto/ecc/bls12-381/kzg"
 	"github.com/consensys/gnark/backend/plonk"
 	"github.com/consensys/gnark/constraint"
 	"github.com/consensys/gnark/frontend"
@@ -144,7 +144,7 @@ func (c *tinyCircuit) Define(api frontend.API) error {
 // TestLoadSRS writes a test SRS in the dump format and checks it reads back,
 // with the Lagrange SRS read from its file or computed from the canonical one.
 func TestLoadSRS(t *testing.T) {
-	ccs, err := frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder, &tinyCircuit{})
+	ccs, err := frontend.Compile(ecc.BLS12_381.ScalarField(), scs.NewBuilder, &tinyCircuit{})
 	require.NoError(t, err)
 	_, sizeLagrange := plonk.SRSSize(ccs)
 	// Below 4 points, bit reversal is the identity and an ordering bug in the
@@ -231,9 +231,9 @@ func TestLoadAssets_Missing(t *testing.T) {
 // TestEncodeSolidity_WrongCurve checks that a proof over another curve is
 // rejected.
 func TestEncodeSolidity_WrongCurve(t *testing.T) {
-	proof := plonk.NewProof(ecc.BLS12_381)
+	proof := plonk.NewProof(ecc.BN254)
 	_, err := gnark.EncodeSolidity(proof)
 	assert.EqualError(t, err,
-		fmt.Sprintf("gnark: EncodeSolidity: got a %T, want a BN254 PLONK proof", proof),
-		"a non-BN254 proof must be rejected")
+		fmt.Sprintf("gnark: EncodeSolidity: got a %T, want a BLS12-381 PLONK proof", proof),
+		"a non-BLS12-381 proof must be rejected")
 }

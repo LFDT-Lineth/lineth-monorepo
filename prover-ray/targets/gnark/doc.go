@@ -1,6 +1,6 @@
-// Package gnark sets up, stores and proves the BN254 PLONK wrapper of a wiop
-// proof ([wiop.WrapperCircuit]): the proof of an aggregation job goes to L1,
-// where only a BN254 PLONK proof can be verified.
+// Package gnark sets up, stores and proves the BLS12-381 PLONK wrapper of a
+// wiop proof ([wiop.WrapperCircuit]): the proof of an aggregation job goes to
+// L1, where it is verified with the EIP-2537 BLS12-381 precompiles.
 //
 // [Compile] compiles the wrapper of a system; [Setup] runs the PLONK setup of
 // the compiled wrapper on a caller-supplied KZG SRS ([LoadSRS] reads one from

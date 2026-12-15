@@ -17,9 +17,9 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/risc5"
 	"github.com/consensys/gnark-crypto/ecc"
-	"github.com/consensys/gnark-crypto/ecc/bn254/fr"
+	"github.com/consensys/gnark-crypto/ecc/bls12-381/fr"
 	"github.com/consensys/gnark/backend/plonk"
-	cs_bn254 "github.com/consensys/gnark/constraint/bn254"
+	cs_bls12381 "github.com/consensys/gnark/constraint/bls12-381"
 	"github.com/consensys/gnark/frontend"
 	"github.com/consensys/gnark/frontend/cs/scs"
 	"github.com/consensys/gnark/std/math/emulated"
@@ -46,7 +46,7 @@ func wrapperPub() wiop.PublicInput {
 // TestPackBigEndian checks the packing against the byte layout the contract
 // hashes: bytes big-endian, VK limb i in bytes 4i to 4i+4, reduced mod r.
 func TestPackBigEndian(t *testing.T) {
-	r := ecc.BN254.ScalarField()
+	r := ecc.BN254.ScalarField() // the contract reduces mod the BN254 order
 
 	var outBytes, vkBytes [32]byte
 	out := make([]field.Element, 32)
@@ -89,7 +89,7 @@ func TestWrapperCircuit_PLONKProve(t *testing.T) {
 	if testing.Short() {
 		t.Skip("PLONK setup and proving")
 	}
-	modulus := ecc.BN254.ScalarField()
+	modulus := ecc.BLS12_381.ScalarField()
 
 	sys := newWrapperSystem(t)
 	proof, pub, err := devmode.Prove(sys, wrapperPub())
@@ -134,7 +134,7 @@ func TestWrapperCircuit_PLONKProve(t *testing.T) {
 // packed values, guest output first; a tampered wiop proof does not solve; and
 // a non-canonical public-input cell does not solve.
 func TestWrapperCircuit_IsSolved(t *testing.T) {
-	modulus := ecc.BN254.ScalarField()
+	modulus := ecc.BLS12_381.ScalarField()
 
 	sys := newWrapperSystem(t)
 	proof, pub, err := devmode.Prove(sys, wrapperPub())
@@ -218,7 +218,7 @@ func wantPacked(sys *wiop.System, pub wiop.PublicInput) (out, vk *big.Int) {
 // any other failure (a bad assignment, a missing value).
 func requireUnsatisfied(t *testing.T, err error, msg string) {
 	t.Helper()
-	var unsat *cs_bn254.UnsatisfiedConstraintError
+	var unsat *cs_bls12381.UnsatisfiedConstraintError
 	require.ErrorAs(t, err, &unsat, msg)
 }
 
@@ -227,7 +227,7 @@ func requireUnsatisfied(t *testing.T, err error, msg string) {
 // constrain the guest output to bytes, so only the wrapper's 8-bit range check
 // can reject it.
 func TestWrapperCircuit_GuestOutputNotByte(t *testing.T) {
-	modulus := ecc.BN254.ScalarField()
+	modulus := ecc.BLS12_381.ScalarField()
 
 	sys := newWrapperSystem(t)
 	in := wrapperPub()
@@ -267,7 +267,7 @@ func newWrapperSystem(t *testing.T) *wiop.System {
 // trip succeeds, which checks that the GKR sub-protocol needs nothing from the
 // prover beyond the compiled constraint system.
 func TestWrapperCircuit_BNPackedGKR(t *testing.T) {
-	modulus := ecc.BN254.ScalarField()
+	modulus := ecc.BLS12_381.ScalarField()
 
 	sys, err := devmode.NewSystem(compilers.ConfigurePCS(
 		pcs.WithFRINumQueries(devmode.FRINumQueries),

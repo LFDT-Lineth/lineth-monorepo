@@ -151,7 +151,7 @@ func TestPublic_Gnark(t *testing.T) {
 		// into the circuit. The test engine is used over a compiled constraint
 		// system because its errors carry the stack of the failing assertion.
 		assignment := wiop.AllocateVerifierCircuit(p.Sys).AssignVerifierCircuit(proof, pub)
-		err = test.IsSolved(wiop.AllocateVerifierCircuit(p.Sys), assignment, ecc.BN254.ScalarField())
+		err = test.IsSolved(wiop.AllocateVerifierCircuit(p.Sys), assignment, ecc.BLS12_381.ScalarField())
 		if forged < 0 {
 			require.NoError(t, err, "an honest proof should satisfy the circuit")
 			continue

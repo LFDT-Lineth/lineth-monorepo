@@ -110,7 +110,7 @@ func (w capWitness) template(capDepth, numBits int) *capCircuit {
 // satisfies it.
 func solveCap(t *testing.T, template, assignment *capCircuit) error {
 	t.Helper()
-	modulus := ecc.BN254.ScalarField()
+	modulus := ecc.BLS12_381.ScalarField()
 	ccs, err := frontend.Compile(modulus, scs.NewBuilder, template)
 	require.NoError(t, err, "circuit must compile")
 

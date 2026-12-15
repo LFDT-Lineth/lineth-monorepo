@@ -8,7 +8,7 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/consensys/gnark-crypto/ecc"
 	"github.com/consensys/gnark/backend/plonk"
-	plonkbn254 "github.com/consensys/gnark/backend/plonk/bn254"
+	plonkbls12381 "github.com/consensys/gnark/backend/plonk/bls12-381"
 	"github.com/consensys/gnark/constraint"
 	"github.com/consensys/gnark/frontend"
 	"github.com/consensys/gnark/frontend/cs/scs"
@@ -19,11 +19,11 @@ import (
 // other randomness, so a fixed seed gives the same keys on every run.
 var gnarkToxicSeed = []byte("lineth-devmode-gnark")
 
-// GnarkSetup compiles [GnarkCircuit] and runs the PLONK setup over BN254 on an
+// GnarkSetup compiles [GnarkCircuit] and runs the PLONK setup over BLS12-381 on an
 // unsafe KZG SRS from a fixed seed: the keys are the same on every run, and
 // anyone can forge proofs under them (test/dev builds only).
 func GnarkSetup() (constraint.ConstraintSystem, plonk.ProvingKey, plonk.VerifyingKey, error) {
-	ccs, err := frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder, &GnarkCircuit{})
+	ccs, err := frontend.Compile(ecc.BLS12_381.ScalarField(), scs.NewBuilder, &GnarkCircuit{})
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("devmode: compiling the gnark circuit: %w", err)
 	}
@@ -38,7 +38,7 @@ func GnarkSetup() (constraint.ConstraintSystem, plonk.ProvingKey, plonk.Verifyin
 	return ccs, pk, vk, nil
 }
 
-// GnarkProve proves [GnarkCircuit] with PLONK over BN254 for the devmode public
+// GnarkProve proves [GnarkCircuit] with PLONK over BLS12-381 for the devmode public
 // inputs pub, under the keys of [GnarkSetup].
 func GnarkProve(pub wiop.PublicInput) (plonk.Proof, error) {
 	if len(pub) != NumPublicInputs {
@@ -53,7 +53,7 @@ func GnarkProve(pub wiop.PublicInput) (plonk.Proof, error) {
 	if err != nil {
 		return nil, err
 	}
-	w, err := frontend.NewWitness(NewGnarkAssignment(pub), ecc.BN254.ScalarField())
+	w, err := frontend.NewWitness(NewGnarkAssignment(pub), ecc.BLS12_381.ScalarField())
 	if err != nil {
 		return nil, fmt.Errorf("devmode: gnark witness: %w", err)
 	}
@@ -67,14 +67,14 @@ func GnarkProve(pub wiop.PublicInput) (plonk.Proof, error) {
 // GnarkEncode writes a proof of [GnarkProve] in the layout the gnark Solidity
 // verifier reads.
 func GnarkEncode(proof plonk.Proof) ([]byte, error) {
-	p, ok := proof.(*plonkbn254.Proof)
+	p, ok := proof.(*plonkbls12381.Proof)
 	if !ok {
-		return nil, fmt.Errorf("devmode: GnarkEncode: got a %T, want a BN254 PLONK proof", proof)
+		return nil, fmt.Errorf("devmode: GnarkEncode: got a %T, want a BLS12-381 PLONK proof", proof)
 	}
 	return p.MarshalSolidity(), nil
 }
 
-// GnarkCircuit is the gnark (BN254 PLONK) statement of dev mode. It exposes the
+// GnarkCircuit is the gnark (BLS12-381 PLONK) statement of dev mode. It exposes the
 // same two public inputs as the wiop wrapper circuit: the packed guest output
 // and the packed program VK, in that order. It does not verify a wiop proof: it
 // only binds the 40 devmode public-input cells to their packed values, so its

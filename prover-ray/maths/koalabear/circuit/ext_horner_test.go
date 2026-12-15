@@ -80,10 +80,10 @@ func TestHornerEmulated(t *testing.T) {
 	witness := getHornerWitness()
 	var circuit TestHornerCircuit
 
-	ccs, err := frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder, &circuit)
+	ccs, err := frontend.Compile(ecc.BLS12_381.ScalarField(), scs.NewBuilder, &circuit)
 	require.NoError(t, err)
 
-	fullWitness, err := frontend.NewWitness(witness, ecc.BN254.ScalarField())
+	fullWitness, err := frontend.NewWitness(witness, ecc.BLS12_381.ScalarField())
 	require.NoError(t, err)
 
 	_, err = ccs.Solve(fullWitness)

@@ -7,7 +7,7 @@ import (
 	kbcircuit "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/circuit"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/consensys/gnark-crypto/ecc"
-	"github.com/consensys/gnark-crypto/ecc/bn254/fr"
+	"github.com/consensys/gnark-crypto/ecc/bls12-381/fr"
 	"github.com/consensys/gnark/constraint/solver"
 	"github.com/consensys/gnark/frontend"
 	"github.com/consensys/gnark/frontend/cs/scs"
@@ -34,7 +34,7 @@ func TestBNCompressOctupletRejectsNonDigest(t *testing.T) {
 	l[0].SetUint64(1 << 30)
 	out := BNCompressOctuplet(l, r)
 	w := &bnCompressOctCircuit{Left: octupletWitness(l), Right: octupletWitness(r), Output: octupletWitness(out)}
-	require.ErrorContains(t, test.IsSolved(&bnCompressOctCircuit{}, w, ecc.BN254.ScalarField()), "rangecheck")
+	require.ErrorContains(t, test.IsSolved(&bnCompressOctCircuit{}, w, ecc.BLS12_381.ScalarField()), "rangecheck")
 }
 
 // bnChainCircuit chains N node compressions, to measure the cost of N Merkle
@@ -101,10 +101,10 @@ func TestBNCompressOctupletCircuit(t *testing.T) {
 	l, r := randDigestOctuplet(), randDigestOctuplet()
 	out := BNCompressOctuplet(l, r)
 	w := &bnCompressOctCircuit{Left: octupletWitness(l), Right: octupletWitness(r), Output: octupletWitness(out)}
-	require.NoError(t, test.IsSolved(&bnCompressOctCircuit{}, w, ecc.BN254.ScalarField()))
+	require.NoError(t, test.IsSolved(&bnCompressOctCircuit{}, w, ecc.BLS12_381.ScalarField()))
 
 	w.Left, w.Right = w.Right, w.Left
-	require.ErrorContains(t, test.IsSolved(&bnCompressOctCircuit{}, w, ecc.BN254.ScalarField()), "bnCompressOctCircuit).Define")
+	require.ErrorContains(t, test.IsSolved(&bnCompressOctCircuit{}, w, ecc.BLS12_381.ScalarField()), "bnCompressOctCircuit).Define")
 }
 
 type bnOctLeafCircuit struct {
@@ -134,7 +134,7 @@ func TestBNOctupletLeafCircuit(t *testing.T) {
 		for i := range vals {
 			w.Inputs[i] = kbcircuit.NewElementFromKoala(vals[i])
 		}
-		require.NoError(t, test.IsSolved(&bnOctLeafCircuit{Inputs: make([]kbcircuit.Element, n)}, w, ecc.BN254.ScalarField()))
+		require.NoError(t, test.IsSolved(&bnOctLeafCircuit{Inputs: make([]kbcircuit.Element, n)}, w, ecc.BLS12_381.ScalarField()))
 	}
 }
 
@@ -152,7 +152,7 @@ func TestBNCompressOctupletConstraints(t *testing.T) {
 		t.Skip("compiles large circuits; TestBNCompressOctupletBeatsEmulated checks the crossover in short mode")
 	}
 	count := func(c frontend.Circuit) int {
-		cs, err := frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder, c)
+		cs, err := frontend.Compile(ecc.BLS12_381.ScalarField(), scs.NewBuilder, c)
 		require.NoError(t, err)
 		return cs.GetNbConstraints()
 	}
@@ -174,7 +174,7 @@ func TestBNCompressOctupletConstraints(t *testing.T) {
 // implies beating 256. 256 is the smallest power of two for which this holds.
 func TestBNCompressOctupletBeatsEmulated(t *testing.T) {
 	count := func(c frontend.Circuit) int {
-		cs, err := frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder, c)
+		cs, err := frontend.Compile(ecc.BLS12_381.ScalarField(), scs.NewBuilder, c)
 		require.NoError(t, err)
 		return cs.GetNbConstraints()
 	}
@@ -197,13 +197,13 @@ func (c *bnDigestSplitCircuit) Define(api frontend.API) error {
 // another octuplet than the native encoding of d.
 func TestBNDigestToOctupletRejectsNonCanonical(t *testing.T) {
 	w := &bnDigestSplitCircuit{D: 5}
-	require.NoError(t, test.IsSolved(&bnDigestSplitCircuit{}, w, ecc.BN254.ScalarField()))
+	require.NoError(t, test.IsSolved(&bnDigestSplitCircuit{}, w, ecc.BLS12_381.ScalarField()))
 
 	// Replace the hint with one that splits d + r instead of d.
 	plusR := func(m *big.Int, in, out []*big.Int) error {
 		return bnDigestSplitHint(m, []*big.Int{new(big.Int).Add(in[0], fr.Modulus())}, out)
 	}
-	err := test.IsSolved(&bnDigestSplitCircuit{}, w, ecc.BN254.ScalarField(),
+	err := test.IsSolved(&bnDigestSplitCircuit{}, w, ecc.BLS12_381.ScalarField(),
 		test.WithReplacementHint(solver.GetHintID(bnDigestSplitHint), plusR))
 	require.ErrorContains(t, err, "rangecheck")
 }

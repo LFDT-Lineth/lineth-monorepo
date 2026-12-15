@@ -81,10 +81,10 @@ func TestKoalagnarkMDHasherEmulated(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			circuit, witness := getKoalagnarkMDHasherWitness(tc.nbElmts)
 
-			ccs, err := frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder, circuit)
+			ccs, err := frontend.Compile(ecc.BLS12_381.ScalarField(), scs.NewBuilder, circuit)
 			require.NoError(t, err)
 
-			fullWitness, err := frontend.NewWitness(witness, ecc.BN254.ScalarField())
+			fullWitness, err := frontend.NewWitness(witness, ecc.BLS12_381.ScalarField())
 			require.NoError(t, err)
 
 			_, err = ccs.Solve(fullWitness)
@@ -137,10 +137,10 @@ func getCompressWitness() (*KoalagnarkCompressCircuit, *KoalagnarkCompressCircui
 func TestKoalagnarkCompressEmulated(t *testing.T) {
 	circuit, witness := getCompressWitness()
 
-	ccs, err := frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder, circuit)
+	ccs, err := frontend.Compile(ecc.BLS12_381.ScalarField(), scs.NewBuilder, circuit)
 	require.NoError(t, err)
 
-	fullWitness, err := frontend.NewWitness(witness, ecc.BN254.ScalarField())
+	fullWitness, err := frontend.NewWitness(witness, ecc.BLS12_381.ScalarField())
 	require.NoError(t, err)
 
 	_, err = ccs.Solve(fullWitness)
@@ -182,14 +182,14 @@ func TestKoalagnarkConsistencyWithOriginal(t *testing.T) {
 func BenchmarkKoalagnarkEmulated(b *testing.B) {
 	circuit, witness := getKoalagnarkMDHasherWitness(16)
 
-	ccs, err := frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder, circuit)
+	ccs, err := frontend.Compile(ecc.BLS12_381.ScalarField(), scs.NewBuilder, circuit)
 	if err != nil {
 		b.Fatal(err)
 	}
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		fullWitness, _ := frontend.NewWitness(witness, ecc.BN254.ScalarField())
+		fullWitness, _ := frontend.NewWitness(witness, ecc.BLS12_381.ScalarField())
 		_, _ = ccs.Solve(fullWitness)
 	}
 }

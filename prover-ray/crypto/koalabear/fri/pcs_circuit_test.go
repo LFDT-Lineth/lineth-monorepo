@@ -232,7 +232,7 @@ func convertClaimRows(rows [][]field.Ext, withValues bool) [][]circuit.Ext {
 // the assignment satisfies it.
 func solvePCSCircuit(t *testing.T, template, assignment *pcsVerifyCircuit) error {
 	t.Helper()
-	modulus := ecc.BN254.ScalarField()
+	modulus := ecc.BLS12_381.ScalarField()
 	ccs, err := frontend.Compile(modulus, scs.NewBuilder, template)
 	require.NoError(t, err, "verifier circuit must compile")
 	w, err := frontend.NewWitness(assignment, modulus)
@@ -363,7 +363,7 @@ func compileAndSolvePCSCircuit(template, assignment *pcsVerifyCircuit) (err erro
 			err = fmt.Errorf("circuit definition panicked: %v", r)
 		}
 	}()
-	modulus := ecc.BN254.ScalarField()
+	modulus := ecc.BLS12_381.ScalarField()
 	ccs, err := frontend.Compile(modulus, scs.NewBuilder, template)
 	if err != nil {
 		return err

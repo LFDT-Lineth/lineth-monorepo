@@ -8,8 +8,8 @@ import (
 	kbcircuit "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/circuit"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/consensys/gnark-crypto/ecc"
-	"github.com/consensys/gnark-crypto/ecc/bn254/fr"
-	bnposeidon2 "github.com/consensys/gnark-crypto/ecc/bn254/fr/poseidon2"
+	"github.com/consensys/gnark-crypto/ecc/bls12-381/fr"
+	bnposeidon2 "github.com/consensys/gnark-crypto/ecc/bls12-381/fr/poseidon2"
 	"github.com/consensys/gnark/constraint/solver"
 	"github.com/consensys/gnark/frontend"
 	"github.com/consensys/gnark/frontend/cs/scs"
@@ -53,13 +53,13 @@ func TestBNPackedHasherCircuit(t *testing.T) {
 			for i := range vals {
 				witness.Inputs[i] = kbcircuit.NewElementFromKoala(vals[i])
 			}
-			require.NoError(t, test.IsSolved(circuit, witness, ecc.BN254.ScalarField()))
+			require.NoError(t, test.IsSolved(circuit, witness, ecc.BLS12_381.ScalarField()))
 
 			// wrong digest must fail
 			var bad = digest
 			bad.SetUint64(42)
 			witness.Output = bad
-			require.ErrorContains(t, test.IsSolved(circuit, witness, ecc.BN254.ScalarField()), "bnPackedCircuit).Define")
+			require.ErrorContains(t, test.IsSolved(circuit, witness, ecc.BLS12_381.ScalarField()), "bnPackedCircuit).Define")
 		})
 	}
 }
@@ -117,10 +117,10 @@ func TestBNPackedVsEmulatedConstraints(t *testing.T) {
 	}
 	var emu, packed int
 	for _, n := range []int{8, 64, 512, 2048} {
-		csEmu, err := frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder,
+		csEmu, err := frontend.Compile(ecc.BLS12_381.ScalarField(), scs.NewBuilder,
 			&KoalagnarkMDHasherCircuit{Inputs: make([]kbcircuit.Element, n)})
 		require.NoError(t, err)
-		csPacked, err := frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder,
+		csPacked, err := frontend.Compile(ecc.BLS12_381.ScalarField(), scs.NewBuilder,
 			&bnPackedCircuit{Inputs: make([]kbcircuit.Element, n)})
 		require.NoError(t, err)
 		emu, packed = csEmu.GetNbConstraints(), csPacked.GetNbConstraints()
@@ -140,7 +140,7 @@ func TestBNPackedVsEmulatedConstraints(t *testing.T) {
 // which this holds.
 func TestBNPackedHasherBeatsEmulated(t *testing.T) {
 	count := func(c frontend.Circuit) int {
-		cs, err := frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder, c)
+		cs, err := frontend.Compile(ecc.BLS12_381.ScalarField(), scs.NewBuilder, c)
 		require.NoError(t, err)
 		return cs.GetNbConstraints()
 	}
@@ -170,7 +170,7 @@ func TestBNPackedCanonicalSoundness(t *testing.T) {
 			"query element not in table",
 			func(_ *big.Int, in, out []*big.Int) error {
 				x := new(big.Int).Sub(in[0], p)
-				x.Mod(x, ecc.BN254.ScalarField())
+				x.Mod(x, ecc.BLS12_381.ScalarField())
 				split(x, 1, out)
 				return nil
 			},
@@ -198,12 +198,12 @@ func TestBNPackedCanonicalSoundness(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			circuit := &bnPackedCanonicalCircuit{}
-			ccs, err := frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder, circuit)
+			ccs, err := frontend.Compile(ecc.BLS12_381.ScalarField(), scs.NewBuilder, circuit)
 			require.NoError(t, err)
 
 			w, err := frontend.NewWitness(&bnPackedCanonicalCircuit{
 				In: tc.v,
-			}, ecc.BN254.ScalarField())
+			}, ecc.BLS12_381.ScalarField())
 			require.NoError(t, err)
 
 			// honest hint must succeed
@@ -301,7 +301,7 @@ func TestBNNodeCompressCircuitMatchesNative(t *testing.T) {
 	_, _ = r.SetRandom()
 	out := BNNodeCompress(l, r)
 	require.NoError(t, test.IsSolved(&bnNodeCircuit{},
-		&bnNodeCircuit{Left: l, Right: r, Output: out}, ecc.BN254.ScalarField()))
+		&bnNodeCircuit{Left: l, Right: r, Output: out}, ecc.BLS12_381.ScalarField()))
 	require.ErrorContains(t, test.IsSolved(&bnNodeCircuit{},
-		&bnNodeCircuit{Left: r, Right: l, Output: out}, ecc.BN254.ScalarField()), "bnNodeCircuit).Define")
+		&bnNodeCircuit{Left: r, Right: l, Output: out}, ecc.BLS12_381.ScalarField()), "bnNodeCircuit).Define")
 }

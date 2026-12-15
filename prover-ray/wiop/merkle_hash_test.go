@@ -110,7 +110,7 @@ func TestVerifierCircuit_PLONKProve(t *testing.T) {
 	if testing.Short() {
 		t.Skip("PLONK setup and proving")
 	}
-	modulus := ecc.BN254.ScalarField()
+	modulus := ecc.BLS12_381.ScalarField()
 	// PLONK setup and proving dominate the runtime, so this runs each Merkle hash mode once, without a Merkle cap.
 	// Cap heights are covered by TestVerifierCircuit_MerkleHash, which compiles and solves the circuit without proving.
 	for _, hashMode := range []fri.MerkleHash{fri.MerkleHashKoalaBear, fri.MerkleHashBNPacked} {

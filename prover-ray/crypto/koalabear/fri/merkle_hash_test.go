@@ -216,7 +216,7 @@ func TestPCSVerifyGnarkConstraintsByHash(t *testing.T) {
 	count := func(opts ...Option) int {
 		fx := newPCSCircuitFixtureAt(t, pcsCircuitCapHeight, 0, opts...)
 		template, _ := circuitFor(fx, fx.proof)
-		ccs, err := frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder, template)
+		ccs, err := frontend.Compile(ecc.BLS12_381.ScalarField(), scs.NewBuilder, template)
 		require.NoError(t, err)
 		return ccs.GetNbConstraints()
 	}

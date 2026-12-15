@@ -83,9 +83,9 @@ func getInnerProductWitness(t *testing.T) *TestInnerProductBaseExtCircuit {
 func solveInnerProduct(t *testing.T, w *TestInnerProductBaseExtCircuit) error {
 	t.Helper()
 	var circuit TestInnerProductBaseExtCircuit
-	ccs, err := frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder, &circuit)
+	ccs, err := frontend.Compile(ecc.BLS12_381.ScalarField(), scs.NewBuilder, &circuit)
 	require.NoError(t, err, "compile inner-product circuit")
-	full, err := frontend.NewWitness(w, ecc.BN254.ScalarField())
+	full, err := frontend.NewWitness(w, ecc.BLS12_381.ScalarField())
 	require.NoError(t, err, "build witness")
 	_, err = ccs.Solve(full)
 	return err
