@@ -6,7 +6,7 @@ import (
 
 	"github.com/consensys/gnark-crypto/ecc"
 	frBls "github.com/consensys/gnark-crypto/ecc/bls12-377/fr"
-	frBn254 "github.com/consensys/gnark-crypto/ecc/bn254/fr"
+	frBls12381 "github.com/consensys/gnark-crypto/ecc/bls12-381/fr"
 	frBw6 "github.com/consensys/gnark-crypto/ecc/bw6-761/fr"
 	"github.com/consensys/gnark/backend/plonk"
 	"github.com/consensys/gnark/frontend"
@@ -171,7 +171,7 @@ func main() {
 		bw6Vkeys = append(bw6Vkeys, ppBw6.VerifyingKey)
 	}
 
-	// Then create the BN254 circuit
+	// Then create the BLS12-381 wrapper circuit
 	logrus.Infof("Generating the emulation circuit")
 	ccsEmulation, err := emulation.MakeCS(bw6Vkeys)
 	assert.NoError(t, err)
@@ -180,11 +180,11 @@ func main() {
 	setupEmulation, err := circuits.MakeSetup(context.Background(), circuits.EmulationCircuitID, ccsEmulation, circuits.NewUnsafeSRSProvider(), nil)
 	assert.NoError(t, err)
 
-	var aggregationPiBn254 frBn254.Element
-	aggregationPiBn254.SetBytes(aggregationPIBytes)
+	var aggregationPiWrapper frBls12381.Element
+	aggregationPiWrapper.SetBytes(aggregationPIBytes)
 	for k := range bw6Proofs {
 		logrus.Infof("Generating the proof for the emulation circuit (BW6 Proof #%v)", k)
-		_, err = emulation.MakeProof(&setupEmulation, k, bw6Proofs[k], aggregationPiBn254)
+		_, err = emulation.MakeProof(&setupEmulation, k, bw6Proofs[k], aggregationPiWrapper)
 		assert.NoError(t, err)
 	}
 

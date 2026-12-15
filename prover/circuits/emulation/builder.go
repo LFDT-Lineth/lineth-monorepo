@@ -38,7 +38,7 @@ func MakeCS(
 	}
 
 	ccs, err := frontend.Compile(
-		ecc.BN254.ScalarField(),
+		ecc.BLS12_381.ScalarField(),
 		scs.NewBuilder,
 		outerCircuit,
 		frontend.WithCapacity(1<<25),
