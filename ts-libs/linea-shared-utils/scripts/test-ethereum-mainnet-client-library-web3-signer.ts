@@ -67,15 +67,12 @@ async function main() {
   const web3SignerTrustedStorePassphrase = process.env.WEB3_SIGNER_TRUST_STORE_PASSPHRASE as string;
 
   const logger = new WinstonLogger("Web3SignerClientAdapter.integration", { level: "debug" });
-  const signer = new Web3SignerClientAdapter(
-    logger,
-    web3SignerUrl,
-    web3SignerPublicKey,
-    web3SignerKeystorePath,
-    web3SignerKeystorePassphrase,
-    web3SignerTrustedStorePath,
-    web3SignerTrustedStorePassphrase,
-  );
+  const signer = new Web3SignerClientAdapter(logger, web3SignerUrl, web3SignerPublicKey, {
+    keyStorePath: web3SignerKeystorePath,
+    keyStorePassword: web3SignerKeystorePassphrase,
+    trustStorePath: web3SignerTrustedStorePath,
+    trustStorePassword: web3SignerTrustedStorePassphrase,
+  });
   const clientLibrary = new ViemBlockchainClientAdapter(
     new WinstonLogger("ViemBlockchainClientAdapter.integration", { level: "debug" }),
     signer,

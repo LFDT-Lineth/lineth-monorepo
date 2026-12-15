@@ -6,7 +6,6 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/circuit"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/consensys/gnark-crypto/ecc/bn254/fr"
-	"github.com/consensys/gnark/constraint/solver"
 	"github.com/consensys/gnark/frontend"
 	"github.com/consensys/gnark/std/rangecheck"
 )
@@ -93,10 +92,6 @@ func (h *BNOctupletMDHasher) SumDigest() field.Octuplet {
 // ---------------------------------------------------------------------------
 // Circuit
 // ---------------------------------------------------------------------------
-
-func init() {
-	solver.RegisterHint(bnDigestSplitHint)
-}
 
 // bnDigestSplitHint splits d into its 8 limbs of 30 bits, highest first, and
 // the remaining high part d >> 240.

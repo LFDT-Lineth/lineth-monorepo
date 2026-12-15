@@ -1,3 +1,8 @@
+## [unreleased]
+
+### 🚀 Features
+
+- *(prover-ray)* Add setup, assets and proving for the root-proof gnark wrapper (#4732)
 ## [1.3.0] - 2026-12-14
 
 ### 🚀 Features
