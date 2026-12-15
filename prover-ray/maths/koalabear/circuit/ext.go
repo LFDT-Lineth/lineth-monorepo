@@ -11,13 +11,13 @@ import (
 	"github.com/consensys/gnark/std/math/emulated"
 )
 
-// Register hints at package initialization
 func init() {
-	solver.RegisterHint(
-		inverseE2Hint,
-		inverseExtHint,
-		divExtHint,
-		mulExtHint)
+	solver.RegisterHint(GetHints()...)
+}
+
+// GetHints returns the hints of this package.
+func GetHints() []solver.Hint {
+	return []solver.Hint{inverseE2Hint, inverseExtHint, divExtHint, mulExtHint}
 }
 
 // E2 is a quadratic extension element.

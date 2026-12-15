@@ -8,7 +8,6 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/consensys/gnark-crypto/ecc/bn254/fr"
 	bnposeidon2 "github.com/consensys/gnark-crypto/ecc/bn254/fr/poseidon2"
-	"github.com/consensys/gnark/constraint/solver"
 	"github.com/consensys/gnark/frontend"
 	gnarkhash "github.com/consensys/gnark/std/hash"
 	gkrposeidon2 "github.com/consensys/gnark/std/permutation/poseidon2/gkr-poseidon2"
@@ -259,10 +258,6 @@ var (
 	koalaModulus = big.NewInt(2130706433)
 	koalaLowMask = big.NewInt(1<<24 - 1)
 )
-
-func init() {
-	solver.RegisterHint(koalaCanonicalSplitHint)
-}
 
 // koalaCanonicalSplitHint takes v in [0, 2^31) and computes (q, h, l) such that
 // v = q*p + x with q in {0, 1}, x = v mod p, and x = h*2^24 + l with
