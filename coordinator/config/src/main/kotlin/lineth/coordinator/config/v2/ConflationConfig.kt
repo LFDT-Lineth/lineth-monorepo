@@ -34,9 +34,25 @@ data class ConflationConfig(
   val tracesLimits: TracesCounters,
   val backtestingDirectory: Path? = null,
   val riscvStartingBlockTimestampInclusive: Instant? = null,
+  val l2Executions: L2Executions? = null,
   val rollup: Rollup? = null,
   val rollupAggregation: RollupAggregation? = null,
 ) : FeatureToggle {
+  /**
+   * Batches: the conflations whose blocks one l2-execution proof covers. Every limit is optional, but at least one must
+   * be set so batches end.
+   */
+  data class L2Executions(
+    val blocksLimit: UInt? = null,
+    val deadline: Duration? = null,
+  ) {
+    init {
+      require(blocksLimit != null || deadline != null) { "at least one of blocksLimit or deadline must be set" }
+      require(blocksLimit == null || blocksLimit > 0u) { "blocksLimit must be > 0" }
+      require(deadline == null || deadline.isPositive()) { "deadline must be > 0" }
+    }
+  }
+
   /** RISC-V rollup stage: the DA stream, blob and rollup cut-offs, and rollup proof requests. */
   data class Rollup(
     val daCodec: String = "v0.1.0",

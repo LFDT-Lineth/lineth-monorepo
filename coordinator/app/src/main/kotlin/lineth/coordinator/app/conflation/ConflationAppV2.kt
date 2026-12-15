@@ -127,8 +127,8 @@ class ConflationAppV2(
     configs.conflation.proofAggregation.targetEndBlocks?.toSet() ?: emptySet()
 
   private val executionPipeline: ExecutionPipeline = configs.proversConfig.let {
-    val blocksPerBatch = requireNotNull(configs.conflation.blocksLimit) {
-      "conflation.blocksLimit must be set when riscv is enabled"
+    val l2Executions = requireNotNull(configs.conflation.l2Executions) {
+      "conflation.l2Executions must be set when riscv is enabled"
     }
 
     val riscvCalculators = CalculatorsFactory.createForRiscv(
@@ -137,15 +137,24 @@ class ConflationAppV2(
         configs.conflation.riscvStartingBlockTimestampInclusive!!,
         Instant.fromEpochSeconds(lastProcessedBlocks.lastConflatedBlock.timestamp.toLong()),
       ),
-      blocksPerBatch = blocksPerBatch,
+      blocksPerBatch = l2Executions.blocksLimit,
+      deadline = l2Executions.deadline,
+      deadlineCheckInterval = configs.conflation.conflationDeadlineCheckInterval,
+      deadlineLastBlockConfirmationDelay = configs.conflation.conflationDeadlineLastBlockConfirmationDelay,
       metricsFacade = metricsFacade,
       safeBlockNumberProvider = forcedTransactionsApp.conflationSafeBlockNumberProvider,
+      safeBlockProvider = FixedLaggingHeadSafeBlockProvider(
+        ethApiBlockClient = l2EthClient,
+        blocksToFinalization = 0UL,
+      ),
+      clock = clock,
       extraSyncCalculators = emptyList(),
       timestampBasedHardForks = configs.conflation.proofAggregation.timestampBasedHardForks,
       aggregationTargetEndBlockNumbers = aggregationTargetEndBlockNumbers,
     )
     val conflationCalculator = riscvCalculators.conflationCalculator
     val conflationService = riscvCalculators.conflationService
+    val conflationDeadlineService = riscvCalculators.deadlineService
 
     val l2ExecutionProverClient = proverClientFactory.l2ExecutionProverClient()
 
@@ -183,7 +192,7 @@ class ConflationAppV2(
       ),
       metricsFacade = metricsFacade,
     )
-    ExecutionPipeline(conflationCalculator, conflationService, coordinator)
+    ExecutionPipeline(conflationCalculator, conflationService, conflationDeadlineService, coordinator)
   }
 
   private val rollupStage: RollupStage? = rollupStageDependencies?.let { dependencies ->
@@ -371,6 +380,7 @@ class ConflationAppV2(
         targetCheckpointPauseController = targetCheckpointPauseController,
       )
     return executionPipeline.executionProofCoordinator.start()
+      .thenCompose { executionPipeline.conflationDeadlineService.start() }
       .thenCompose { rollupStage?.start() ?: SafeFuture.completedFuture(Unit) }
       .thenCompose { rollupAggregationStage?.start() ?: SafeFuture.completedFuture(Unit) }
       .thenCompose { blockCreationMonitor!!.start() }
@@ -380,9 +390,16 @@ class ConflationAppV2(
   override fun stop(): CompletableFuture<Unit> {
     val monitorStop = blockCreationMonitor?.stop() ?: SafeFuture.completedFuture(Unit)
     val coordinatorStop = executionPipeline.executionProofCoordinator.stop().toSafeFuture()
+    val conflationDeadlineStop = executionPipeline.conflationDeadlineService.stop().toSafeFuture()
     val rollupStageStop = rollupStage?.stop() ?: SafeFuture.completedFuture(Unit)
     val rollupAggregationStageStop = rollupAggregationStage?.stop() ?: SafeFuture.completedFuture(Unit)
-    return SafeFuture.allOf(monitorStop, coordinatorStop, rollupStageStop, rollupAggregationStageStop)
+    return SafeFuture.allOf(
+      monitorStop,
+      coordinatorStop,
+      conflationDeadlineStop,
+      rollupStageStop,
+      rollupAggregationStageStop,
+    )
       .thenApply { log.info("ConflationAppV2 stopped") }
   }
 
@@ -407,6 +424,7 @@ class ConflationAppV2(
   private data class ExecutionPipeline(
     val conflationCalculator: GlobalBlockConflationCalculator,
     val conflationService: ConflationService,
+    val conflationDeadlineService: LongRunningService,
     val executionProofCoordinator: ExecutionProofGeneratingCoordinator,
   )
 }

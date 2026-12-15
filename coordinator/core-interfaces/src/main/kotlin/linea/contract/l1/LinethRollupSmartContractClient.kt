@@ -5,6 +5,7 @@ import linea.domain.ProofToFinalize
 import linea.domain.gas.GasPriceCaps
 import linea.kotlin.byteArrayListEquals
 import linea.kotlin.byteArrayListHashCode
+import linea.kotlin.encodeHex
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 import kotlin.time.Instant
 
@@ -127,6 +128,33 @@ data class FinalizationDataV5(
     result = 31 * result + verifierKeys.byteArrayListHashCode()
     result = 31 * result + l2MessagingBlocksOffsets.contentHashCode()
     return result
+  }
+
+  override fun toString(): String {
+    return "FinalizationDataV5(" +
+      "aggregatedProof=${aggregatedProof.encodeHex()}, " +
+      "proofType=$proofType, " +
+      "parentBlockHash=${parentBlockHash.encodeHex()}, " +
+      "endBlockNumber=$endBlockNumber, " +
+      "lastFinalizedTimestamp=$lastFinalizedTimestamp, " +
+      "finalTimestamp=$finalTimestamp, " +
+      "lastFinalizedL1RollingHash=${lastFinalizedL1RollingHash.encodeHex()}, " +
+      "l1RollingHash=${l1RollingHash.encodeHex()}, " +
+      "lastFinalizedL1RollingHashMessageNumber=$lastFinalizedL1RollingHashMessageNumber, " +
+      "l1RollingHashMessageNumber=$l1RollingHashMessageNumber, " +
+      "l2MerkleTreesDepth=$l2MerkleTreesDepth, " +
+      "lastFinalizedForcedTransactionNumber=$lastFinalizedForcedTransactionNumber, " +
+      "finalForcedTransactionNumber=$finalForcedTransactionNumber, " +
+      "lastFinalizedForcedTransactionRollingHash=${lastFinalizedForcedTransactionRollingHash.encodeHex()}, " +
+      "finalBlockHash=${finalBlockHash.encodeHex()}, " +
+      "parentDataRollingHash=${parentDataRollingHash.encodeHex()}, " +
+      "endDataRollingHash=${endDataRollingHash.encodeHex()}, " +
+      "startOffset=$startOffset, " +
+      "endOffset=$endOffset, " +
+      "l2MerkleRoots=$l2MerkleRoots, " +
+      "filteredAddresses=$filteredAddresses, " +
+      "verifierKeys=$verifierKeys, " +
+      "l2MessagingBlocksOffsets=${l2MessagingBlocksOffsets.encodeHex()})"
   }
 }
 
