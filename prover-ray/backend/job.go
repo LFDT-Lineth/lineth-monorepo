@@ -53,7 +53,7 @@ type Job struct {
 	Payload []byte
 
 	// ShardIndexes lists the trace shards this prover proves, in any order;
-	// empty proves them all. Without sharding ([Config.ShardSize] zero) only
+	// empty proves them all. Without sharding only
 	// shard 0 exists. The shard count depends on the guest input and is only
 	// known after the job's fast-mode pass, so an index past the end fails the
 	// job. A strict subset of the shards yields [ResultStatusNode], not a final

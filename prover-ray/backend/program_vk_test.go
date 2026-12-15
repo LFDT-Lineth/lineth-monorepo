@@ -7,6 +7,7 @@ import (
 
 	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/embedded"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/profile"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/messagebus"
@@ -23,7 +24,7 @@ func TestProgramVK(t *testing.T) {
 	dir := t.TempDir()
 	elf, _ := minimal_elf.AllInOneElfProgram()
 	id := writeGuest(t, dir, elf)
-	c, err := New(Config{GuestsDir: dir})
+	c, err := New(Config{GuestsDir: dir, Profile: profile.Test().WithoutSharding()})
 	require.NoError(t, err)
 
 	proof, pub, err := proveJob(c, Job{GuestProgramID: id})
