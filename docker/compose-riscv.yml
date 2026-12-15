@@ -18,6 +18,10 @@ services:
       - --node-private-key-file=/var/lib/besu/key
       - --plugin-linea-node-type=SEQUENCER
       - --data-storage-format=BONSAI
+      # The coordinator reads execution witnesses of past blocks, which Bonsai serves only within this limit
+      # (default 512 blocks, about 8.5 minutes here). Raised so a coordinator that starts late, e.g. after a local guest
+      # build, or that restarts, can still read them. It must stay below --bonsai-trie-logs-pruning-window-size (5000).
+      - --bonsai-historical-block-limit=4096
       - --plugin-linea-tracing-end-timestamp=0
       # The RISC-V local deployment does not include the liveness contract.
       - --plugin-linea-liveness-enabled=false
