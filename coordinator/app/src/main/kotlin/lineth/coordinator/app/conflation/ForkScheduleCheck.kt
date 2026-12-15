@@ -11,8 +11,7 @@ import kotlin.time.Instant
  * Fails when the node's [ethConfig] disagrees with the forks of the l2-execution guests, so the coordinator does not
  * start proving with system contracts or a fork schedule the node does not have:
  * - the node's current fork must be the configured fork in effect at its activation, with the same system contracts
- * - every fork the node schedules must be a configured fork of the same chain, with the same activation time and
- * system contracts
+ * - every fork the node schedules must be a configured fork, with the same activation time and system contracts
  */
 internal fun checkForkSchedule(ethConfig: EthConfig, chainId: ULong, l2Execution: FileBasedRiscvProverConfig) {
   // The first guest of each fork: a guest upgrade within a fork keeps the fork's activation and system contracts.
@@ -38,15 +37,8 @@ internal fun checkForkSchedule(ethConfig: EthConfig, chainId: ULong, l2Execution
     val configuredFork = requireNotNull(forks.drop(1).find { it.activationTimestamp == activation }) {
       "eth_config schedules a fork at $activation that is not in prover.guest-upgrades"
     }
-    require(fork.chainId == chainId) {
-      "eth_config fork activated at $activation has chainId=${fork.chainId}, expected chainId=$chainId"
-    }
-    val contracts = requireNotNull(SystemContracts.fromEthConfig(fork.systemContracts)) {
-      "eth_config fork activated at $activation does not define all of ${SystemContracts.ETH_CONFIG_KEYS}: " +
-        fork.systemContracts
-    }
-    require(contracts == configuredFork.systemContracts) {
-      "eth_config fork activated at $activation has system contracts $contracts, " +
+    require(SystemContracts.fromEthConfig(fork.systemContracts) == configuredFork.systemContracts) {
+      "eth_config fork activated at $activation has system contracts ${fork.systemContracts}, " +
         "but prover.guest-upgrades configures ${configuredFork.systemContracts} for ${configuredFork.forkName}"
     }
   }

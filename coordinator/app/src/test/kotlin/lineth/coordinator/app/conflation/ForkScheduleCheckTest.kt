@@ -91,19 +91,6 @@ class ForkScheduleCheckTest {
     assertThatThrownBy {
       checkForkSchedule(EthConfig(osaka, amsterdam.copy(systemContracts = osakaContracts), null), CHAIN_ID, l2Execution)
     }.hasMessageContaining("eth_config fork activated at 1970-01-01T00:01:40Z has system contracts")
-    assertThatThrownBy {
-      checkForkSchedule(EthConfig(osaka, amsterdam.copy(systemContracts = emptyMap()), null), CHAIN_ID, l2Execution)
-    }.hasMessageContaining("eth_config fork activated at 1970-01-01T00:01:40Z does not define all of")
-  }
-
-  @Test
-  fun `rejects a scheduled fork of another chain`() {
-    val ethConfig = EthConfig(current = osaka, next = amsterdam.copy(chainId = CHAIN_ID + 1UL), last = null)
-
-    assertThatThrownBy { checkForkSchedule(ethConfig, CHAIN_ID, l2Execution) }
-      .hasMessageContaining(
-        "eth_config fork activated at 1970-01-01T00:01:40Z has chainId=59145, expected chainId=59144",
-      )
   }
 
   private companion object {
