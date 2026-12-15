@@ -33,13 +33,6 @@ Tests used for the numbers: `backend/zz_shard_dump_test.go` (dump and replay a s
 | GPU quotient, byte-identical | passed |
 | Whole prove on the GPU except Fiat–Shamir, byte-identical | passed |
 
-Progress on the GPU, prove per shard:
-
-| Date | Prove per shard |
-|---|---|
-| 2026-12-03, first full GPU path | 5.21 s |
-| Now | **0.96 s** |
-
 ## GPU against our CPU prover
 
 Same shard, same replay test, CPU build without the `gpu` tag (proof bytes equal the golden ones in every CPU run).
@@ -118,62 +111,49 @@ Where the 7.85 s goes (CPU profile, `TRACE_PROF`, zkc v1.2.37):
   at 0.37–0.54 s (`TestZZFullProve`, `backend/zz_full_prove_test.go`, 10 `mixed` shards). It is 1.14 s alone and
   1.3 s with tracing running beside it.
 
-## A 2M block end to end, CPU baseline
+## A 2M block end to end, CPU and GPU
 
 The dev-partial benchmark (`TestDevPartial_Benchmark`, from `prover-ray/dev-partial-bench-2` at `47502e85a`, not on this
 branch) on a real block: `block_amsterdam_52861_2M.ssz`, 171 shards of 500k instructions, real EVM guest, PCS on, every
-shard proved and verified. CPU build of this branch at `e8c19f585`, r7i.8xlarge (32 vCPU, 247 GiB).
+shard proved and verified, mock merger (no recursion or final wrap).
 
-| | 6 workers | 10 workers |
-|---|---|---|
-| Fast pass (gogen, once per block, 1 thread) | 107 s | 107 s |
-| Shards: trace, then prove and verify, workers in parallel | 1,028 s | 932 s |
-| Merges (mock merger: no recursion or final wrap) | 0 s | 0 s |
-| **Block** | **1,138 s (19.0 min)** | **1,041 s (17.4 min)** |
-| Cost per block, on-demand (~$2.12/h) | **$0.67** | **$0.61** |
-| Mean trace per shard | 12.8 s (shard 0: 40.6 s) | 20.5 s (shard 0: 63.1 s) |
-| Mean prove and verify per shard | 22.9 s | 33.0 s |
-| Throughput | 0.166 shards/s | 0.183 shards/s |
-| Peak host memory | 198 GB | 222 GB, with `GOMEMLIMIT=225GiB` |
+- **CPU:** build of this branch at `e8c19f585`, r7i.8xlarge (32 vCPU, 247 GiB).
+- **GPU:** `PROVER_ACCEL=gpu`, g6e.2xlarge (1× L40S, 8 vCPU, 62 GB), Dec 15, with the two GPU fixes of `5c36f17c5` and
+  `30ee25bb2`. Each worker still traces a shard and then proves it, but `Core.proveShard` lets one prove onto the GPU
+  at a time while the others wait.
 
-- Shards take about shards × (trace + prove) ÷ workers: 171 × 35.7 s ÷ 6 = 1,017 s and 171 × 53.5 s ÷ 10 = 915 s.
-  Going from 6 to 10 workers slows each shard by 1.5× (they share 32 vCPU), so the block is only 9% faster.
-- Ten workers ran with `GOMEMLIMIT=225GiB` to stay inside 247 GiB; its extra GC is part of their times. Ten workers
-  without it were not run.
-- Prices are from memory: check before quoting.
-- The real EVM shards are heavier than `mixed-shard0`: their trace takes 12.8 s with 6 in flight, against 7.85 s for
-  `mixed-shard0` alone.
-- The fast pass is sequential and the same on any box: 107 s of the block before any shard starts.
-
-### The same block on the GPU
-
-Same benchmark, block and guest, `PROVER_ACCEL=gpu`, on g6e.2xlarge (1× L40S, 8 vCPU, 62 GB), Dec 15, with the two
-GPU fixes of `5c36f17c5` and `30ee25bb2`. Each worker still traces a shard and then proves it, but `Core.proveShard`
-lets one prove onto the GPU at a time while the others wait.
-
-| | CPU, 10 workers (above) | GPU, 6 workers | GPU, 10 workers |
-|---|---|---|---|
-| Fast pass | 107 s | 123 s | 123 s |
-| Shards | 932 s | 597 s | 559 s |
-| **Block** | **1,041 s (17.4 min)** | **723 s (12.0 min)** | **684 s (11.4 min)** |
-| Cost per block, on-demand | $0.61 (~$2.12/h) | **$0.45** (~$2.24/h) | **$0.43** |
-| Mean trace per shard | 20.5 s | 17.9 s (shard 0: 34.4 s) | 27.2 s (shard 0: 47.0 s) |
-| Mean prove and verify per shard, including the wait for the GPU | 33.0 s | 2.8 s (min 2.0 s) | 5.0 s (min 1.9 s) |
-| Throughput | 0.183 shards/s | 0.287 shards/s | 0.306 shards/s |
-| Peak host memory | 222 GB | 26.7 GB | 32.2 GB |
+| | CPU, 6 workers | CPU, 10 workers | GPU, 6 workers | GPU, 10 workers |
+|---|---|---|---|---|
+| Fast pass (once per block, 1 thread) | 107 s | 107 s | 123 s | 123 s |
+| Shards: trace, then prove and verify, workers in parallel | 1,028 s | 932 s | 597 s | 559 s |
+| Merges | 0 s | 0 s | 0 s | 0 s |
+| **Block** | **1,138 s (19.0 min)** | **1,041 s (17.4 min)** | **723 s (12.0 min)** | **684 s (11.4 min)** |
+| Cost per block, on-demand (~$2.12/h CPU, ~$2.24/h GPU) | $0.67 | $0.61 | **$0.45** | **$0.43** |
+| Mean trace per shard | 12.8 s (shard 0: 40.6 s) | 20.5 s (shard 0: 63.1 s) | 17.9 s (shard 0: 34.4 s) | 27.2 s (shard 0: 47.0 s) |
+| Mean prove and verify per shard (GPU: including the wait for the GPU) | 22.9 s | 33.0 s | 2.8 s (min 2.0 s) | 5.0 s (min 1.9 s) |
+| Throughput | 0.166 shards/s | 0.183 shards/s | 0.287 shards/s | 0.306 shards/s |
+| Peak host memory | 198 GB | 222 GB, with `GOMEMLIMIT=225GiB` | 26.7 GB | 32.2 GB |
 
 - **The GPU box does the block 1.5× faster (684 s against 1,041 s) for 30% less money.** It is limited by tracing,
   not by the GPU:
   - its 8 vCPU trace one shard every 3.3 s;
   - a GPU prove and its verification take about 2 s.
-- **10 workers beat 6 by only 5%.** Each trace slows from 17.9 s to 27.2 s, because they share 4 physical cores.
-- **The fast pass is 18% of the GPU block (123 s),** sequential, before any shard starts. It is slower than on the
-  r7i (107 s) because of the slower cores.
+- **More workers barely help on either box.**
+  - CPU: shards take about shards × (trace + prove) ÷ workers: 171 × 35.7 s ÷ 6 = 1,017 s and 171 × 53.5 s ÷ 10 =
+    915 s. Going from 6 to 10 workers slows each shard by 1.5× (they share 32 vCPU), so the block is only 9% faster.
+  - GPU: 10 workers beat 6 by only 5%. Each trace slows from 17.9 s to 27.2 s, because they share 4 physical cores.
+- **The fast pass is sequential, before any shard starts:** 107 s on the r7i, 123 s on the g6e (slower cores), 18% of
+  the GPU block.
+- **The real EVM shards are heavier than `mixed-shard0`:** their trace takes 12.8 s with 6 in flight on the r7i, against
+  7.85 s for `mixed-shard0` alone.
 - **Shard 0 is the heaviest shard** (618M cells, `ram` at 4,194,304 rows): 8–10 s to prove on the GPU, against about
   1.4 s for the others.
 - **With enough tracing cores** (about 14 of this box's, or a separate CPU fleet), the GPU's 2 s per shard and the fast
   pass would give about 171 × 2 s + 123 s ≈ 7.7 min. That is an estimate, not measured.
-- **The two fixes this needed:**
+- Ten CPU workers ran with `GOMEMLIMIT=225GiB` to stay inside 247 GiB; its extra GC is part of their times. Ten workers
+  without it were not run.
+- Prices are from memory: check before quoting.
+- **The two GPU fixes this needed:**
   - `5c36f17c5` clears the error a failed `cudaMalloc` leaves behind, and drains both device caches before retrying.
     Before it, shard 0 failed with a false `k_combine_shares: out of memory` after other shards had been proved.
   - `30ee25bb2` adds the one-prove-at-a-time lock.
@@ -190,34 +170,6 @@ REAL_GUEST_TESTS=1 BENCH_PCS=1 BENCH_SHARD_WORKERS=6 BENCH_BLOCK=block_amsterdam
 
 For the GPU, add `PROVER_ACCEL=gpu` and `-tags gpu`. Any number of workers works: they share the GPU one prove at a
 time. The runs above used `BENCH_SHARD_WORKERS=6` and `10`.
-
-## Against OpenVM and SP1
-
-| | prover-ray, GPU | OpenVM v2 | SP1 Hypercube |
-|---|---|---|---|
-| Field, protocol | KoalaBear; univariate STARK, FRI | BabyBear; multilinear: zerocheck, LogUp-GKR, WHIR | KoalaBear; multilinear: zerocheck, LogUp-GKR, jagged PCS, Basefold |
-| ISA | RV64 | RV32 | RV64 |
-| Committed cells per Fibonacci step | ≈ 5,100 | ≈ 590 | ≈ 175 |
-| GPU kernels (from reading their `.cu` sources) | — | comparable to ours | comparable; constraint evaluation in one fused launch, 64-bit Poseidon2 internal layer |
-| Public claim | — | ~$0.09 per mainnet block | real-time block proving on a GPU cluster |
-
-- **Kernels are not where we lose.**
-  - Our commit hashing, NTT and quotient kernels are within a small factor of theirs.
-  - Porting sppark's NTT, the one OpenVM uses, gained 4%, so we dropped it.
-  - SP1's two kernel ideas, the fused constraint evaluation and the 64-bit Poseidon2 accumulation, are worth tens of
-    percent, not multiples.
-- **The gap is the work itself.**
-  - We commit 8.7× more cells than OpenVM and 29× more than SP1 for the same computation, which matches the 10–20×
-    per-block gap we estimated.
-  - About 2/3 of our cells are LogUp Z columns and quotient shares, which neither of them commits.
-  - The causes and ideas to cut them are in [issue #4749](https://github.com/LFDT-Lineth/lineth-monorepo/issues/4749).
-  - Measured quick win: `GLOBAL_MERGE_BUCKETS=1` cuts our cells by 13%.
-
-Sources and caveats:
-- **OpenVM:** cells from its own metrics on its Fibonacci benchmark (v2.1.0).
-- **SP1:** cells from its chip widths at commit `dc3047b`, assuming the same 5-instruction loop as ours. It has not been
-  run on this workload.
-- **Public claims:** theirs, not reproduced here.
 
 ## Next steps
 
