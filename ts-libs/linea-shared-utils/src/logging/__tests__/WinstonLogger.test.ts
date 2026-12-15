@@ -835,6 +835,23 @@ describe("WinstonLogger", () => {
       expect(output).toContain("AxiosError: bare failure");
       expect(output).not.toContain('method\\":');
     });
+
+    it.each([
+      ["a nested object", (e: Error) => ({ context: { error: e } })],
+      ["an array", (e: Error) => ({ failures: [e] })],
+    ])("summarizes an axios error inside %s", async (_label, wrap) => {
+      const error = await captureAxiosError({ status: 401 });
+      makeLogger("Test").warn("request failed", wrap(error));
+      const output = getLogOutput();
+      expect(output).toContain('message\\":\\"request failed\\"');
+      expect(output).toContain('status\\":401');
+      expectNoRequestLeak(output);
+    });
+
+    it("renders an object whose isAxiosError is not exactly true as before", () => {
+      makeLogger("Test").info("payload", { payload: { isAxiosError: "true", config: { method: "get" } } });
+      expect(getLogOutput()).toContain('config\\":{\\"method\\":\\"get\\"}');
+    });
   });
 
   describe("log line truncation (defense-in-depth)", () => {

@@ -245,6 +245,10 @@ export class WinstonLogger implements ILogger {
     if (seen.has(value)) return "[Circular]";
     seen.add(value);
 
+    if (isAxiosErrorLike(value)) {
+      // `name` and `message` are kept because this path prints no error header.
+      return this.redactValue({ name: value.name, message: value.message, ...summarizeAxiosError(value) }, key, seen);
+    }
     if (Array.isArray(value)) {
       return value.map((item, i) => this.redactValue(item, String(i), seen));
     }
