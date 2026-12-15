@@ -3,7 +3,7 @@
 Status 2026-12-15, branch `exp/root-blowup-wrap` (18 commits, last `216f6ca2a`).
 
 - **GPU:** g6e.2xlarge, 1× L40S, PCIe gen4 x8, 8 vCPU.
-- **CPU:** r7i.16xlarge, Sapphire Rapids, 64 vCPU.
+- **CPU:** r7i.8xlarge, Xeon Platinum 8488C (Sapphire Rapids), 32 vCPU (16 cores), 256 GiB.
 - **Workload:** the same full-size shard for every number below, `mixed-shard0`: 500,000 instructions from the public
   mixed-loop guest.
 
@@ -21,7 +21,7 @@ Tests used for the numbers: `backend/zz_shard_dump_test.go` (dump and replay a s
   that dominated on Dec 3 are gone.
 - **Still on the CPU:**
   - Fiat–Shamir and small verifier-side steps;
-  - **tracing**, at about 7 s per shard on one core.
+  - **tracing**, at about 8 s per shard on one thread (7.7 s for the shard, plus 0.4 s of fast pass; measured below).
 - **Correctness:** proofs are byte-identical to the CPU prover's on the full shard. The replay test compares them
   against golden bytes.
 
@@ -42,31 +42,64 @@ Progress on the GPU, prove per shard:
 
 ## GPU against our CPU prover
 
-Same shard, same replay test. The totals include a test-only trace replay: about 0.35 s on the CPU and about 0.2 s on
-the GPU.
+Same shard, same replay test, CPU build without the `gpu` tag (proof bytes equal the golden ones in every CPU run).
+The totals include a test-only trace replay: about 0.33 s on the CPU and about 0.2 s on the GPU. CPU: mean of 5 reps,
+branch at `9e71b641d`.
 
-| Step | CPU, 8 cores | CPU, 16 cores | CPU, 64 cores | L40S GPU |
+| Step | CPU, 32 vCPU | L40S GPU |
+|---|---|---|
+| Quotient | 1,911 ms | 187 ms |
+| Lookup multiplicities | 502 | 147 |
+| r1 commit | 635 | 97 |
+| r3 commit | 667 | 58 |
+| r4 commit | 652 | 55 |
+| LogUp Z columns | 637 | 83 |
+| Opening | 323 | — |
+| **Total per shard** | **5.85 s** | **0.96 s** |
+
+- **Speed per shard:** the GPU is **6.1× faster** than 32 vCPU.
+- On the CPU the quotient is a third of the time; on the GPU no single step dominates.
+- **Peak host memory:** 30–41 GiB RSS per CPU prove process (the replay holds the 1 GB dump).
+
+### Throughput and cost
+
+A CPU box can prove several shards at once, so the fair comparison is shards per second per dollar, measured with
+whole shards in parallel (r7i.8xlarge, 8 reps per worker):
+
+| Box | Config | Shards/s | $/h on-demand | $ per shard |
 |---|---|---|---|---|
-| Quotient | 3,104 ms | 1,662 ms | 1,086 ms | 187 ms |
-| Lookup multiplicities | 640 | 466 | 422 | 147 |
-| r1 commit | 1,048 | 588 | 335 | 97 |
-| r3 commit | 914 | 534 | 358 | 58 |
-| r4 commit | 914 | 528 | 351 | 55 |
-| LogUp Z columns | 796 | 431 | 279 | 83 |
-| **Total per shard** | **8.64 s** | **5.09 s** | **3.62 s** | **0.96 s** |
+| r7i.8xlarge | 1 shard × 32 vCPU | 0.171 | ~2.12 | 0.0034 |
+| r7i.8xlarge | 2 shards × 16 vCPU | 0.210 | ~2.12 | 0.0028 |
+| r7i.8xlarge | 4 shards × 8 vCPU | **0.218** | ~2.12 | **0.0027** |
+| **g6e.2xlarge** | 1 shard on the L40S | **1.04** | ~2.24 | **0.0006** |
 
-- **Speed:** the GPU is **3.8× faster than 64 cores**, and 9× faster than 8 cores.
-- **Cost per shard:**
-  - GPU: about **$0.0006**, at $2.24/h on-demand.
-  - CPU: about **$0.004**, at about $4.2/h on-demand (estimate).
-  - Roughly **7× cheaper** on the GPU.
-- **Scaling:** the CPU stops scaling well past 16 cores, and the quotient is a third of its time at every core count. On
-  the GPU no single step dominates.
-- **What limits throughput now:**
-  - Tracing stays on the CPU at about 7 s per shard per core.
-  - Keeping one L40S busy at about 1 s per shard needs about 8 tracing cores.
-  - The g6e.2xlarge's 8 vCPUs are just enough for that. Measure a box with more cores per GPU, such as a g6e.12xlarge
-    (48 vCPU, 4× L40S), before scaling out.
+- Running shards in parallel gains only 28% over one shard on the whole box (0.218 vs 0.171 shard/s).
+- Prove only, the GPU is **4.5× cheaper per shard** than the best CPU configuration (4 shards in parallel).
+- Prices are on-demand us-east-1 from memory; check before quoting.
+
+### Tracing
+
+Measured on r7i.8xlarge (`TestZZTraceCost`, `mixed:40000`, mean of 3):
+
+| Phase | Time | Threads |
+|---|---|---|
+| Fast pass (whole guest, ≈ 1 full shard) | 0.42 s | 1 |
+| Trace one 500k shard | 7.7 s | 1 |
+| Trace-round column assignment (inside the prove; the replay stands in for it) | 0.10 s | parallel |
+
+Where the 7.7 s goes (CPU profile, zkc v1.2.37):
+- zkc interpreter re-executing the shard from its checkpoint and recording module rows: 58% (~4.5 s). Sequential;
+  stays on the CPU.
+- Memory trace: 12% (~0.9 s).
+- Trace expansion of computed columns (pseudo-inverses 12%): 26% (~2.0 s). Data-parallel, a GPU candidate. zkc
+  hard-codes `WithParallelism(false)` for it in `vm.NewTraceBuilder`.
+
+### What limits throughput now
+
+- **Tracing, on the GPU box.** Tracing takes about 8.1 s of one thread per shard (fast pass plus trace), against a
+  0.96 s GPU prove. Keeping one L40S busy needs about 8.4 vCPU of tracing alone, more than the g6e.2xlarge's 8 vCPU,
+  before the prover's own host work.
+- Not measured yet: tracing and GPU proving running together on the g6e, and the GPU prove's host CPU time.
 
 ## Against OpenVM and SP1
 
