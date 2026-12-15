@@ -172,10 +172,14 @@ func zzProfileProve(t *testing.T, sys *wiop.System, assign func(rt *wiop.Runtime
 	slices.Sort(totals)
 	t.Logf("MEDIAN total %s over %d reps (min %s, max %s)", totals[len(totals)/2].Round(time.Millisecond), len(totals),
 		totals[0].Round(time.Millisecond), totals[len(totals)-1].Round(time.Millisecond))
+	zzMinAct := 5 * time.Millisecond
+	if v := os.Getenv("PROF_MIN_ACT"); v != "" {
+		zzMinAct, _ = time.ParseDuration(v)
+	}
 	slices.SortStableFunc(keys, func(a, b string) int { return cmp.Compare(by[b].d, by[a].d) })
 	for _, k := range keys {
 		a := by[k]
-		if a.d/r < 5*time.Millisecond {
+		if a.d/r < zzMinAct {
 			continue
 		}
 		t.Logf("  ACT %-75s wall %-7s %5.1f%%  cores %.1f  (x%d)", k, (a.d / r).Round(time.Millisecond), 100*float64(a.d)/float64(sumTot), a.cpu.Seconds()/a.d.Seconds(), a.n/reps)
