@@ -431,7 +431,15 @@ int kb_set_constants(const uint32_t* rk, const uint32_t* diag) {
     return 0;
 }
 
-int kb_malloc(void** p, size_t bytes) { CK(cudaMalloc(p, bytes)); return 0; }
+// kb_malloc clears the error a failed cudaMalloc leaves as the thread's last
+// error: the caller may free cached buffers and retry, and a stale "out of
+// memory" would otherwise fail the next kernel launch's check.
+int kb_malloc(void** p, size_t bytes) {
+    cudaError_t e = cudaMalloc(p, bytes);
+    if (e != cudaSuccess) cudaGetLastError();
+    CK(e);
+    return 0;
+}
 int kb_free(void* p) { CK(cudaFree(p)); return 0; }
 int kb_host_alloc(void** p, size_t bytes) { CK(cudaHostAlloc(p, bytes, cudaHostAllocDefault)); return 0; }
 int kb_host_free(void* p) { CK(cudaFreeHost(p)); return 0; }

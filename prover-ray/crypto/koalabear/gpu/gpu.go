@@ -122,12 +122,10 @@ type devBuf struct {
 }
 
 func alloc(bytes int) devBuf {
-	var p unsafe.Pointer
 	if bytes == 0 {
 		return devBuf{}
 	}
-	must(C.kb_malloc(&p, C.size_t(bytes)))
-	return devBuf{ptr: p, bytes: bytes}
+	return devBuf{ptr: deviceMalloc(bytes), bytes: bytes}
 }
 
 func (b *devBuf) free() {

@@ -38,7 +38,6 @@ var (
 // when one is between bytes and twice that.
 func getArena(bytes int) devBuf {
 	arenaMu.Lock()
-	defer arenaMu.Unlock()
 	best := -1
 	for i, b := range arenaFree {
 		if b.bytes >= bytes && b.bytes <= 2*bytes && (best < 0 || b.bytes < arenaFree[best].bytes) {
@@ -48,18 +47,21 @@ func getArena(bytes int) devBuf {
 	if best >= 0 {
 		b := arenaFree[best]
 		arenaFree = slices.Delete(arenaFree, best, best+1)
+		arenaMu.Unlock()
 		return b
 	}
-	var p unsafe.Pointer
-	if call(C.kb_malloc(&p, C.size_t(bytes))) != nil {
-		// Out of memory: drop the recycled arenas and retry.
-		for i := range arenaFree {
-			arenaFree[i].free()
-		}
-		arenaFree = nil
-		must(C.kb_malloc(&p, C.size_t(bytes)))
+	arenaMu.Unlock()
+	return devBuf{ptr: deviceMalloc(bytes), bytes: bytes}
+}
+
+// arenaDrain frees every recycled arena.
+func arenaDrain() {
+	arenaMu.Lock()
+	defer arenaMu.Unlock()
+	for i := range arenaFree {
+		arenaFree[i].free()
 	}
-	return devBuf{ptr: p, bytes: bytes}
+	arenaFree = nil
 }
 
 func putArena(b devBuf) {

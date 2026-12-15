@@ -62,10 +62,17 @@ func poolGet(class int) unsafe.Pointer {
 		return p
 	}
 	poolMu.Unlock()
+	return deviceMalloc(class)
+}
+
+// deviceMalloc allocates bytes of device memory. Out of memory, it frees every
+// cached buffer (the pool and the recycled arenas) and retries once.
+func deviceMalloc(bytes int) unsafe.Pointer {
 	var p unsafe.Pointer
-	if call(C.kb_malloc(&p, C.size_t(class))) != nil {
+	if call(C.kb_malloc(&p, C.size_t(bytes))) != nil {
 		poolDrain()
-		must(C.kb_malloc(&p, C.size_t(class)))
+		arenaDrain()
+		must(C.kb_malloc(&p, C.size_t(bytes)))
 	}
 	return p
 }
