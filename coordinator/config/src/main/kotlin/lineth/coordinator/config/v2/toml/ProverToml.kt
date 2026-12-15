@@ -307,6 +307,10 @@ data class ProverToml(
         "l2Execution.forks cannot be combined with a switch from a RISC-V prover to another one: " +
           "list every fork in l2Execution.forks instead"
       }
+      require(this.new.forkName == this.forkName) {
+        "new.forkName must be forkName in a switch from a RISC-V prover to another one: " +
+          "it changes the guests, not the fork. List a new fork in l2Execution.forks instead"
+      }
       require(this.new.l2Execution?.systemContracts == null) {
         "new.l2Execution.systemContracts cannot be set in a switch from a RISC-V prover to another one: " +
           "the system contracts belong to the EVM fork, so the new prover keeps those of l2Execution"

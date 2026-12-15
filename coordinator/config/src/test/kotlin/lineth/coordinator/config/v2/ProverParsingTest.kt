@@ -469,6 +469,19 @@ class ProverParsingTest {
       .hasMessageContaining("new.l2Execution.systemContracts cannot be set in a switch from a RISC-V prover")
   }
 
+  @Test
+  fun `should reject a riscv to riscv switch that changes the fork`() {
+    val newFork = configMinimal.copy(
+      switchBlockTimestamp = Instant.fromEpochSeconds(1758083300),
+      forkName = "Bogota",
+      l2Execution = configMinimal.l2Execution!!.copy(systemContracts = null),
+    )
+
+    assertThatThrownBy { configMinimal.copy(new = newFork).reified() }
+      .isInstanceOf(IllegalArgumentException::class.java)
+      .hasMessageContaining("new.forkName must be forkName in a switch from a RISC-V prover to another one")
+  }
+
   // --- switching from pre-riscv to riscv provers ---
 
   @Test
