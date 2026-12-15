@@ -133,6 +133,38 @@ function truncateLine(str: string): string {
   return str.slice(0, contentLen) + marker;
 }
 
+type AxiosErrorLike = {
+  isAxiosError: true;
+  name?: unknown;
+  message?: unknown;
+  code?: unknown;
+  status?: unknown;
+  config?: { method?: unknown } | null;
+  response?: { status?: unknown; data?: unknown } | null;
+};
+
+type AxiosErrorSummary = { code?: string; status?: number; method?: string; response?: { data: unknown } };
+
+// Detect by the `isAxiosError` marker so this module does not depend on axios at runtime.
+function isAxiosErrorLike(value: unknown): value is AxiosErrorLike {
+  return typeof value === "object" && value !== null && (value as { isAxiosError?: unknown }).isAxiosError === true;
+}
+
+/**
+ * Reduces an axios error to the fields that explain a failed request. The `config` and `request`
+ * properties of an axios error hold the whole request (body, headers, agent options), so none of
+ * them are copied. Only the response body is kept, and key redaction still applies to it.
+ */
+function summarizeAxiosError(err: AxiosErrorLike): AxiosErrorSummary {
+  const summary: AxiosErrorSummary = {};
+  if (typeof err.code === "string") summary.code = err.code;
+  if (typeof err.status === "number") summary.status = err.status;
+  else if (typeof err.response?.status === "number") summary.status = err.response.status;
+  if (typeof err.config?.method === "string") summary.method = err.config.method.toUpperCase();
+  if (err.response?.data !== undefined) summary.response = { data: err.response.data };
+  return summary;
+}
+
 export class WinstonLogger implements ILogger {
   private logger: LoggerClass;
   public readonly name: string;
@@ -289,14 +321,15 @@ export class WinstonLogger implements ILogger {
     // `cause`, `errors`, and the standard `name`/`message`/`stack` slots are
     // handled structurally; everything else (e.g. `code`, `errno`, plus any
     // secrets a library attached) is redacted per-key.
-    const ownPropEntries: Record<string, unknown> = {};
-    let hasOwnProps = false;
-    for (const key of Object.keys(err)) {
-      if (ERROR_STRUCTURAL_KEYS.has(key)) continue;
-      ownPropEntries[key] = (err as unknown as Record<string, unknown>)[key];
-      hasOwnProps = true;
+    // An axios error's own properties hold the whole request, so render a summary instead.
+    const ownPropEntries: Record<string, unknown> = isAxiosErrorLike(err) ? { ...summarizeAxiosError(err) } : {};
+    if (!isAxiosErrorLike(err)) {
+      for (const key of Object.keys(err)) {
+        if (ERROR_STRUCTURAL_KEYS.has(key)) continue;
+        ownPropEntries[key] = (err as unknown as Record<string, unknown>)[key];
+      }
     }
-    if (!hasOwnProps) return "";
+    if (Object.keys(ownPropEntries).length === 0) return "";
     const redacted = this.redactValue(ownPropEntries, "", new WeakSet<object>()) as Record<string, unknown>;
     return JSON.stringify(redacted);
   }
