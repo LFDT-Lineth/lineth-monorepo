@@ -852,6 +852,27 @@ describe("WinstonLogger", () => {
       makeLogger("Test").info("payload", { payload: { isAxiosError: "true", config: { method: "get" } } });
       expect(getLogOutput()).toContain('config\\":{\\"method\\":\\"get\\"}');
     });
+
+    it("summarizes an axios error passed as the message", async () => {
+      const error = await captureAxiosError({ status: 401, responseData: { error: "invalid_request" } });
+      makeLogger("Test").error(error);
+      const output = getLogOutput();
+      expect(output).toContain('msg="request failed"');
+      expect(output).toContain('status\\":401');
+      expect(output).toContain('method\\":\\"POST\\"');
+      expect(output).toContain("invalid_request");
+      expectNoRequestLeak(output);
+    });
+
+    it("keeps child-logger context when an axios error is the message", async () => {
+      makeLogger("Test")
+        .child({ component: "fetcher" })
+        .warn(await captureAxiosError({ status: 401 }));
+      const output = getLogOutput();
+      expect(output).toContain("component=fetcher");
+      expect(output).toContain('status\\":401');
+      expectNoRequestLeak(output);
+    });
   });
 
   describe("log line truncation (defense-in-depth)", () => {

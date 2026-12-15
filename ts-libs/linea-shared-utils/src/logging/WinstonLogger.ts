@@ -388,20 +388,29 @@ export class WinstonLogger implements ILogger {
     return params;
   }
 
+  // Winston spreads an error passed as the message into top-level metadata, which skips the error
+  // renderer. Move an axios error into `error` here, where the original object is still intact.
+  private toLogArgs(message: any, params: any[]): any[] {
+    if (isAxiosErrorLike(message)) {
+      return [message.message, { error: message }, ...this.normalizeParams(params)];
+    }
+    return [message, ...this.normalizeParams(params)];
+  }
+
   public info(message: any, ...params: any[]): void {
-    this.logger.info(message, ...this.normalizeParams(params));
+    this.logger.info(...(this.toLogArgs(message, params) as [string, ...any[]]));
   }
 
   public error(message: any, ...params: any[]): void {
-    this.logger.error(message, ...this.normalizeParams(params));
+    this.logger.error(...(this.toLogArgs(message, params) as [string, ...any[]]));
   }
 
   public warn(message: any, ...params: any[]): void {
-    this.logger.warn(message, ...this.normalizeParams(params));
+    this.logger.warn(...(this.toLogArgs(message, params) as [string, ...any[]]));
   }
 
   public debug(message: any, ...params: any[]): void {
-    this.logger.debug(message, ...this.normalizeParams(params));
+    this.logger.debug(...(this.toLogArgs(message, params) as [string, ...any[]]));
   }
 
   public child(context: Record<string, unknown>): WinstonLogger {
