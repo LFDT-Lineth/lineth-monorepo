@@ -82,7 +82,7 @@ func TestWrapperCircuit_Misuse(t *testing.T) {
 }
 
 // TestWrapperCircuit_PLONKProve wraps a devmode wiop proof: PLONK prove and
-// verify over BN254 and the proof is rejected under a changed public input.
+// verify over BLS12-381 and the proof is rejected under a changed public input.
 // The checks that need no proof are in [TestWrapperCircuit_IsSolved]. The SRS
 // comes from [unsafekzg].
 func TestWrapperCircuit_PLONKProve(t *testing.T) {
@@ -155,7 +155,7 @@ func TestWrapperCircuit_IsSolved(t *testing.T) {
 		require.NoError(t, err)
 		wantOut, wantVK := wantPacked(sys, pub)
 		vec, ok := public.Vector().(fr.Vector)
-		require.True(t, ok, "the public witness must be a BN254 vector")
+		require.True(t, ok, "the public witness must be a BLS12-381 vector")
 		require.Len(t, vec, 2, "the public witness must be the two packed values")
 		var e0, e1 fr.Element
 		e0.SetBigInt(wantOut)
@@ -260,18 +260,18 @@ func newWrapperSystem(t *testing.T) *wiop.System {
 	return sys
 }
 
-// TestWrapperCircuit_BNPackedGKR wraps a devmode proof committed with the
-// BN-packed Merkle hash, the root's hash, whose in-circuit compressions are
-// proven with GKR (see poseidon2.BNNodeCompressGnark): the honest witness
+// TestWrapperCircuit_BLSPackedGKR wraps a devmode proof committed with the
+// BLS-packed Merkle hash, the root's hash, whose in-circuit compressions are
+// proven with GKR (see poseidon2.BLSNodeCompressGnark): the honest witness
 // solves, a tampered proof does not, and a PLONK setup, prove and verify round
 // trip succeeds, which checks that the GKR sub-protocol needs nothing from the
 // prover beyond the compiled constraint system.
-func TestWrapperCircuit_BNPackedGKR(t *testing.T) {
+func TestWrapperCircuit_BLSPackedGKR(t *testing.T) {
 	modulus := ecc.BLS12_381.ScalarField()
 
 	sys, err := devmode.NewSystem(compilers.ConfigurePCS(
 		pcs.WithFRINumQueries(devmode.FRINumQueries),
-		pcs.WithMerkleHash(fri.MerkleHashBNPacked),
+		pcs.WithMerkleHash(fri.MerkleHashBLSPacked),
 	))
 	require.NoError(t, err)
 	proof, pub, err := devmode.Prove(sys, wrapperPub())

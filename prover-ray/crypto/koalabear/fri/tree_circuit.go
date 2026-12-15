@@ -17,7 +17,7 @@ import (
 // pcs_circuit.go, where auxiliary rows are folded in.
 
 // gnarkFrontier is an authenticated cap frontier, as the query loop consumes
-// it. Packed holds the nodes packed once for [MerkleHashBNPacked] (nil for the
+// it. Packed holds the nodes packed once for [MerkleHashBLSPacked] (nil for the
 // other hashes), so no query re-packs them.
 type gnarkFrontier struct {
 	Nodes  []circuit.Octuplet
@@ -25,11 +25,11 @@ type gnarkFrontier struct {
 }
 
 // newGnarkFrontier wraps an authenticated frontier, packing it when hash is
-// [MerkleHashBNPacked].
+// [MerkleHashBLSPacked].
 func newGnarkFrontier(api *circuit.KoalaBearAPI, hash MerkleHash, nodes []circuit.Octuplet) gnarkFrontier {
 	res := gnarkFrontier{Nodes: nodes}
-	if hash == MerkleHashBNPacked {
-		res.Packed = bnPackFrontier(api, nodes)
+	if hash == MerkleHashBLSPacked {
+		res.Packed = blsPackFrontier(api, nodes)
 	}
 	return res
 }
@@ -138,8 +138,8 @@ func authenticateToCapGnark(
 		panic(fmt.Sprintf("fri: authenticateToCapGnark: got %d index bits, need %d", len(idxBits), n+depth))
 	}
 
-	if hash == MerkleHashBNPacked { // cheaper path on packed BN254 nodes, see bn_native_circuit.go
-		bnAuthenticateToCap(api, branch, idxBits, frontier.Packed)
+	if hash == MerkleHashBLSPacked { // cheaper path on packed BLS12-381 nodes, see bls_native_circuit.go
+		blsAuthenticateToCap(api, branch, idxBits, frontier.Packed)
 		return
 	}
 	ancestor := branch.Leaf

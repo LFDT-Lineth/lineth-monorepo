@@ -13,7 +13,7 @@ import (
 
 // KoalagnarkMDHasher is a Merkle-Damgard hasher using Poseidon2 as compression function.
 // This implementation uses circuit.Element and circuit.KoalaBearAPI, so KoalaBear
-// arithmetic is emulated in the circuit's field (e.g., BN254).
+// arithmetic is emulated in the circuit's field (e.g., BLS12-381).
 type KoalagnarkMDHasher struct {
 	koalaAPI *circuit.KoalaBearAPI
 

@@ -475,11 +475,11 @@ func payloadBlockNumber(newPayloadRequest map[string]json.RawMessage, ctx string
 	if err != nil {
 		return 0, err
 	}
-	bnRaw, err := requireField(executionPayload, blockNumberKey, ctx+"statelessInput.newPayloadRequest.executionPayload.")
+	blsRaw, err := requireField(executionPayload, blockNumberKey, ctx+"statelessInput.newPayloadRequest.executionPayload.")
 	if err != nil {
 		return 0, err
 	}
-	return u64(bnRaw, ctx+"statelessInput.newPayloadRequest.executionPayload.blockNumber")
+	return u64(blsRaw, ctx+"statelessInput.newPayloadRequest.executionPayload.blockNumber")
 }
 
 // small JSON helpers

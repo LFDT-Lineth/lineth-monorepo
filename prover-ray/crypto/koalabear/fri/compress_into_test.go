@@ -24,7 +24,7 @@ func randOctuplets(prng *rand.Rand, n int) []field.Octuplet {
 // both hashes, at lengths below, at and around the 16-lane batch width, so
 // that both the batched groups and the scalar tail are covered.
 func TestCompressInto(t *testing.T) {
-	for _, hash := range []MerkleHash{MerkleHashKoalaBear, MerkleHashBNPacked} {
+	for _, hash := range []MerkleHash{MerkleHashKoalaBear, MerkleHashBLSPacked} {
 		for _, n := range []int{0, 1, 15, 16, 17, 48, 1000} {
 			t.Run(fmt.Sprintf("%v/n=%d", hash, n), func(t *testing.T) {
 				prng := rand.New(utils.NewRandSource(int64(n)))
@@ -71,7 +71,7 @@ func pairLeavesGroups(prng *rand.Rand, numGroups, rows int) []SizedTable {
 // remains) against a fully scalar reference: each group's leaf digest hashed
 // one leaf at a time, chained with the scalar compression.
 func TestHashPairLeaves_BatchedChain(t *testing.T) {
-	for _, hash := range []MerkleHash{MerkleHashKoalaBear, MerkleHashBNPacked} {
+	for _, hash := range []MerkleHash{MerkleHashKoalaBear, MerkleHashBLSPacked} {
 		for _, numLeaves := range []int{40, 64} {
 			t.Run(fmt.Sprintf("%v/leaves=%d", hash, numLeaves), func(t *testing.T) {
 				groups := pairLeavesGroups(rand.New(utils.NewRandSource(int64(numLeaves))), 4, 2*numLeaves)

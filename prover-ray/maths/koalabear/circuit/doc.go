@@ -5,7 +5,7 @@
 //   - [Ext]: A circuit variable over the degree-6 extension field
 //
 // KoalaBear is always emulated in the circuit's field: the gnark circuits only
-// wrap the final proof (KoalaBear-in-BN254), so there is no native KoalaBear
+// wrap the final proof (KoalaBear-in-BLS12-381), so there is no native KoalaBear
 // mode.
 //
 // The [KoalaBearAPI] type provides arithmetic operations for both [Element] and [Ext]:

@@ -37,7 +37,7 @@ import (
 //
 // Not supported, and rejected when the verifier is built: Merkle caps,
 // module groups (grouped commitments) or a fixed FRI domain alone, column
-// elision, the BN-packed Merkle hash, a final polynomial of more than one
+// elision, the BLS-packed Merkle hash, a final polynomial of more than one
 // coefficient, and dynamic modules. The two together, pcs.WithSizeOblivious,
 // are the size-oblivious opening (see verifier_pcs_oblivious.go), which
 // supports dynamic modules.

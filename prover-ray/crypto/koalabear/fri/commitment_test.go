@@ -218,11 +218,11 @@ func TestMerkleize_Regression_SizeOneAuxiliaryTable(t *testing.T) {
 }
 
 // TestLeafDomainTagIsNotADigestLimb pins the property that separates leaves
-// from internal nodes in BN-packed trees (see [LeafDomainTag]): the tag, as
+// from internal nodes in BLS-packed trees (see [LeafDomainTag]): the tag, as
 // the field element a leaf hash absorbs, is at least 2^30, so the slot holding
 // it cannot be a 30-bit digest limb.
 func TestLeafDomainTagIsNotADigestLimb(t *testing.T) {
-	const digestLimbBits = 30 // poseidon2's bnDigestLimbBits
+	const digestLimbBits = 30 // poseidon2's blsDigestLimbBits
 	var tag field.Element
 	tag.SetUint64(LeafDomainTag)
 	require.GreaterOrEqual(t, tag.Uint64(), uint64(1)<<digestLimbBits,

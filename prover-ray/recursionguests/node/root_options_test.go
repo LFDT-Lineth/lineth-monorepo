@@ -15,14 +15,14 @@ import (
 
 // zigRootOpts and gnarkRootOpts are root compiler options in the shape of the
 // external target verifiers': column elision and a Merkle cap for the Zig
-// verifier, the BNPacked Merkle hash for a gnark BN254 verifier. Both exclude
+// verifier, the BLSPacked Merkle hash for a gnark BLS12-381 verifier. Both exclude
 // size-obliviousness.
 var (
 	zigRootOpts = []compilers.Option{compilers.ConfigurePCS(
 		pcs.WithColumnElision(), pcs.WithOptimalMerkleCap(), pcs.WithFRINumQueries(2),
 	)}
 	gnarkRootOpts = []compilers.Option{compilers.ConfigurePCS(
-		pcs.WithMerkleHash(fri.MerkleHashBNPacked), pcs.WithFRINumQueries(2),
+		pcs.WithMerkleHash(fri.MerkleHashBLSPacked), pcs.WithFRINumQueries(2),
 	)}
 )
 

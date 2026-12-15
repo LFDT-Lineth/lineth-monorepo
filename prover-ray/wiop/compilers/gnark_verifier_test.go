@@ -20,7 +20,7 @@ import (
 )
 
 // gnarkVerifier is the verifier circuit of a fully compiled system, compiled
-// once over BN254 so several witnesses can be solved against it.
+// once over BLS12-381 so several witnesses can be solved against it.
 type gnarkVerifier struct {
 	sys *wiop.System
 	// circ is the unassigned circuit assignments are made from; the one

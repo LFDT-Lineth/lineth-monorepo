@@ -64,7 +64,7 @@ func getKoalagnarkMDHasherWitness(nbElmts int) (*KoalagnarkMDHasherCircuit, *Koa
 	return &circuit, &witness
 }
 
-// TestKoalagnarkMDHasherEmulated tests the koalagnark-based hasher in emulated BN254 mode
+// TestKoalagnarkMDHasherEmulated tests the koalagnark-based hasher in emulated BLS12-381 mode
 func TestKoalagnarkMDHasherEmulated(t *testing.T) {
 	testCases := []struct {
 		name    string

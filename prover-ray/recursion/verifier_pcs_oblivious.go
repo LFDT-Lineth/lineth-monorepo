@@ -41,7 +41,7 @@ import (
 //  6. Per query, the running layers and the folds, as the static opening.
 //
 // Not supported, and rejected when the verifier is built: Merkle caps (module
-// groups exclude them), the BN-packed Merkle hash and a final polynomial of
+// groups exclude them), the BLS-packed Merkle hash and a final polynomial of
 // more than one coefficient.
 
 // obliviousPCS is the in-machine size-oblivious PCS opening of one system.

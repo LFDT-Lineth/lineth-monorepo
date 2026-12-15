@@ -106,7 +106,7 @@ func (w capWitness) template(capDepth, numBits int) *capCircuit {
 	}
 }
 
-// solveCap compiles the circuit over BN254 and reports whether the assignment
+// solveCap compiles the circuit over BLS12-381 and reports whether the assignment
 // satisfies it.
 func solveCap(t *testing.T, template, assignment *capCircuit) error {
 	t.Helper()

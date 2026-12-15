@@ -7,23 +7,23 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/circuit"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/consensys/gnark-crypto/ecc/bls12-381/fr"
-	bnposeidon2 "github.com/consensys/gnark-crypto/ecc/bls12-381/fr/poseidon2"
+	blsposeidon2 "github.com/consensys/gnark-crypto/ecc/bls12-381/fr/poseidon2"
 	"github.com/consensys/gnark/frontend"
 	gnarkhash "github.com/consensys/gnark/std/hash"
 	gkrposeidon2 "github.com/consensys/gnark/std/permutation/poseidon2/gkr-poseidon2"
 	"github.com/consensys/gnark/std/rangecheck"
 )
 
-// BN-packed Poseidon2 hashing of KoalaBear elements.
+// BLS-packed Poseidon2 hashing of KoalaBear elements.
 //
-// Instead of emulating the KoalaBear Poseidon2 permutation inside a BN254
+// Instead of emulating the KoalaBear Poseidon2 permutation inside a BLS12-381
 // circuit (see [KoalagnarkMDHasher]), this hasher packs as many KoalaBear
-// elements as possible into a single BN254 scalar-field element and hashes the
-// packed elements with the *native* BN254 Poseidon2 Merkle-Damgard hasher.
+// elements as possible into a single BLS12-381 scalar-field element and hashes the
+// packed elements with the *native* BLS12-381 Poseidon2 Merkle-Damgard hasher.
 //
-// Packing layout: a KoalaBear element is canonically < 2^31, and the BN254
-// scalar field has ~254 bits, so [BNPackedNbKoalaPerLimb] = 8 elements fit in
-// one BN254 element (8*31 = 248 bits < 253) without any wrap-around. A chunk
+// Packing layout: a KoalaBear element is canonically < 2^31, and the BLS12-381
+// scalar field has ~255 bits, so [BLSPackedNbKoalaPerLimb] = 8 elements fit in
+// one BLS12-381 element (8*31 = 248 bits < 254) without any wrap-around. A chunk
 // (x_0, ..., x_{k-1}), k <= 8, is packed big-endian as
 //
 //	sum_i x_i * 2^(31*(k-1-i))
@@ -31,98 +31,98 @@ import (
 // The length n (number of KoalaBear elements) is absorbed as a final block,
 // as otherwise e.g. [x] and [0, x] would collide.
 //
-// The digest is a single BN254 element; it is NOT compatible with
+// The digest is a single BLS12-381 element; it is NOT compatible with
 // [MDHasher]/[KoalagnarkMDHasher] digests. Merkle nodes are hashed with
-// [BNNodeCompress] / [BNNodeCompressGnark].
+// [BLSNodeCompress] / [BLSNodeCompressGnark].
 
 const (
-	// BNPackedBitsPerKoala is the number of bits reserved for each KoalaBear
+	// BLSPackedBitsPerKoala is the number of bits reserved for each KoalaBear
 	// element when packing.
-	BNPackedBitsPerKoala = 31
-	// BNPackedNbKoalaPerLimb is the number of KoalaBear elements packed in a
-	// single BN254 scalar-field element.
-	BNPackedNbKoalaPerLimb = 8
+	BLSPackedBitsPerKoala = 31
+	// BLSPackedNbKoalaPerLimb is the number of KoalaBear elements packed in a
+	// single BLS12-381 scalar-field element.
+	BLSPackedNbKoalaPerLimb = 8
 )
 
 // ---------------------------------------------------------------------------
 // Native
 // ---------------------------------------------------------------------------
 
-// BNPackedHasher is the native counterpart of [BNPackedGnarkHasher].
-type BNPackedHasher struct {
+// BLSPackedHasher is the native counterpart of [BLSPackedGnarkHasher].
+type BLSPackedHasher struct {
 	buffer []field.Element
 }
 
-// NewBNPackedHasher returns a new native BN-packed hasher. The input length n
+// NewBLSPackedHasher returns a new native BLS-packed hasher. The input length n
 // is absorbed as a final block.
-func NewBNPackedHasher() *BNPackedHasher { return &BNPackedHasher{} }
+func NewBLSPackedHasher() *BLSPackedHasher { return &BLSPackedHasher{} }
 
 // Reset clears the buffer.
-func (h *BNPackedHasher) Reset() { h.buffer = h.buffer[:0] }
+func (h *BLSPackedHasher) Reset() { h.buffer = h.buffer[:0] }
 
 // Write appends KoalaBear elements to the buffer.
-func (h *BNPackedHasher) Write(data ...field.Element) {
+func (h *BLSPackedHasher) Write(data ...field.Element) {
 	h.buffer = append(h.buffer, data...)
 }
 
 // WriteOctuplet appends octuplets to the buffer.
-func (h *BNPackedHasher) WriteOctuplet(data ...field.Octuplet) {
+func (h *BLSPackedHasher) WriteOctuplet(data ...field.Octuplet) {
 	for i := range data {
 		h.buffer = append(h.buffer, data[i][:]...)
 	}
 }
 
-// bnPackedPerm is the BN254 Poseidon2 permutation with gnark-crypto's default
+// blsPackedPerm is the BLS12-381 Poseidon2 permutation with gnark-crypto's default
 // parameters (width 2), the same one used by gnark's std/hash/poseidon2.
-var bnPackedPerm = bnposeidon2.NewDefaultPermutation()
+var blsPackedPerm = blsposeidon2.NewDefaultPermutation()
 
-// Sum returns the BN254 digest of the buffered elements. It does not modify
+// Sum returns the BLS12-381 digest of the buffered elements. It does not modify
 // the buffer.
 //
 // The Merkle-Damgard chain works on fr.Element directly, with the same
 // compression as gnark-crypto's (state, block) -> P(state, block)[1] + block,
 // so there is no byte encoding/decoding per block. The digest is identical
-// to bnposeidon2.NewMerkleDamgardHasher fed with the big-endian encodings.
-func (h *BNPackedHasher) Sum() fr.Element {
+// to blsposeidon2.NewMerkleDamgardHasher fed with the big-endian encodings.
+func (h *BLSPackedHasher) Sum() fr.Element {
 	n := len(h.buffer)
 	var length, state fr.Element
 	length.SetUint64(uint64(n))
-	for start := 0; start < n; start += BNPackedNbKoalaPerLimb {
-		end := min(start+BNPackedNbKoalaPerLimb, n)
-		state = bnPackedCompress(state, bnPackChunk(h.buffer[start:end]))
+	for start := 0; start < n; start += BLSPackedNbKoalaPerLimb {
+		end := min(start+BLSPackedNbKoalaPerLimb, n)
+		state = blsPackedCompress(state, blsPackChunk(h.buffer[start:end]))
 	}
-	state = bnPackedCompress(state, length) // n is absorbed as a final block
+	state = blsPackedCompress(state, length) // n is absorbed as a final block
 	return state
 }
 
-func bnPackedCompress(state, block fr.Element) fr.Element {
+func blsPackedCompress(state, block fr.Element) fr.Element {
 	x := [2]fr.Element{state, block}
-	if err := bnPackedPerm.Permutation(x[:]); err != nil {
+	if err := blsPackedPerm.Permutation(x[:]); err != nil {
 		panic(err)
 	}
 	x[1].Add(&x[1], &block)
 	return x[1]
 }
 
-// BNNodeCompress is the Merkle node hash for BN-packed trees: gnark-crypto's
-// width-2 BN254 Poseidon2 compression, P2(left, right)[1] + right. It matches
-// gnark std's Permutation.Compress, see [BNNodeCompressGnark].
-func BNNodeCompress(left, right fr.Element) fr.Element {
-	return bnPackedCompress(left, right)
+// BLSNodeCompress is the Merkle node hash for BLS-packed trees: gnark-crypto's
+// width-2 BLS12-381 Poseidon2 compression, P2(left, right)[1] + right. It matches
+// gnark std's Permutation.Compress, see [BLSNodeCompressGnark].
+func BLSNodeCompress(left, right fr.Element) fr.Element {
+	return blsPackedCompress(left, right)
 }
 
-// bnPackChunk packs up to 8 KoalaBear elements into one BN254 element without
+// blsPackChunk packs up to 8 KoalaBear elements into one BLS12-381 element without
 // big.Int: the 31-bit slots are written into four 64-bit words, which are then
 // converted to Montgomery form once.
-func bnPackChunk(xs []field.Element) fr.Element {
+func blsPackChunk(xs []field.Element) fr.Element {
 	var w [4]uint64 // little-endian words of the packed integer
 	k := len(xs)
 	for i, x := range xs {
 		v := x.Uint64()
-		off := BNPackedBitsPerKoala * (k - 1 - i) // big-endian slot order
+		off := BLSPackedBitsPerKoala * (k - 1 - i) // big-endian slot order
 		word, shift := off/64, uint(off%64)
 		w[word] |= v << shift
-		if shift+BNPackedBitsPerKoala > 64 {
+		if shift+BLSPackedBitsPerKoala > 64 {
 			w[word+1] |= v >> (64 - shift)
 		}
 	}
@@ -142,63 +142,63 @@ func bnPackChunk(xs []field.Element) fr.Element {
 // Circuit
 // ---------------------------------------------------------------------------
 
-// BNPackedGnarkHasher hashes emulated KoalaBear elements using BN254-native
-// Poseidon2 after packing them 8-per-BN254-element. It must be compiled over
-// BN254.
-type BNPackedGnarkHasher struct {
+// BLSPackedGnarkHasher hashes emulated KoalaBear elements using BLS12-381-native
+// Poseidon2 after packing them 8-per-BLS12-381-element. It must be compiled over
+// BLS12-381.
+type BLSPackedGnarkHasher struct {
 	api      frontend.API
 	koalaAPI *circuit.KoalaBearAPI
 	buffer   []circuit.Element
 }
 
-// NewBNPackedGnarkHasher creates a new in-circuit BN-packed hasher. The input
+// NewBLSPackedGnarkHasher creates a new in-circuit BLS-packed hasher. The input
 // length n is absorbed as a final block. Its compressions are proven with GKR,
-// which only pays off with many hashes per circuit (see [bnCompressorGnark]).
-func NewBNPackedGnarkHasher(api frontend.API) *BNPackedGnarkHasher {
-	return &BNPackedGnarkHasher{api: api, koalaAPI: circuit.NewAPI(api)}
+// which only pays off with many hashes per circuit (see [blsCompressorGnark]).
+func NewBLSPackedGnarkHasher(api frontend.API) *BLSPackedGnarkHasher {
+	return &BLSPackedGnarkHasher{api: api, koalaAPI: circuit.NewAPI(api)}
 }
 
 // Reset clears the buffer.
-func (h *BNPackedGnarkHasher) Reset() { h.buffer = h.buffer[:0] }
+func (h *BLSPackedGnarkHasher) Reset() { h.buffer = h.buffer[:0] }
 
 // Write appends KoalaBear elements to the buffer.
-func (h *BNPackedGnarkHasher) Write(data ...circuit.Element) {
+func (h *BLSPackedGnarkHasher) Write(data ...circuit.Element) {
 	h.buffer = append(h.buffer, data...)
 }
 
 // WriteOctuplet appends octuplets to the buffer.
-func (h *BNPackedGnarkHasher) WriteOctuplet(data ...circuit.Octuplet) {
+func (h *BLSPackedGnarkHasher) WriteOctuplet(data ...circuit.Octuplet) {
 	for i := range data {
 		h.buffer = append(h.buffer, data[i][:]...)
 	}
 }
 
-// Sum returns the BN254 digest of the buffered elements. It does not modify
+// Sum returns the BLS12-381 digest of the buffered elements. It does not modify
 // the buffer.
-func (h *BNPackedGnarkHasher) Sum() frontend.Variable {
+func (h *BLSPackedGnarkHasher) Sum() frontend.Variable {
 	n := len(h.buffer)
-	md := gnarkhash.NewMerkleDamgardHasher(h.api, bnCompressorGnark(h.api), 0)
+	md := gnarkhash.NewMerkleDamgardHasher(h.api, blsCompressorGnark(h.api), 0)
 	md.Write(h.pack()...)
 	// n is absorbed as a final block, which costs one extra permutation
 	md.Write(n)
 	return md.Sum()
 }
 
-func (h *BNPackedGnarkHasher) pack() []frontend.Variable {
+func (h *BLSPackedGnarkHasher) pack() []frontend.Variable {
 	return packKoalaCanonical(h.api, h.koalaAPI, h.buffer)
 }
 
-// BNNodeCompressGnark is the in-circuit Merkle node hash for BN-packed trees,
-// matching [BNNodeCompress]: the width-2 BN254 Poseidon2 compression. It is
+// BLSNodeCompressGnark is the in-circuit Merkle node hash for BLS-packed trees,
+// matching [BLSNodeCompress]: the width-2 BLS12-381 Poseidon2 compression. It is
 // proven with GKR, which only pays off with many hashes per circuit (see
-// [bnCompressorGnark]).
-func BNNodeCompressGnark(api frontend.API, left, right frontend.Variable) frontend.Variable {
-	return bnCompressorGnark(api).Compress(left, right)
+// [blsCompressorGnark]).
+func BLSNodeCompressGnark(api frontend.API, left, right frontend.Variable) frontend.Variable {
+	return blsCompressorGnark(api).Compress(left, right)
 }
 
-// bnCompressorGnark returns the in-circuit BN254 Poseidon2 compression used by
-// every BN-packed hash: P(a, b)[1] + b, the function of gnark std's
-// poseidon2.Permutation.Compress and of [bnPackedCompress] natively.
+// blsCompressorGnark returns the in-circuit BLS12-381 Poseidon2 compression used by
+// every BLS-packed hash: P(a, b)[1] + b, the function of gnark std's
+// poseidon2.Permutation.Compress and of [blsPackedCompress] natively.
 //
 // It is gnark's GKR compressor: all the compressions of a circuit are proven
 // together by one GKR sub-protocol instead of ~300 PLONK constraints each.
@@ -211,13 +211,13 @@ func BNNodeCompressGnark(api frontend.API, left, right frontend.Variable) fronte
 // doubles (2.4M for 130). A circuit with a single compression is solved
 // without GKR. Emulated KoalaBear Poseidon2 costs about 37K constraints per
 // compression, so GKR is cheaper only above about 100 compressions per
-// circuit (about 1,000 KoalaBear inputs to [BNPackedGnarkHasher]). It pays
+// circuit (about 1,000 KoalaBear inputs to [BLSPackedGnarkHasher]). It pays
 // off in the wrapper, where the Merkle paths of every FRI query run here; a
 // circuit with a few hashes pays hundreds of thousands of constraints. See
-// TestBNCompressOctupletConstraints and TestBNPackedVsEmulatedConstraints.
+// TestBLSCompressOctupletConstraints and TestBLSPackedVsEmulatedConstraints.
 // gnark std's plain poseidon2 compressor implements the same function behind
 // the same [gnarkhash.Compressor] interface, for a circuit that needs one.
-func bnCompressorGnark(api frontend.API) gnarkhash.Compressor {
+func blsCompressorGnark(api frontend.API) gnarkhash.Compressor {
 	c, err := gkrposeidon2.NewCompressor(api)
 	if err != nil {
 		panic(err)
@@ -225,19 +225,19 @@ func bnCompressorGnark(api frontend.API) gnarkhash.Compressor {
 	return c
 }
 
-// packKoalaCanonical packs KoalaBear elements into native BN254 variables, 8
-// per variable, with the layout of [bnPackChunk]. Each element is first
+// packKoalaCanonical packs KoalaBear elements into native BLS12-381 variables, 8
+// per variable, with the layout of [blsPackChunk]. Each element is first
 // brought to its canonical value in [0, p) by [canonicalKoala]: this keeps
 // the encoding unique (x and x+p must not hash differently) and guarantees
 // each slot fits in 31 bits.
 func packKoalaCanonical(api frontend.API, koalaAPI *circuit.KoalaBearAPI, xs []circuit.Element) []frontend.Variable {
 	rc := rangecheck.New(api)
 	// shift = 2^31, the slot multiplier
-	shift := new(big.Int).Lsh(big.NewInt(1), BNPackedBitsPerKoala)
-	// pack the KoalaBear elements into native BN254 variables, 8 per variable
-	res := make([]frontend.Variable, 0, (len(xs)+BNPackedNbKoalaPerLimb-1)/BNPackedNbKoalaPerLimb)
-	for start := 0; start < len(xs); start += BNPackedNbKoalaPerLimb {
-		end := min(start+BNPackedNbKoalaPerLimb, len(xs))
+	shift := new(big.Int).Lsh(big.NewInt(1), BLSPackedBitsPerKoala)
+	// pack the KoalaBear elements into native BLS12-381 variables, 8 per variable
+	res := make([]frontend.Variable, 0, (len(xs)+BLSPackedNbKoalaPerLimb-1)/BLSPackedNbKoalaPerLimb)
+	for start := 0; start < len(xs); start += BLSPackedNbKoalaPerLimb {
+		end := min(start+BLSPackedNbKoalaPerLimb, len(xs))
 		var acc frontend.Variable = 0
 		for i := start; i < end; i++ {
 			// canonicalKoala returns a native variable in [0, p) for the KoalaBear element,
@@ -279,7 +279,7 @@ func koalaCanonicalSplitHint(_ *big.Int, in, out []*big.Int) error {
 func reducedLimb(koalaAPI *circuit.KoalaBearAPI, e circuit.Element) frontend.Variable {
 	// Weak reduction: the result v (one 31-bit limb) satisfies v ≡ e (mod p)
 	// and v < 2^31, but NOT v < p, so v is x or x+p. Callers must make it
-	// canonical ([canonicalKoala]) or bound it below p ([BNPackDigestGnark]).
+	// canonical ([canonicalKoala]) or bound it below p ([BLSPackDigestGnark]).
 	reduced := koalaAPI.EmulatedField().Reduce(&e.EV)
 	// A constant zero has no limbs.
 	if len(reduced.Limbs) == 0 {

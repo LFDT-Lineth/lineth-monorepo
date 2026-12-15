@@ -21,14 +21,14 @@ const (
 	// leaves, Compress for the nodes. It is the default and the only mode with
 	// the batched (SIMD) hashing paths.
 	MerkleHashKoalaBear MerkleHash = iota
-	// MerkleHashBNPacked hashes with BN254 Poseidon2 on KoalaBear elements
-	// packed 8 per BN254 element: [poseidon2.BNOctupletMDHasher] for the
-	// leaves and [poseidon2.BNCompressOctuplet] for the nodes, digests encoded
-	// as octuplets by [poseidon2.BNDigestToOctuplet]. It is meant for the last
-	// recursion layer, whose proof is verified in a BN254 gnark circuit, where
+	// MerkleHashBLSPacked hashes with BLS12-381 Poseidon2 on KoalaBear elements
+	// packed 8 per BLS12-381 element: [poseidon2.BLSOctupletMDHasher] for the
+	// leaves and [poseidon2.BLSCompressOctuplet] for the nodes, digests encoded
+	// as octuplets by [poseidon2.BLSDigestToOctuplet]. It is meant for the last
+	// recursion layer, whose proof is verified in a BLS12-381 gnark circuit, where
 	// it is much cheaper than emulating KoalaBear Poseidon2. Natively it is
 	// slower and has no batched path.
-	MerkleHashBNPacked
+	MerkleHashBLSPacked
 
 	// merkleHashLast is one past the last valid Merkle hash. New modes go
 	// before it, so [MerkleHash.Validate] needs no change.
@@ -56,12 +56,12 @@ func (h koalaLeafHasher) WriteExt(e field.Ext) {
 	h.WriteElements(limbs[:]...)
 }
 
-// bnLeafHasher adapts [poseidon2.BNOctupletMDHasher] to [leafHasher].
-type bnLeafHasher struct{ *poseidon2.BNOctupletMDHasher }
+// blsLeafHasher adapts [poseidon2.BLSOctupletMDHasher] to [leafHasher].
+type blsLeafHasher struct{ *poseidon2.BLSOctupletMDHasher }
 
-func (h bnLeafHasher) WriteElement(e field.Element) { h.WriteElements(e) }
+func (h blsLeafHasher) WriteElement(e field.Element) { h.WriteElements(e) }
 
-func (h bnLeafHasher) WriteExt(e field.Ext) {
+func (h blsLeafHasher) WriteExt(e field.Ext) {
 	limbs := extLimbs(e)
 	h.WriteElements(limbs[:]...)
 }
@@ -70,8 +70,8 @@ func (m MerkleHash) String() string {
 	switch m {
 	case MerkleHashKoalaBear:
 		return "koalabear-poseidon2"
-	case MerkleHashBNPacked:
-		return "bn-packed-poseidon2"
+	case MerkleHashBLSPacked:
+		return "bls-packed-poseidon2"
 	default:
 		return fmt.Sprintf("MerkleHash(%d)", uint8(m))
 	}
@@ -89,16 +89,16 @@ func (m MerkleHash) Validate() error {
 func (m MerkleHash) batched() bool { return m == MerkleHashKoalaBear }
 
 func (m MerkleHash) newLeafHasher() leafHasher {
-	if m == MerkleHashBNPacked {
-		return bnLeafHasher{poseidon2.NewBNOctupletMDHasher()}
+	if m == MerkleHashBLSPacked {
+		return blsLeafHasher{poseidon2.NewBLSOctupletMDHasher()}
 	}
 	return koalaLeafHasher{poseidon2.NewMDHasher()}
 }
 
 // compress is the two-to-one node compression C.
 func (m MerkleHash) compress(left, right field.Octuplet) field.Octuplet {
-	if m == MerkleHashBNPacked {
-		return poseidon2.BNCompressOctuplet(left, right)
+	if m == MerkleHashBLSPacked {
+		return poseidon2.BLSCompressOctuplet(left, right)
 	}
 	return poseidon2.Compress(left, right)
 }
@@ -111,31 +111,31 @@ type gnarkLeafHasher interface {
 }
 
 func (m MerkleHash) newLeafHasherGnark(api *circuit.KoalaBearAPI) gnarkLeafHasher {
-	if m == MerkleHashBNPacked {
-		return poseidon2.NewBNOctupletGnarkMDHasher(api.Frontend())
+	if m == MerkleHashBLSPacked {
+		return poseidon2.NewBLSOctupletGnarkMDHasher(api.Frontend())
 	}
 	return poseidon2.NewKoalagnarkMDHasher(api.Frontend())
 }
 
 // compressGnark mirrors [MerkleHash.compress] for two children that are
-// digests, which holds at every node above the leaves. In BN-packed mode it
+// digests, which holds at every node above the leaves. In BLS-packed mode it
 // rejects a child with a limb >= 2^30, which no digest encoding has.
 func (m MerkleHash) compressGnark(api *circuit.KoalaBearAPI, left, right circuit.Octuplet) circuit.Octuplet {
-	if m == MerkleHashBNPacked {
-		return poseidon2.BNCompressOctupletGnark(api.Frontend(), left, right)
+	if m == MerkleHashBLSPacked {
+		return poseidon2.BLSCompressOctupletGnark(api.Frontend(), left, right)
 	}
 	return poseidon2.KoalagnarkCompress(api, left, right)
 }
 
 // compressLeavesGnark mirrors [MerkleHash.compress] for two children that are
 // raw octuplets rather than digests: the leaves of a FRI layer tree, which
-// hold extension values. In BN-packed mode their limbs can be any canonical
+// hold extension values. In BLS-packed mode their limbs can be any canonical
 // value, so they are packed with the full canonical check.
 func (m MerkleHash) compressLeavesGnark(api *circuit.KoalaBearAPI, left, right circuit.Octuplet) circuit.Octuplet {
-	if m == MerkleHashBNPacked {
+	if m == MerkleHashBLSPacked {
 		f := api.Frontend()
-		l, r := poseidon2.BNPackOctupletGnark(f, left), poseidon2.BNPackOctupletGnark(f, right)
-		return poseidon2.BNCompressPackedGnark(f, l, r)
+		l, r := poseidon2.BLSPackOctupletGnark(f, left), poseidon2.BLSPackOctupletGnark(f, right)
+		return poseidon2.BLSCompressPackedGnark(f, l, r)
 	}
 	return poseidon2.KoalagnarkCompress(api, left, right)
 }

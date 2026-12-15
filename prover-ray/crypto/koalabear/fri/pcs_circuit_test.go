@@ -228,7 +228,7 @@ func convertClaimRows(rows [][]field.Ext, withValues bool) [][]circuit.Ext {
 	return res
 }
 
-// solvePCSCircuit compiles the verifier circuit over BN254 and reports whether
+// solvePCSCircuit compiles the verifier circuit over BLS12-381 and reports whether
 // the assignment satisfies it.
 func solvePCSCircuit(t *testing.T, template, assignment *pcsVerifyCircuit) error {
 	t.Helper()
