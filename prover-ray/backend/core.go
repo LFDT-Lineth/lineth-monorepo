@@ -329,7 +329,11 @@ func newDevPartial(cfg Config, mode ProverMode, prof profile.SystemProfile) (*Co
 
 	// Without sharding the single shard checks its own message bus; with it,
 	// the mock merger checks the bus across the shards.
-	mock := conglomeration.NewMockMerger(sys)
+	mock, err := conglomeration.NewMockMerger(sys, prof.Arities)
+	if err != nil {
+		return nil, fmt.Errorf("building mock merger: %w", err)
+	}
+
 	return &Core{
 		cfg:     cfg,
 		mode:    mode,

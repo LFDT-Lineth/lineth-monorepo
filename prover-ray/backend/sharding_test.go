@@ -30,7 +30,7 @@ func shardedTestCore(t *testing.T, prof profile.SystemProfile) (*Core, [32]byte)
 
 	c, err := New(Config{GuestsDir: dir, Profile: prof})
 	require.NoError(t, err)
-	merger, err := conglomeration.NewRecursionMerger(c.sys, verifier.New, compilers.ConfigurePCS(prof.Node...))
+	merger, err := conglomeration.NewRecursionMerger(c.sys, prof.Arities, verifier.New, compilers.ConfigurePCS(prof.Node...))
 	require.NoError(t, err)
 	c.merger = merger
 	c.root, err = merger.NewRoot(compilers.ConfigurePCS(prof.Roots[targets.Zig]...))
@@ -83,14 +83,14 @@ func TestRunProve_ShardIndexes(t *testing.T) {
 }
 
 // TestRunProve_SeveralLeafNodes proves a trace of more than
-// RecursionLeafArity shards over the real shard layout, so that the reducer
+// Arities.Leaf shards over the real shard layout, so that the reducer
 // merges in the background and the root is over an internal node merging
 // several leaf nodes.
 func TestRunProve_SeveralLeafNodes(t *testing.T) {
 	c, id := shardedTestCore(t, profile.Test().WithShardSize(40))
 	node, numShards, err := runProveShards(t, context.Background(), c, id)
 	require.NoError(t, err)
-	require.Greater(t, numShards, uint(conglomeration.RecursionLeafArity), "the trace should need more than one leaf merge")
+	require.Greater(t, numShards, uint(c.profile.Arities.Leaf), "the trace should need more than one leaf merge")
 	coverage := make([]uint, numShards)
 	for i := range coverage {
 		coverage[i] = uint(i)
@@ -208,7 +208,9 @@ func TestShardSizeHint(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			c := &Core{profile: tc.prof}
 			if !tc.noMerger {
-				c.merger = conglomeration.NewMockMerger(nil)
+				var err error
+				c.merger, err = conglomeration.NewMockMerger(nil, tc.prof.Arities)
+				require.NoError(t, err)
 			}
 			require.Contains(t, c.shardSizeHint(tc.shard), tc.want, "the hint should say what to change")
 		})
