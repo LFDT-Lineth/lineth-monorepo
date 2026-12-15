@@ -54,6 +54,10 @@ data class CoordinatorConfigFilesToml(
       }
     }
     val hardForks = conflation.proofAggregation.timestampBasedHardForks.toSet()
+    require(prover.riscvProverSwitchTimestamp?.let(hardForks::contains) != false) {
+      "conflation.proofAggregation.timestampBasedHardForks must contain prover.switchBlockTimestamp " +
+        "${prover.riscvProverSwitchTimestamp} of a switch between RISC-V provers, so no proof spans it"
+    }
     val upgradesNotCut = prover.guestUpgradeActivationTimestamps.filterNot(hardForks::contains)
     require(upgradesNotCut.isEmpty()) {
       "conflation.proofAggregation.timestampBasedHardForks must contain the activation timestamp of every " +

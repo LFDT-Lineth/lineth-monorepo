@@ -8,6 +8,7 @@ import lineth.coordinator.config.v2.toml.parseConfig
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import java.nio.file.Path
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -268,6 +269,24 @@ class ProverParsingTest {
         rollup-aggregation-program-id = "0xdeadbeef7"
         """.trimIndent()
 
+    // A new prover release: a new proving system and its own directories, with the guests of the current prover.
+    val riscvProverUpgradeToml =
+      """
+      [prover.new]
+      type = "riscv"
+      switch-block-timestamp = 1758083300
+      proving-system-version = "0xabcdef456"
+      [prover.new.l2-execution]
+      fs-requests-directory = "/data/riscv-prover-v2/execution/requests"
+      fs-responses-directory = "/data/riscv-prover-v2/execution/responses"
+      [prover.new.rollup]
+      fs-requests-directory = "/data/riscv-prover-v2/rollup/requests"
+      fs-responses-directory = "/data/riscv-prover-v2/rollup/responses"
+      [prover.new.rollup-aggregation]
+      fs-requests-directory = "/data/riscv-prover-v2/aggregation/requests"
+      fs-responses-directory = "/data/riscv-prover-v2/aggregation/responses"
+      """.trimIndent()
+
     val switchPreRiscvToRiscvToml =
       """
       [prover]
@@ -474,16 +493,42 @@ class ProverParsingTest {
       .hasMessage("Prover type of PRE-RISCV cannot configure guestUpgrades: guests are a RISC-V concept")
   }
 
-  @Test
-  fun `should reject a switch from a riscv prover`() {
-    val riscvNew = configMinimal.copy(
-      switchBlockTimestamp = Instant.fromEpochSeconds(1758083300),
-      l2Execution = configMinimal.l2Execution!!.copy(programId = "0xdeadbeef4"),
-    )
+  // --- switching between riscv provers ---
 
-    assertThatThrownBy { configMinimal.copy(new = riscvNew).reified() }
-      .isInstanceOf(IllegalArgumentException::class.java)
-      .hasMessageContaining("prover.new cannot follow a RISC-V prover")
+  @Test
+  fun `should keep the guests in a switch between riscv provers`() {
+    val prover = parseConfig<WrapperConfig>(tomlWithGuestUpgrades + "\n" + riscvProverUpgradeToml).prover
+    val proversConfig = prover.reified()
+    val current = proversConfig.currentProver.riscvConfig!!
+    val next = proversConfig.nextProver!!.riscvConfig!!
+
+    assertThat(proversConfig.switchBlockTimestamp).isEqualTo(Instant.fromEpochSeconds(1758083300))
+    assertThat(next.l2Execution.provingSystemVersion).isEqualTo("0xabcdef456")
+    assertThat(next.rollup.fileBased!!.requestsDirectory).isEqualTo(Path.of("/data/riscv-prover-v2/rollup/requests"))
+    listOf(
+      current.l2Execution to next.l2Execution,
+      current.rollup to next.rollup,
+      current.rollupAggregation to next.rollupAggregation,
+    ).forEach { (currentGuests, nextGuests) ->
+      assertThat(nextGuests.guestAt(Instant.DISTANT_PAST)).isEqualTo(currentGuests.guestAt(Instant.DISTANT_PAST))
+      assertThat(nextGuests.laterGuests).isEqualTo(currentGuests.laterGuests).isNotEmpty()
+    }
+  }
+
+  @Test
+  fun `should reject a switch between riscv provers that sets guests or a block number`() {
+    mapOf(
+      riscvProverUpgradeToml.replace("[prover.new.rollup]", "[prover.new.rollup]\nprogram-id = \"0x1\"") to
+        "prover.new upgrades the RISC-V prover, not its guests",
+      riscvProverUpgradeToml.replace("[prover.new]", "[prover.new]\nfork-name = \"Osaka\"") to
+        "prover.new upgrades the RISC-V prover, not its guests",
+      riscvProverUpgradeToml.replace("switch-block-timestamp = 1758083300", "switch-block-number-inclusive = 1000") to
+        "A switch between RISC-V provers must set switchBlockTimestamp",
+    ).forEach { (newToml, message) ->
+      assertThatThrownBy { parseConfig<WrapperConfig>(tomlMinimal + "\n" + newToml).prover.reified() }
+        .isInstanceOf(IllegalArgumentException::class.java)
+        .hasMessageContaining(message)
+    }
   }
 
   // --- switching from pre-riscv to riscv provers ---
@@ -589,6 +634,6 @@ class ProverParsingTest {
 
     assertThatThrownBy { prover.reified() }
       .isInstanceOf(IllegalArgumentException::class.java)
-      .hasMessageContaining("prover.new cannot follow a RISC-V prover")
+      .hasMessage("Prover type of new must be RISCV if the current prover type is RISCV")
   }
 }

@@ -116,6 +116,34 @@ class CoordinatorConfigTest {
   }
 
   @Test
+  fun `should fail to parse full configs if a switch between RISC-V provers is not a hard fork`() {
+    val toml =
+      """
+      ${DefaultsParsingTest.toml}
+      ${ProtocolParsingTest.toml}
+      ${ConflationParsingTest.toml}
+      ${ProverParsingTest.tomlMinimal}
+      ${ProverParsingTest.riscvProverUpgradeToml}
+      ${TracesParsingTest.toml}
+      ${StateManagerParsingTest.toml}
+      ${Type2StateProofProviderParsingTest.toml}
+      ${L1FinalizationMonitorParsingTest.toml}
+      ${L1SubmissionConfigParsingTest.toml}
+      ${MessageAnchoringConfigParsingTest.toml}
+      ${ForcedTransactionsConfigParsingTest.toml}
+      ${L2NetWorkingGasPricingConfigParsingTest.toml}
+      ${DataBaseConfigParsingTest.toml}
+      ${ApiConfigParsingTest.toml}
+      """.trimIndent()
+    assertThatThrownBy { parseConfig<CoordinatorConfigFilesToml>(toml) }
+      .isInstanceOf(ConfigException::class.java)
+      .hasMessageContaining(
+        "conflation.proofAggregation.timestampBasedHardForks must contain prover.switchBlockTimestamp " +
+          "2025-09-17T04:28:20Z of a switch between RISC-V provers",
+      )
+  }
+
+  @Test
   fun `should fail to parse full configs if switching RISC-V block timestamps not aligned`() {
     val toml =
       """

@@ -63,7 +63,8 @@ data class ProverToml(
   val fsPollingTimeout: Duration = Duration.INFINITE,
   @param:ConfigDoc(
     description = "L2 EVM fork of the blocks before the first `guest-upgrades` entry that sets a `fork-name`, " +
-      "included in RISC-V execution proof requests: \"Osaka\" or \"Amsterdam\".",
+      "included in RISC-V execution proof requests: \"Osaka\" or \"Amsterdam\". Left out in a `prover.new` that " +
+      "follows a riscv prover, which keeps the guests.",
     example = "Osaka",
   )
   val forkName: String? = null,
@@ -78,7 +79,9 @@ data class ProverToml(
       "`l2-execution-program-id`, `rollup-program-id` and `rollup-aggregation-program-id`; a guest it leaves out " +
       "stays the same. An entry that starts a new L2 EVM fork also sets its `fork-name`, its `system-contracts` " +
       "and `l2-execution-program-id`. Each proof is requested from the guests in effect at its first block, so " +
-      "every activation timestamp must also be in `conflation.proof-aggregation.timestamp-based-hard-forks`.",
+      "every activation timestamp must also be in `conflation.proof-aggregation.timestamp-based-hard-forks`. " +
+      "Guests are released apart from the prover: a `prover.new` that follows a riscv prover upgrades the prover " +
+      "and keeps these guests.",
     default = "[]",
   )
   val guestUpgrades: List<GuestUpgradeToml> = emptyList(),
@@ -95,7 +98,8 @@ data class ProverToml(
   val switchBlockNumberInclusive: ULong? = null,
   @param:ConfigDoc(
     description = "Timestamp at which to switch from this prover to the `new` prover. " +
-      "Mutually exclusive with switchBlockNumberInclusive.",
+      "Mutually exclusive with switchBlockNumberInclusive. Required, and must be a " +
+      "`conflation.proof-aggregation.timestamp-based-hard-forks` entry, in a switch between riscv provers.",
     example = "2024-01-01T00:00:00Z",
   )
   val switchBlockTimestamp: Instant? = null,
@@ -137,12 +141,14 @@ data class ProverToml(
     )
     val fsResponsesDirectory: String? = null,
     @param:ConfigDoc(
-      description = "Guest program identifier of the l2-execution guest, until a `guest-upgrades` entry changes it.",
+      description = "Guest program identifier of the l2-execution guest, until a `guest-upgrades` entry changes it. " +
+        "Left out in a `prover.new` that follows a riscv prover, which keeps the guests.",
       example = "0xabcdef1234567890",
     )
     val programId: String? = null,
     @param:ConfigDoc(
-      description = "System contracts of `fork-name`, keyed by their `eth_config` names. Required for riscv. " +
+      description = "System contracts of `fork-name`, keyed by their `eth_config` names. Required for riscv, " +
+        "except in a `prover.new` that follows a riscv prover, which keeps the guests. " +
         "At startup the coordinator checks them, and those of the forks in `guest-upgrades`, against the node's " +
         "`eth_config`.",
       example = "{ BEACON_ROOTS_ADDRESS = \"0x000f3df6d732807ef1319fb7b8bb8522d0beac02\", ... }",
@@ -334,6 +340,44 @@ data class ProverToml(
   val guestUpgradeActivationTimestamps: List<Instant>
     get() = listOfNotNull(this, new).flatMap { prover -> prover.guestUpgrades.map { it.activationTimestamp } }
 
+  /**
+   * A switch between RISC-V provers upgrades the prover, not the guests, which are released on their own: [newProver]
+   * proves with the guests of this prover, guestUpgrades included, and leaves them out.
+   */
+  private fun withGuestsOfThisProver(newProver: ProverToml, switchTimestamp: Instant?): ProverToml {
+    require(newProver.type == ProverType.RISCV) {
+      "Prover type of new must be RISCV if the current prover type is RISCV"
+    }
+    require(switchTimestamp != null) {
+      "A switch between RISC-V provers must set switchBlockTimestamp, so it can be a timestamp-based hard fork"
+    }
+    val newGuestSettings = listOfNotNull(
+      newProver.forkName,
+      newProver.l2Execution?.programId,
+      newProver.l2Execution?.systemContracts,
+      newProver.rollup?.programId,
+      newProver.rollupAggregation?.programId,
+    )
+    require(newGuestSettings.isEmpty() && newProver.guestUpgrades.isEmpty()) {
+      "prover.new upgrades the RISC-V prover, not its guests: leave out its forkName, programIds, systemContracts " +
+        "and guestUpgrades, which it keeps from prover. Schedule guest changes in prover.guestUpgrades"
+    }
+    return newProver.copy(
+      forkName = forkName,
+      guestUpgrades = guestUpgrades,
+      l2Execution = (newProver.l2Execution ?: L2ExecutionProverConfigToml())
+        .copy(programId = l2Execution?.programId, systemContracts = l2Execution?.systemContracts),
+      rollup = (newProver.rollup ?: FileBasedProverConfigToml()).copy(programId = rollup?.programId),
+      rollupAggregation = (newProver.rollupAggregation ?: FileBasedProverConfigToml())
+        .copy(programId = rollupAggregation?.programId),
+    )
+  }
+
+  /** The switch timestamp of a switch between RISC-V provers, which must be a timestamp-based hard fork. */
+  val riscvProverSwitchTimestamp: Instant?
+    get() = (switchBlockTimestamp ?: new?.switchBlockTimestamp)
+      .takeIf { type == ProverType.RISCV && new?.type == ProverType.RISCV }
+
   fun reified(): ProversConfig {
     val mergedSwitchBlockNumberInclusive = switchBlockNumberInclusive ?: new?.switchBlockNumberInclusive
     val mergedSwitchBlockTimestamp = switchBlockTimestamp ?: new?.switchBlockTimestamp
@@ -345,12 +389,13 @@ data class ProverToml(
         "prover.new must be configured if either switchBlockNumberInclusive or switchBlockTimestamp is set"
       }
     }
-    require(this.type != ProverType.RISCV || this.new == null) {
-      "prover.new cannot follow a RISC-V prover: schedule guest changes, within an EVM fork or at a new one, " +
-        "in prover.guestUpgrades"
+    val next = if (this.type == ProverType.RISCV && this.new != null) {
+      withGuestsOfThisProver(this.new, mergedSwitchBlockTimestamp)
+    } else {
+      this.new
     }
     validateProverToml(this)
-    this.new?.run(::validateProverToml)
+    next?.run(::validateProverToml)
 
     fun buildGenericProverConfig(proverToml: ProverToml): ProverConfig {
       return ProverConfig(
@@ -369,7 +414,7 @@ data class ProverToml(
 
     return ProversConfig(
       currentProver = buildGenericProverConfig(this),
-      nextProver = this.new?.let { buildGenericProverConfig(it) },
+      nextProver = next?.let { buildGenericProverConfig(it) },
       switchBlockNumberInclusive = mergedSwitchBlockNumberInclusive,
       switchBlockTimestamp = mergedSwitchBlockTimestamp,
       enableRequestFilesCleanup = this.enableRequestFilesCleanup,
