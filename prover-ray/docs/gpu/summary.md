@@ -1,11 +1,11 @@
 # GPU proving for prover-ray: summary
 
-Status 2026-12-15, branch `exp/root-blowup-wrap` (18 commits, last `216f6ca2a`).
+Status 2026-12-15, branch `exp/root-blowup-wrap` (last GPU change `30ee25bb2`).
 
 - **GPU:** g6e.2xlarge, 1× L40S, PCIe gen4 x8, 8 vCPU.
 - **CPU:** r7i.8xlarge, Xeon Platinum 8488C (Sapphire Rapids), 32 vCPU (16 cores), 256 GiB.
-- **Workload:** the same full-size shard for every number below, `mixed-shard0`: 500,000 instructions from the public
-  mixed-loop guest.
+- **Workload:** the same full-size shard for the per-shard numbers, `mixed-shard0`: 500,000 instructions from the public
+  mixed-loop guest. The block section uses a real 2M block (171 shards) instead.
 
 Tests used for the numbers: `backend/zz_shard_dump_test.go` (dump and replay a shard), `backend/zz_cells_test.go` and
 `backend/zz_cols_test.go` (committed cells, module columns and lookups).
@@ -99,8 +99,24 @@ Where the 7.85 s goes (CPU profile, `TRACE_PROF`, zkc v1.2.37):
 - **Tracing, on the GPU box.** Tracing takes about 8.3 s of one thread per shard (fast pass plus trace), against a
   0.96 s GPU prove. Keeping one L40S busy needs about 8.6 vCPU of tracing alone, more than the g6e.2xlarge's 8 vCPU,
   before the prover's own host work.
-- Not measured yet: tracing and GPU proving running together on the g6e, the GPU prove's host CPU time, and a whole
-  block on the GPU (below).
+- **On the g6e itself** (AMD EPYC 7R13, 4 physical cores with 2 threads each), tracing is slower and stops scaling at
+  the physical cores. `TestZZTraceParallelShards` (`backend/zz_trace_time_test.go`, `mixed:400000`, each worker on a
+  different shard):
+
+  | Workers | 1 | 2 | 4 | 6 | 10 |
+  |---|---|---|---|---|---|
+  | Each trace | 10.3 s | 9.3 s | 11.3 s | 13.8 s | 21.5 s |
+  | Shards/s | 0.097 | 0.214 | 0.350 | 0.427 | 0.460 |
+
+  One trace takes 9.7–10.3 s alone here against 7.85 s on the r7i. The box tops out near 0.46 shards/s of tracing,
+  under half of what its L40S proves.
+- **The prove's own host work is small:**
+  - Fiat–Shamir (the round advances) takes 3 ms per shard.
+  - The other CPU-side actions take about 4 ms.
+  - The GPU steps keep 1–2.6 cores busy while they run.
+- **In the production path the GPU prove takes 1.1–1.5 s per shard, not 0.96 s,** with the CPU verification after it
+  at 0.37–0.54 s (`TestZZFullProve`, `backend/zz_full_prove_test.go`, 10 `mixed` shards). It is 1.14 s alone and
+  1.3 s with tracing running beside it.
 
 ## A 2M block end to end, CPU baseline
 
@@ -128,8 +144,39 @@ shard proved and verified. CPU build of this branch at `e8c19f585`, r7i.8xlarge 
 - The real EVM shards are heavier than `mixed-shard0`: their trace takes 12.8 s with 6 in flight, against 7.85 s for
   `mixed-shard0` alone.
 - The fast pass is sequential and the same on any box: 107 s of the block before any shard starts.
-- A GPU run of the same block is not measured yet. With today's GPU code the box runs one shard worker, which traces and
-  proves its shards one after the other.
+
+### The same block on the GPU
+
+Same benchmark, block and guest, `PROVER_ACCEL=gpu`, on g6e.2xlarge (1× L40S, 8 vCPU, 62 GB), Dec 15, with the two
+GPU fixes of `5c36f17c5` and `30ee25bb2`. Each worker still traces a shard and then proves it, but `Core.proveShard`
+lets one prove onto the GPU at a time while the others wait.
+
+| | CPU, 10 workers (above) | GPU, 6 workers | GPU, 10 workers |
+|---|---|---|---|
+| Fast pass | 107 s | 123 s | 123 s |
+| Shards | 932 s | 597 s | 559 s |
+| **Block** | **1,041 s (17.4 min)** | **723 s (12.0 min)** | **684 s (11.4 min)** |
+| Cost per block, on-demand | $0.61 (~$2.12/h) | **$0.45** (~$2.24/h) | **$0.43** |
+| Mean trace per shard | 20.5 s | 17.9 s (shard 0: 34.4 s) | 27.2 s (shard 0: 47.0 s) |
+| Mean prove and verify per shard, including the wait for the GPU | 33.0 s | 2.8 s (min 2.0 s) | 5.0 s (min 1.9 s) |
+| Throughput | 0.183 shards/s | 0.287 shards/s | 0.306 shards/s |
+| Peak host memory | 222 GB | 26.7 GB | 32.2 GB |
+
+- **The GPU box does the block 1.5× faster (684 s against 1,041 s) for 30% less money.** It is limited by tracing,
+  not by the GPU:
+  - its 8 vCPU trace one shard every 3.3 s;
+  - a GPU prove and its verification take about 2 s.
+- **10 workers beat 6 by only 5%.** Each trace slows from 17.9 s to 27.2 s, because they share 4 physical cores.
+- **The fast pass is 18% of the GPU block (123 s),** sequential, before any shard starts. It is slower than on the
+  r7i (107 s) because of the slower cores.
+- **Shard 0 is the heaviest shard** (618M cells, `ram` at 4,194,304 rows): 8–10 s to prove on the GPU, against about
+  1.4 s for the others.
+- **With enough tracing cores** (about 14 of this box's, or a separate CPU fleet), the GPU's 2 s per shard and the fast
+  pass would give about 171 × 2 s + 123 s ≈ 7.7 min. That is an estimate, not measured.
+- **The two fixes this needed:**
+  - `5c36f17c5` clears the error a failed `cudaMalloc` leaves behind, and drains both device caches before retrying.
+    Before it, shard 0 failed with a false `k_combine_shares: out of memory` after other shards had been proved.
+  - `30ee25bb2` adds the one-prove-at-a-time lock.
 
 Run it with the harness's two files cherry-picked (`git cherry-pick -n 47502e85a`, then `c.merger.Finalize` →
 `c.root.Finalize` and `root: mock` in `benchPCSCore`), the guest built with zig 0.16.0, and the block from this branch's
@@ -141,7 +188,8 @@ REAL_GUEST_TESTS=1 BENCH_PCS=1 BENCH_SHARD_WORKERS=6 BENCH_BLOCK=block_amsterdam
   BENCH_RECORD=2M.json go test ./ -run 'TestDevPartial_Benchmark$' -v -count=1 -timeout 0
 ```
 
-For the GPU, add `PROVER_ACCEL=gpu`, `-tags gpu` and `BENCH_SHARD_WORKERS=1`.
+For the GPU, add `PROVER_ACCEL=gpu` and `-tags gpu`. Any number of workers works: they share the GPU one prove at a
+time. The runs above used `BENCH_SHARD_WORKERS=6` and `10`.
 
 ## Against OpenVM and SP1
 
@@ -189,6 +237,8 @@ Sources and caveats:
   - a traced shard holds about 1–2 GB of host memory, so bound the channel at about 2 shards per GPU;
   - device memory is about 12 GB per shard: one in flight per GPU, plus the next one's r1 upload, fits in 46 GB.
 - **CPU-side steps** of a prove (Fiat–Shamir, small verifier actions) run on the prove worker's goroutine. With 2 shards
-  in flight per GPU, they overlap with the other shard's GPU work. That needs the GPU paths to lock per GPU instead of
-  using the current process-wide state.
+  in flight per GPU, they overlap with the other shard's GPU work.
+- **A first step exists:** with `PROVER_ACCEL=gpu`, `Core.proveShard` already lets one prove at a time onto the GPU
+  (`30ee25bb2`), so today's trace-then-prove workers share one GPU. The lock is process-wide; several GPUs need one lock
+  per GPU.
 - **Streamed checkpoints** feed the trace stage unchanged: the prove stage only sees traced shards.
