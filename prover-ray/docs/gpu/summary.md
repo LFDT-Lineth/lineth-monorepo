@@ -138,6 +138,27 @@ shard proved and verified, mock merger (no recursion or final wrap).
   not by the GPU:
   - its 8 vCPU trace one shard every 3.3 s;
   - a GPU prove and its verification take about 2 s.
+- **About half of the GPU block's $0.43 pays for an L40S waiting on tracing.** Estimated, as the run did not record GPU
+  busy time:
+
+  | What the box is doing | Cost | Share |
+  |---|---|---|
+  | L40S proving (171 × about 1.1–1.5 s, shard 0 about 9 s) | $0.12–0.16 | 30–37% |
+  | L40S idle, waiting for traced shards | $0.18–0.22 | 45–50% |
+  | L40S idle during execute and the fast pass (124 s) | $0.08 | 18% |
+
+  The cause is throughput, not the order of the steps. A shard must be traced before it is proved, but with 10
+  workers that alone would not idle the GPU: while one worker proves, the other nine trace. The GPU waits because
+  the box cannot trace fast enough:
+  - the 4 physical cores deliver a traced shard about every 3.3 s (10 workers at 27.2 s each, sharing the cores with
+    verification);
+  - the L40S needs about 1.3 s per shard, so it proves for about 1.3 s, then idles for about 2 s;
+  - more workers do not help, as they share the same 4 cores (below).
+
+  Tracing stays a real cost even with the GPU busy: it runs only on the CPU, at about 10–12 core-seconds per shard,
+  about a third of a shard's cost on a box with enough cores. Enough cores per GPU removes the cost of the idle L40S;
+  only faster tracing (parallel column expansion, a faster zkc interpreter, about 61% of a trace) lowers the cost of
+  tracing itself.
 - **More workers barely help on either box.**
   - CPU: shards take about shards × (trace + prove) ÷ workers: 171 × 35.7 s ÷ 6 = 1,017 s and 171 × 53.5 s ÷ 10 =
     915 s. Going from 6 to 10 workers slows each shard by 1.5× (they share 32 vCPU), so the block is only 9% faster.
