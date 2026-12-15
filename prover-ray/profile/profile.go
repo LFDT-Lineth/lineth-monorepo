@@ -31,8 +31,6 @@ const (
 const (
 	productionFirstShardSize uint64 = 1
 	productionShardSize      uint64 = 1_000_000
-	productionRSBlowup              = 2
-	productionFRINumQueries         = 229
 
 	devPartialFRINumQueries = 1
 
@@ -60,26 +58,22 @@ func Full() SystemProfile {
 		FirstShardSize: productionFirstShardSize,
 		ShardSize:      productionShardSize,
 		Shard: []pcs.Option{
-			pcs.WithRSBlowup(productionRSBlowup),
-			pcs.WithFRINumQueries(productionFRINumQueries),
+			pcs.WithRSParams(pcs.RSParamsBlowup2),
 			pcs.WithSizeOblivious(),
 		},
 		Node: []pcs.Option{
-			pcs.WithRSBlowup(productionRSBlowup),
-			pcs.WithFRINumQueries(productionFRINumQueries),
+			pcs.WithRSParams(pcs.RSParamsBlowup2),
 			pcs.WithSizeOblivious(),
 		},
 		Roots: map[targets.Target][]pcs.Option{
 			targets.Zig: {
-				pcs.WithRSBlowup(productionRSBlowup),
-				pcs.WithFRINumQueries(productionFRINumQueries),
+				pcs.WithRSParams(pcs.RSParamsBlowup2),
 				pcs.WithMerkleHash(fri.MerkleHashKoalaBear),
 				pcs.WithColumnElision(),
 				pcs.WithOptimalMerkleCap(),
 			},
 			targets.Gnark: {
-				pcs.WithRSBlowup(productionRSBlowup),
-				pcs.WithFRINumQueries(productionFRINumQueries),
+				pcs.WithRSParams(pcs.RSParamsBlowup2),
 				pcs.WithMerkleHash(fri.MerkleHashBNPacked),
 			},
 		},
@@ -96,7 +90,7 @@ func DevPartial() SystemProfile {
 		ShardSize:      productionShardSize,
 		Roots: map[targets.Target][]pcs.Option{
 			targets.Zig: {
-				pcs.WithRSBlowup(productionRSBlowup),
+				pcs.WithRSBlowup(pcs.RSParamsBlowup2.Blowup),
 				pcs.WithFRINumQueries(devPartialFRINumQueries),
 				pcs.WithMerkleHash(fri.MerkleHashKoalaBear),
 				pcs.WithColumnElision(),
@@ -114,25 +108,25 @@ func Test() SystemProfile {
 		FirstShardSize: testFirstShardSize,
 		ShardSize:      testShardSize,
 		Shard: []pcs.Option{
-			pcs.WithRSBlowup(productionRSBlowup),
+			pcs.WithRSBlowup(pcs.RSParamsBlowup2.Blowup),
 			pcs.WithFRINumQueries(testFRINumQueries),
 			pcs.WithSizeOblivious(),
 		},
 		Node: []pcs.Option{
-			pcs.WithRSBlowup(productionRSBlowup),
+			pcs.WithRSBlowup(pcs.RSParamsBlowup2.Blowup),
 			pcs.WithFRINumQueries(testFRINumQueries),
 			pcs.WithSizeOblivious(),
 		},
 		Roots: map[targets.Target][]pcs.Option{
 			targets.Zig: {
-				pcs.WithRSBlowup(productionRSBlowup),
+				pcs.WithRSBlowup(pcs.RSParamsBlowup2.Blowup),
 				pcs.WithFRINumQueries(testFRINumQueries),
 				pcs.WithMerkleHash(fri.MerkleHashKoalaBear),
 				pcs.WithColumnElision(),
 				pcs.WithOptimalMerkleCap(),
 			},
 			targets.Gnark: {
-				pcs.WithRSBlowup(productionRSBlowup),
+				pcs.WithRSBlowup(pcs.RSParamsBlowup2.Blowup),
 				pcs.WithFRINumQueries(testFRINumQueries),
 				pcs.WithMerkleHash(fri.MerkleHashBNPacked),
 			},

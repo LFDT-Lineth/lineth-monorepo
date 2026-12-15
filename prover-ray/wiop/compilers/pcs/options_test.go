@@ -145,3 +145,23 @@ func TestResolve_RejectsInvalid(t *testing.T) {
 		})
 	}
 }
+
+func TestWithRSParams(t *testing.T) {
+	def, err := Resolve()
+	require.NoError(t, err)
+	b2, err := Resolve(WithRSParams(RSParamsBlowup2))
+	require.NoError(t, err)
+	assert.Equal(t, def, b2, "RSParamsBlowup2 must match PCS defaults")
+
+	for _, p := range StandardRSParams() {
+		t.Run(p.Name(), func(t *testing.T) {
+			viaParams, err := Resolve(p.Option())
+			require.NoError(t, err)
+			viaSeparate, err := Resolve(WithRSBlowup(p.Blowup), WithFRINumQueries(p.NumQueries))
+			require.NoError(t, err)
+			assert.Equal(t, viaSeparate, viaParams)
+			assert.Equal(t, p.Blowup, viaParams.RSBlowup)
+			assert.Equal(t, p.NumQueries, viaParams.FRINumQueries)
+		})
+	}
+}
