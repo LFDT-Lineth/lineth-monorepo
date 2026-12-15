@@ -8,11 +8,6 @@ import { Hex, serializeTransaction } from "viem";
 import { createLoggerMock } from "../../__tests__/helpers/factories";
 import { Web3SignerClientAdapter } from "../Web3SignerClientAdapter";
 
-// Mock getModuleDir to avoid Jest parsing issues with import.meta.url in file.ts
-jest.mock("../../utils/file", () => ({
-  getModuleDir: jest.fn(() => process.cwd()),
-}));
-
 jest.mock("axios", () => ({
   __esModule: true,
   default: {
@@ -72,7 +67,7 @@ describe("Web3SignerClientAdapter", () => {
   const FORGE_CERTIFICATE = { subject: "CN=web3signer" };
   const AGENT_INSTANCE = { mock: "agent-instance" } as const;
   const SERIALIZED_TRANSACTION = "0x02serialized";
-  const SIGNATURE_RESPONSE = "0xsigned";
+  const SIGNATURE_RESPONSE = `0x${"ab".repeat(64)}1b`;
 
   const SAMPLE_TRANSACTION = {
     type: "eip1559",
@@ -105,19 +100,18 @@ describe("Web3SignerClientAdapter", () => {
 
     AgentMock.mockImplementation(() => AGENT_INSTANCE);
     serializeTransactionMock.mockReturnValue(SERIALIZED_TRANSACTION);
-    axiosPostMock.mockResolvedValue({ data: SIGNATURE_RESPONSE } as any);
+    axiosPostMock.mockResolvedValue({ data: SIGNATURE_RESPONSE, status: 200 } as any);
   });
 
+  const TLS = {
+    keyStorePath: KEYSTORE_PATH,
+    keyStorePassword: KEYSTORE_PASSPHRASE,
+    trustStorePath: TRUSTSTORE_PATH,
+    trustStorePassword: TRUSTSTORE_PASSPHRASE,
+  };
+
   const createAdapter = (publicKey: Hex = WEB3_SIGNER_PUBLIC_KEY) =>
-    new Web3SignerClientAdapter(
-      createLoggerMock(),
-      WEB3_SIGNER_URL,
-      publicKey,
-      KEYSTORE_PATH,
-      KEYSTORE_PASSPHRASE,
-      TRUSTSTORE_PATH,
-      TRUSTSTORE_PASSPHRASE,
-    );
+    new Web3SignerClientAdapter(createLoggerMock(), WEB3_SIGNER_URL, publicKey, TLS);
 
   describe("initialization", () => {
     it("initialize HTTPS agent using keystore and truststore", () => {
@@ -138,6 +132,35 @@ describe("Web3SignerClientAdapter", () => {
         pfx: KEYSTORE_BUFFER,
         passphrase: KEYSTORE_PASSPHRASE,
         ca: PEM_CERT,
+      });
+    });
+
+    it("resolve relative keystore paths against the working directory", () => {
+      // Act
+      new Web3SignerClientAdapter(createLoggerMock(), WEB3_SIGNER_URL, WEB3_SIGNER_PUBLIC_KEY, {
+        ...TLS,
+        keyStorePath: "certs/keystore.p12",
+        trustStorePath: "certs/truststore.p12",
+      });
+
+      // Assert
+      expect(readFileSyncMock).toHaveBeenCalledWith(path.join(process.cwd(), "certs/truststore.p12"), {
+        encoding: "binary",
+      });
+      expect(readFileSyncMock).toHaveBeenCalledWith(path.join(process.cwd(), "certs/keystore.p12"));
+    });
+
+    it("read no file and build no agent when TLS is not configured", async () => {
+      // Act
+      const adapter = new Web3SignerClientAdapter(createLoggerMock(), WEB3_SIGNER_URL, WEB3_SIGNER_PUBLIC_KEY);
+      await adapter.sign(SAMPLE_TRANSACTION as any);
+
+      // Assert
+      expect(readFileSyncMock).not.toHaveBeenCalled();
+      expect(AgentMock).not.toHaveBeenCalled();
+      expect(axiosPostMock).toHaveBeenCalledWith(expect.any(String), expect.any(Object), {
+        httpsAgent: undefined,
+        timeout: 10_000,
       });
     });
 
@@ -165,9 +188,53 @@ describe("Web3SignerClientAdapter", () => {
       expect(axiosPostMock).toHaveBeenCalledWith(
         `${WEB3_SIGNER_URL}/api/v1/eth1/sign/${WEB3_SIGNER_PUBLIC_KEY}`,
         { data: SERIALIZED_TRANSACTION },
-        { httpsAgent: AGENT_INSTANCE },
+        { httpsAgent: AGENT_INSTANCE, timeout: 10_000 },
       );
       expect(signature).toBe(SIGNATURE_RESPONSE);
+    });
+
+    it("pass a custom timeout to the request", async () => {
+      // Arrange
+      const adapter = new Web3SignerClientAdapter(
+        createLoggerMock(),
+        WEB3_SIGNER_URL,
+        WEB3_SIGNER_PUBLIC_KEY,
+        TLS,
+        500,
+      );
+
+      // Act
+      await adapter.sign(SAMPLE_TRANSACTION as any);
+
+      // Assert
+      expect(axiosPostMock).toHaveBeenCalledWith(expect.any(String), expect.any(Object), {
+        httpsAgent: AGENT_INSTANCE,
+        timeout: 500,
+      });
+    });
+
+    it("propagate a request timeout", async () => {
+      // Arrange
+      axiosPostMock.mockRejectedValueOnce(new Error("timeout of 10000ms exceeded"));
+      const adapter = createAdapter();
+
+      // Act & Assert
+      await expect(adapter.sign(SAMPLE_TRANSACTION as any)).rejects.toThrow("timeout of 10000ms exceeded");
+    });
+
+    it.each([
+      ["a non-hex body", "<html>error</html>"],
+      ["a hex string of the wrong length", "0xabcd"],
+      ["an object", { error: "bad" }],
+    ])("throw when Web3Signer returns %s", async (_label, data) => {
+      // Arrange
+      axiosPostMock.mockResolvedValueOnce({ data, status: 200 } as any);
+      const adapter = createAdapter();
+
+      // Act & Assert
+      await expect(adapter.sign(SAMPLE_TRANSACTION as any)).rejects.toThrow(
+        "Web3Signer returned an invalid signature status=200",
+      );
     });
   });
 
