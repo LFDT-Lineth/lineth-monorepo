@@ -129,8 +129,8 @@ describe("TestMessageClaimingProcessor", () => {
       expect(loggerWarnSpy).toHaveBeenCalledTimes(1);
       expect(loggerWarnSpy).toHaveBeenCalledWith("Found message with zero fee. This message will not be processed.", {
         messageHash: expectedLoggingMessage.messageHash,
-        from: MessageStatus.ANCHORED,
-        to: MessageStatus.ZERO_FEE,
+        fromStatus: MessageStatus.ANCHORED,
+        toStatus: MessageStatus.ZERO_FEE,
       });
       expect(messageRepositorySaveSpy).toHaveBeenCalledTimes(1);
       expect(messageRepositorySaveSpy).toHaveBeenCalledWith(expectedSavedMessage);
@@ -154,8 +154,8 @@ describe("TestMessageClaimingProcessor", () => {
       expect(loggerInfoSpy).toHaveBeenCalledTimes(2);
       expect(loggerInfoSpy).toHaveBeenCalledWith("Found already claimed message.", {
         messageHash: expectedLoggingMessage.messageHash,
-        from: MessageStatus.ANCHORED,
-        to: MessageStatus.CLAIMED_SUCCESS,
+        fromStatus: MessageStatus.ANCHORED,
+        toStatus: MessageStatus.CLAIMED_SUCCESS,
       });
       expect(messageRepositorySaveSpy).toHaveBeenCalledTimes(1);
       expect(messageRepositorySaveSpy).toHaveBeenCalledWith(expectedSavedMessage);
@@ -182,8 +182,8 @@ describe("TestMessageClaimingProcessor", () => {
         "Estimated gas limit is higher than the max allowed gas limit for this message.",
         {
           messageHash: expectedLoggingMessage.messageHash,
-          from: MessageStatus.ANCHORED,
-          to: MessageStatus.NON_EXECUTABLE,
+          fromStatus: MessageStatus.ANCHORED,
+          toStatus: MessageStatus.NON_EXECUTABLE,
           maxAllowedGasLimit: testL2NetworkConfig.claiming.maxClaimGasLimit,
           fee: expectedLoggingMessage.fee,
           value: expectedLoggingMessage.value,
@@ -221,8 +221,8 @@ describe("TestMessageClaimingProcessor", () => {
       expect(loggerWarnSpy).toHaveBeenCalledTimes(1);
       expect(loggerWarnSpy).toHaveBeenCalledWith("Fee underpriced found in this message.", {
         messageHash: expectedLoggingMessage.messageHash,
-        from: MessageStatus.ANCHORED,
-        to: MessageStatus.FEE_UNDERPRICED,
+        fromStatus: MessageStatus.ANCHORED,
+        toStatus: MessageStatus.FEE_UNDERPRICED,
         transactionGasLimit: 100_000n,
         maxFeePerGas: 1_000_000_000n,
         fee: expectedLoggingMessage.fee,
@@ -330,14 +330,14 @@ describe("TestMessageClaimingProcessor", () => {
       jest.spyOn(linethRollupContractMock, "getMessageStatus").mockResolvedValue(OnChainMessageStatus.CLAIMABLE);
       jest.spyOn(linethRollupContractMock, "estimateClaimGas").mockResolvedValue(100_000n);
       jest.spyOn(linethRollupContractMock, "isRateLimitExceeded").mockResolvedValue(false);
-      const loggerWarnSpy = jest.spyOn(logger, "warn");
+      const loggerErrorSpy = jest.spyOn(logger, "error");
 
       await messageClaimingProcessor.process();
 
       expect(nonceManager.acquireNonce).not.toHaveBeenCalled();
       expect(linethRollupContractMock.claim).not.toHaveBeenCalled();
       expect(message.status).toBe(MessageStatus.PENDING);
-      expect(loggerWarnSpy).toHaveBeenCalledWith("Error processing message claim.", expect.anything());
+      expect(loggerErrorSpy).toHaveBeenCalledWith("Error processing message claim.", expect.anything());
     });
 
     it("Should log 'underpriced will retry later' when message is already FEE_UNDERPRICED", async () => {
@@ -408,8 +408,8 @@ describe("TestMessageClaimingProcessor", () => {
       );
     });
 
-    it("Should rollback nonce and log a warning if the claim write fails with a retryable error", async () => {
-      const loggerWarnSpy = jest.spyOn(logger, "warn");
+    it("Should rollback nonce and log an error if the claim write fails", async () => {
+      const loggerErrorSpy = jest.spyOn(logger, "error");
       const loggerInfoSpy = jest.spyOn(logger, "info");
       const linethRollupContractMsgStatusSpy = jest.spyOn(linethRollupContractMock, "getMessageStatus");
       const actionRejectedError = {
@@ -457,8 +457,8 @@ describe("TestMessageClaimingProcessor", () => {
         expect.objectContaining({ claimTxHash: TEST_TRANSACTION_HASH }),
       );
       expect(loggerInfoSpy).not.toHaveBeenCalledWith("Message claim transaction is pending.", expect.anything());
-      expect(loggerWarnSpy).toHaveBeenCalledTimes(1);
-      expect(loggerWarnSpy).toHaveBeenCalledWith("Error processing message claim.", {
+      expect(loggerErrorSpy).toHaveBeenCalledTimes(1);
+      expect(loggerErrorSpy).toHaveBeenCalledWith("Error processing message claim.", {
         error: actionRejectedError,
         retryable: errorParser.parse(actionRejectedError).retryable,
         messageHash: testAnchoredMessage().messageHash,
@@ -497,15 +497,15 @@ describe("TestMessageClaimingProcessor", () => {
       expect(nonceManager.commitNonce).toHaveBeenCalledWith(101);
     });
 
-    it("Should log a warning without messageHash when getNextMessageToClaim throws a retryable error", async () => {
-      const loggerWarnSpy = jest.spyOn(logger, "warn");
+    it("Should log an error without messageHash when getNextMessageToClaim throws", async () => {
+      const loggerErrorSpy = jest.spyOn(logger, "error");
       const fetchError = new Error("failed to fetch next message");
       getNextMessageToClaim.mockRejectedValue(fetchError);
 
       await messageClaimingProcessor.process();
 
-      expect(loggerWarnSpy).toHaveBeenCalledTimes(1);
-      expect(loggerWarnSpy).toHaveBeenCalledWith("Error processing message claim.", {
+      expect(loggerErrorSpy).toHaveBeenCalledTimes(1);
+      expect(loggerErrorSpy).toHaveBeenCalledWith("Error processing message claim.", {
         error: fetchError,
         retryable: errorParser.parse(fetchError).retryable,
       });

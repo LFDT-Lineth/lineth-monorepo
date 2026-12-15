@@ -103,8 +103,8 @@ export class MessageAnchoringProcessor implements IMessageAnchoringProcessor {
             : "Message has already been claimed.";
         this.logger.info(text, {
           messageHash: message.messageHash,
-          from: MessageStatus.SENT,
-          to: message.status,
+          fromStatus: MessageStatus.SENT,
+          toStatus: message.status,
         });
       }
 

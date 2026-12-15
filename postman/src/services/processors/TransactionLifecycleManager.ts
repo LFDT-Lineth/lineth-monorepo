@@ -140,6 +140,12 @@ export class TransactionLifecycleManager implements ITransactionLifecycleManager
             : undefined;
         try {
           const cancelTxHash = await this.transactionRetrier.cancelTransaction(message.claimTxNonce, stuckFees);
+          this.logger.info("Cancel transaction submitted.", {
+            messageHash: message.messageHash,
+            claimTxHash: message.claimTxHash,
+            claimTxNonce: message.claimTxNonce,
+            cancelTxHash,
+          });
           // Wait for the cancel tx to be mined before resetting, otherwise the anchoring
           // processor can re-queue the message while the cancel is still in flight.
           await this.receiptPoller.poll(
@@ -163,7 +169,7 @@ export class TransactionLifecycleManager implements ITransactionLifecycleManager
       // edit() skips undefined values, so clear these directly before calling edit()
       message.claimTxHash = undefined;
       message.claimTxNonce = undefined;
-      const from = message.status;
+      const fromStatus = message.status;
       message.edit({
         status: MessageStatus.SENT,
         claimNumberOfRetry: 0,
@@ -173,8 +179,8 @@ export class TransactionLifecycleManager implements ITransactionLifecycleManager
       await this.messageRepository.updateMessage(message);
       this.logger.warn("Message reset to SENT for re-claiming with fresh nonce.", {
         messageHash: message.messageHash,
-        from,
-        to: MessageStatus.SENT,
+        fromStatus,
+        toStatus: MessageStatus.SENT,
         claimCycleCount: message.claimCycleCount,
       });
 

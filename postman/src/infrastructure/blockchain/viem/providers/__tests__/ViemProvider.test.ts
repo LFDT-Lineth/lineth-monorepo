@@ -75,7 +75,7 @@ describe("ViemProvider", () => {
 
       await expect(provider.getTransactionReceipt(TEST_TRANSACTION_HASH)).resolves.toBeNull();
       expect(loggerDebugSpy).toHaveBeenCalledWith("Failed to fetch transaction receipt.", {
-        claimTxHash: TEST_TRANSACTION_HASH,
+        txHash: TEST_TRANSACTION_HASH,
         error: notFound,
       });
     });
@@ -87,7 +87,7 @@ describe("ViemProvider", () => {
 
       await expect(provider.getTransactionReceipt(TEST_TRANSACTION_HASH)).resolves.toBeNull();
       expect(loggerWarnSpy).toHaveBeenCalledWith("Failed to fetch transaction receipt.", {
-        claimTxHash: TEST_TRANSACTION_HASH,
+        txHash: TEST_TRANSACTION_HASH,
         error: rpcError,
       });
     });
@@ -202,7 +202,7 @@ describe("ViemProvider", () => {
 
       await expect(provider.getTransaction(TEST_TRANSACTION_HASH)).resolves.toBeNull();
       expect(loggerWarnSpy).toHaveBeenCalledWith("Failed to fetch transaction.", {
-        transactionHash: TEST_TRANSACTION_HASH,
+        txHash: TEST_TRANSACTION_HASH,
         error: rpcError,
       });
     });

@@ -61,7 +61,7 @@ export class ViemTransactionRetrier implements ITransactionRetrier {
     nonce: number,
     stuckFees?: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint },
   ): Promise<Hash> {
-    this.logger.warn("Cancelling transaction.", { nonce, signerAddress: this.account.address });
+    this.logger.warn("Cancelling transaction.", { claimTxNonce: nonce, signerAddress: this.account.address });
 
     const aggressive = await this.getAggressiveFees();
 

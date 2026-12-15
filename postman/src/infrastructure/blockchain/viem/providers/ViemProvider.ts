@@ -42,7 +42,7 @@ export class ViemProvider implements IProvider {
       const receipt = await this.client.getTransactionReceipt({ hash: txHash });
       return mapViemReceiptToCoreReceipt(receipt);
     } catch (error) {
-      this.logFetchError("Failed to fetch transaction receipt.", { claimTxHash: txHash }, error);
+      this.logFetchError("Failed to fetch transaction receipt.", { txHash }, error);
       return null;
     }
   }
@@ -79,7 +79,7 @@ export class ViemProvider implements IProvider {
       const tx = await this.client.getTransaction({ hash: transactionHash });
       return mapViemTransactionToCoreSubmission(tx);
     } catch (error) {
-      this.logFetchError("Failed to fetch transaction.", { transactionHash }, error);
+      this.logFetchError("Failed to fetch transaction.", { txHash: transactionHash }, error);
       return null;
     }
   }

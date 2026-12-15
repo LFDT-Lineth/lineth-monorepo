@@ -98,7 +98,7 @@ describe("TestMessageSentEventProcessor", () => {
       expect(loggerInfoSpy).toHaveBeenCalledTimes(2);
       expect(loggerInfoSpy).toHaveBeenCalledWith("MessageSent event stored.", {
         messageHash: testMessageSentEvent.messageHash,
-        to: MessageStatus.SENT,
+        toStatus: MessageStatus.SENT,
         blockNumber: testMessageSentEvent.blockNumber,
         sentTxHash: testMessageSentEvent.transactionHash,
       });
@@ -222,7 +222,7 @@ describe("TestMessageSentEventProcessor", () => {
       expect(loggerInfoSpy).toHaveBeenCalledTimes(2);
       expect(loggerInfoSpy).toHaveBeenCalledWith("MessageSent event stored.", {
         messageHash: testMessageSentEvent.messageHash,
-        to: MessageStatus.SENT,
+        toStatus: MessageStatus.SENT,
         blockNumber: testMessageSentEvent.blockNumber,
         sentTxHash: testMessageSentEvent.transactionHash,
       });
@@ -271,7 +271,7 @@ describe("TestMessageSentEventProcessor", () => {
       expect(loggerInfoSpy).toHaveBeenCalledTimes(2);
       expect(loggerInfoSpy).toHaveBeenCalledWith("MessageSent event stored.", {
         messageHash: testMessageSentEventWithCallData.messageHash,
-        to: MessageStatus.SENT,
+        toStatus: MessageStatus.SENT,
         blockNumber: testMessageSentEventWithCallData.blockNumber,
         sentTxHash: testMessageSentEventWithCallData.transactionHash,
       });

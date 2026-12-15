@@ -81,7 +81,8 @@ export class MessageSentEventProcessor implements IMessageSentEventProcessor {
         this.logger.warn("Something went wrong with database access. Restarting.", {
           fromBlock: this.cursor.fromBlock,
           fromBlockLogIndex: this.cursor.fromBlockLogIndex,
-          error: e,
+          messageHash: rejected.messageHash,
+          error: e.cause,
         });
       } else {
         this.logger.error("Unexpected error processing events.", { error: e });
@@ -146,7 +147,7 @@ export class MessageSentEventProcessor implements IMessageSentEventProcessor {
         // emitting a multi-MB single line for the whole batch.
         this.logger.info("MessageSent event stored.", {
           messageHash: event.messageHash,
-          to: MessageStatus.SENT,
+          toStatus: MessageStatus.SENT,
           blockNumber: event.blockNumber,
           sentTxHash: event.transactionHash,
         });

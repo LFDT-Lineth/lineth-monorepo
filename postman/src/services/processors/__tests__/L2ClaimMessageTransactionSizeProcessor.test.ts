@@ -75,8 +75,8 @@ describe("L2ClaimMessageTransactionSizeProcessor", () => {
         "Non-retryable error computing transaction size. Message marked as non-executable.",
         {
           messageHash: testMessage().messageHash,
-          from: MessageStatus.ANCHORED,
-          to: MessageStatus.NON_EXECUTABLE,
+          fromStatus: MessageStatus.ANCHORED,
+          toStatus: MessageStatus.NON_EXECUTABLE,
           error: new Error("calculation failed."),
         },
       );
@@ -97,16 +97,16 @@ describe("L2ClaimMessageTransactionSizeProcessor", () => {
         "Non-retryable error computing transaction size. Message marked as non-executable.",
         {
           messageHash: testMessage().messageHash,
-          from: MessageStatus.ANCHORED,
-          to: MessageStatus.NON_EXECUTABLE,
+          fromStatus: MessageStatus.ANCHORED,
+          toStatus: MessageStatus.NON_EXECUTABLE,
           error,
         },
       );
     });
 
-    it("Should log a warning when the error is retryable", async () => {
+    it("Should log an error when the error is retryable", async () => {
       errorParser.parse.mockReturnValue({ retryable: true, message: "rate limited" });
-      const loggerWarnSpy = jest.spyOn(logger, "warn");
+      const loggerErrorSpy = jest.spyOn(logger, "error");
       const error = new Error("rate limit hit");
       jest
         .spyOn(databaseService, "getNFirstMessagesByStatus")
@@ -115,8 +115,8 @@ describe("L2ClaimMessageTransactionSizeProcessor", () => {
 
       await transactionSizeProcessor.process();
 
-      expect(loggerWarnSpy).toHaveBeenCalledTimes(1);
-      expect(loggerWarnSpy).toHaveBeenCalledWith("Error computing transaction size.", {
+      expect(loggerErrorSpy).toHaveBeenCalledTimes(1);
+      expect(loggerErrorSpy).toHaveBeenCalledWith("Error computing transaction size.", {
         messageHash: testMessage().messageHash,
         error,
         retryable: true,
@@ -222,8 +222,8 @@ describe("L2ClaimMessageTransactionSizeProcessor", () => {
       expect(loggerInfoSpy).toHaveBeenCalledTimes(1);
       expect(loggerInfoSpy).toHaveBeenCalledWith("Message transaction size and gas limit have been computed.", {
         messageHash: testMessage().messageHash,
-        from: MessageStatus.ANCHORED,
-        to: MessageStatus.TRANSACTION_SIZE_COMPUTED,
+        fromStatus: MessageStatus.ANCHORED,
+        toStatus: MessageStatus.TRANSACTION_SIZE_COMPUTED,
         transactionSize: testTransactionSize,
         gasLimit: testGasLimit,
       });

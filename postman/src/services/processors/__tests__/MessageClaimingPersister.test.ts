@@ -367,7 +367,7 @@ describe("TestMessageClaimingPersister", () => {
       expect(loggerErrorSpy).toHaveBeenCalledWith(
         "Max retry cycles exceeded. Manual intervention is needed.",
         expect.objectContaining({
-          to: MessageStatus.NEEDS_MANUAL_INTERVENTION,
+          toStatus: MessageStatus.NEEDS_MANUAL_INTERVENTION,
         }),
       );
     });
@@ -384,7 +384,7 @@ describe("TestMessageClaimingPersister", () => {
       expect(loggerWarnSpy).toHaveBeenCalledWith(
         "Found pending message without claim tx hash, resetting to allow retry.",
         expect.objectContaining({
-          to: MessageStatus.SENT,
+          toStatus: MessageStatus.SENT,
         }),
       );
     });

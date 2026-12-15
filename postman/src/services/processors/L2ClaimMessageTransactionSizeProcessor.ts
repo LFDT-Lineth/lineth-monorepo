@@ -80,7 +80,7 @@ export class L2ClaimMessageTransactionSizeProcessor implements IL2ClaimMessageTr
       gasLimit,
     });
 
-    const from = message.status;
+    const fromStatus = message.status;
     message.edit({
       claimTxGasLimit: Number(gasLimit),
       compressedTransactionSize: transactionSize,
@@ -90,8 +90,8 @@ export class L2ClaimMessageTransactionSizeProcessor implements IL2ClaimMessageTr
     await this.messageRepository.updateMessage(message);
     this.logger.info("Message transaction size and gas limit have been computed.", {
       messageHash: message.messageHash,
-      from,
-      to: MessageStatus.TRANSACTION_SIZE_COMPUTED,
+      fromStatus,
+      toStatus: MessageStatus.TRANSACTION_SIZE_COMPUTED,
       transactionSize,
       gasLimit,
     });
@@ -108,14 +108,14 @@ export class L2ClaimMessageTransactionSizeProcessor implements IL2ClaimMessageTr
     const { retryable } = this.errorParser.parse(e);
 
     if (!retryable && message) {
-      const from = message.status;
+      const fromStatus = message.status;
       message.edit({ status: MessageStatus.NON_EXECUTABLE });
       try {
         await this.messageRepository.updateMessage(message);
         this.logger.warn("Non-retryable error computing transaction size. Message marked as non-executable.", {
           messageHash: message.messageHash,
-          from,
-          to: MessageStatus.NON_EXECUTABLE,
+          fromStatus,
+          toStatus: MessageStatus.NON_EXECUTABLE,
           error: e,
         });
       } catch (updateError) {
@@ -128,7 +128,8 @@ export class L2ClaimMessageTransactionSizeProcessor implements IL2ClaimMessageTr
       return;
     }
 
-    this.logger[retryable ? "warn" : "error"]("Error computing transaction size.", {
+    // Stays error even when retryable: the parser marks every non-viem error (DB down, code bug) retryable.
+    this.logger.error("Error computing transaction size.", {
       ...(message ? { messageHash: message.messageHash } : {}),
       retryable,
       error: e,

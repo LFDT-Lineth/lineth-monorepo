@@ -35,13 +35,13 @@ export class ReceiptStatusResolver implements IReceiptStatusResolver {
       return;
     }
 
-    const from = message.status;
+    const fromStatus = message.status;
     message.edit({ status: MessageStatus.CLAIMED_SUCCESS });
     await this.messageRepository.updateMessage(message);
     this.logger.info("Message has been SUCCESSFULLY claimed.", {
       messageHash: message.messageHash,
-      from,
-      to: MessageStatus.CLAIMED_SUCCESS,
+      fromStatus,
+      toStatus: MessageStatus.CLAIMED_SUCCESS,
       claimTxHash: receipt.hash,
       ...timingMetrics,
     });
@@ -96,28 +96,28 @@ export class ReceiptStatusResolver implements IReceiptStatusResolver {
     );
 
     if (isRateLimitExceeded) {
-      const from = message.status;
+      const fromStatus = message.status;
       message.edit({ status: MessageStatus.SENT });
       await this.messageRepository.updateMessage(message);
       this.logger.warn(
         "Claim transaction has been reverted with RateLimitExceeded error. Claiming will be retried later.",
         {
           messageHash: message.messageHash,
-          from,
-          to: MessageStatus.SENT,
+          fromStatus,
+          toStatus: MessageStatus.SENT,
           claimTxHash: receipt.hash,
         },
       );
       return;
     }
 
-    const from = message.status;
+    const fromStatus = message.status;
     message.edit({ status: MessageStatus.CLAIMED_REVERTED });
     await this.messageRepository.updateMessage(message);
     this.logger.warn("Message claim transaction has been REVERTED.", {
       messageHash: message.messageHash,
-      from,
-      to: MessageStatus.CLAIMED_REVERTED,
+      fromStatus,
+      toStatus: MessageStatus.CLAIMED_REVERTED,
       claimTxHash: receipt.hash,
       ...timingMetrics,
     });

@@ -35,8 +35,8 @@ export class MessageClaimingPersister implements IMessageClaimingPersister {
         await this.messageRepository.updateMessage(firstPendingMessage);
         this.logger.warn("Found pending message without claim tx hash, resetting to allow retry.", {
           messageHash: firstPendingMessage.messageHash,
-          from: MessageStatus.PENDING,
-          to: MessageStatus.SENT,
+          fromStatus: MessageStatus.PENDING,
+          toStatus: MessageStatus.SENT,
         });
         return;
       }
@@ -59,8 +59,8 @@ export class MessageClaimingPersister implements IMessageClaimingPersister {
         await this.messageRepository.updateMessage(firstPendingMessage);
         this.logger.error("Max retry cycles exceeded. Manual intervention is needed.", {
           messageHash: firstPendingMessage.messageHash,
-          from: MessageStatus.PENDING,
-          to: MessageStatus.NEEDS_MANUAL_INTERVENTION,
+          fromStatus: MessageStatus.PENDING,
+          toStatus: MessageStatus.NEEDS_MANUAL_INTERVENTION,
           claimCycleCount: firstPendingMessage.claimCycleCount,
           maxCycles: this.config.maxCycles,
         });

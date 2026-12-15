@@ -13,7 +13,7 @@ export class ViemReceiptPoller implements IReceiptPoller {
   ) {}
 
   public async poll(transactionHash: Hash, timeout: number, interval: number): Promise<TransactionReceipt> {
-    this.logger.debug("Polling for transaction receipt.", { claimTxHash: transactionHash, timeout, interval });
+    this.logger.debug("Polling for transaction receipt.", { txHash: transactionHash, timeout, interval });
 
     const deadline = Date.now() + timeout;
     while (Date.now() < deadline) {
@@ -22,7 +22,7 @@ export class ViemReceiptPoller implements IReceiptPoller {
       await wait(interval);
     }
 
-    this.logger.warn("Transaction receipt not found after polling timeout.", { claimTxHash: transactionHash, timeout });
+    this.logger.warn("Transaction receipt not found after polling timeout.", { txHash: transactionHash, timeout });
     throw new BaseError(`Transaction receipt not found after polling. transactionHash=${transactionHash}`);
   }
 }
