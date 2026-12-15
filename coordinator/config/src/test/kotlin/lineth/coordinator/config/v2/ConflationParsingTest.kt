@@ -26,11 +26,14 @@ class ConflationParsingTest {
     fun invalidL2ExecutionsSettings(): Stream<Arguments> =
       Stream.of(
         Arguments.of("blocks-limit = 0", "blocksLimit must be > 0"),
-        Arguments.of("blocks-limit = 2\ndata-limit = 0", "dataLimit must be > 0"),
+        Arguments.of("blocks-limit = 2\nuncompressed-data-limit = 0", "uncompressedDataLimit must be > 0"),
         Arguments.of("gas-limit = 0", "gasLimit must be > 0"),
         Arguments.of("tx-count-limit = 0", "txCountLimit must be > 0"),
         Arguments.of("deadline = \"PT0S\"", "deadline must be > 0"),
-        Arguments.of("", "at least one of blocksLimit, dataLimit, gasLimit, txCountLimit or deadline must be set"),
+        Arguments.of(
+          "",
+          "at least one of blocksLimit, uncompressedDataLimit, gasLimit, txCountLimit or deadline must be set",
+        ),
       )
 
     @JvmStatic
@@ -63,7 +66,7 @@ class ConflationParsingTest {
 
       [conflation.l2-executions]
       blocks-limit = 3
-      data-limit = 1048576
+      uncompressed-data-limit = 1048576
       gas-limit = 60000000
       tx-count-limit = 1000
 
@@ -102,7 +105,7 @@ class ConflationParsingTest {
         riscvStartingBlockTimestampInclusive = Instant.fromEpochSeconds(1758083131),
         l2Executions = ConflationToml.L2ExecutionsToml(
           blocksLimit = 3u,
-          dataLimit = 1_048_576UL,
+          uncompressedDataLimit = 1_048_576UL,
           gasLimit = 60_000_000UL,
           txCountLimit = 1_000UL,
         ),
@@ -243,7 +246,7 @@ class ConflationParsingTest {
       .isEqualTo(
         ConflationConfig.L2Executions(
           blocksLimit = 3u,
-          dataLimit = 1_048_576UL,
+          uncompressedDataLimit = 1_048_576UL,
           gasLimit = 60_000_000UL,
           txCountLimit = 1_000UL,
         ),
@@ -270,7 +273,7 @@ class ConflationParsingTest {
       blob-target-end-blocks = [100, 200]
       conflations-limit = 10
       deadline = "PT30M"
-      data-limit = 786432
+      uncompressed-data-limit = 786432
       gas-limit = 300000000
       tx-count-limit = 10000
       """.trimIndent()
@@ -286,7 +289,7 @@ class ConflationParsingTest {
         blobTargetEndBlocks = setOf(100UL, 200UL),
         conflationsLimit = 10u,
         deadline = 30.minutes,
-        dataLimit = 786432UL,
+        uncompressedDataLimit = 786432UL,
         gasLimit = 300000000UL,
         txCountLimit = 10000UL,
       ),
@@ -480,11 +483,11 @@ class ConflationParsingTest {
     val toml =
       """
       [conflation.l2-executions]
-      data-limit = 1048576
+      uncompressed-data-limit = 1048576
       """.trimIndent()
 
     assertThat(parseConfig<WrapperConfig>(toml).conflation.l2Executions!!.reified())
-      .isEqualTo(ConflationConfig.L2Executions(dataLimit = 1_048_576UL))
+      .isEqualTo(ConflationConfig.L2Executions(uncompressedDataLimit = 1_048_576UL))
   }
 
   @Test
@@ -516,7 +519,7 @@ class ConflationParsingTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = ["data-limit", "gas-limit", "tx-count-limit"])
+  @ValueSource(strings = ["uncompressed-data-limit", "gas-limit", "tx-count-limit"])
   fun `should reject a rollup limit below the l2 executions limit`(key: String) {
     val toml =
       """
@@ -531,7 +534,7 @@ class ConflationParsingTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = ["data-limit", "gas-limit", "tx-count-limit"])
+  @ValueSource(strings = ["uncompressed-data-limit", "gas-limit", "tx-count-limit"])
   fun `should accept a rollup limit at or above the l2 executions limit`(key: String) {
     val toml =
       """

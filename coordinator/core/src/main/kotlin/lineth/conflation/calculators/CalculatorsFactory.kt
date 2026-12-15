@@ -217,7 +217,7 @@ object CalculatorsFactory {
     lastConflatedBlockNumber: ULong,
     lastConflatedTimestamp: Instant,
     blocksPerBatch: UInt?,
-    dataLimit: ULong?,
+    uncompressedDataLimit: ULong?,
     gasLimit: ULong?,
     txCountLimit: ULong?,
     deadline: Duration?,
@@ -260,7 +260,7 @@ object CalculatorsFactory {
       lastBlockNumber = lastConflatedBlockNumber,
       syncCalculators = syncCalculators +
         listOfNotNull(
-          dataLimit?.let(::ConflationTriggerCalculatorByUncompressedDataLimit),
+          uncompressedDataLimit?.let(::ConflationTriggerCalculatorByUncompressedDataLimit),
           gasLimit?.let(::ConflationTriggerCalculatorByGasLimit),
           txCountLimit?.let(::ConflationTriggerCalculatorByTxCountLimit),
         ) +

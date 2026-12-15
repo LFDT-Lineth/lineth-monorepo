@@ -139,7 +139,7 @@ class ConflationAppV2(
         Instant.fromEpochSeconds(lastProcessedBlocks.lastConflatedBlock.timestamp.toLong()),
       ),
       blocksPerBatch = l2Executions.blocksLimit,
-      dataLimit = l2Executions.dataLimit,
+      uncompressedDataLimit = l2Executions.uncompressedDataLimit,
       gasLimit = l2Executions.gasLimit,
       txCountLimit = l2Executions.txCountLimit,
       deadline = l2Executions.deadline,

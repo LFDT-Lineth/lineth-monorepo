@@ -242,16 +242,6 @@
         "deprecated": false,
         "replacement": null
       },
-      "conflation.l2-executions.data-limit": {
-        "type": "ULong?",
-        "section": false,
-        "required": false,
-        "default": null,
-        "description": "Maximum uncompressed bytes in a batch: the RLP of its blocks. A single block over the limit forms a batch on its own. Omit for no limit.",
-        "example": "1048576",
-        "deprecated": false,
-        "replacement": null
-      },
       "conflation.l2-executions.deadline": {
         "type": "Duration?",
         "section": false,
@@ -279,6 +269,16 @@
         "default": null,
         "description": "Maximum number of transactions in a batch. A single block over the limit forms a batch on its own. Omit for no limit.",
         "example": "1000",
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.l2-executions.uncompressed-data-limit": {
+        "type": "ULong?",
+        "section": false,
+        "required": false,
+        "default": null,
+        "description": "Maximum uncompressed bytes in a batch: the RLP of its blocks. A single block over the limit forms a batch on its own. Omit for no limit.",
+        "example": "1048576",
         "deprecated": false,
         "replacement": null
       },
@@ -612,16 +612,6 @@
         "deprecated": false,
         "replacement": null
       },
-      "conflation.rollup.data-limit": {
-        "type": "ULong?",
-        "section": false,
-        "required": false,
-        "default": null,
-        "description": "Maximum uncompressed bytes in a rollup: the RLP of its blocks. Omit for no limit.",
-        "example": "4194304",
-        "deprecated": false,
-        "replacement": null
-      },
       "conflation.rollup.deadline": {
         "type": "Duration?",
         "section": false,
@@ -669,6 +659,16 @@
         "default": null,
         "description": "Maximum number of transactions in a rollup. Omit for no limit.",
         "example": "10000",
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.rollup.uncompressed-data-limit": {
+        "type": "ULong?",
+        "section": false,
+        "required": false,
+        "default": null,
+        "description": "Maximum uncompressed bytes in a rollup: the RLP of its blocks. Omit for no limit.",
+        "example": "4194304",
         "deprecated": false,
         "replacement": null
       },

@@ -138,7 +138,11 @@ data class ConflationToml(
     }
     // A rollup holds at least one whole batch, so a rollup limit below the batch one would make every large batch a
     // rollup on its own.
-    requireRollupLimitFitsBatch("data-limit", rollup?.dataLimit, l2Executions?.dataLimit)
+    requireRollupLimitFitsBatch(
+      "uncompressed-data-limit",
+      rollup?.uncompressedDataLimit,
+      l2Executions?.uncompressedDataLimit,
+    )
     requireRollupLimitFitsBatch("gas-limit", rollup?.gasLimit, l2Executions?.gasLimit)
     requireRollupLimitFitsBatch("tx-count-limit", rollup?.txCountLimit, l2Executions?.txCountLimit)
   }
@@ -162,7 +166,7 @@ data class ConflationToml(
         "limit forms a batch on its own. Omit for no limit.",
       example = "1048576",
     )
-    val dataLimit: ULong? = null,
+    val uncompressedDataLimit: ULong? = null,
     @param:ConfigDoc(
       description = "Maximum gas used in a batch. A single block over the limit forms a batch on its own. " +
         "Omit for no limit.",
@@ -186,7 +190,7 @@ data class ConflationToml(
     fun reified(): ConflationConfig.L2Executions =
       ConflationConfig.L2Executions(
         blocksLimit = blocksLimit,
-        dataLimit = dataLimit,
+        uncompressedDataLimit = uncompressedDataLimit,
         gasLimit = gasLimit,
         txCountLimit = txCountLimit,
         deadline = deadline,
@@ -348,7 +352,7 @@ data class ConflationToml(
       description = "Maximum uncompressed bytes in a rollup: the RLP of its blocks. Omit for no limit.",
       example = "4194304",
     )
-    val dataLimit: ULong? = null,
+    val uncompressedDataLimit: ULong? = null,
     @param:ConfigDoc(description = "Maximum gas used in a rollup. Omit for no limit.", example = "300000000")
     val gasLimit: ULong? = null,
     @param:ConfigDoc(description = "Maximum number of transactions in a rollup. Omit for no limit.", example = "10000")
@@ -363,7 +367,7 @@ data class ConflationToml(
         blobTargetEndBlocks = blobTargetEndBlocks.toSet(),
         conflationsLimit = conflationsLimit,
         deadline = deadline,
-        dataLimit = dataLimit,
+        uncompressedDataLimit = uncompressedDataLimit,
         gasLimit = gasLimit,
         txCountLimit = txCountLimit,
       )

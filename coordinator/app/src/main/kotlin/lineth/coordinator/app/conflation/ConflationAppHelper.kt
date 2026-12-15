@@ -147,7 +147,7 @@ object ConflationAppHelper {
       if (aggregationTargetEndBlockNumbers.isNotEmpty()) {
         add(RollupTriggerCalculatorByTargetBlockNumbers(aggregationTargetEndBlockNumbers))
       }
-      config.dataLimit?.let { add(RollupTriggerCalculatorByUncompressedDataLimit(it)) }
+      config.uncompressedDataLimit?.let { add(RollupTriggerCalculatorByUncompressedDataLimit(it)) }
       config.gasLimit?.let { add(RollupTriggerCalculatorByGas(it)) }
       config.txCountLimit?.let { add(RollupTriggerCalculatorByTxCount(it)) }
     }
