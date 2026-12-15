@@ -470,6 +470,7 @@ jobs:
         with:
           method: chat.postMessage
           token: ${{ secrets.SLACK_GITHUB_ACTIONS_ALERTS_BOT_TOKEN }}
+          errors: true
           payload: |
             channel: ${{ inputs.channel || vars.SLACK_ALERTS_CHANNEL_ID }}
             text: ":x: GitHub CI for *${{ steps.ctx.outputs.repo }}* — *${{ inputs.title }}*"

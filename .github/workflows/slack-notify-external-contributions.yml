@@ -67,4 +67,5 @@ jobs:
         with:
           method: chat.postMessage
           token: ${{ secrets.SLACK_GITHUB_ACTIONS_ALERTS_BOT_TOKEN }}
+          errors: true
           payload-file-path: ${{ steps.payload.outputs.file }}
