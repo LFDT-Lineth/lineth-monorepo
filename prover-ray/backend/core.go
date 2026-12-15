@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -860,6 +861,14 @@ func traceShard(lazyTrace zkcdriver.LazyTrace, i uint) (zkcdriver.Shard, error) 
 	return shard.Unwrap(), nil
 }
 
+// gpuProve is set when the prover runs on the GPU (PROVER_ACCEL=gpu, with the
+// gpu build tag): [Core.proveShard] then proves one shard at a time, under
+// gpuProveMu.
+var (
+	gpuProve   = os.Getenv("PROVER_ACCEL") == "gpu"
+	gpuProveMu sync.Mutex
+)
+
 // proveShard proves the given shard, then verifies the proof. In dev-partial it
 // checks the shard instead.
 func (c *Core) proveShard(shard zkcdriver.Shard) (wiop.Proof, wiop.PublicInput, error) {
@@ -867,7 +876,15 @@ func (c *Core) proveShard(shard zkcdriver.Shard) (wiop.Proof, wiop.PublicInput, 
 	if c.mode == ProverModeDevPartial {
 		return c.checkAssignment(assign)
 	}
+	if gpuProve {
+		// One prove at a time on the GPU: its device memory holds one shard,
+		// and the shards' tracing and verification still run in parallel.
+		gpuProveMu.Lock()
+	}
 	proof, pub := c.sys.Prove(assign)
+	if gpuProve {
+		gpuProveMu.Unlock()
+	}
 	// Verify proof
 	if err := c.sys.Verify(proof, pub); err != nil {
 		return wiop.Proof{}, nil, fmt.Errorf("proof verification: %w", err)
