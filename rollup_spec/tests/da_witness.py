@@ -21,8 +21,9 @@ def compress_frame(
 ) -> bytes:
     """
     One zstd frame of `payload` in the form a DA frame takes: compressed against the program's dictionary unless
-    another is given, with the content size and the dictionary ID in its header and no content checksum. The flags
-    select the other forms, which a segment may not carry; `window_log` of 0 leaves the window to the level.
+    another is given, single-segment, with the content size and the dictionary ID in its header and no content
+    checksum. The flags, and a window below the payload's length, select the other forms, which a segment may not
+    carry; `window_log` of 0 leaves the window to the level, whose 2 MiB covers the payloads here.
     """
     dictionary = zstd_dictionary() if dictionary is None else dictionary
     parameters = zstd.ZstdCompressionParameters.from_level(

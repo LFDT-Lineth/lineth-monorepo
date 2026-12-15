@@ -43,7 +43,6 @@ pub const Compressor = struct {
     }
 
     pub fn deinit(self: Compressor) void {
-        self.encoder.deinit();
         self.allocator.free(self.dictionary);
     }
 

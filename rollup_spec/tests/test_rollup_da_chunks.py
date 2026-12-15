@@ -57,9 +57,8 @@ def length_prefixed(zstd_frame: bytes) -> bytes:
     return len(zstd_frame).to_bytes(4, "big") + zstd_frame
 
 
-# A payload whose last bytes repeat its first 1 KiB after 6 KiB of other bytes: a match reaching back 7 KiB.
-REPEATING_HEAD = bytes(range(256)) * 4
-FAR_MATCH_PAYLOAD = REPEATING_HEAD + random.Random(2025).randbytes(6144) + REPEATING_HEAD
+# Longer than the smallest window a frame declares, 1 KiB.
+BEYOND_SMALLEST_WINDOW_PAYLOAD = random.Random(2025).randbytes(8 * 1024)
 
 DICTIONARY_ID = zstd_dictionary().dict_id().to_bytes(4, "little")
 
@@ -181,20 +180,6 @@ def test_calldata_only_stream_needs_no_kzg_fields():
 
     assert (calldata.kzg_commitment, calldata.kzg_proof) == (b"", b"")
     assert verify_da_chunks([calldata], [PAYLOAD_1], PARENT) == (data_rolling_hash_after(PARENT, [calldata]), 0)
-
-
-def test_zstd_frame_window_up_to_2_27_bytes_is_accepted():
-    calldata = calldata_chunk(length_prefixed(windowed_frame(0x88)))
-
-    assert verify_da_chunks([calldata], [b"x"], PARENT) == (data_rolling_hash_after(PARENT, [calldata]), 0)
-
-
-def test_zstd_frame_may_declare_a_window_below_its_content():
-    zstd_frame = compress_frame(FAR_MATCH_PAYLOAD, window_log=10)
-    assert zstd.get_frame_parameters(zstd_frame).window_size < len(FAR_MATCH_PAYLOAD)
-    calldata = calldata_chunk(length_prefixed(zstd_frame))
-
-    assert verify_da_chunks([calldata], [FAR_MATCH_PAYLOAD], PARENT) == (data_rolling_hash_after(PARENT, [calldata]), 0)
 
 
 def test_zstd_frame_window_of_exactly_2_27_plus_1_bytes_is_accepted():
@@ -389,7 +374,7 @@ REJECTED_STREAMS = [
         "skippable frame", "invalid zstd",
         lambda: [calldata_chunk(length_prefixed(bytes.fromhex("502a4d1800000000")))],
     ),
-    # a frame has exactly one form: content size, dictionary ID, no checksum, window within the bound
+    # a frame has exactly one form: content size, dictionary ID, no checksum, single-segment within the bound
     rejected(
         "frame without content size", "invalid zstd",
         lambda: [calldata_chunk(length_prefixed(compress_frame(PAYLOAD_1, write_content_size=False)))],
@@ -411,8 +396,13 @@ REJECTED_STREAMS = [
         lambda: [calldata_chunk(length_prefixed(compress_frame(PAYLOAD_1, write_checksum=True)))],
     ),
     rejected(
-        "frame window beyond 2^27 bytes", "invalid zstd",
-        lambda: [calldata_chunk(length_prefixed(windowed_frame(0x90)))], payloads=(b"x",),
+        "frame declaring a window below its content", "invalid zstd",
+        lambda: [calldata_chunk(length_prefixed(compress_frame(BEYOND_SMALLEST_WINDOW_PAYLOAD, window_log=10)))],
+        payloads=(BEYOND_SMALLEST_WINDOW_PAYLOAD,),
+    ),
+    rejected(
+        "frame declaring a window that covers its content", "invalid zstd",
+        lambda: [calldata_chunk(length_prefixed(windowed_frame(0x88)))], payloads=(b"x",),
     ),
 ]
 
