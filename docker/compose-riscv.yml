@@ -18,6 +18,8 @@ services:
       - --node-private-key-file=/var/lib/besu/key
       - --plugin-linea-node-type=SEQUENCER
       - --data-storage-format=BONSAI
+      # Coordinator reads past-block witnesses; must stay below --bonsai-trie-logs-pruning-window-size (5000).
+      - --bonsai-historical-block-limit=4096
       - --plugin-linea-tracing-end-timestamp=0
       # The RISC-V local deployment does not include the liveness contract.
       - --plugin-linea-liveness-enabled=false
