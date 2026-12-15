@@ -17,10 +17,11 @@ func TestResolve_CoversAllCompileOptions(t *testing.T) {
 	// elisionEnabled, moduleGroups, fixedFRIDomain, merkleHash, merkleHashSet.
 	// Update Settings, Resolve, and TestResolve_EveryOptionChangesOutput when
 	// adding a new PCS option.
-	const wantFields = 8
-	got := reflect.TypeFor[compileOptions]().NumField()
-	require.Equal(t, wantFields, got,
-		"compileOptions field count changed; wire the new option into Settings and Resolve")
+	require.Equal(t, 3, reflect.TypeFor[compileOptions]().NumField(),
+		"compileOptions field count changed; move new options into Settings or update finalize")
+	require.Equal(t, 8, reflect.TypeFor[Settings]().NumField(),
+		"Settings field count changed; update finalize, String, and tests")
+
 }
 
 func TestResolve_DefaultsAndInvariance(t *testing.T) {
@@ -29,7 +30,7 @@ func TestResolve_DefaultsAndInvariance(t *testing.T) {
 	assert.Equal(t, Settings{
 		RSBlowup:        defaultRSBlowup,
 		FRINumQueries:   defaultFRINumQueries,
-		MerkleHash:      fri.MerkleHashKoalaBear.String(),
+		MerkleHash:      fri.MerkleHashKoalaBear,
 		MerkleCap:       merkleCapLabelNone,
 		MerkleCapHeight: 0,
 		ColumnElision:   false,
@@ -117,7 +118,8 @@ func TestResolve_MatchesCompiledSystem(t *testing.T) {
 
 			assert.Equal(t, RSBlowup(sys), s.RSBlowup)
 			assert.Equal(t, FRINumQueries(sys), s.FRINumQueries)
-			assert.Equal(t, MerkleHash(sys).String(), s.MerkleHash)
+			assert.Equal(t, MerkleHash(sys), s.MerkleHash)
+
 			assert.Equal(t, MerkleCapHeight(sys), int(s.MerkleCapHeight))
 			assert.Equal(t, FRIFixedDomain(sys), s.FixedFRIDomain)
 		})

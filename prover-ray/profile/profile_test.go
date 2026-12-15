@@ -56,7 +56,7 @@ func TestBuiltinProfiles_ValidAndResolved(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 2, zig.RSBlowup)
 	assert.Equal(t, 229, zig.FRINumQueries)
-	assert.Equal(t, fri.MerkleHashKoalaBear.String(), zig.MerkleHash)
+	assert.Equal(t, fri.MerkleHashKoalaBear, zig.MerkleHash)
 	assert.True(t, zig.ColumnElision)
 	assert.Equal(t, "optimal", zig.MerkleCap)
 
@@ -64,7 +64,7 @@ func TestBuiltinProfiles_ValidAndResolved(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 2, gnark.RSBlowup)
 	assert.Equal(t, 229, gnark.FRINumQueries)
-	assert.Equal(t, fri.MerkleHashBNPacked.String(), gnark.MerkleHash)
+	assert.Equal(t, fri.MerkleHashBNPacked, gnark.MerkleHash)
 	assert.False(t, gnark.ColumnElision)
 	assert.Equal(t, "none", gnark.MerkleCap)
 
