@@ -56,6 +56,9 @@ import {
 } from "../common/helpers";
 import { LinethRollupInitializationData, PauseTypeRole } from "../common/types";
 
+// The L2 block hash of the last block finalized before the in-place upgrade, which the reinitializer anchors.
+const LAST_FINALIZED_BLOCK_HASH = "0x" + "ab".repeat(32);
+
 ensureKzgSetup();
 
 describe("Lineth Rollup contract", () => {
@@ -395,7 +398,7 @@ describe("Lineth Rollup contract", () => {
         linethRollup,
         LinethRollup__factory.abi,
         "reinitializeLineaRollupV10",
-        [],
+        [LAST_FINALIZED_BLOCK_HASH],
       );
 
       await expectRevertWithCustomError(linethRollup, upgradeCall, "ZeroHashNotAllowed");
@@ -406,7 +409,7 @@ describe("Lineth Rollup contract", () => {
         linethRollup,
         LinethRollup__factory.abi,
         "reinitializeLineaRollupV10",
-        [],
+        [LAST_FINALIZED_BLOCK_HASH],
       );
 
       const previousVersion = ethers.zeroPadBytes(ethers.toUtf8Bytes("8.0"), 8);
@@ -424,7 +427,7 @@ describe("Lineth Rollup contract", () => {
         linethRollup,
         LinethRollup__factory.abi,
         "reinitializeLineaRollupV10",
-        [],
+        [LAST_FINALIZED_BLOCK_HASH],
       );
 
       await expectEvent(linethRollup, upgradeCall, "LegacyShnarfMigrated", [legacyFinalizedShnarf]);
@@ -433,16 +436,32 @@ describe("Lineth Rollup contract", () => {
       expect(await linethRollup.currentDataRollingHash()).to.equal(legacyFinalizedShnarf);
       expect(await linethRollup.currentDataTailBytes()).to.equal(0n);
       expect(await linethRollup.dataRollingHashExists(legacyFinalizedShnarf)).to.equal(1n);
+      expect(await linethRollup.blockHashes(await linethRollup.currentL2BlockNumber())).to.equal(
+        LAST_FINALIZED_BLOCK_HASH,
+      );
+    });
+
+    it("Should revert if the last finalized block hash is zero", async () => {
+      const upgradeCall = reinitializeUpgradeableProxy(
+        linethRollup,
+        LinethRollup__factory.abi,
+        "reinitializeLineaRollupV10",
+        [HASH_ZERO],
+      );
+
+      await expectRevertWithCustomError(linethRollup, upgradeCall, "ZeroHashNotAllowed");
     });
 
     it("Fails to reinitialize twice", async () => {
-      await reinitializeUpgradeableProxy(linethRollup, LinethRollup__factory.abi, "reinitializeLineaRollupV10", []);
+      await reinitializeUpgradeableProxy(linethRollup, LinethRollup__factory.abi, "reinitializeLineaRollupV10", [
+        LAST_FINALIZED_BLOCK_HASH,
+      ]);
 
       const secondUpgradeCall = reinitializeUpgradeableProxy(
         linethRollup,
         LinethRollup__factory.abi,
         "reinitializeLineaRollupV10",
-        [],
+        [LAST_FINALIZED_BLOCK_HASH],
       );
 
       await expectRevertWithReason(secondUpgradeCall, INITIALIZED_ALREADY_MESSAGE);

@@ -60,6 +60,9 @@ import {
   packedFinalizedStateSlot,
 } from "../common/helpers";
 
+// The L2 block hash of the last block finalized before the in-place upgrade, which the reinitializer anchors.
+const LAST_FINALIZED_BLOCK_HASH = "0x" + "ab".repeat(32);
+
 const toBytes8 = (version: string) => ethers.zeroPadBytes(ethers.toUtf8Bytes(version), 8);
 
 async function initializedVersion(proxyAddress: string): Promise<bigint> {
@@ -75,7 +78,7 @@ function postUpgradeFinalizationData(
   finalForcedTransactionNumber = 0n,
 ) {
   return {
-    parentBlockHash: HASH_ZERO, // migration path: no block hash was ever stored by the legacy version
+    parentBlockHash: LAST_FINALIZED_BLOCK_HASH, // anchored by the reinitializer
     endBlockNumber: 10n,
     lastFinalizedTimestamp: BigInt(GENESIS_L2_TIMESTAMP),
     finalTimestamp,
@@ -141,7 +144,9 @@ describe("Legacy in-place upgrades (real previous bytecode)", () => {
     }
 
     async function upgradeValidium(fixture: Awaited<ReturnType<typeof deployValidiumV2Fixture>>) {
-      const reinitCalldata = fixture.validium.interface.encodeFunctionData("reinitializeValidiumV3", []);
+      const reinitCalldata = fixture.validium.interface.encodeFunctionData("reinitializeValidiumV3", [
+        LAST_FINALIZED_BLOCK_HASH,
+      ]);
       return fixture.proxyAdmin.upgradeAndCall(fixture.proxyAddress, fixture.newImplementation, reinitCalldata);
     }
 
@@ -186,6 +191,7 @@ describe("Legacy in-place upgrades (real previous bytecode)", () => {
       const v = fixture.validium;
 
       expect(await v.currentL2BlockNumber()).to.equal(before.currentL2BlockNumber);
+      expect(await v.blockHashes(before.currentL2BlockNumber)).to.equal(LAST_FINALIZED_BLOCK_HASH);
       // The slot (legacy hash before the first finalization) is preserved bit for bit.
       expect(await rawFinalizedSlot(fixture.proxyAddress, VALIDIUM_FQN)).to.equal(before.currentFinalizedState);
       expect(await v.verifiers(0)).to.equal(before.verifier);
@@ -226,7 +232,10 @@ describe("Legacy in-place upgrades (real previous bytecode)", () => {
         [0, 3],
       );
       await expectRevertWithReason(upgradeValidium(fixture), INITIALIZED_ALREADY_MESSAGE);
-      await expectRevertWithReason(fixture.validium.reinitializeValidiumV3(), INITIALIZED_ALREADY_MESSAGE);
+      await expectRevertWithReason(
+        fixture.validium.reinitializeValidiumV3(LAST_FINALIZED_BLOCK_HASH),
+        INITIALIZED_ALREADY_MESSAGE,
+      );
     });
 
     it("Rejects initialize on the legacy proxy before the upgrade call (version 1)", async () => {
@@ -314,7 +323,9 @@ describe("Legacy in-place upgrades (real previous bytecode)", () => {
     }
 
     async function upgradeLinethRollup(fixture: Awaited<ReturnType<typeof deployLinethRollupV8Fixture>>) {
-      const reinitCalldata = fixture.linethRollup.interface.encodeFunctionData("reinitializeLineaRollupV10", []);
+      const reinitCalldata = fixture.linethRollup.interface.encodeFunctionData("reinitializeLineaRollupV10", [
+        LAST_FINALIZED_BLOCK_HASH,
+      ]);
       return fixture.proxyAdmin.upgradeAndCall(fixture.proxyAddress, fixture.newImplementation, reinitCalldata);
     }
 
@@ -349,6 +360,7 @@ describe("Legacy in-place upgrades (real previous bytecode)", () => {
       expect(await r.currentFinalizedShnarf_DEPRECATED()).to.equal(HASH_ZERO);
 
       expect(await r.currentL2BlockNumber()).to.equal(before.currentL2BlockNumber);
+      expect(await r.blockHashes(before.currentL2BlockNumber)).to.equal(LAST_FINALIZED_BLOCK_HASH);
       // The slot (legacy hash before the first finalization) is preserved bit for bit.
       expect(await rawFinalizedSlot(fixture.proxyAddress, LINETH_ROLLUP_FQN)).to.equal(before.currentFinalizedState);
       expect(await r.verifiers(0)).to.equal(before.verifier);
@@ -360,7 +372,10 @@ describe("Legacy in-place upgrades (real previous bytecode)", () => {
     it("Rejects a second reinitialization after the upgrade", async () => {
       const fixture = await loadFixture(deployLinethRollupV8Fixture);
       await upgradeLinethRollup(fixture);
-      await expectRevertWithReason(fixture.linethRollup.reinitializeLineaRollupV10(), INITIALIZED_ALREADY_MESSAGE);
+      await expectRevertWithReason(
+        fixture.linethRollup.reinitializeLineaRollupV10(LAST_FINALIZED_BLOCK_HASH),
+        INITIALIZED_ALREADY_MESSAGE,
+      );
     });
 
     it("Submits and finalizes from the migrated dataRollingHash using the no-transition defaults", async () => {

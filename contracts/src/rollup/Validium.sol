@@ -47,10 +47,16 @@ contract Validium is
    * @dev Sets and anchors the legacy finalized shnarf (a proven value) as `currentDataRollingHash`, then wipes the
    *   deprecated slot. `currentDataTailBytes` stays 0, as legacy finalizations ended on chunk boundaries.
    * @dev The zero check prevents anchoring EMPTY_HASH as a valid parent; legacy shnarfs are never zero.
+   * @dev Anchors `_lastFinalizedBlockHash` as the block hash of `currentL2BlockNumber`, the last block finalized
+   *   before the upgrade, which the previous version did not store. The next finalization must start from it.
+   * @param _lastFinalizedBlockHash The L2 block hash of `currentL2BlockNumber`.
    */
-  function reinitializeValidiumV3() external reinitializer(3) {
+  function reinitializeValidiumV3(bytes32 _lastFinalizedBlockHash) external reinitializer(3) {
     bytes32 migratedDataRollingHash = currentFinalizedShnarf_DEPRECATED;
     ErrorUtils.revertIfZeroHash(migratedDataRollingHash);
+    ErrorUtils.revertIfZeroHash(_lastFinalizedBlockHash);
+
+    blockHashes[currentL2BlockNumber] = _lastFinalizedBlockHash;
 
     currentDataRollingHash = migratedDataRollingHash;
     _dataRollingHashExists[migratedDataRollingHash] = DATA_ROLLING_HASH_EXISTS_DEFAULT_VALUE;

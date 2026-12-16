@@ -47,6 +47,9 @@ import {
   GENESIS_DATA_ROLLING_HASH,
 } from "../common/helpers";
 
+// The L2 block hash of the last block finalized before the in-place upgrade, which the reinitializer anchors.
+const LAST_FINALIZED_BLOCK_HASH = "0x" + "ab".repeat(32);
+
 describe("Validium contract", () => {
   let validium: TestValidium;
   let addressFilter: AddressFilter;
@@ -336,11 +339,16 @@ describe("Validium contract", () => {
 
     it("Should revert reinitializeValidiumV3 on a freshly initialized proxy", async () => {
       ({ validium } = await loadFixture(deployValidiumFixture));
-      await expectRevertWithReason(validium.reinitializeValidiumV3(), INITIALIZED_ALREADY_MESSAGE);
+      await expectRevertWithReason(
+        validium.reinitializeValidiumV3(LAST_FINALIZED_BLOCK_HASH),
+        INITIALIZED_ALREADY_MESSAGE,
+      );
     });
 
     it("Should emit LineaRollupVersionChanged 2.0 to 3.0", async () => {
-      const upgradeCall = reinitializeUpgradeableProxy(validium, Validium__factory.abi, "reinitializeValidiumV3", []);
+      const upgradeCall = reinitializeUpgradeableProxy(validium, Validium__factory.abi, "reinitializeValidiumV3", [
+        LAST_FINALIZED_BLOCK_HASH,
+      ]);
 
       const previousVersion = ethers.zeroPadBytes(ethers.toUtf8Bytes("2.0"), 8);
       const newVersion = ethers.zeroPadBytes(ethers.toUtf8Bytes("3.0"), 8);
@@ -350,7 +358,9 @@ describe("Validium contract", () => {
     });
 
     it("Migrates currentFinalizedShnarf_DEPRECATED into currentDataRollingHash and anchors it", async () => {
-      const upgradeCall = reinitializeUpgradeableProxy(validium, Validium__factory.abi, "reinitializeValidiumV3", []);
+      const upgradeCall = reinitializeUpgradeableProxy(validium, Validium__factory.abi, "reinitializeValidiumV3", [
+        LAST_FINALIZED_BLOCK_HASH,
+      ]);
 
       await expectEvent(validium, upgradeCall, "LegacyShnarfMigrated", [legacyFinalizedShnarf]);
 
@@ -361,7 +371,9 @@ describe("Validium contract", () => {
     });
 
     it("Allows submissions to chain from the migrated legacy shnarf", async () => {
-      await reinitializeUpgradeableProxy(validium, Validium__factory.abi, "reinitializeValidiumV3", []);
+      await reinitializeUpgradeableProxy(validium, Validium__factory.abi, "reinitializeValidiumV3", [
+        LAST_FINALIZED_BLOCK_HASH,
+      ]);
 
       const nextDataRollingHash = generateRandomBytes(32);
       await expect(validium.connect(operator).acceptDataRollingHash(legacyFinalizedShnarf, nextDataRollingHash)).to.not
@@ -372,19 +384,23 @@ describe("Validium contract", () => {
     it("Should revert if there is no legacy shnarf to migrate", async () => {
       await validium.setLegacyFinalizedShnarf(HASH_ZERO);
 
-      const upgradeCall = reinitializeUpgradeableProxy(validium, Validium__factory.abi, "reinitializeValidiumV3", []);
+      const upgradeCall = reinitializeUpgradeableProxy(validium, Validium__factory.abi, "reinitializeValidiumV3", [
+        LAST_FINALIZED_BLOCK_HASH,
+      ]);
 
       await expectRevertWithCustomError(validium, upgradeCall, "ZeroHashNotAllowed");
     });
 
     it("Fails to reinitialize twice", async () => {
-      await reinitializeUpgradeableProxy(validium, Validium__factory.abi, "reinitializeValidiumV3", []);
+      await reinitializeUpgradeableProxy(validium, Validium__factory.abi, "reinitializeValidiumV3", [
+        LAST_FINALIZED_BLOCK_HASH,
+      ]);
 
       const secondUpgradeCall = reinitializeUpgradeableProxy(
         validium,
         Validium__factory.abi,
         "reinitializeValidiumV3",
-        [],
+        [LAST_FINALIZED_BLOCK_HASH],
       );
 
       await expectRevertWithReason(secondUpgradeCall, INITIALIZED_ALREADY_MESSAGE);

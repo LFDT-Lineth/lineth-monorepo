@@ -5,6 +5,7 @@ import "forge-std/Test.sol";
 
 import { LinethRollup } from "src/rollup/LinethRollup.sol";
 import { ILinethRollupBase } from "src/rollup/interfaces/ILinethRollupBase.sol";
+import { IGenericErrors } from "src/interfaces/IGenericErrors.sol";
 import { CalldataBlobAcceptor } from "src/rollup/dataAvailability/CalldataBlobAcceptor.sol";
 import { EfficientLeftRightKeccak } from "src/libraries/EfficientLeftRightKeccak.sol";
 import { FinalizedStateHashing } from "src/libraries/FinalizedStateHashing.sol";
@@ -1013,7 +1014,7 @@ contract LinethRollupTest is Test {
     // setUp() already ran `initialize`, which itself uses reinitializer(10); calling
     // reinitializeLineaRollupV10 again must revert since version 10 was already consumed on this proxy.
     vm.expectRevert(); // InvalidInitialization
-    linethRollup.reinitializeLineaRollupV10();
+    linethRollup.reinitializeLineaRollupV10(keccak256("last-finalized-block"));
   }
 
   function testReinitializeLineaRollupV10MigratesLegacyShnarf() public {
@@ -1022,8 +1023,9 @@ contract LinethRollupTest is Test {
 
     bytes32 legacyShnarf = keccak256("legacy-shnarf-to-migrate");
     linethRollup.setLegacyFinalizedShnarf(legacyShnarf);
+    bytes32 lastFinalizedBlockHash = keccak256("last-finalized-block");
 
-    linethRollup.reinitializeLineaRollupV10();
+    linethRollup.reinitializeLineaRollupV10(lastFinalizedBlockHash);
 
     assertEq(
       linethRollup.currentFinalizedShnarf_DEPRECATED(),
@@ -1032,6 +1034,19 @@ contract LinethRollupTest is Test {
     );
     assertEq(linethRollup.currentDataRollingHash(), legacyShnarf, "currentDataRollingHash not migrated");
     assertEq(linethRollup.dataRollingHashExists(legacyShnarf), 1, "migrated legacy shnarf not anchored");
+    assertEq(
+      linethRollup.blockHashes(linethRollup.currentL2BlockNumber()),
+      lastFinalizedBlockHash,
+      "last finalized block hash not anchored"
+    );
+  }
+
+  function testReinitializeLineaRollupV10RevertsOnZeroLastFinalizedBlockHash() public {
+    linethRollup.setSlotValue(0, 9);
+    linethRollup.setLegacyFinalizedShnarf(keccak256("legacy-shnarf-to-migrate"));
+
+    vm.expectRevert(IGenericErrors.ZeroHashNotAllowed.selector);
+    linethRollup.reinitializeLineaRollupV10(bytes32(0));
   }
 
   function testReinitializeLineaRollupV10EmitsLegacyShnarfMigrated() public {
@@ -1042,7 +1057,7 @@ contract LinethRollupTest is Test {
 
     vm.expectEmit(true, false, false, false);
     emit ILinethRollupBase.LegacyShnarfMigrated(legacyShnarf);
-    linethRollup.reinitializeLineaRollupV10();
+    linethRollup.reinitializeLineaRollupV10(keccak256("last-finalized-block"));
   }
 
   function testChangeVerifierNotAuthorized() public {

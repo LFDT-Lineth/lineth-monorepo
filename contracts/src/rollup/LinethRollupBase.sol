@@ -136,7 +136,8 @@ abstract contract LinethRollupBase is
 
   /**
    * @notice The finalized L2 block hash per block number, set at initialization and on every finalization.
-   * @dev Replaces the DEPRECATED `stateRootHashes`. EMPTY_HASH for blocks finalized before this upgrade.
+   * @dev Replaces the DEPRECATED `stateRootHashes`. On an in-place upgrade the reinitializer anchors the last
+   *   finalized block; EMPTY_HASH for the blocks finalized before it.
    */
   mapping(uint256 blockNumber => bytes32 blockHash) public blockHashes;
 
@@ -444,9 +445,8 @@ abstract contract LinethRollupBase is
 
   /**
    * @notice Internal function to finalize compressed blocks.
-   * @dev An EMPTY_HASH `blockHashes[_lastFinalizedBlock]` means the parent was finalized under the legacy
-   *   state-root model: this one-time migration round must pass an EMPTY_HASH `parentBlockHash`, and the guest
-   *   program binds the legacy parent state root instead. Every finalization anchors a non-zero final block hash.
+   * @dev `parentBlockHash` must be `blockHashes[_lastFinalizedBlock]`: anchored at initialization, by the
+   *   reinitializer on an in-place upgrade, then by every finalization, always non-zero.
    * @dev Calldata-only checks run before the last finalized state is authenticated, and storage reads after it.
    * @param _finalizationData The full finalization data.
    * @param _lastFinalizedBlock The last finalized block number.
@@ -489,14 +489,11 @@ abstract contract LinethRollupBase is
       );
     }
 
-    // EMPTY_HASH: one-time migration round, the parent was finalized under the legacy state-root model.
     bytes32 parentBlockHash = blockHashes[_lastFinalizedBlock];
-
-    if (parentBlockHash == EMPTY_HASH) {
-      require(_finalizationData.parentBlockHash == EMPTY_HASH, StartingBlockHashDoesNotMatch());
-    } else {
-      require(parentBlockHash == _finalizationData.parentBlockHash, StartingBlockHashDoesNotMatch());
-    }
+    require(
+      parentBlockHash != EMPTY_HASH && parentBlockHash == _finalizationData.parentBlockHash,
+      StartingBlockHashDoesNotMatch()
+    );
 
     require(_finalizationData.finalBlockHash != EMPTY_HASH, FinalizationBlockHashIsZeroHash());
 
