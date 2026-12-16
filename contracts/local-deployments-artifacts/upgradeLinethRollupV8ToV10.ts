@@ -5,7 +5,7 @@
  * With CUTOVER_TIMESTAMP set, it first waits until L1 has finalized the last L2 block before the RISC-V cutover: the
  * V8 finalized shnarf it migrates must be the one of that block, and the zkEVM path cannot submit to the upgraded
  * contract. Then it runs upgradeAndCall with reinitializeLineaRollupV10() and allows the program keys of the RISC-V
- * guests in GUEST_PROGRAM_IDS.
+ * guests in GUEST_PROGRAM_IDS. With CUTOVER_TIMESTAMP set, it then waits until L1 finalizes the first RISC-V block.
  * It skips each step that is already done, so it can be run again.
  */
 import * as dotenv from "dotenv";
@@ -76,6 +76,18 @@ async function waitForL1Finalization(linethRollup: ethers.Contract, blockNumber:
   }
 }
 
+async function waitForFirstRiscvFinalization(linethRollup: ethers.Contract, lastPreRiscvBlock: number): Promise<void> {
+  for (;;) {
+    const finalized = Number(await linethRollup.currentL2BlockNumber());
+    if (finalized > lastPreRiscvBlock) {
+      console.log(`L1 finalized L2 block ${finalized}, the first RISC-V finalization: the switch is complete`);
+      return;
+    }
+    console.log(`Waiting for the first RISC-V finalization on L1: L1 finalized ${finalized}`);
+    await sleep(POLLING_INTERVAL_MS * 5);
+  }
+}
+
 async function main() {
   const provider = new ethers.JsonRpcProvider(getRequiredEnvVar("RPC_URL"));
   const deployer = new ethers.Wallet(getRequiredEnvVar("DEPLOYER_PRIVATE_KEY"), provider);
@@ -92,9 +104,10 @@ async function main() {
 
   const linethRollup = new ethers.Contract(linethRollupAddress, LinethRollupV9Abi, provider);
 
+  let lastPreRiscvBlock: number | undefined;
   if (cutoverTimestamp !== "") {
     const l2Provider = new ethers.JsonRpcProvider(getRequiredEnvVar("L2_RPC_URL"));
-    const lastPreRiscvBlock = await lastL2BlockBefore(l2Provider, Number(cutoverTimestamp));
+    lastPreRiscvBlock = await lastL2BlockBefore(l2Provider, Number(cutoverTimestamp));
     await waitForL1Finalization(linethRollup, lastPreRiscvBlock);
   }
 
@@ -149,6 +162,10 @@ async function main() {
     await (await linethRollupAsCouncil.setProgramKeys(missingProgramKeys, feeOverrides)).wait();
   }
   console.log(`Program keys allowed on L1: ${programKeys.join(", ")}`);
+
+  if (lastPreRiscvBlock !== undefined) {
+    await waitForFirstRiscvFinalization(linethRollup, lastPreRiscvBlock);
+  }
 }
 
 main().catch((error) => {

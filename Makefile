@@ -73,7 +73,10 @@ LINETH_RISCV_SWITCH_COMPOSE_FILE = docker/compose-tracing-v2.yml -f docker/compo
 
 # Switches a stack started with start-env to RISC-V, as production will: the chain and the L1 contract carry on.
 # The zkEVM provers prove and finalize the blocks before the cutover on LinethRollup V8, then the contract is upgraded
-# in place and the RISC-V provers take over. Takes the same LINETH_RISCV_* guest options as start-env-with-riscv.
+# in place and the RISC-V provers take over. It sends L2 transactions so blocks keep coming, as the zkEVM stack's
+# Maru produces no empty blocks, and returns once L1 finalizes the first RISC-V block. The transactions come from
+# "account 17" of the local L2 genesis (WARNING: FOR LOCAL DEV ONLY). Takes the same LINETH_RISCV_* guest options as
+# start-env-with-riscv.
 switch-env-to-riscv:
 	@test -f docker/config/prover/riscv/prover-ray-config.$(LINETH_RISCV_PROVER_MODE).toml || \
 		{ echo "Unsupported LINETH_RISCV_PROVER_MODE=$(LINETH_RISCV_PROVER_MODE) (expected dev-mock or dev-zkvm)"; exit 1; }
@@ -93,6 +96,13 @@ switch-env-to-riscv:
 	R5_CUTOVER_INSTANT=$$(date -u -d "@$$R5_CUTOVER_TIMESTAMP" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$$R5_CUTOVER_TIMESTAMP" +%Y-%m-%dT%H:%M:%SZ); \
 	export R5_CUTOVER_TIMESTAMP R5_CUTOVER_INSTANT; \
 	echo "RISC-V cutover timestamp: $$R5_CUTOVER_TIMESTAMP"; \
+	echo "Sending L2 transactions until the switch completes, logged to tmp/riscv-switch-traffic.log"; \
+	mkdir -p tmp; \
+	(cd contracts && L2_RPC_URL=http://localhost:9045 \
+		L2_TRAFFIC_PRIVATE_KEY=0xb35972d9380d1be620a2c61da77f68f127ef248ec55e1bc6033d20a7e13ef3fa \
+		exec node_modules/.bin/ts-node local-deployments-artifacts/sendL2Traffic.ts) > tmp/riscv-switch-traffic.log 2>&1 & \
+	TRAFFIC_PID=$$!; \
+	trap 'kill $$TRAFFIC_PID 2>/dev/null' EXIT; \
 	COMPOSE_PROFILES=l1,l2,riscv docker compose -f $(LINETH_RISCV_SWITCH_COMPOSE_FILE) up -d --no-deps --wait --wait-timeout 600 prover-ray sequencer || exit 1; \
 	l2_block() { hex=$$(curl -s -X POST -H 'Content-Type: application/json' \
 		--data '{"jsonrpc":"2.0","method":"eth_blockNumber","params":[],"id":1}' "$$1" | \
