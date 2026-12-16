@@ -206,6 +206,35 @@ func TestIntegration_ProveStdinStdout(t *testing.T) {
 	assert.Equal(t, "t-dev-mock", resp["proverVersion"])
 }
 
+// reserveStdoutChildEnv makes TestReserveStdout_EarlyWriter run as the child.
+const reserveStdoutChildEnv = "PROVER_TEST_RESERVE_STDOUT_CHILD"
+
+// TestReserveStdout_EarlyWriter runs itself as a child process. The child
+// writes through a writer taken from os.Stdout before the reservation, like a
+// logger created at package initialization.
+func TestReserveStdout_EarlyWriter(t *testing.T) {
+	if os.Getenv(reserveStdoutChildEnv) == "1" {
+		early := os.Stdout
+		out, _, err := reserveStdout()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Fprint(early, "log line")
+		fmt.Fprint(out, "response")
+		os.Exit(0)
+	}
+
+	cmd := exec.Command(os.Args[0], //nolint:gosec // G204: re-executes this test binary
+		"-test.run=^TestReserveStdout_EarlyWriter$")
+	cmd.Env = append(os.Environ(), reserveStdoutChildEnv+"=1")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	require.NoError(t, cmd.Run(), "stderr: %s", stderr.String())
+	assert.Equal(t, "response", stdout.String())
+	assert.Contains(t, stderr.String(), "log line")
+}
+
 func TestIntegration_SubprocessCommand_DevMock(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the binary and spawns child processes")
