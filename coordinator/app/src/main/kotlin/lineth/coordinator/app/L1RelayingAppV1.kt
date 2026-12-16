@@ -191,6 +191,7 @@ open class L1RelayingAppV1(
         ),
         gasPriceCapProvider = provider,
         metricsFacade = metricsFacade,
+        gauges = relayingMetrics.blobSubmissionGasPriceCapsGauges,
       )
     }
 
@@ -203,6 +204,7 @@ open class L1RelayingAppV1(
         ),
         gasPriceCapProvider = provider,
         metricsFacade = metricsFacade,
+        gauges = relayingMetrics.finalizationGasPriceCapsGauges,
       )
     }
 
