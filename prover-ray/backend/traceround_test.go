@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/profile"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver"
 	minimal_elf "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/minimal-elf"
@@ -25,8 +26,9 @@ func TestRunProve_SplitTraceRound(t *testing.T) {
 	elf, _ := minimal_elf.AllInOneElfProgram()
 	id := writeGuest(t, dir, elf)
 
-	cfg := Config{GuestsDir: dir}
+	cfg := Config{GuestsDir: dir, Profile: profile.Test().WithoutSharding()}
 	c, err := New(cfg)
+
 	require.NoError(t, err)
 
 	// Every committed column of the decoded module is in the program round, and

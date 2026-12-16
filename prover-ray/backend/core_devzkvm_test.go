@@ -9,6 +9,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	minimal_elf "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/minimal-elf"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/bit"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm"
@@ -138,8 +139,9 @@ func TestProveDevZkVM(t *testing.T) {
 		result := prove(valid)
 		require.Equal(t, ResultStatusOK, result.Status, "prove err: %v", result.Err)
 		assert.Equal(t, slices.Concat(hash, framed), result.GuestOutput, "the guest output should be returned for the response")
-		assert.Equal(t, devmodeImage(t, hash), result.ProofBytes, "the proof should be a devmode proof of the output hash")
-		assert.Equal(t, [32]byte{}, result.ProgramVK, "the VK should be the one in the devmode proof, zero in dev modes")
+		assert.Equal(t, devmodeImage(t, hash, valid), result.ProofBytes, "the proof should be a devmode proof of the output hash")
+		assert.Equal(t, field.OctupletToBytes(devProgramVK(valid)), result.ProgramVK,
+			"the VK should be the one in the devmode proof, the guest's dev program VK")
 	})
 
 	t.Run("hash does not match the frame", func(t *testing.T) {
@@ -168,7 +170,7 @@ func testProveRollup(t *testing.T, mode ProverMode) {
 		result := prove(ProofTypeRollup)
 		require.Equal(t, ResultStatusOK, result.Status, "prove err: %v", result.Err)
 		assert.Equal(t, slices.Concat(hash, framed), result.GuestOutput)
-		assert.Equal(t, devmodeImage(t, hash), result.ProofBytes, "the proof should be a devmode proof of the output hash")
+		assert.Equal(t, devmodeImage(t, hash, rollup), result.ProofBytes, "the proof should be a devmode proof of the output hash")
 	})
 
 	t.Run("rollup output on an l2-execution job", func(t *testing.T) {

@@ -239,9 +239,7 @@ open class Web3JLinethRollupSmartContractClientReadOnly(
    * LATEST can be V9 while an older block, such as FINALIZED, still runs V8.
    * - V8: from the `FinalizedStateUpdated` event of the last finalized block, which is missing until the first
    * finalization after the upgrade.
-   * - V9: from the contract storage, which also holds the genesis state on a fresh deployment. [blockParameter] is
-   * resolved to a block number once, and every field is read at that block, so a new L1 block or a reorg between
-   * the reads cannot mix two finalized states.
+   * - V9: see [getLatestFinalizedStateV9].
    */
   override fun getLatestFinalizedState(blockParameter: BlockParameter): SafeFuture<LinethRollupFinalizedState> {
     return getVersion(blockParameter)
@@ -252,7 +250,36 @@ open class Web3JLinethRollupSmartContractClientReadOnly(
           -> throw UnsupportedOperationException("Contract $contractVersion does not support getLatestFinalizedState")
           LinethRollupContractVersion.V8 -> getLatestFinalizedStateFromEvent(blockParameter)
           LinethRollupContractVersion.V9 ->
-            resolveBlockNumber(blockParameter).thenCompose(::getLatestFinalizedStateFromStorage)
+            resolveBlockNumber(blockParameter).thenCompose(::getLatestFinalizedStateV9)
+        }
+      }
+  }
+
+  /**
+   * The V9 finalized state, read at [blockParameter]. V9 keeps it in storage, but after an in-place upgrade from V8
+   * its three fields share the storage slot of the legacy finalized-state hash: until the first V9 finalization they
+   * read as fragments of that hash, and that finalization must carry the V8 state, which the contract checks against
+   * the hash. So the state comes from the `FinalizedStateUpdated` event of the last finalized block, which V8 and V9
+   * both emit, and from storage only when there is none: on a fresh deployment, where storage holds the genesis
+   * state. Every storage field is read at the same block, so a new L1 block or a reorg between the reads cannot mix
+   * two finalized states.
+   *
+   * TEMPORARY: the event search only covers the in-place upgrade from V8. Once every network has finalized on V9 and
+   * the contract's TEMPORARY MIGRATION CODE is removed, read the state from storage only, which is cheaper than
+   * searching for the event.
+   */
+  private fun getLatestFinalizedStateV9(
+    blockParameter: BlockParameter.BlockNumber,
+  ): SafeFuture<LinethRollupFinalizedState> {
+    return finalizedL2BlockNumber(blockParameter)
+      .thenCompose { finalizedBlockNumber ->
+        findFinalizedStateEvent(upToBlock = blockParameter, finalizedBlockNumber = finalizedBlockNumber)
+      }
+      .thenCompose { event ->
+        if (event != null) {
+          SafeFuture.completedFuture(event.toFinalizedState())
+        } else {
+          getLatestFinalizedStateFromStorage(blockParameter)
         }
       }
   }
@@ -262,15 +289,15 @@ open class Web3JLinethRollupSmartContractClientReadOnly(
       .thenCompose { finalizedBlockNumber ->
         getFinalizedStateEvent(upToBlock = blockParameter, finalisedBlockNumber = finalizedBlockNumber)
       }
-      .thenApply { finalState ->
-        LinethRollupFinalizedState(
-          blockNumber = finalState.blockNumber,
-          blockTimestamp = finalState.timestamp,
-          messageNumber = finalState.messageNumber,
-          forcedTransactionNumber = finalState.forcedTransactionNumber,
-        )
-      }
+      .thenApply { it.toFinalizedState() }
   }
+
+  private fun FinalizedStateUpdatedEvent.toFinalizedState() = LinethRollupFinalizedState(
+    blockNumber = blockNumber,
+    blockTimestamp = timestamp,
+    messageNumber = messageNumber,
+    forcedTransactionNumber = forcedTransactionNumber,
+  )
 
   private fun getLatestFinalizedStateFromStorage(
     blockParameter: BlockParameter.BlockNumber,
@@ -363,7 +390,7 @@ open class Web3JLinethRollupSmartContractClientReadOnly(
 
           LinethRollupContractVersion.V9 ->
             resolveBlockNumber(blockParameter)
-              .thenCompose(::getLatestFinalizedStateFromStorage)
+              .thenCompose(::getLatestFinalizedStateV9)
               .thenApply { finalizedState ->
                 FinalizedStateDataProvider.FinalizedStateData(
                   blockNumber = finalizedState.blockNumber,
