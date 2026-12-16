@@ -42,7 +42,7 @@ Each guest verifies the proof type of the layer below: a devmode proof below `de
 - The proof is a devmode proof of the guest output hash, the same format as in dev-partial:
   - the next layer can verify it;
   - but anyone can make one, so it proves nothing;
-  - its program VK is zero.
+  - its program VK is derived from the guest's Program ID, as in dev-partial.
 
 ### dev-partial
 
@@ -61,7 +61,8 @@ Each guest verifies the proof type of the layer below: a devmode proof below `de
 - The proof is a devmode proof:
   - a real wiop proof that the next layer can verify;
   - but anyone can make one, so it proves nothing;
-  - its program VK is zero, as nothing is committed.
+  - nothing is committed, so it has no real program VK: it reports one derived from the guest's Program ID, each
+    4-byte big-endian limb reduced modulo KoalaBear, so L1 can allow it as a program key.
 - For aggregation, the proof is a gnark (BN254 PLONK) proof of the same statement, in the layout of the gnark Solidity verifier, which L1 reads. Anyone can make one too.
 - Needs a lot of memory: more than 50 GB for the small test block.
 
