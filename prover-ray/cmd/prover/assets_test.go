@@ -60,10 +60,10 @@ func TestRunGenerateVerifierAssets_Flags(t *testing.T) {
 		}
 	})
 
-	t.Run("full gnark returns ErrNotImplemented with exit code 2", func(t *testing.T) {
+	t.Run("full gnark without srs or proving-key returns usage error", func(t *testing.T) {
 		err := run([]string{cmdGenerateVerifierAssets, flagTarget, string(targets.Gnark), flagOutput, dir})
-		require.ErrorIs(t, err, backend.ErrNotImplemented)
-		assert.Equal(t, 2, exitCodeFor(err))
+		require.ErrorContains(t, err, "--srs or --proving-key is required")
+		assert.Equal(t, 1, exitCodeFor(err))
 	})
 }
 
@@ -88,13 +88,13 @@ func TestBinary_GenerateVerifierAssets(t *testing.T) {
 	out, err := exec.Command("go", "build", "-trimpath", "-ldflags", ldflags, "-o", bin, ".").CombinedOutput() //nolint:gosec // test build
 	require.NoError(t, err, "building prover binary failed: %s", string(out))
 
-	// Exit code 2 for --target gnark --mode full.
-	t.Run("full gnark exits with code 2", func(t *testing.T) {
-		cmd := exec.Command(bin, cmdGenerateVerifierAssets, flagTarget, string(targets.Gnark), flagOutput, filepath.Join(tmp, "unimpl")) //nolint:gosec // test binary
+	// Exit code 1 for --target gnark --mode full without --srs or --proving-key.
+	t.Run("full gnark without srs exits with code 1", func(t *testing.T) {
+		cmd := exec.Command(bin, cmdGenerateVerifierAssets, flagTarget, string(targets.Gnark), flagOutput, filepath.Join(tmp, "missing-srs")) //nolint:gosec // test binary
 		err := cmd.Run()
 		var exitErr *exec.ExitError
 		require.ErrorAs(t, err, &exitErr)
-		assert.Equal(t, 2, exitErr.ExitCode())
+		assert.Equal(t, 1, exitErr.ExitCode())
 	})
 
 	// Exit code 1 for usage errors.

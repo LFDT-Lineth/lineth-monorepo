@@ -524,6 +524,6 @@ func runGenerateVerifierAssets(args []string) error {
 	if *outputDir == "" {
 		return fmt.Errorf("--output is required")
 	}
-	_, err = assets.Generate(*mode, target, *outputDir)
+	_, err = assets.Generate(*mode, target, *outputDir, assets.GenerateOptions{})
 	return err
 }
