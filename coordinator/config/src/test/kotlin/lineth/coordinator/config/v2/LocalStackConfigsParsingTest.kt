@@ -60,4 +60,29 @@ class LocalStackConfigsParsingTest {
       assertThat(configs.forcedTransactions?.disabled).isTrue()
     }
   }
+
+  @Test
+  fun `should parse the zkEVM to RISC-V switch coordinator overrides`() {
+    loadConfigs(
+      coordinatorConfigFiles =
+      listOf(
+        Path.of("../../docker/config/coordinator/coordinator-config-v2.toml"),
+        Path.of("../../docker/config/coordinator/coordinator-config-v2-override-local-dev.toml"),
+        Path.of("../../docker/config/coordinator/coordinator-config-riscv-switch.toml"),
+      ),
+      tracesLimitsFileV5 = Path.of("../../docker/config/common/traces-limits-v5.toml"),
+      gasPriceCapTimeOfDayMultipliersFile = Path.of(
+        "../../docker/config/common/gas-price-cap-time-of-day-multipliers.toml",
+      ),
+      enforceStrict = true,
+    ).also { configs ->
+      assertThat(configs.proversConfig.currentProver.preRiscvConfig).isNotNull()
+      configs.proversConfig.nextProver!!.riscvConfig!!.rollupAggregation.also { aggregation ->
+        assertThat(aggregation.fileBased!!.requestsDirectory)
+          .isEqualTo(Path.of("/data/prover/riscv/aggregation/requests"))
+      }
+      assertThat(configs.conflation.l2Executions).isEqualTo(ConflationConfig.L2Executions(blocksLimit = 2u))
+      assertThat(configs.l1Submission.disabled).isFalse()
+    }
+  }
 }

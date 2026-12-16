@@ -102,6 +102,21 @@ deploy-lineth-rollup-v9:
 		SECURITY_COUNCIL_PRIVATE_KEY=0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6 \
 		pnpm exec ts-node local-deployments-artifacts/deployLinethRollupV9.ts
 
+upgrade-lineth-rollup-v8-to-v10:
+		# WARNING: FOR LOCAL DEV ONLY - DO NOT REUSE THESE KEYS ELSEWHERE
+		# Upgrades the local LinethRollup V8 proxy to the blob-spanning implementation and allows the program keys of the
+		# guests in GUEST_PROGRAM_IDS.
+		# With CUTOVER_TIMESTAMP set, waits first until L1 finalizes the last L2 block before the RISC-V cutover.
+		cd $(contracts_package_dir); \
+		DEPLOYER_PRIVATE_KEY=$${DEPLOYMENT_PRIVATE_KEY:-0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80} \
+		SECURITY_COUNCIL_PRIVATE_KEY=0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6 \
+		RPC_URL=http:\\localhost:8445/ \
+		L2_RPC_URL=http:\\localhost:8545/ \
+		LINETH_ROLLUP_ADDRESS=0xDc64a140Aa3E981100a9becA4E685f962f0cF6C9 \
+		GUEST_PROGRAM_IDS=$(GUEST_PROGRAM_IDS) \
+		CUTOVER_TIMESTAMP=$(CUTOVER_TIMESTAMP) \
+		pnpm exec ts-node local-deployments-artifacts/upgradeLinethRollupV8ToV10.ts
+
 deploy-validium: L1_CONTRACT_VERSION:=2
 deploy-validium:
 		# WARNING: FOR LOCAL DEV ONLY - DO NOT REUSE THESE KEYS ELSEWHERE

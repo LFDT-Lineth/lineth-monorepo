@@ -1,0 +1,52 @@
+# Layered on the zkEVM coordinator-config.toml by compose-riscv-switch.yml: switches a running zkEVM stack to RISC-V
+# at the cutover timestamp, as in production. Blocks before it stay on the zkEVM provers, which finalize them on the
+# V8 contract; the RISC-V L1 submission starts once L1 finalizes the last of them and the contract is upgraded.
+# switch-env-to-riscv sets the cutover timestamp and the RISC-V Program IDs through Compose, in place of the values
+# below; the cutover and the prover switch timestamps must be equal.
+
+[conflation]
+riscv-starting-block-timestamp-inclusive = 2000000000
+
+# Required for a live transition: the RISC-V rollup stage starts from the last pre-RISC-V block L1 finalized.
+[conflation.proof-aggregation]
+wait-target-block-l1-finalization = true
+
+[conflation.l2-executions]
+blocks-limit = 2
+
+# The DA stream starts from the shnarf of the last pre-RISC-V block L1 finalized. The deadlines count from block
+# timestamps and must stay well above the execution proving time.
+[conflation.rollup]
+da-codec = "v0.1.0"
+blob-deadline = "PT2M"
+conflations-limit = 5
+deadline = "PT5M"
+datalimit = 300
+
+# Starts once L1 finalizes the last pre-RISC-V block. The deadline counts from block timestamps and must stay well
+# above the rollup proving time.
+[conflation.rollup-aggregation]
+rollups-limit = 2
+deadline = "PT10M"
+
+[prover.new]
+type = "riscv"
+switch-block-timestamp = 2000000000
+proving-system-version = "riscv-local"
+fork-name = "Osaka"
+[prover.new.l2-execution]
+program-id = "0x0000000000000000000000000000000000000000000000000000000000000000"
+fs-requests-directory = "/data/prover/riscv/execution/requests"
+fs-responses-directory = "/data/prover/riscv/execution/responses"
+[prover.new.rollup]
+program-id = "0x0000000000000000000000000000000000000000000000000000000000000000"
+fs-requests-directory = "/data/prover/riscv/rollup/requests"
+fs-responses-directory = "/data/prover/riscv/rollup/responses"
+[prover.new.rollup-aggregation]
+program-id = "0x0000000000000000000000000000000000000000000000000000000000000000"
+fs-requests-directory = "/data/prover/riscv/aggregation/requests"
+fs-responses-directory = "/data/prover/riscv/aggregation/responses"
+
+# The rollup stage reads each batch's proof index hash, stored from schema version 5.
+[database]
+schema-version = 5
