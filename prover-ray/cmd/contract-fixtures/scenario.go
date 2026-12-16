@@ -95,7 +95,8 @@ type Finalize struct {
 	FinalCarryOverTailBytes uint64 `json:"finalCarryOverTailBytes"`
 	// L1L2Messages is how many L1→L2 messages this finalization anchors.
 	L1L2Messages uint64 `json:"l1L2Messages"`
-	// ProcessedFtx is how many forced transactions it processes.
+	// ProcessedFtx is how many forced transactions it processes, at most
+	// one per block: each gets the deadline of a distinct block in its range.
 	ProcessedFtx uint64 `json:"processedFtx"`
 	// Rollups are the rollup proofs the aggregation guest verifies, in order.
 	Rollups []Rollup `json:"rollups"`
@@ -141,6 +142,7 @@ var (
 	errMessageCount    = errors.New("each messaging block sends at least one message, and messages need a messaging block")
 	errTailTooLarge    = fmt.Errorf("a carry-over tail must be in [0, %d]", maxCarryOverTail)
 	errEndsAtStep      = errors.New("endsAtStep must name an earlier submission step")
+	errFtxCount        = errors.New("a finalization processes at most one forced transaction per block")
 )
 
 // check refuses the scenarios whose fixtures the contract could reject. The
@@ -219,6 +221,13 @@ func (f Finalize) check(before []Step) error {
 	}
 	if f.FinalCarryOverTailBytes > maxCarryOverTail {
 		return errTailTooLarge
+	}
+	var blocks uint64
+	for _, r := range f.Rollups {
+		blocks += r.Blocks
+	}
+	if f.ProcessedFtx > blocks {
+		return errFtxCount
 	}
 	if f.EndsAtStep != nil {
 		i := *f.EndsAtStep

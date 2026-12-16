@@ -65,7 +65,10 @@ func TestScenarioCheck(t *testing.T) {
 		{"tail too large", func(s *Scenario) {
 			s.Steps[1].Finalize.FinalCarryOverTailBytes = maxCarryOverTail + 1
 		}, errTailTooLarge},
-		{"ends at a later step", func(s *Scenario) { s.Steps[1].Finalize.EndsAtStep = intp(1) }, errEndsAtStep},
+		{"more forced transactions than blocks", func(s *Scenario) {
+			s.Steps[1].Finalize.ProcessedFtx = 2
+		}, errFtxCount},
+		{"ends at a later step",func(s *Scenario) { s.Steps[1].Finalize.EndsAtStep = intp(1) }, errEndsAtStep},
 		{"ends at a finalization", func(s *Scenario) {
 			s.Steps = append(s.Steps, Step{Why: "again", Finalize: &Finalize{
 				EndsAtStep: intp(1), Rollups: []Rollup{{Blocks: 1}},

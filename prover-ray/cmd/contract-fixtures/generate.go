@@ -69,9 +69,22 @@ type calldataSubmission struct {
 type finalization struct {
 	Parent   finalizedParent `json:"parent"`
 	Response any             `json:"response"`
+	// ForcedTransactions are the forced transactions it processes, which
+	// the test stores on L1 first: L1 reads the final one's rolling hash from
+	// its storage, and requires the next one's deadline to be past the end.
+	ForcedTransactions []forcedTransaction `json:"forcedTransactions"`
 	// SnarkPublicInputs are the two inputs of the L1 verifier, in decimal: the
 	// public-input hash and the aggregation program VK, each mod r.
 	SnarkPublicInputs [2]string `json:"snarkPublicInputs"`
+}
+
+// forcedTransaction is what L1 storeForcedTransaction records for one
+// forced transaction. Only the last processed one's rolling hash enters the
+// proof; the others are made up, non-zero as L1 requires.
+type forcedTransaction struct {
+	Number              uint64 `json:"number"`
+	RollingHash         hash32 `json:"rollingHash"`
+	BlockNumberDeadline uint64 `json:"blockNumberDeadline"`
 }
 
 // finalizedParent holds the last finalized values FinalizationDataV5 repeats.
@@ -342,6 +355,7 @@ func (g *generator) finalize(ctx context.Context, step int, name string, f Final
 	}
 
 	return finalization{
+		ForcedTransactions: g.forcedTransactions(parent, pi.EndFtxRollingHash, f.ProcessedFtx),
 		Parent: finalizedParent{
 			BlockNumber: parent.blockNumber, BlockTimestamp: parent.blockTimestamp,
 			L1RollingHashMessageNumber: parent.l1L2MessageNumber, ForcedTransactionNumber: parent.ftxNumber,
@@ -351,6 +365,26 @@ func (g *generator) finalize(ctx context.Context, step int, name string, f Final
 		}, parent.blockNumber+1, proverVersion),
 		SnarkPublicInputs: inputs,
 	}, nil
+}
+
+// forcedTransactions returns the n forced transactions after parent's, the
+// last with rolling hash end. The j-th gets the deadline parent block + j:
+// deadlines then rise strictly, as L1 requires, each falls in the blocks
+// that process it, and the next finalization's first one is past this end.
+func (g *generator) forcedTransactions(parent state, end hash32, n uint64) []forcedTransaction {
+	out := make([]forcedTransaction, n)
+	for j := range out {
+		out[j] = forcedTransaction{
+			Number:              parent.ftxNumber + uint64(j) + 1,
+			BlockNumberDeadline: parent.blockNumber + uint64(j) + 1,
+		}
+		if uint64(j) < n-1 {
+			out[j].RollingHash = g.randHash()
+		} else {
+			out[j].RollingHash = end
+		}
+	}
+	return out
 }
 
 // startState is what a contract test initializes from: the scenario's start,
