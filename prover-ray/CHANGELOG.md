@@ -3,6 +3,11 @@
 ### 🚀 Features
 
 - *(prover-ray)* Derive the program VK of the dev modes from the Program ID (#4840)
+- *(prover-ray)* Add compiled-in system profiles and remove shard_size from config (#4827)
+
+### 🚜 Refactor
+
+- *(prover-ray)* Move recursion arities into profile and parameterize node and conglomeration (#4828)
 ## [1.4.0] - 2026-12-16
 
 ### 🚀 Features

@@ -73,6 +73,7 @@
 - *(coordinator)* Count uncompressed block RLP bytes in the rollup data limit (#4795)
 - *(coordinator)* Add the conflation.l2-executions section for RISC-V batches (#4809)
 - *(coordinator)* Wire v2 submitters with L1RelayingAppOrchestrator (#4789)
+- *(coordinator)* Add uncompressed data, gas and tx count limits for RISC-V batches (#4810)
 
 ### 🐛 Bug Fixes
 

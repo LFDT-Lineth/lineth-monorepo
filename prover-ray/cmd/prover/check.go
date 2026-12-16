@@ -58,26 +58,25 @@ func (l layers) allows(t backend.ProofType) bool {
 	return false
 }
 
-// settings says how a mode treats the top-level shard_size, shard_workers and
-// gogen.
-type settings struct{ shardSize, shardWorkers, gogen use }
+// settings says how a mode treats the top-level shard_workers and gogen.
+type settings struct{ shardWorkers, gogen use }
 
 // modeSettings says how each mode treats these settings:
 //
-//	mode                 shard_size  shard_workers  gogen
-//	dev-mock             ignored     ignored        ignored
-//	dev-zkvm             ignored     ignored        optional
-//	dev-partial          optional    optional       optional
-//	full                 optional    optional       optional
-//	dev-full-dummy-wrap  -           -              -        (planned, aggregation only)
+//	mode                 shard_workers  gogen
+//	dev-mock             ignored        ignored
+//	dev-zkvm             ignored        optional
+//	dev-partial          optional       optional
+//	full                 optional       optional
+//	dev-full-dummy-wrap  -              -        (planned, aggregation only)
 var modeSettings = map[backend.ProverMode]settings{
-	backend.ProverModeDevMock:    {shardSize: ignored, shardWorkers: ignored, gogen: ignored},
-	backend.ProverModeDevZkVM:    {shardSize: ignored, shardWorkers: ignored, gogen: optional},
-	backend.ProverModeDevPartial: {shardSize: optional, shardWorkers: optional, gogen: optional},
-	backend.ProverModeFull:       {shardSize: optional, shardWorkers: optional, gogen: optional},
+	backend.ProverModeDevMock:    {shardWorkers: ignored, gogen: ignored},
+	backend.ProverModeDevZkVM:    {shardWorkers: ignored, gogen: optional},
+	backend.ProverModeDevPartial: {shardWorkers: optional, gogen: optional},
+	backend.ProverModeFull:       {shardWorkers: optional, gogen: optional},
 	// Planned, not a mode yet. It runs on aggregation only.
 	// backend.ProverModeDevFullDummyWrap: {
-	// 	shardSize: ignored, shardWorkers: ignored, gogen: ignored,
+	// 	shardWorkers: ignored, gogen: ignored,
 	// },
 }
 
@@ -117,15 +116,10 @@ func checkPipeline(t backend.ProofType, p pipeline) (warnings []string, err erro
 	warn := func(key string) {
 		warnings = append(warnings, fmt.Sprintf("%s is ignored in %s.prover_mode %q", key, sectionNames[t], p.mode))
 	}
-	if uses.shardSize == ignored && p.shardSize > 0 {
-		warn("shard_size")
-	}
 	// One worker, the default, is one shard at a time: nothing to ignore.
-	switch {
-	case uses.shardWorkers == ignored && p.shardWorkers > 1:
+	if uses.shardWorkers == ignored && p.shardWorkers > 1 {
 		warn("shard_workers")
-	case p.shardWorkers > 1 && p.shardSize == 0:
-		warnings = append(warnings, "shard_workers is ignored without shard_size: there is one shard")
 	}
+
 	return warnings, nil
 }
