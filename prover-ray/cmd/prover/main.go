@@ -28,6 +28,7 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/jobadapter/subprocess"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/config"
 	"github.com/sirupsen/logrus"
+	"golang.org/x/sys/unix"
 )
 
 func main() {
@@ -266,8 +267,12 @@ func runProve(args []string) error {
 	// os.Stdout.
 	respOut := os.Stdout
 	if *outPath == stdStream {
-		os.Stdout = os.Stderr
-		defer func() { os.Stdout = respOut }()
+		out, restore, err := reserveStdout()
+		if err != nil {
+			return err
+		}
+		defer restore()
+		respOut = out
 	}
 
 	cfg, path, err := loadConfig(*configPath)
@@ -363,6 +368,27 @@ func readRequest(inPath string) ([]byte, error) {
 		return nil, fmt.Errorf("reading request file: %w", err)
 	}
 	return body, nil
+}
+
+// reserveStdout returns a copy of the stdout file descriptor and points file
+// descriptor 1 at stderr. All other output to stdout then goes to stderr,
+// including writers that took os.Stdout at package initialization. restore
+// points file descriptor 1 back at the original stdout.
+func reserveStdout() (out *os.File, restore func(), err error) {
+	fd, err := unix.Dup(unix.Stdout)
+	if err != nil {
+		return nil, nil, fmt.Errorf("reserving stdout: %w", err)
+	}
+	out = os.NewFile(uintptr(fd), "stdout")
+	if err := unix.Dup2(unix.Stderr, unix.Stdout); err != nil {
+		_ = out.Close()
+		return nil, nil, fmt.Errorf("redirecting stdout to stderr: %w", err)
+	}
+	restore = func() {
+		_ = unix.Dup2(fd, unix.Stdout)
+		_ = out.Close()
+	}
+	return out, restore, nil
 }
 
 func writeResponse(outPath string, stdout io.Writer, data []byte) error {
