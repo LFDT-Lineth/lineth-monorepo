@@ -253,7 +253,7 @@ func TestWrapperCircuit_GuestOutputNotByte(t *testing.T) {
 func newWrapperSystem(t *testing.T) *wiop.System {
 	t.Helper()
 	sys, err := devmode.NewSystem(compilers.ConfigurePCS(
-		pcs.WithFRINumQueries(devmode.FRINumQueries),
+		pcs.WithFRINumQueries(1),
 		pcs.WithOptimalMerkleCap(),
 	))
 	require.NoError(t, err)
@@ -270,7 +270,7 @@ func TestWrapperCircuit_BNPackedGKR(t *testing.T) {
 	modulus := ecc.BN254.ScalarField()
 
 	sys, err := devmode.NewSystem(compilers.ConfigurePCS(
-		pcs.WithFRINumQueries(devmode.FRINumQueries),
+		pcs.WithFRINumQueries(1),
 		pcs.WithMerkleHash(fri.MerkleHashBNPacked),
 	))
 	require.NoError(t, err)

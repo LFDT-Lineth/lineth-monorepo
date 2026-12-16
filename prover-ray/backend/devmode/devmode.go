@@ -25,9 +25,10 @@ import (
 	"fmt"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/profile"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/targets"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers"
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/proofserialization"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/risc5"
 )
@@ -46,9 +47,6 @@ const (
 	// ModuleSize is the static domain size of the single devmode module.
 	ModuleSize = 2
 
-	// FRINumQueries is the number of FRI query openings used by the devmode PCS.
-	FRINumQueries = 1
-
 	// GuestBase is the default base address images are encoded for: the start
 	// of the guest's input region.
 	GuestBase = proofserialization.GuestBase
@@ -59,9 +57,9 @@ const (
 // public-input layout matches the production RISC-V system (32 guest-output
 // cells + 8 program-VK cells).
 //
-// If no compiler options are passed, NewSystem uses the small devmode PCS
-// defaults (FRINumQueries = 1, column elision, and optimal Merkle cap height).
-// See also the restrictions on the PCS options in verifier-ray.
+// If no compiler options are passed, NewSystem uses the Zig root PCS options
+// from [profile.DevPartial]. See also the restrictions on the PCS options in
+// verifier-ray.
 func NewSystem(opts ...compilers.Option) (*wiop.System, error) {
 	sys := wiop.NewSystemf("devmode")
 	r0 := sys.NewRound()
@@ -86,13 +84,10 @@ func NewSystem(opts ...compilers.Option) (*wiop.System, error) {
 	mod.NewVanishing(ctx.Childf("vanishing"), wiop.Sub(col.View(), sum))
 	if len(opts) == 0 {
 		opts = []compilers.Option{
-			compilers.ConfigurePCS(
-				pcs.WithFRINumQueries(FRINumQueries),
-				pcs.WithColumnElision(),
-				pcs.WithOptimalMerkleCap(),
-			),
+			compilers.ConfigurePCS(profile.DevPartial().Roots[targets.Zig]...),
 		}
 	}
+
 	if err := compilers.CompileFull(sys, opts...); err != nil {
 		return nil, fmt.Errorf("devmode: CompileFull: %w", err)
 	}

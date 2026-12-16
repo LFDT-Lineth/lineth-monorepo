@@ -31,7 +31,7 @@ import (
 func newSystem(t *testing.T) *wiop.System {
 	t.Helper()
 	sys, err := devmode.NewSystem(compilers.ConfigurePCS(
-		pcs.WithFRINumQueries(devmode.FRINumQueries),
+		pcs.WithFRINumQueries(1),
 		pcs.WithOptimalMerkleCap(),
 	))
 	require.NoError(t, err)
