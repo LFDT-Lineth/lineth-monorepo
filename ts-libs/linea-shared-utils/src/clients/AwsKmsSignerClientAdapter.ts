@@ -21,6 +21,9 @@ import { ILogger } from "../logging/ILogger";
 import { extractUncompressedPublicKeyFromDer } from "../utils/ec-publickey";
 import { bigintToHex32, decodeDerSignature, recoverYParity } from "../utils/ecdsa-signature";
 
+// The AWS SDK has no request timeout by default; this bounds each call, SDK retries included.
+const KMS_CALL_TIMEOUT_MS = 10_000;
+
 /**
  * Adapter for AWS KMS that provides contract signing functionality using an asymmetric
  * ECC_SECG_P256K1 (secp256k1) key. The private key never leaves the KMS boundary.
@@ -110,6 +113,7 @@ export class AwsKmsSignerClientAdapter implements IContractSignerClient {
           MessageType: "DIGEST",
           SigningAlgorithm: "ECDSA_SHA_256",
         }),
+        { abortSignal: AbortSignal.timeout(KMS_CALL_TIMEOUT_MS) },
       );
     } catch (err) {
       throw this.wrapKmsError("Sign", err);
@@ -150,7 +154,9 @@ export class AwsKmsSignerClientAdapter implements IContractSignerClient {
   private async fetchDerPublicKey(): Promise<Uint8Array> {
     let result;
     try {
-      result = await this.kmsClient.send(new GetPublicKeyCommand({ KeyId: this.kmsKeyId }));
+      result = await this.kmsClient.send(new GetPublicKeyCommand({ KeyId: this.kmsKeyId }), {
+        abortSignal: AbortSignal.timeout(KMS_CALL_TIMEOUT_MS),
+      });
     } catch (err) {
       throw this.wrapKmsError("GetPublicKey", err);
     }

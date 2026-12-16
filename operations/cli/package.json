@@ -16,8 +16,8 @@
     "version": "oclif readme && git add README.md"
   },
   "dependencies": {
-    "@aws-sdk/client-cost-explorer": "3.1156.0",
-    "@duneanalytics/client-sdk": "0.5.1",
+    "@aws-sdk/client-cost-explorer": "3.1187.0",
+    "@duneanalytics/client-sdk": "0.5.4",
     "@oclif/core": "4.14.0",
     "@oclif/plugin-help": "6.3.0",
     "@oclif/plugin-plugins": "5.5.2",

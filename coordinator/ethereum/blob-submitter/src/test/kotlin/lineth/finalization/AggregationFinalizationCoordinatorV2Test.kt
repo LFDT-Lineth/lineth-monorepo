@@ -133,7 +133,7 @@ class AggregationFinalizationCoordinatorV2Test {
         lastFinalizedTimestamp = lastFinalizedState.blockTimestamp,
         finalTimestamp = pi.endBlockTimestamp,
         lastFinalizedL1RollingHash = zeroHash32(),
-        l1RollingHash = pi.endL1L2BridgeMessageRollingHash,
+        l1RollingHash = zeroHash32(), // this will be removed in #4446,
         lastFinalizedL1RollingHashMessageNumber = 5UL,
         l1RollingHashMessageNumber = pi.endL1L2BridgeMessageNumber,
         l2MerkleTreesDepth = pi.l2L1TreeDepth.toUInt(),

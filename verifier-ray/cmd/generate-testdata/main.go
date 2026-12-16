@@ -578,13 +578,13 @@ func buildCompiledFixtureCases() ([]fixtureCase, []zigcodegen.CompiledSystem, er
 	// envelope (FRIMaxCommittableSizeLog2 shrinks at high blowup) and query
 	// sampling agree with the prover at the other rates, at two runtime sizes
 	// so restrictTo runs at each rate too.
-	for _, cfg := range wioptest.RSBlowupBenchConfigs() {
+	for _, cfg := range pcscompiler.StandardRSParams() {
 		if cfg.Blowup == 2 {
 			continue
 		}
 		name := fmt.Sprintf("DynamicFibonacciMultiSizeBlowup%d", cfg.Blowup)
 		if err := addMultiSizeDynFib(name, func(source, caseName string, sys *wiop.System, honest, alt assignFn) error {
-			return addMultiSizeWith(source, caseName, sys, honest, alt, cfg.PCSOptions()...)
+			return addMultiSizeWith(source, caseName, sys, honest, alt, cfg.Option())
 		}); err != nil {
 			return nil, nil, err
 		}
