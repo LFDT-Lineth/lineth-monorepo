@@ -64,7 +64,7 @@ func TestRollup_Integration(t *testing.T) {
 			t.Logf("%s took %s", mode, time.Since(start))
 
 			assert.Equal(t, want, result.GuestOutput, "the guest output should equal the native one")
-			assert.Equal(t, devmodeImage(t, want[:guestOutputHashSize]), result.ProofBytes,
+			assert.Equal(t, devmodeImage(t, want[:guestOutputHashSize], id), result.ProofBytes,
 				"the proof should be a devmode proof of the output hash")
 		})
 	}

@@ -56,7 +56,7 @@ func TestDevPartial_Integration(t *testing.T) {
 
 			blockCount := result.GuestOutput[guestOutputHashSize+guestOutputSchemaIDSize+l2ExecutionBlockCountPos:]
 			assert.Equal(t, uint64(1), binary.LittleEndian.Uint64(blockCount), "a block file holds one block")
-			assert.Equal(t, devmodeImage(t, result.GuestOutput[:guestOutputHashSize]), result.ProofBytes,
+			assert.Equal(t, devmodeImage(t, result.GuestOutput[:guestOutputHashSize], id), result.ProofBytes,
 				"the proof should be a devmode proof of the output hash")
 		})
 	}

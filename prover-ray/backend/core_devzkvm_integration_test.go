@@ -48,6 +48,6 @@ func TestDevZkVM_Integration(t *testing.T) {
 
 	assert.Equal(t, statelessInputFrame(t), result.GuestOutput[guestOutputHashSize:],
 		"the guest output frame should be the block's")
-	assert.Equal(t, devmodeImage(t, result.GuestOutput[:guestOutputHashSize]), result.ProofBytes,
+	assert.Equal(t, devmodeImage(t, result.GuestOutput[:guestOutputHashSize], id), result.ProofBytes,
 		"the proof should be a devmode proof of the output hash")
 }
