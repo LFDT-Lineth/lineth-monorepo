@@ -24,6 +24,7 @@ const INCLUDE_FILES: string[] = [
   "Poseidon2",
   "TestEIP7702Delegation",
   "ForcedTransactionGateway",
+  "ForcedTransactionGatewayMimc",
   "AddressFilter",
   "ExcludedPrecompiles",
   "MultiMessageSender",
@@ -43,14 +44,16 @@ async function main() {
   for (const inputDir of ABI_INPUT_DIRS) {
     const absPath = join(process.cwd(), inputDir);
 
-    for (const { contractName, abi, bytecode, file, linkReferences } of walk(absPath)) {
+    for (const { abi, bytecode, file, linkReferences } of walk(absPath)) {
       const name = basename(file).replace(".json", "Abi");
       const ts = await jsonToTsConst(name, abi, bytecode, linkReferences);
-      const outFile = join(OUT_DIR, `${contractName}Abi.ts`);
+      // Named after the artifact file, not the contract: several artifacts can hold different versions of the same
+      // contract (e.g. ForcedTransactionGateway and ForcedTransactionGatewayMimc) and must not overwrite each other.
+      const outFile = join(OUT_DIR, `${name}.ts`);
 
       writeFileSync(outFile, ts);
 
-      indexExports.push(`export * from "./${contractName}Abi";`);
+      indexExports.push(`export * from "./${name}";`);
     }
   }
 

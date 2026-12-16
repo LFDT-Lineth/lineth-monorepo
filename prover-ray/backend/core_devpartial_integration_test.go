@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/profile"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver"
 	"github.com/stretchr/testify/assert"
@@ -95,15 +96,14 @@ func realGuest(t *testing.T) (string, [32]byte) {
 func realGuestCore(t *testing.T) (*Core, [32]byte, []string) {
 	t.Helper()
 	dir, id := realGuest(t)
-	var err error
-	// A real block does not fit in one shard: some module has more rows than
-	// a column can hold.
-	shardSize := uint64(500000)
+	cfg := Config{Mode: ProverModeDevPartial, GuestsDir: dir}
 	if s := os.Getenv("DEV_PARTIAL_SHARD_SIZE"); s != "" {
-		shardSize, err = strconv.ParseUint(s, 10, 64)
+		shardSize, err := strconv.ParseUint(s, 10, 64)
 		require.NoError(t, err, "parsing DEV_PARTIAL_SHARD_SIZE")
+		cfg.Profile = profile.DevPartial().WithShardSize(shardSize)
 	}
-	core, err := New(Config{Mode: ProverModeDevPartial, GuestsDir: dir, ShardSize: shardSize})
+	core, err := New(cfg)
+
 	require.NoError(t, err, "building dev-partial core")
 	blocks := "stateless_input.ssz"
 	if b := os.Getenv("DEV_PARTIAL_BLOCKS"); b != "" {

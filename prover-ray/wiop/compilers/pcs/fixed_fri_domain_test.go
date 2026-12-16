@@ -94,8 +94,9 @@ func TestSizeOblivious(t *testing.T) {
 	s := newModuleGroupsSystem(false)
 	Compile(s.sys, WithSizeOblivious())
 	require.True(t, FRIFixedDomain(s.sys))
-	require.True(t, configOf(s.sys).moduleGroups)
+	require.True(t, configOf(s.sys).ModuleGroups)
 
 	other := newModuleGroupsSystem(false)
+
 	require.ErrorContains(t, Configure(other.sys, WithSizeOblivious(), WithColumnElision()), "conflicts with WithColumnElision")
 }

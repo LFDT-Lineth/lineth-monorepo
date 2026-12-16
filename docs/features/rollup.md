@@ -10,6 +10,8 @@ Lineth operates as a zk-rollup where L2 state transitions are posted to and veri
 2. **Shnarf chaining** — Each submission extends a rolling commitment (`shnarf`) linking all prior submissions.
 3. **Finalization** — An aggregated ZK proof verifies state transitions on-chain, updating the finalized state.
 
+ABI string: `CONTRACT_VERSION()` returns `"9.0"`. Continuity is anchored on `blockHashes[blockNumber]` (with a one-way migration from legacy `stateRootHashes` on upgraded proxies).
+
 Two contract variants exist:
 
 - **LinethRollup** — Full rollup with EIP-4844 blob DA. Inherits L1 messaging, yield management, and liveness recovery.
@@ -25,13 +27,14 @@ Both share `LinethRollupBase` for finalization logic, verifier management, and s
 | LinethRollupBase | `contracts/src/rollup/LinethRollupBase.sol` | Shared finalization, verifier, shnarf logic |
 | Validium | `contracts/src/rollup/Validium.sol` | Calldata-only DA variant |
 | LivenessRecovery | `contracts/src/rollup/LivenessRecovery.sol` | Emergency operator recovery after 6-month inactivity |
-| Eip4844BlobAcceptor | `contracts/src/rollup/dataAvailability/Eip4844BlobAcceptor.sol` | EIP-4844 blob verification on-chain |
+| Eip4844BlobAcceptor | `contracts/src/rollup/dataAvailability/Eip4844BlobAcceptor.sol` | EIP-4844 blob submission (final block hashes per blob) |
+| CalldataBlobAcceptor | `contracts/src/rollup/dataAvailability/CalldataBlobAcceptor.sol` | Calldata compressed-data submission |
 | ShnarfDataAcceptor | `contracts/src/rollup/dataAvailability/ShnarfDataAcceptor.sol` | Validium shnarf submission |
 | PlonkVerifierForDataAggregation | `contracts/src/verifiers/PlonkVerifierForDataAggregation.sol` | Aggregation proof verification |
 | BlobSubmissionCoordinator | `coordinator/ethereum/blob-submitter/` | Periodic blob submission to L1 |
 | AggregationFinalizationCoordinator | `coordinator/ethereum/blob-submitter/` | Schedules finalization after aggregation proof |
 | Blob Compressor | `jvm-libs/linea/blob-compressor/` | Go native library for block compression |
-| Shnarf Calculator | `jvm-libs/linea/blob-shnarf-calculator/` | Go native library for shnarf/KZG computation |
+| Shnarf Calculator | `jvm-libs/linea/blob-shnarf-calculator/` | Go native library for shnarf computation (coordinator still on the pre-9.0 formula until stack cutover) |
 
 ## Inheritance
 
@@ -55,21 +58,25 @@ Validium
 
 | Variable | Type | Description |
 |----------|------|-------------|
+| `blockHashes` | `mapping(uint256 => bytes32)` | Authoritative L2 block hash per finalized block number |
+| `stateRootHashes` | `mapping(uint256 => bytes32)` | **DEPRECATED** in favor of `blockHashes`. No longer written; holds state roots only for blocks finalized before the block-hash anchoring upgrade. Consumers must migrate to `blockHashes` |
 | `currentFinalizedShnarf` | `bytes32` | Latest finalized shnarf hash |
-| `currentFinalizedState` | `bytes32` | Composite of last message number, rolling hash, timestamp |
+| `currentFinalizedTimestamp` / `currentFinalizedL1RollingHashMessageNumber` / `currentFinalizedForcedTransactionNumber` | `uint64` x3 | Three consecutive public variables auto-packed into one slot (bits 0-63 / 64-127 / 128-191), the slot that formerly held the `currentFinalizedState` hash; rolling hashes are not stored. Getters are meaningless until the first finalization after an in-place upgrade (the slot still holds the legacy hash) |
+| `verifierKeys` | `mapping(bytes32 => bool)` | Allowed guest-program verifier keys |
 | `livenessRecoveryOperator` | `address` | Emergency recovery operator address |
 
 | Role | Purpose |
 |------|---------|
 | `OPERATOR_ROLE` | Submit blobs, finalize blocks |
 | `VERIFIER_SETTER_ROLE` / `VERIFIER_UNSETTER_ROLE` | Manage verifier contract addresses |
+| `SET_VERIFIER_KEY_ROLE` / `UNSET_VERIFIER_KEY_ROLE` | Manage guest-program verifier keys |
 | `DEFAULT_ADMIN_ROLE` | Grant/revoke roles |
 
 ---
 
 ## Data Submission
 
-The coordinator compresses batches of L2 blocks into blobs and submits them to LinethRollup on L1.
+The coordinator compresses batches of L2 blocks into blobs and submits them to LinethRollup on L1. On-chain blob acceptance no longer verifies KZG commitments via the point-evaluation precompile; operators supply the final L2 block hash per blob and the expected shnarf chain.
 
 ### Submission Flow
 
@@ -77,45 +84,49 @@ The coordinator compresses batches of L2 blocks into blobs and submits them to L
 sequenceDiagram
     participant Coord as Coordinator
     participant Comp as BlobCompressor
-    participant Shnarf as ShnarfCalculator
     participant L1 as LinethRollup (L1)
 
     Coord->>Comp: Compress batches into blob
     Comp-->>Coord: compressedData (≤127KB)
-    Coord->>Shnarf: calculateShnarf(compressedData, stateRoots, prevShnarf)
-    Shnarf-->>Coord: commitment, kzgProofs, expectedShnarf
-    Coord->>L1: submitBlobs(blobSubmissionData[], parentShnarf, finalBlobShnarf)
-    L1->>L1: Point evaluation precompile verify per blob
-    L1->>L1: Chain shnarf, store, emit DataSubmittedV3
+    Coord->>L1: submitBlobs(blobFinalBlockHashes[], parentShnarf, finalBlobShnarf)
+    L1->>L1: Chain 3-field shnarf per blobhash(i)
+    L1->>L1: Store shnarf, emit DataSubmittedV4
 ```
 
 ### Contract Interface
 
 ```solidity
 function submitBlobs(
-    BlobSubmission[] calldata _blobSubmissions,
+    bytes32[] calldata _blobFinalBlockHashes,
     bytes32 _parentShnarf,
     bytes32 _finalBlobShnarf
 ) external;
 
-struct BlobSubmission {
-    uint256 dataEvaluationClaim;
-    bytes kzgCommitment;
-    bytes kzgProof;
-    bytes32 finalStateRootHash;
-    bytes32 snarkHash;
+function submitDataAsCalldata(
+    CompressedCalldataSubmissionV2 calldata _submission,
+    bytes32 _parentShnarf,
+    bytes32 _expectedShnarf
+) external;
+
+struct CompressedCalldataSubmissionV2 {
+    bytes32 blockHash;
+    bytes compressedData;
 }
 ```
 
-Point evaluation uses `POINT_EVALUATION_PRECOMPILE_ADDRESS` (0x0a) with `BLS_CURVE_MODULUS` field validation and `POINT_EVALUATION_FIELD_ELEMENTS_LENGTH` (4096).
+For EIP-4844 submissions, `dataHash` in the shnarf formula is `blobhash(i)`. For calldata, it is `keccak256(compressedData)`.
 
 ### Shnarf Computation
 
 The shnarf is a rolling commitment linking consecutive submissions:
 
 ```
-shnarf = keccak256(parentShnarf, snarkHash, finalStateRootHash, dataEvaluationPoint, dataEvaluationClaim)
+shnarf = keccak256(parentShnarf, finalBlockHash, dataHash)
 ```
+
+Genesis shnarf at init: `keccak256(EMPTY, initialBlockHash, EMPTY)`.
+
+Legacy 5-field `_computeShnarf(parent, snarkHash, finalStateRootHash, evalPoint, evalClaim)` remains as an unused-by-finalization overload for transition helpers only.
 
 ### Blob Structure
 
@@ -156,13 +167,19 @@ sequenceDiagram
 
     Prover-->>Coord: Aggregation proof response (file system)
     Coord->>L1: finalizeBlocks(aggregatedProof, proofType, finalizationData)
-    L1->>L1: Validate shnarf continuity
-    L1->>L1: Validate rolling hash (L1→L2 message integrity)
+    L1->>L1: Validate verifierKeys allowlist
+    alt blockHashes parent empty
+        L1->>L1: Migration path via stateRootHashes
+    else blockhash path
+        L1->>L1: Soft parentBlockHash continuity check
+    end
+    L1->>L1: Look up L1 rolling hash by message number (L1→L2 message integrity)
+    L1->>L1: Authenticate previous finalized state (compare with the three stored variables, temporary legacy-hash branch)
     L1->>L1: Anchor L2→L1 Merkle roots
     L1->>Verifier: _verifyProof(publicInput, proof)
     Verifier-->>L1: proof valid
-    L1->>L1: Update currentFinalizedShnarf, currentFinalizedState
-    L1->>L1: Emit DataFinalizedV3
+    L1->>L1: Update blockHashes, currentFinalizedShnarf, currentFinalizedTimestamp/MessageNumber/ForcedTransactionNumber
+    L1->>L1: Emit DataFinalizedV4
 ```
 
 ### Contract Interface
@@ -171,46 +188,62 @@ sequenceDiagram
 function finalizeBlocks(
     bytes calldata _aggregatedProof,
     uint256 _proofType,
-    FinalizationDataV3 calldata _finalizationData
-) public whenTypeAndGeneralNotPaused(PauseType.FINALIZATION) onlyRole(OPERATOR_ROLE);
+    FinalizationDataV5 calldata _finalizationData
+) external whenTypeAndGeneralNotPaused(PauseType.FINALIZATION) onlyRole(OPERATOR_ROLE);
 
-struct FinalizationDataV3 {
-    bytes32 parentStateRootHash;
+struct FinalizationDataV5 {
+    bytes32 parentBlockHash;
     uint256 endBlockNumber;
-    ShnarfData shnarfData;
-    uint256 lastFinalizedTimestamp;
-    uint256 finalTimestamp;
-    bytes32 lastFinalizedL1RollingHash;
-    bytes32 l1RollingHash;
-    uint256 lastFinalizedL1RollingHashMessageNumber;
-    uint256 l1RollingHashMessageNumber;
+    uint64 lastFinalizedTimestamp;
+    uint64 finalTimestamp;
+    uint64 lastFinalizedL1RollingHashMessageNumber;
+    uint64 l1RollingHashMessageNumber;      // 0 = no L1 rolling hash transition
     uint256 l2MerkleTreesDepth;
+    uint64 lastFinalizedForcedTransactionNumber;
+    uint64 finalForcedTransactionNumber;
+    bytes32 finalBlockHash;
+    bytes32 parentDataRollingHash;
+    bytes32 endDataRollingHash;
+    uint256 parentDataTailTakeBytes;
+    uint256 finalDataTailDiscardBytes;
     bytes32[] l2MerkleRoots;
+    address[] filteredAddresses;
+    bytes32[] programKeys;
     bytes l2MessagingBlocksOffsets;
 }
 ```
 
+The L1 rolling hash, the last finalized forced transaction rolling hash and the final forced transaction rolling hash are not supplied: the contract looks them up from `rollingHashes[l1RollingHashMessageNumber]` and `forcedTransactionRollingHashes[n]` (message number `0` marks no transition and skips the lookup; forced transaction number `0` is read like any other and yields the zero hash). Only the previous `timestamp`, message number and forced transaction number are supplied; they are compared with the three stored `currentFinalized*` variables. If the shared slot's upper 64 bits are non-zero it still holds the legacy hash (before the first finalization after an in-place upgrade); then the legacy 5-field keccak, rebuilt from the supplied numbers and the stored rolling hashes, is compared with the raw slot instead. The upper-bits test stops fragments of a legacy hash, read via the getters, from being accepted as a state. This temporary branch is removed once all networks have finalized once on this version.
+
 ### Public Input Computation
 
-The verifier receives a single `uint256` public input derived from `_computePublicInput` in `LinethRollupBase`:
+The verifier receives a single `uint256` public input derived from `_computePublicInput` in `LinethRollupBase` (field order abbreviated):
 
 ```
 keccak256(
-    lastFinalizedShnarf, finalShnarf,
-    lastFinalizedTimestamp, finalTimestamp,
-    lastFinalizedBlockNumber, endBlockNumber,
-    lastFinalizedL1RollingHash, l1RollingHash,
-    lastFinalizedL1RollingHashMessageNumber, l1RollingHashMessageNumber,
-    l2MerkleTreesDepth, keccak256(l2MerkleRoots),
-    verifierChainConfiguration
+    parentBlockHash, finalBlockHash,
+    finalTimestamp, endBlockNumber,
+    l1RollingHash, l1RollingHashMessageNumber,
+    lastFinalizedForcedTransactionRollingHash, finalForcedTransactionRollingHash,
+    lastFinalizedForcedTransactionNumber, finalForcedTransactionNumber,
+    l2MerkleTreesDepth,
+    parentDataRollingHash, endDataRollingHash,
+    parentDataTailTakeBytes, finalDataTailDiscardBytes,
+    keccak256(l2MerkleRoots),
+    verifierChainConfiguration,
+    keccak256(filteredAddresses),
+    keccak256(programKeys),
+    keccak256(l2MessagingBlocksOffsets)
 ) mod MODULO_R
 ```
 
-`MODULO_R` is the BN254 scalar field order. `verifierChainConfiguration` is obtained from the verifier contract via `IPlonkVerifier.getChainConfiguration()`. The Merkle roots array is pre-hashed before inclusion.
+20 words. The previous L1→L2 messaging values (`lastFinalizedL1RollingHash` and its message number) are not part of the public input; the previous forced transaction number and rolling hash are. `l1RollingHash`, `lastFinalizedForcedTransactionRollingHash` and `finalForcedTransactionRollingHash` are the looked-up values.
+
+`MODULO_R` is the BN254 scalar field order. `verifierChainConfiguration` comes from `IPlonkVerifier.getChainConfiguration()`. Guest-program `programKeys` used in the batch must be present in the on-chain allowlist.
 
 ### Rolling Hash Validation
 
-Finalization verifies that the L1→L2 rolling hash stored on L2 matches the expected value on L1, guaranteeing no censored or fabricated messages and preserved ordering.
+Finalization looks up the L1 rolling hash on L1 by `l1RollingHashMessageNumber` (reverting with `MissingRollingHashForMessageNumber` if none is stored, or `L1RollingHashMessageNumberDecreasing` if the number goes backwards) and binds it into the public input, so the proof only verifies if the value computed on L2 matches. This guarantees no censored or fabricated messages and preserved ordering.
 
 ### Proof System
 
@@ -225,36 +258,43 @@ The aggregation proof recursively verifies N execution proofs and M compression 
 | Error | Condition |
 |-------|-----------|
 | `FinalShnarfNotSubmitted` | Finalization references a shnarf not yet submitted |
-| `FinalizationStateIncorrect` | Parent state does not match current finalized state |
+| `FinalizationStateIncorrect(timestamp, messageNumber, forcedTransactionNumber)` | Supplied previous state does not match the stored finalized state (or the legacy hash during migration); args are the supplied values |
 | `FinalizationInTheFuture` | Final timestamp exceeds current block timestamp |
 | `InvalidProof` | Proof verification failed |
-| `StartingRootHashDoesNotMatch` | Parent state root mismatch |
+| `StartingRootHashDoesNotMatch` | Migration path: parent state root mismatch |
+| `StartingBlockHashDoesNotMatch` | Soft continuity: declared `parentBlockHash` mismatch |
+| `VerifierKeyNotFound` | Finalization uses a verifier key not in the allowlist |
+| `FinalizationBlockHashIsZeroHash` | `finalBlockHash` is zero |
 
 ---
 
 ## Liveness Recovery
 
-If no finalization occurs for `SIX_MONTHS_IN_SECONDS` (182 days, due to Solidity integer division `365 / 2`), any caller can invoke `setLivenessRecoveryOperator()` to grant `OPERATOR_ROLE` to the pre-configured recovery operator. This prevents permanent lock-up of bridged funds.
+If no finalization occurs for `SIX_MONTHS_IN_SECONDS` (182 days, due to Solidity integer division `365 / 2`), any caller can invoke `setLivenessRecoveryOperator(uint64 timestamp, uint64 messageNumber, uint64 forcedTransactionNumber)` (the last finalized state, authenticated like finalization) to grant `OPERATOR_ROLE` to the pre-configured recovery operator. This prevents permanent lock-up of bridged funds.
 
 ## Events
 
 | Event | Description |
 |-------|-------------|
-| `DataSubmittedV3` | Blob data accepted on L1 |
-| `DataFinalizedV3` | Blocks finalized with proof |
+| `DataSubmittedV4` | Blob/calldata accepted (`parentShnarf`, indexed `shnarf`, `finalBlockHash`) |
+| `DataFinalizedV4` | Blocks finalized (`start`/`end`, indexed `shnarf`, `parentBlockHash`, `finalBlockHash`) |
 | `VerifierAddressChanged` | Verifier contract updated |
+| `VerifierKeysSet` / `VerifierKeysUnset` | Guest-program verifier key allowlist changed |
+| `LineaRollupVersionChanged` | ABI string bump recorded on upgrade |
 
 ## Test Coverage
 
 | Test File | Runner | Validates |
 |-----------|--------|-----------|
-| `contracts/test/hardhat/rollup/LinethRollup.ts` | Hardhat | Initialization, roles, pause, operator actions |
-| `contracts/test/hardhat/rollup/LinethRollup/BlobSubmission.ts` | Hardhat | EIP-4844 blob submission, KZG proofs, calldata |
-| `contracts/test/hardhat/rollup/LinethRollup/Finalization.ts` | Hardhat | Proof verification, state updates, error cases |
+| `contracts/test/hardhat/rollup/LinethRollup.ts` | Hardhat | Init, roles, pause, V10 reinit, verifier-key admin |
+| `contracts/test/hardhat/rollup/LinethRollup/CalldataSubmission.ts` | Hardhat | V2 calldata submit, `DataSubmittedV4` |
+| `contracts/test/hardhat/rollup/LinethRollup/BlobSubmission.ts` | Hardhat | Hash-array blob submit, shnarf continuity errors |
+| `contracts/test/hardhat/rollup/LinethRollup/Finalization.ts` | Hardhat | V5 finalization, events, error cases |
+| `contracts/test/hardhat/rollup/LinethRollup/FinalizationMigration.ts` | Hardhat | `stateRootHashes` → `blockHashes` migration + soft continuity |
 | `contracts/test/hardhat/rollup/Validium.ts` | Hardhat | Validium-specific behavior |
 | `contracts/test/hardhat/verifiers/PlonkVerifierForDataAggregation.ts` | Hardhat | Verifier contract correctness |
-| `contracts/test/foundry/LinethRollup.t.sol` | Foundry | Shnarf calculation, `_calculateY` |
-| `e2e/src/submission-finalization.spec.ts` | Jest | End-to-end submission and finalization |
+| `contracts/test/foundry/LinethRollup.t.sol` | Foundry | V2 submit, 3-field shnarf, blockhash finalize |
+| `e2e/src/submission-finalization.spec.ts` | Jest | End-to-end submission and finalization (stack still on prior ABI until cutover) |
 | `e2e/src/restart.spec.ts` | Jest | Finalization resumes after coordinator restart |
 
 ## Related Documentation
@@ -265,5 +305,6 @@ If no finalization occurs for `SIX_MONTHS_IN_SECONDS` (182 days, due to Solidity
 - [Tech: Contracts Component](../tech/components/contracts.md) — Contract addresses, directory structure, deployment details
 - [Workflow: LinethRollup](../../contracts/docs/workflows/LinethRollup.md)
 - [Workflow: Blob Submission and Finalization](../../contracts/docs/workflows/operations/blobSubmissionAndFinalization.md)
+- [Deployment: LinethRollup](../../contracts/docs/deployment/l1/lineth-rollup.md)
 - [Official docs: Smart Contracts](https://docs.linea.build/protocol/architecture/smart-contracts)
 - [Official docs: Transaction Lifecycle](https://docs.linea.build/technology/transaction-lifecycle)

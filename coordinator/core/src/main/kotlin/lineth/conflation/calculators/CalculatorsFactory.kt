@@ -217,6 +217,9 @@ object CalculatorsFactory {
     lastConflatedBlockNumber: ULong,
     lastConflatedTimestamp: Instant,
     blocksPerBatch: UInt?,
+    uncompressedDataLimit: ULong?,
+    gasLimit: ULong?,
+    txCountLimit: ULong?,
     deadline: Duration?,
     deadlineCheckInterval: Duration,
     deadlineLastBlockConfirmationDelay: Duration,
@@ -255,7 +258,14 @@ object CalculatorsFactory {
     }
     val conflationCalculator = GlobalBlockConflationCalculator(
       lastBlockNumber = lastConflatedBlockNumber,
-      syncCalculators = syncCalculators + listOf(ConflationTriggerCalculatorByCoinbase()) + extraSyncCalculators,
+      syncCalculators = syncCalculators +
+        listOfNotNull(
+          uncompressedDataLimit?.let(::ConflationTriggerCalculatorByUncompressedDataLimit),
+          gasLimit?.let(::ConflationTriggerCalculatorByGasLimit),
+          txCountLimit?.let(::ConflationTriggerCalculatorByTxCountLimit),
+        ) +
+        listOf(ConflationTriggerCalculatorByCoinbase()) +
+        extraSyncCalculators,
       deferredTriggerConflationCalculators = listOfNotNull(deadlineCalculator),
       emptyTracesCounters = TracesCountersV5.EMPTY_TRACES_COUNT,
     )

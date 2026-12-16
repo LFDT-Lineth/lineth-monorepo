@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/profile"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursion"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursion/verifier"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursionguests/node"
@@ -71,13 +72,15 @@ func TestRealVerifier(t *testing.T) {
 	}
 	l := testLayout(1, false)
 	shard := newShardProgram(t, l)
+	arities := profile.Test().Arities
 	start := time.Now()
-	leafP, err := node.NewLeaf(l, shard.Sys, verifier.New, testOpts...)
+	leafP, err := node.NewLeaf(arities.Leaf, l, shard.Sys, verifier.New, testOpts...)
 	require.NoError(t, err, "the leaf program should build on the real verifier")
-	internal, err := node.NewInternal(l, leafP, verifier.New, testOpts...)
+	internal, err := node.NewInternal(arities.Internal, l, leafP, verifier.New, testOpts...)
 	require.NoError(t, err, "the internal program should build on the real verifier")
-	root, err := node.NewRoot(l, leafP, internal, verifier.New, testOpts...)
+	root, err := node.NewRoot(arities.Root, l, leafP, internal, verifier.New, testOpts...)
 	require.NoError(t, err, "the root program should build on the real verifier")
+
 	t.Logf("programs built in %v", time.Since(start))
 	for _, p := range []*node.Program{leafP, internal, root} {
 		heights := make([]int, len(p.Sys.Modules))

@@ -8,6 +8,7 @@ import (
 
 	multisethashing "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/multiset_hashing"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/profile"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/messagebus"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/risc5"
@@ -89,6 +90,13 @@ func reduceWith(merger Merger, maxInFlight int, last func([]Node) (Node, error),
 	return r.Close(last)
 }
 
+func newTestMockMerger(t *testing.T, sys *wiop.System, arities profile.Arities) MockMerger {
+	t.Helper()
+	m, err := NewMockMerger(sys, arities)
+	require.NoError(t, err)
+	return m
+}
+
 func requireElemEqual(t *testing.T, want, got field.Gen, msg string) {
 	t.Helper()
 	diff := got.Sub(want)
@@ -122,14 +130,15 @@ func arrivalOrder(n int) []uint {
 
 // TestReducer checks that a Reducer reduces any number of shard proofs,
 // arriving in any order, to one merged node covering all of them and carrying
-// the product of their bus products, merging [RecursionLeafArity] shard
-// proofs or [RecursionTreeArity] merged nodes at a time and fewer only in the
-// last merge of each kind; a lone shard is lifted.
+// the product of their bus products, merging Arities.Leaf shard proofs or
+// Arities.Internal merged nodes at a time and fewer only in the last merge of
+// each kind; a lone shard is lifted.
 func TestReducer(t *testing.T) {
 	sys := testSystem(false)
+	arities := profile.Test().Arities
 	for _, arrivals := range [][]uint{{0}, {2, 0, 1}, {5, 6, 0, 2, 1, 3, 4}, arrivalOrder(13), arrivalOrder(36), arrivalOrder(37)} {
 		t.Run(fmt.Sprintf("%d shards", len(arrivals)), func(t *testing.T) {
-			merger := &arityMerger{MockMerger: NewMockMerger(sys), arities: map[Kind][]int{}}
+			merger := &arityMerger{MockMerger: newTestMockMerger(t, sys, arities), arities: map[Kind][]int{}}
 			nodes := make([]Node, len(arrivals))
 			for k, i := range arrivals {
 				nodes[k] = shardNode(sys, i, elem(i+1))
@@ -147,12 +156,12 @@ func TestReducer(t *testing.T) {
 			require.Equal(t, Merged, root.Kind, "arrivals %v: the root should be a merged node", arrivals)
 			requireElemEqual(t, factorial, root.Pub[busPos], "the root bus product should be the product of the shards'")
 			require.Equal(t, wiop.Proof{}, root.Proof, "a mock merge carries no proof")
-			for kind, arities := range merger.arities {
-				full := RecursionTreeArity
+			for kind, recorded := range merger.arities {
+				full := arities.Internal
 				if kind == Shard {
-					full = RecursionLeafArity
+					full = arities.Leaf
 				}
-				for k, arity := range arities[:len(arities)-1] {
+				for k, arity := range recorded[:len(recorded)-1] {
 					require.Equal(t, full, arity, "arrivals %v: only the last merge of kind %d may have fewer children, merge %d has %d", arrivals, kind, k, arity)
 				}
 			}
@@ -165,26 +174,27 @@ func TestReducer(t *testing.T) {
 
 // TestReducer_Last checks the merge schedule of a Reducer closed with a last
 // merge, the mock's root merge here: the leaf merges are full but the last,
-// merged nodes are merged before the root only when more than
-// [RecursionRootArity] are left, and the last merge is called once with the
-// rest. No shard count is a multiple of the leaf arity, so the last leaf node
-// is always made at Close and the schedule is deterministic.
+// merged nodes are merged before the root only when more than Arities.Root
+// are left, and the last merge is called once with the rest. No shard count
+// is a multiple of the leaf arity, so the last leaf node is always made at
+// Close and the schedule is deterministic.
 func TestReducer_Last(t *testing.T) {
 	sys := testSystem(false)
+	arities := profile.Test().Arities
 	cases := []struct {
 		shards       int
 		wantInternal []int // the arities of the merges of merged nodes
 		wantLast     int   // the children of the last merge
 	}{
 		{shards: 1, wantLast: 1},
-		{shards: RecursionLeafArity - 1, wantLast: 1},
-		{shards: RecursionLeafArity + 1, wantInternal: []int{2}, wantLast: 1},
-		{shards: 2*RecursionLeafArity + 1, wantInternal: []int{3}, wantLast: 1},
-		{shards: RecursionTreeArity*RecursionLeafArity + 1, wantInternal: []int{RecursionTreeArity, 2}, wantLast: 1},
+		{shards: arities.Leaf - 1, wantLast: 1},
+		{shards: arities.Leaf + 1, wantInternal: []int{2}, wantLast: 1},
+		{shards: 2*arities.Leaf + 1, wantInternal: []int{3}, wantLast: 1},
+		{shards: arities.Internal*arities.Leaf + 1, wantInternal: []int{arities.Internal, 2}, wantLast: 1},
 	}
 	for _, tc := range cases {
 		t.Run(fmt.Sprintf("%d shards", tc.shards), func(t *testing.T) {
-			merger := &arityMerger{MockMerger: NewMockMerger(sys), arities: map[Kind][]int{}}
+			merger := &arityMerger{MockMerger: newTestMockMerger(t, sys, arities), arities: map[Kind][]int{}}
 			nodes := make([]Node, tc.shards)
 			for k, i := range arrivalOrder(tc.shards) {
 				nodes[k] = shardNode(sys, i, elem(1))
@@ -199,10 +209,46 @@ func TestReducer_Last(t *testing.T) {
 			require.Equal(t, Merged, root.Kind, "the root should be a merged node")
 			leaves := merger.arities[Shard]
 			for _, arity := range leaves[:len(leaves)-1] {
-				require.Equal(t, RecursionLeafArity, arity, "only the last leaf merge may have fewer children")
+				require.Equal(t, arities.Leaf, arity, "only the last leaf merge may have fewer children")
 			}
-			require.Equal(t, tc.wantInternal, merger.arities[Merged], "merged nodes should be merged before the root only when more than %d are left", RecursionRootArity)
+			require.Equal(t, tc.wantInternal, merger.arities[Merged], "merged nodes should be merged before the root only when more than %d are left", arities.Root)
 			require.Equal(t, []int{tc.wantLast}, lastArities, "the last merge should run once, with the merged nodes left")
+		})
+	}
+}
+
+// TestReducer_CustomArities checks that Reducer honors non-default arities,
+// including Root > 1 where up to Root merged nodes go straight to Finalize.
+func TestReducer_CustomArities(t *testing.T) {
+	sys := testSystem(false)
+	arities := profile.Arities{Leaf: 2, Internal: 3, Root: 2}
+	// 3 shards -> 2 leaf merges (2, 1) -> 2 merged nodes <= Root(2) -> no internal merge, Finalize(2).
+	// 7 shards -> 4 leaf merges (2, 2, 2, 1) -> 1 internal merge (3), leaving 2 merged nodes <= Root(2) -> Finalize(2).
+	cases := []struct {
+		shards       int
+		wantInternal []int
+		wantLast     int
+	}{
+		{shards: 3, wantInternal: nil, wantLast: 2},
+		{shards: 7, wantInternal: []int{3}, wantLast: 2},
+	}
+	for _, tc := range cases {
+		t.Run(fmt.Sprintf("%d shards", tc.shards), func(t *testing.T) {
+			merger := &arityMerger{MockMerger: newTestMockMerger(t, sys, arities), arities: map[Kind][]int{}}
+			nodes := make([]Node, tc.shards)
+			for k, i := range arrivalOrder(tc.shards) {
+				nodes[k] = shardNode(sys, i, elem(1))
+			}
+			var lastArities []int
+			last := func(children []Node) (Node, error) {
+				lastArities = append(lastArities, len(children))
+				return merger.Finalize(children, uint(tc.shards))
+			}
+			root, err := reduceWith(merger, 1, last, nodes...)
+			require.NoError(t, err)
+			require.Equal(t, Merged, root.Kind)
+			require.Equal(t, tc.wantInternal, merger.arities[Merged])
+			require.Equal(t, []int{tc.wantLast}, lastArities)
 		})
 	}
 }
@@ -212,7 +258,7 @@ func TestReducer_Last(t *testing.T) {
 // node of an unknown kind is rejected.
 func TestReducer_AddKinds(t *testing.T) {
 	sys := testSystem(false)
-	merger := &arityMerger{MockMerger: NewMockMerger(sys), arities: map[Kind][]int{}}
+	merger := &arityMerger{MockMerger: newTestMockMerger(t, sys, profile.Test().Arities), arities: map[Kind][]int{}}
 	merged, err := merger.Merge([]Node{shardNode(sys, 0, elem(2)), shardNode(sys, 1, elem(3))})
 	require.NoError(t, err)
 	root, err := reduce(merger, 1, merged, shardNode(sys, 2, elem(5)))
@@ -259,8 +305,9 @@ func (a *countingMerger) Merge(children []Node) (Node, error) {
 // maxInFlight merges at once.
 func TestReducer_MaxInFlight(t *testing.T) {
 	sys := testSystem(false)
+	arities := profile.Test().Arities
 	merger := &countingMerger{
-		MockMerger: NewMockMerger(sys),
+		MockMerger: newTestMockMerger(t, sys, arities),
 		release:    make(chan struct{}),
 		started:    make(chan struct{}, 1),
 	}
@@ -268,7 +315,7 @@ func TestReducer_MaxInFlight(t *testing.T) {
 	// merge is held until release while every other shard is added, so a
 	// second one could start if the bound were not enforced.
 	r := NewReducer(merger, 1)
-	for i := range 2 * RecursionLeafArity {
+	for i := range 2 * arities.Leaf {
 		require.NoError(t, r.Add(shardNode(sys, uint(i), elem(1))))
 	}
 	<-merger.started
@@ -278,21 +325,27 @@ func TestReducer_MaxInFlight(t *testing.T) {
 	require.Equal(t, 1, merger.peak, "at most one merge should run at once")
 }
 
+func TestMockMerger_RejectsInvalidArities(t *testing.T) {
+	_, err := NewMockMerger(testSystem(false), profile.Arities{})
+	require.ErrorContains(t, err, "invalid arities")
+}
+
 // TestMockMerger_Merge checks the checks of a mock merged node.
 func TestMockMerger_Merge(t *testing.T) {
 	sys := testSystem(false)
-	merger := NewMockMerger(sys)
+	arities := profile.Test().Arities
+	merger := newTestMockMerger(t, sys, arities)
 	otherVK, otherOutput, otherShape := shardNode(sys, 1, elem(2)), shardNode(sys, 1, elem(2)), shardNode(sys, 1, elem(2))
 	otherVK.Pub[programVKPos], otherOutput.Pub[guestOutputPos] = elem(8), elem(8)
 	otherShape.Pub = otherShape.Pub[:2]
 	merged := shardNode(sys, 1, elem(2))
 	merged.Kind = Merged
 
-	tooMany := make([]Node, RecursionLeafArity+1)
+	tooMany := make([]Node, arities.Leaf+1)
 	for i := range tooMany {
 		tooMany[i] = shardNode(sys, uint(i), elem(1))
 	}
-	tooManyMerged := make([]Node, RecursionTreeArity+1)
+	tooManyMerged := make([]Node, arities.Internal+1)
 	for i := range tooManyMerged {
 		tooManyMerged[i] = shardNode(sys, uint(i), elem(1))
 		tooManyMerged[i].Kind = Merged
@@ -336,7 +389,7 @@ func TestMockMerger_Merge(t *testing.T) {
 func TestMockMerger_Merge_Lift(t *testing.T) {
 	sys := testSystem(false)
 	shard := shardNode(sys, 3, elem(5))
-	node, err := NewMockMerger(sys).Merge([]Node{shard})
+	node, err := newTestMockMerger(t, sys, profile.Test().Arities).Merge([]Node{shard})
 	require.NoError(t, err)
 	require.Equal(t, Node{Kind: Merged, Coverage: []uint{3}, Pub: shard.Pub}, node, "a lift should keep the coverage and public inputs")
 }
@@ -345,7 +398,8 @@ func TestMockMerger_Merge_Lift(t *testing.T) {
 // children only, complete coverage and a balanced bus.
 func TestMockMerger_Finalize(t *testing.T) {
 	sys := testSystem(false)
-	merger := NewMockMerger(sys)
+	arities := profile.Test().Arities
+	merger := newTestMockMerger(t, sys, arities)
 	merged := func(bus field.Gen, coverage ...uint) Node {
 		node := shardNode(sys, 0, bus)
 		node.Kind, node.Coverage = Merged, coverage
@@ -359,7 +413,7 @@ func TestMockMerger_Finalize(t *testing.T) {
 	}{
 		{name: "complete and balanced", children: []Node{merged(elem(1), 0, 1, 2)}, numShards: 3},
 		{name: "no child", children: nil, numShards: 1, wantErr: "finalizing 0 nodes, want 1 to 1"},
-		{name: "too many nodes", children: make([]Node, RecursionRootArity+1), numShards: 1, wantErr: "finalizing 2 nodes, want 1 to 1"},
+		{name: "too many nodes", children: make([]Node, arities.Root+1), numShards: 1, wantErr: "finalizing 2 nodes, want 1 to 1"},
 		{name: "missing shard", children: []Node{merged(elem(1), 0, 2)}, numShards: 3, wantErr: "missing shard 1"},
 		{name: "extra shard", children: []Node{merged(elem(1), 0, 1, 2, 3)}, numShards: 3, wantErr: "unexpected shard 3"},
 		{name: "unbalanced bus", children: []Node{merged(elem(2), 0, 1, 2)}, numShards: 3, wantErr: "does not balance across the shards"},
@@ -385,7 +439,7 @@ func TestReducer_MergeError(t *testing.T) {
 	sys := testSystem(false)
 	bad := shardNode(sys, 1, elem(1))
 	bad.Pub[programVKPos] = elem(8)
-	_, err := reduce(NewMockMerger(sys), 1, shardNode(sys, 0, elem(1)), bad)
+	_, err := reduce(newTestMockMerger(t, sys, profile.Test().Arities), 1, shardNode(sys, 0, elem(1)), bad)
 	require.ErrorContains(t, err, "different program VK")
 }
 
@@ -407,9 +461,11 @@ func seededShardNode(sys *wiop.System, i uint, gamma field.Octuplet, contributio
 // derived from the sum of the contributions.
 func TestMockMerger_SharedRandomness(t *testing.T) {
 	sys := testSystem(true)
-	merger := NewMockMerger(sys)
+	arities := profile.Test().Arities
+	merger := newTestMockMerger(t, sys, arities)
 	// More shards than the arity, so that contributions add over two levels.
-	contributions := make([]multisethashing.MSetHash, RecursionTreeArity+2)
+	contributions := make([]multisethashing.MSetHash, arities.Internal+2)
+
 	for i := range contributions {
 		contributions[i] = multisethashing.Hash(field.Octuplet{field.NewElement(uint64(i + 1))})
 	}

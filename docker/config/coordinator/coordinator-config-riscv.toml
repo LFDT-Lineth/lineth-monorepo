@@ -1,5 +1,5 @@
 [protocol.l1]
-contract-address = "0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9"
+contract-address = "0xDc64a140Aa3E981100a9becA4E685f962f0cF6C9"
 
 [conflation]
 riscv-starting-block-timestamp-inclusive = 0
@@ -14,6 +14,7 @@ da-codec = "v0.1.0"
 blob-deadline = "PT2M"
 conflations-limit = 5
 deadline = "PT5M"
+uncompressed-data-limit = 300
 
 # RISC-V rollup aggregation stage. It starts once L1 finalizes the last pre-RISC-V block. The deadline counts from block
 # timestamps and must stay well above the rollup proving time.
