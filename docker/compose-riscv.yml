@@ -44,7 +44,7 @@ services:
   prover-ray:
     container_name: prover-ray
     hostname: prover-ray
-    image: consensys/lineth-prover-ray:${LINETH_PROVER_RAY_TAG:-1.3.0-20261214-5d85c47}
+    image: consensys/lineth-prover-ray:${LINETH_PROVER_RAY_TAG:-1.4.0-20261216-d365adc}
     profiles: ["riscv"]
     environment:
       CONFIG_FILE: /opt/lineth/prover-ray/config/config.toml
