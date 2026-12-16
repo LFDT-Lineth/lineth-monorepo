@@ -131,15 +131,12 @@ async function main() {
   const data = hexFromEnv("TX_DATA", "0x");
 
   const logger = new WinstonLogger("Web3SignerClientAdapter.integration");
-  const signer = new Web3SignerClientAdapter(
-    logger,
-    web3SignerUrl,
-    web3SignerPublicKey,
-    web3SignerKeystorePath,
-    web3SignerKeystorePassphrase,
-    web3SignerTrustedStorePath,
-    web3SignerTrustedStorePassphrase,
-  );
+  const signer = new Web3SignerClientAdapter(logger, web3SignerUrl, web3SignerPublicKey, {
+    keyStorePath: web3SignerKeystorePath,
+    keyStorePassword: web3SignerKeystorePassphrase,
+    trustStorePath: web3SignerTrustedStorePath,
+    trustStorePassword: web3SignerTrustedStorePassphrase,
+  });
 
   console.log("Derived address from public key:", signer.getAddress());
 

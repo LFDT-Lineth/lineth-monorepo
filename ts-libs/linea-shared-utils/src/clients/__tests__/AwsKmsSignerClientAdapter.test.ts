@@ -143,6 +143,7 @@ describe("AwsKmsSignerClientAdapter", () => {
       await adapter.init();
 
       expect(GetPublicKeyCommandMock).toHaveBeenCalledWith({ KeyId: KMS_KEY_ID });
+      expect(mockSend).toHaveBeenCalledWith(expect.anything(), { abortSignal: expect.any(AbortSignal) });
       expect(publicKeyToAddressMock).toHaveBeenCalledWith(`0x04${"ab".repeat(64)}`);
       expect(adapter.getAddress()).toBe(EXPECTED_ADDRESS);
     });
@@ -287,6 +288,7 @@ describe("AwsKmsSignerClientAdapter", () => {
 
       expect(serializeTransactionMock).toHaveBeenCalledWith(SAMPLE_TRANSACTION);
       expect(keccak256Mock).toHaveBeenCalledWith(SERIALIZED_TX);
+      expect(mockSend).toHaveBeenLastCalledWith(expect.anything(), { abortSignal: expect.any(AbortSignal) });
       expect(SignCommandMock).toHaveBeenCalledWith({
         KeyId: KMS_KEY_ID,
         Message: expect.any(Uint8Array),
