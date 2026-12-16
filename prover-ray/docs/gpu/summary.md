@@ -3,8 +3,8 @@
 Status 2026-12-16, branch `exp/root-blowup-wrap` (last GPU change `30ee25bb2`).
 
 - **GPU:** 1× L40S, PCIe gen4 x8, on AMD EPYC 7R13:
-  - g6e.4xlarge, 16 vCPU (8 cores), 128 GiB: the 2M block sections;
-  - g6e.2xlarge, 8 vCPU (4 cores), 64 GiB: the per-shard sections, and the 2M block for comparison.
+  - g6e.4xlarge, 16 vCPU (8 cores), 128 GiB: all GPU numbers, as of Dec 16;
+  - g6e.2xlarge, 8 vCPU (4 cores), 64 GiB: the earlier runs, kept for comparison.
 - **CPU:** Xeon Platinum 8488C (Sapphire Rapids):
   - r7i.12xlarge, 48 vCPU (24 cores), 384 GiB: the 2M block sections;
   - r7i.8xlarge, 32 vCPU (16 cores), 256 GiB: the per-shard sections, and the 2M block for comparison.
@@ -69,10 +69,12 @@ whole shards in parallel (r7i.8xlarge, 8 reps per worker):
 | r7i.8xlarge | 1 shard × 32 vCPU | 0.171 | ~2.12 | 0.0034 |
 | r7i.8xlarge | 2 shards × 16 vCPU | 0.210 | ~2.12 | 0.0028 |
 | r7i.8xlarge | 4 shards × 8 vCPU | **0.218** | ~2.12 | **0.0027** |
-| **g6e.2xlarge** | 1 shard on the L40S | **1.04** | ~2.24 | **0.0006** |
+| **g6e.4xlarge** | 1 shard on the L40S | **1.05** | ~3.00 | **0.0008** |
 
 - Running shards in parallel gains only 28% over one shard on the whole box (0.218 vs 0.171 shard/s).
-- Prove only, the GPU is **4.5× cheaper per shard** than the best CPU configuration (4 shards in parallel).
+- Prove only, the GPU proves **4.8× more shards per second** and is **3.4× cheaper per shard** than the best CPU
+  configuration (4 shards in parallel). The GPU row is the replay above (0.95 s per shard); on the g6e.2xlarge, with
+  the same L40S at ~$2.24/h, it was 1.04 shards/s and $0.0006 per shard.
 - Prices are on-demand us-east-1 from memory; check before quoting.
 
 ### Tracing
@@ -94,27 +96,34 @@ Where the 7.85 s goes (CPU profile, `TRACE_PROF`, zkc v1.2.37):
 
 ### What limits throughput now
 
-- **Tracing, on the GPU box.** Tracing takes about 8.3 s of one thread per shard (fast pass plus trace), against a
-  0.96 s GPU prove. Keeping one L40S busy needs about 8.6 vCPU of tracing alone, more than the g6e.2xlarge's 8 vCPU,
-  before the prover's own host work.
-- **On the g6e itself** (AMD EPYC 7R13, 4 physical cores with 2 threads each), tracing is slower and stops scaling at
-  the physical cores. `TestZZTraceParallelShards` (`backend/zz_trace_time_test.go`, `mixed:400000`, each worker on a
-  different shard):
+- **Tracing, on the GPU box.** Tracing takes about 8.3 s of one thread per shard on the r7i (fast pass plus trace),
+  against a 0.95 s GPU prove. Keeping one L40S busy needs about 8.6 vCPU of tracing alone, before the prover's own
+  host work.
+- **On the g6e.4xlarge** (AMD EPYC 7R13, 8 physical cores with 2 threads each), tracing is slower than on the r7i and
+  scales well only up to the physical cores. `TestZZTraceParallelShards` (`backend/zz_trace_time_test.go`,
+  `mixed:680000`, each worker on a different shard), Dec 16:
 
-  | Workers | 1 | 2 | 4 | 6 | 10 |
-  |---|---|---|---|---|---|
-  | Each trace | 10.3 s | 9.3 s | 11.3 s | 13.8 s | 21.5 s |
-  | Shards/s | 0.097 | 0.214 | 0.350 | 0.427 | 0.460 |
+  | Workers | 1 | 2 | 4 | 6 | 8 | 10 | 16 |
+  |---|---|---|---|---|---|---|---|
+  | Each trace | 10.1 s | 9.3 s | 10.4 s | 10.7 s | 11.4 s | 13.1 s | 18.3 s |
+  | Shards/s | 0.099 | 0.215 | 0.381 | 0.550 | 0.690 | 0.754 | 0.864 |
 
-  One trace takes 9.7–10.3 s alone here against 7.85 s on the r7i. The box tops out near 0.46 shards/s of tracing,
-  under half of what its L40S proves.
+  - One trace takes 10.1 s alone here against 7.85 s on the r7i.
+  - Throughput grows almost linearly to 8 workers (one per physical core); the second thread of each core adds 25%
+    more (0.864 shards/s at 16 workers).
+  - Even with all 16 vCPU tracing, the box traces 0.86 shards/s, 82% of the 1.05 shards/s its L40S proves. The
+    g6e.2xlarge (4 physical cores) topped out at 0.46 shards/s, under half.
 - **The prove's own host work is small:**
   - Fiat–Shamir (the round advances) takes 3 ms per shard.
   - The other CPU-side actions take about 4 ms.
-  - The GPU steps keep 1–2.6 cores busy while they run.
-- **In the production path the GPU prove takes 1.1–1.5 s per shard, not 0.96 s,** with the CPU verification after it
-  at 0.37–0.54 s (`TestZZFullProve`, `backend/zz_full_prove_test.go`, 10 `mixed` shards). It is 1.14 s alone and
-  1.3 s with tracing running beside it.
+  - The GPU steps keep 1.0–1.9 cores busy while they run.
+- **In the production path the GPU prove takes 0.96–1.02 s per shard,** with the CPU verification after it at about
+  0.2 s (`TestZZFullProve`, `backend/zz_full_prove_test.go`, 10 `mixed` shards, g6e.4xlarge, Dec 16):
+  - 0.96 s alone (1 tracing worker), verification 0.21 s;
+  - 1.02 s (0.94–1.17 s) with 6 tracing workers beside it, verification 0.23 s.
+
+  On the g6e.2xlarge, the same took 1.14 s alone and 1.3 s with tracing (verification 0.37–0.54 s): with only 4
+  physical cores, the prover's host work competed with the tracers.
 
 ## A 2M block end to end, CPU and GPU
 
@@ -230,7 +239,7 @@ and verifies it, so each prove has the whole box to itself, with no tracing besi
 | Peak host memory | to be measured | 14.6 GB |
 
 - **The GPU times are steady:** 18 of shards 1–19 take 1.46–1.51 s. They include the CPU-side verification after the
-  prove (about 0.4–0.5 s, see `TestZZFullProve` above).
+  prove (about 0.2 s on `mixed` shards on this box, see `TestZZFullProve` above).
 - **The block-level rows extrapolate shards 1–19 to all 171.** Shards from 34 on have about 5% fewer cells (about 251M
   against 266M), so they probably slightly overstate the GPU time.
 - **In the end-to-end run, the same prove and verify take 2.5 s on average:**
