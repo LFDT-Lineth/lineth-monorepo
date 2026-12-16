@@ -61,7 +61,9 @@ jobs:
         python -m pip install -r requirements.txt
     - name: Regenerate SSZ golden vectors
       if: ${{ !cancelled() }}
-      run: python prover-ray/utils/ssz/testdata/generate.py
+      run: |
+        python prover-ray/utils/ssz/testdata/generate.py
+        python prover-ray/cmd/contract-fixtures/testdata/generate.py
     # The committed vectors are generated from the spec encoder. If this step
     # fails, the spec encoder changed: regenerate and update the Go encoder.
     - name: Golden vectors must match the spec encoder
@@ -69,6 +71,7 @@ jobs:
       run: |
         changed=$(git status --porcelain -- \
           prover-ray/utils/ssz/testdata \
+          prover-ray/cmd/contract-fixtures/testdata \
           prover-ray/backend/jobadapter/testdata/single_block_expected.ssz)
         if [[ -n "$changed" ]]; then
           echo "SSZ golden vectors are out of date with the spec encoder."
@@ -77,6 +80,7 @@ jobs:
           echo "  cd prover-ray && go test ./utils/ssz ./backend/jobadapter"
           git diff -- \
             prover-ray/utils/ssz/testdata \
+            prover-ray/cmd/contract-fixtures/testdata \
             prover-ray/backend/jobadapter/testdata/single_block_expected.ssz
           exit 1
         fi
