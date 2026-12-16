@@ -60,8 +60,8 @@ class RollupProofPoller(
 
   init {
     metricsFacade.createGauge(
-      category = LineaMetricsCategory.BLOB,
-      name = "prover.riscv.rollup.pendingproofs",
+      category = LineaMetricsCategory.ROLLUP,
+      name = "prover.pendingproofs",
       description = "Number of rollup proof requests waiting for responses",
       measurementSupplier = { proofRequestsInProgress.size },
     )

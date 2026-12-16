@@ -62,7 +62,7 @@ class RollupAggregationProofPoller(
   init {
     metricsFacade.createGauge(
       category = LineaMetricsCategory.AGGREGATION,
-      name = "prover.riscv.aggregation.pendingproofs",
+      name = "prover.pendingproofs",
       description = "Number of rollup aggregation proof requests waiting for responses",
       measurementSupplier = { proofRequestsInProgress.size },
     )

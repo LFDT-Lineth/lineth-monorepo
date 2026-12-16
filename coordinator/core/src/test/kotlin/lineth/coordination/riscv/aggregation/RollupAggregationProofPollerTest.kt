@@ -67,7 +67,7 @@ class RollupAggregationProofPollerTest {
     }
 
   private val pendingProofs: Double
-    get() = meterRegistry.get("test.aggregation.prover.riscv.aggregation.pendingproofs").gauge().value()
+    get() = meterRegistry.get("test.aggregation.prover.pendingproofs").gauge().value()
 
   @Test
   fun `ready proofs are handled in request order`() {

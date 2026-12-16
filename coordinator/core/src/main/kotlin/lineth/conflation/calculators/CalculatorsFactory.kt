@@ -360,7 +360,7 @@ object CalculatorsFactory {
         deferredAggregationTrigger = listOfNotNull(deadlineTrigger),
         metricsFacade = metricsFacade,
         aggregationSizeMultipleOf = 1u,
-        metricsNames = GlobalAggregationCalculator.MetricsNames.RISCV_ROLLUPS,
+        unitName = "rollups",
       ),
       deadlineTrigger = deadlineTrigger,
     )

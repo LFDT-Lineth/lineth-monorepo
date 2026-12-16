@@ -128,7 +128,8 @@ fun interface ProverClientFactoryBuilder {
  */
 class ProverClientFactorySupport(metricsFacade: MetricsFacade) {
   val executionWaitingResponses = GaugeAggregator()
-  val blobRollupWaitingResponses = GaugeAggregator()
+  val blobWaitingResponses = GaugeAggregator()
+  val rollupWaitingResponses = GaugeAggregator()
   val aggregationWaitingResponses = GaugeAggregator()
   val invalidityWaitingResponses = GaugeAggregator()
 
@@ -147,14 +148,13 @@ class ProverClientFactorySupport(metricsFacade: MetricsFacade) {
       category = LineaMetricsCategory.BLOB,
       name = "prover.waiting",
       description = "Number of blob compression proof waiting responses",
-      measurementSupplier = blobRollupWaitingResponses,
+      measurementSupplier = blobWaitingResponses,
     )
     metricsFacade.createGauge(
       category = LineaMetricsCategory.ROLLUP,
       name = "prover.waiting",
-      // would be the number of blob compression proof waiting responses during Pre-Riscv
       description = "Number of RISC-V rollup proof waiting responses",
-      measurementSupplier = blobRollupWaitingResponses,
+      measurementSupplier = rollupWaitingResponses,
     )
     metricsFacade.createGauge(
       category = LineaMetricsCategory.AGGREGATION,
@@ -232,7 +232,7 @@ class DefaultProverClientFactory(
         proverConfig = riscvConfig.rollup,
         l2ExecutionProverConfig = riscvConfig.l2Execution,
       )
-        .also { support.blobRollupWaitingResponses.addReporter(it) }
+        .also { support.rollupWaitingResponses.addReporter(it) }
     }
   }
 
@@ -277,7 +277,7 @@ class DefaultProverClientFactory(
         vertx = vertx,
         enableRequestFilesCleanup = config.enableRequestFilesCleanup,
         log = log,
-      ).also { support.blobRollupWaitingResponses.addReporter(it) }
+      ).also { support.blobWaitingResponses.addReporter(it) }
     }
   }
 

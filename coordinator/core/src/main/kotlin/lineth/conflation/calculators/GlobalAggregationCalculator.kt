@@ -14,8 +14,9 @@ import kotlin.time.Instant
 /**
  * Groups consecutive units of type [T] into aggregations, as its triggers decide.
  *
- * @param metricsNames names of this calculator's metrics: two calculators running side by side (pre-RISC-V and RISC-V
- *   during the cutover) need distinct names.
+ * @param unitName names the units in the per-unit metrics (`calculator.<unitName>.accepted`, `<unitName>.ready`):
+ *   "blobs" before RISC-V, "rollups" with RISC-V. The other metrics have the same names on both; while both calculators
+ *   run during the cutover, their gauges are combined by the caller's metrics facade.
  */
 class GlobalAggregationCalculator<T : AggregationUnit>(
   private var lastBlockNumber: ULong,
@@ -23,20 +24,8 @@ class GlobalAggregationCalculator<T : AggregationUnit>(
   private val deferredAggregationTrigger: List<DeferredAggregationTriggerCalculator<T>>,
   metricsFacade: MetricsFacade,
   private val aggregationSizeMultipleOf: UInt,
-  metricsNames: MetricsNames = MetricsNames.BLOBS,
+  unitName: String = "blobs",
 ) : AggregationCalculator<T> {
-  /**
-   * Metric names, as `<prefix><name>`; [unitName] names the units (e.g. "blobs") in the per-unit metrics.
-   */
-  data class MetricsNames(val prefix: String, val unitName: String) {
-    companion object {
-      /** The pre-RISC-V calculator's names, unprefixed. */
-      val BLOBS = MetricsNames(prefix = "", unitName = "blobs")
-
-      /** The RISC-V calculator's names. */
-      val RISCV_ROLLUPS = MetricsNames(prefix = "riscv.", unitName = "rollups")
-    }
-  }
 
   private var aggregationHandler: AggregationHandler = AggregationHandler.NOOP_HANDLER
 
@@ -47,12 +36,12 @@ class GlobalAggregationCalculator<T : AggregationUnit>(
 
   private val unitsCounter: Counter = metricsFacade.createCounter(
     category = LineaMetricsCategory.AGGREGATION,
-    name = "${metricsNames.prefix}calculator.${metricsNames.unitName}.accepted",
-    description = "Number of ${metricsNames.unitName} accepted by aggregation calculator",
+    name = "calculator.$unitName.accepted",
+    description = "Number of $unitName accepted by aggregation calculator",
   )
   private val batchesCounter: Counter = metricsFacade.createCounter(
     category = LineaMetricsCategory.AGGREGATION,
-    name = "${metricsNames.prefix}calculator.batches.accepted",
+    name = "calculator.batches.accepted",
     description = "Number of batches accepted by aggregation calculator",
   )
 
@@ -63,7 +52,7 @@ class GlobalAggregationCalculator<T : AggregationUnit>(
     // so gauges must read it under the same lock
     metricsFacade.createGauge(
       category = LineaMetricsCategory.AGGREGATION,
-      name = "${metricsNames.prefix}proofs.ready",
+      name = "proofs.ready",
       description = "Number of proofs pending for aggregation",
       measurementSupplier = {
         synchronized(this) { pendingUnits.sumOf { it.proofsCount }.toLong() }
@@ -71,7 +60,7 @@ class GlobalAggregationCalculator<T : AggregationUnit>(
     )
     metricsFacade.createGauge(
       category = LineaMetricsCategory.AGGREGATION,
-      name = "${metricsNames.prefix}batches.ready",
+      name = "batches.ready",
       description = "Number of batches pending for aggregation",
       measurementSupplier = {
         synchronized(this) { pendingUnits.sumOf { it.batchesCount }.toLong() }
@@ -79,8 +68,8 @@ class GlobalAggregationCalculator<T : AggregationUnit>(
     )
     metricsFacade.createGauge(
       category = LineaMetricsCategory.AGGREGATION,
-      name = "${metricsNames.prefix}${metricsNames.unitName}.ready",
-      description = "Number of ${metricsNames.unitName} pending for aggregation",
+      name = "$unitName.ready",
+      description = "Number of $unitName pending for aggregation",
       measurementSupplier = {
         synchronized(this) { pendingUnits.size }
       },

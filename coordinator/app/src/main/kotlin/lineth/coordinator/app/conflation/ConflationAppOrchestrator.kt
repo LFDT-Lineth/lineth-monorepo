@@ -35,6 +35,7 @@ import lineth.persistence.BlobsRepository
 import lineth.persistence.ForcedTransactionsDao
 import lineth.persistence.RiscvRollupsDao
 import net.consensys.linea.jsonrpc.client.VertxHttpJsonRpcClientFactory
+import net.consensys.linea.metrics.GaugeCombiningMetricsFacade
 import net.consensys.linea.metrics.MetricsFacade
 import org.apache.logging.log4j.LogManager
 import tech.pegasys.teku.infrastructure.async.SafeFuture
@@ -62,7 +63,7 @@ class ConflationAppOrchestrator(
   private val lastFinalizedBlock: ULong,
   private val l1ContractClient: LineaSmartContractClientReadOnly,
   private val configs: CoordinatorConfig,
-  private val metricsFacade: MetricsFacade,
+  metricsFacade: MetricsFacade,
   private val httpJsonRpcClientFactory: VertxHttpJsonRpcClientFactory,
   private val l2EthClient: EthApiClient,
   private val zkStateClient: StateManagerV1JsonRpcClient,
@@ -88,6 +89,16 @@ class ConflationAppOrchestrator(
 ) : LongRunningService {
 
   private val log = LogManager.getLogger(ConflationAppOrchestrator::class.java)
+
+  /**
+   * Shared by everything built here. Across a live RISC-V transition both conflation apps register gauges with the same
+   * names (e.g. `batch.prover.pendingproofs`); they are combined into one gauge, as the max for block numbers and the sum
+   * otherwise, instead of the second registration being dropped.
+   */
+  private val combinedMetricsFacade: MetricsFacade = GaugeCombiningMetricsFacade(
+    delegate = metricsFacade,
+    combineWithMax = { _, name -> name.endsWith("block.number") },
+  )
 
   private val riscvCutoverTimestamp = configs.conflation.riscvStartingBlockTimestampInclusive
   private val lastFinalizedBlockTimestamp: Instant = if (lastFinalizedBlock == 0UL) {
@@ -132,7 +143,7 @@ class ConflationAppOrchestrator(
     config = configs.proversConfig,
     l2MessageServiceAddress = configs.protocol.l2.contractAddress,
     chainId = chainId,
-    metricsFacade = metricsFacade,
+    metricsFacade = combinedMetricsFacade,
   )
 
   private val forcedTransactionsApp: ForcedTransactionsApp = run {
@@ -214,7 +225,7 @@ class ConflationAppOrchestrator(
         finalizedStateProvider = contractClient,
         contractVersionProvider = contractClient,
         clock = clock,
-        metricsFacade = metricsFacade,
+        metricsFacade = combinedMetricsFacade,
         ftxInvalidityProofService = ftxInvalidityProofService,
       )
     }
@@ -341,7 +352,7 @@ class ConflationAppOrchestrator(
       lastFinalizedBlock.toLong(),
       batchesRepository,
     )
-    metricsFacade.createGauge(
+    combinedMetricsFacade.createGauge(
       category = LineaMetricsCategory.BATCH,
       name = "proven.highest.consecutive.block.number",
       description = "Highest proven consecutive execution batch block number",
@@ -406,7 +417,7 @@ class ConflationAppOrchestrator(
       aggregationsRepository = aggregationsRepository,
       forcedTransactionsDao = forcedTransactionsDao,
       configs = configs,
-      metricsFacade = metricsFacade,
+      metricsFacade = combinedMetricsFacade,
       proverClientFactory = inputs.proverClientFactory,
       httpJsonRpcClientFactory = httpJsonRpcClientFactory,
       l2EthClient = l2EthClient,
@@ -428,7 +439,7 @@ class ConflationAppOrchestrator(
         configs = configs,
         forcedTransactionsApp = forcedTransactionsApp,
         forcedTransactionsDao = forcedTransactionsDao,
-        metricsFacade = metricsFacade,
+        metricsFacade = combinedMetricsFacade,
         proverClientFactory = proverClientFactory,
         lastProvenBlockNumberProvider = lastProvenBlockNumberProvider,
         targetCheckpointPauseController = targetCheckpointPauseControllerV2,
