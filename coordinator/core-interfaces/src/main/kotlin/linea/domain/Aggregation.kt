@@ -6,7 +6,8 @@ import linea.kotlin.byteArrayListHashCode
 import linea.kotlin.encodeHex
 import kotlin.time.Instant
 
-typealias BlobsToAggregate = BlockInterval
+/** The block range of an aggregation, whatever units (blobs or RISC-V rollups) it groups. */
+typealias AggregationInterval = BlockInterval
 
 /**
  * Represents an Aggregation request to the Prover

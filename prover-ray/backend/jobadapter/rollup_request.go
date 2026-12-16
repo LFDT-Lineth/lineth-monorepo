@@ -58,7 +58,8 @@ type EmbeddedL2ExecutionProof struct {
 // RollupRequest is a decoded getZkRollupProofV1 request. Conflations pair 1:1
 // with L2ExecutionProofs. ParentBlobDataRollingHash is optional.
 type RollupRequest struct {
-	ProgramVk                          []byte
+	// GuestProgramID selects the guest ELF.
+	GuestProgramID                     []byte
 	ChainID                            uint64
 	Conflations                        []ConflationWitness
 	Chunks                             []ChunkWitness
@@ -80,7 +81,7 @@ func DecodeRollupRequest(data []byte) (*RollupRequest, error) {
 		return nil, decErrf(op, "parsing JSON: %w", err)
 	}
 
-	guestProgramID, err := getFixedHex(env, guestProgramIDKey, op, "", programVkByteSize)
+	guestProgramID, err := getFixedHex(env, guestProgramIDKey, op, "", hashByteSize)
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +179,7 @@ func DecodeRollupRequest(data []byte) (*RollupRequest, error) {
 	}
 
 	return &RollupRequest{
-		ProgramVk:                          guestProgramID,
+		GuestProgramID:                     guestProgramID,
 		ChainID:                            chainID,
 		Conflations:                        conflations,
 		Chunks:                             chunks,

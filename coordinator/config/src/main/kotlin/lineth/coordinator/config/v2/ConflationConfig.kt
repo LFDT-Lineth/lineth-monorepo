@@ -34,9 +34,33 @@ data class ConflationConfig(
   val tracesLimits: TracesCounters,
   val backtestingDirectory: Path? = null,
   val riscvStartingBlockTimestampInclusive: Instant? = null,
+  val l2Executions: L2Executions? = null,
   val rollup: Rollup? = null,
   val rollupAggregation: RollupAggregation? = null,
 ) : FeatureToggle {
+  /**
+   * Batches: the conflations whose blocks one l2-execution proof covers. Every limit is optional, but at least one must
+   * be set so batches end.
+   */
+  data class L2Executions(
+    val blocksLimit: UInt? = null,
+    val uncompressedDataLimit: ULong? = null,
+    val gasLimit: ULong? = null,
+    val txCountLimit: ULong? = null,
+    val deadline: Duration? = null,
+  ) {
+    init {
+      require(listOf(blocksLimit, uncompressedDataLimit, gasLimit, txCountLimit, deadline).any { it != null }) {
+        "at least one of blocksLimit, uncompressedDataLimit, gasLimit, txCountLimit or deadline must be set"
+      }
+      require(blocksLimit == null || blocksLimit > 0u) { "blocksLimit must be > 0" }
+      require(uncompressedDataLimit == null || uncompressedDataLimit > 0UL) { "uncompressedDataLimit must be > 0" }
+      require(gasLimit == null || gasLimit > 0UL) { "gasLimit must be > 0" }
+      require(txCountLimit == null || txCountLimit > 0UL) { "txCountLimit must be > 0" }
+      require(deadline == null || deadline.isPositive()) { "deadline must be > 0" }
+    }
+  }
+
   /** RISC-V rollup stage: the DA stream, blob and rollup cut-offs, and rollup proof requests. */
   data class Rollup(
     val daCodec: String = "v0.1.0",
@@ -46,7 +70,7 @@ data class ConflationConfig(
     val blobTargetEndBlocks: Set<ULong> = emptySet(),
     val conflationsLimit: UInt? = null,
     val deadline: Duration? = null,
-    val dataLimit: ULong? = null,
+    val uncompressedDataLimit: ULong? = null,
     val gasLimit: ULong? = null,
     val txCountLimit: ULong? = null,
   ) {
@@ -62,25 +86,21 @@ data class ConflationConfig(
    */
   data class RollupAggregation(
     val pollingInterval: Duration = 1.seconds,
-    val maxRollupsToFeedPerTick: UInt = 100u,
-    val proofsLimit: UInt = MAX_PROOFS_LIMIT,
+    val rollupsLimit: UInt = MAX_ROLLUPS_LIMIT,
     val blocksLimit: UInt = MAX_BLOCKS_LIMIT,
-    val dataLimit: ULong? = null,
     val deadline: Duration? = null,
     val waitForNoL2ActivityToTriggerAggregation: Boolean = false,
   ) {
     init {
       require(pollingInterval.isPositive()) { "pollingInterval must be > 0" }
-      require(maxRollupsToFeedPerTick > 0u) { "maxRollupsToFeedPerTick must be > 0" }
-      require(proofsLimit in 1u..MAX_PROOFS_LIMIT) { "proofsLimit must be in 1..$MAX_PROOFS_LIMIT" }
+      require(rollupsLimit in 1u..MAX_ROLLUPS_LIMIT) { "rollupsLimit must be in 1..$MAX_ROLLUPS_LIMIT" }
       require(blocksLimit in 1u..MAX_BLOCKS_LIMIT) { "blocksLimit must be in 1..$MAX_BLOCKS_LIMIT" }
-      require(dataLimit == null || dataLimit > 0UL) { "dataLimit must be > 0" }
       require(deadline == null || deadline.isPositive()) { "deadline must be > 0" }
     }
 
     companion object {
       /** Rollup proofs one aggregation proof can verify. */
-      const val MAX_PROOFS_LIMIT: UInt = 1024u
+      const val MAX_ROLLUPS_LIMIT: UInt = 1024u
 
       /** Blocks one aggregation can span: its L2 messaging block offsets, from its first block, are uint16. */
       const val MAX_BLOCKS_LIMIT: UInt = 65_535u

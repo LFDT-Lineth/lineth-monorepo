@@ -68,5 +68,14 @@ class AggregationsRepositoryImpl(
 }
 
 class AggregationsRepositoryImplV2(
-  aggregationsDao: AggregationsDaoV2,
-) : AggregationsRepositoryImplG<RollupAggregationProofResponseV1>(aggregationsDao), AggregationsRepositoryV2
+  private val aggregationsDao: AggregationsDaoV2,
+) : AggregationsRepositoryImplG<RollupAggregationProofResponseV1>(aggregationsDao), AggregationsRepositoryV2 {
+
+  override fun getAggregationsToFinalize(
+    fromBlockNumber: Long,
+    finalEndBlockCreatedBefore: Instant,
+    maximumNumberOfProofs: Int,
+  ): SafeFuture<List<AggregationG<RollupAggregationProofResponseV1>>> {
+    return aggregationsDao.getAggregationsToFinalize(fromBlockNumber, finalEndBlockCreatedBefore, maximumNumberOfProofs)
+  }
+}

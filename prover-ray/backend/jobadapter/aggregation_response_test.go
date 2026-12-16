@@ -12,7 +12,7 @@ const referenceAggregationResponse = "../../../rollup_spec/src/rollup_spec/prove
 
 // TestNewAggregationResponse_MatchesReferenceShape verifies that the response
 // of a result with no public inputs has the exact V1 field shape, with empty
-// lists (no top-level programVk; the revealed arrays live in publicInputs).
+// lists (the revealed arrays live in publicInputs).
 func TestNewAggregationResponse_MatchesReferenceShape(t *testing.T) {
 	resp := newAggregationResponse(backend.Result{ProofBytes: []byte{0xde, 0xad}}, 1000501, "test-version")
 
@@ -21,14 +21,13 @@ func TestNewAggregationResponse_MatchesReferenceShape(t *testing.T) {
 	assert.Equal(t, uint64(1000501), resp.StartBlockNumber)
 	assert.Empty(t, resp.PublicInputs.L2L1Roots)
 	assert.Empty(t, resp.PublicInputs.FilteredAddresses)
-	assert.Empty(t, resp.PublicInputs.ProgramIDs)
+	assert.Empty(t, resp.PublicInputs.ProgramVKs)
 	assert.Empty(t, resp.PublicInputs.L2MessagingBlocksOffsets)
 
 	raw, err := jsonMarshalObject(resp)
 	require.NoError(t, err)
 	want := unmarshalObject(t, readSpecFixture(t, referenceAggregationResponse))
 	assertJSONShape(t, want, raw, "aggregationResponse")
-	assert.NotContains(t, raw, "programVk")
 	assert.NotContains(t, raw, "status")
 }
 
@@ -61,6 +60,7 @@ func TestNewAggregationResponse_MatchesReferenceValues(t *testing.T) {
 
 	result := backend.Result{
 		ProofBytes: mustHex(t, want[proofKey].(string)),
+		ProgramVK:  [32]byte(mustHex(t, want[programVkKey].(string))),
 		AggregationPublicInputs: backend.AggregationPublicInputs{
 			EndBlockNumber:                        number(endBlockNumberKey),
 			EndBlockTimestamp:                     number("endBlockTimestamp"),
@@ -80,7 +80,7 @@ func TestNewAggregationResponse_MatchesReferenceValues(t *testing.T) {
 			L2L1TreeDepth:                         number("l2L1TreeDepth"),
 			L2L1Roots:                             hashes("l2L1Roots"),
 			FilteredAddresses:                     addresses,
-			ProgramIDs:                            hashes("programIds"),
+			ProgramVKs:                            hashes("programVks"),
 			L2MessagingBlocksOffsets:              offsets,
 		},
 	}

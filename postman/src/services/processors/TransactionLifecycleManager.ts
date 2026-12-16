@@ -1,6 +1,6 @@
 import { ILogger } from "@lfdt-lineth/shared-utils";
 
-import { ITransactionProvider } from "../../core/clients/blockchain/IProvider";
+import { ITransactionCountProvider, ITransactionProvider } from "../../core/clients/blockchain/IProvider";
 import { Message } from "../../core/entities/Message";
 import { OnChainMessageStatus, MessageStatus } from "../../core/enums";
 import { IMessageRepository } from "../../core/persistence/IMessageRepository";
@@ -16,7 +16,7 @@ import { TransactionReceipt } from "../../core/types";
 export class TransactionLifecycleManager implements ITransactionLifecycleManager {
   constructor(
     private readonly messageServiceContract: IMessageStatusReader,
-    private readonly provider: ITransactionProvider,
+    private readonly provider: ITransactionProvider & ITransactionCountProvider,
     private readonly transactionRetrier: ITransactionRetrier,
     private readonly receiptPoller: IReceiptPoller,
     private readonly messageRepository: IMessageRepository,
@@ -51,7 +51,13 @@ export class TransactionLifecycleManager implements ITransactionLifecycleManager
       });
 
       const retryCreationDate = new Date();
-      const tx = await this.transactionRetrier.retryWithHigherFee(message.claimTxHash!, attempt);
+      const tx = await this.transactionRetrier.retryWithHigherFee(message.claimTxHash!, attempt).catch(async (e) => {
+        // Bump not submitted (e.g. replacement underpriced at the fee cap): count it so the cancel path is reached.
+        this.logger.error("Fee bump was not submitted.", { messageHash: message.messageHash, attempt, error: e });
+        message.edit({ claimNumberOfRetry: attempt });
+        await this.messageRepository.updateMessage(message);
+        throw e;
+      });
 
       message.edit({
         claimTxCreationDate: retryCreationDate,
@@ -118,19 +124,40 @@ export class TransactionLifecycleManager implements ITransactionLifecycleManager
         claimCycleCount: message.claimCycleCount,
       });
 
-      if (message.claimTxNonce !== undefined) {
+      // A cancel mined after an earlier poll timeout already consumed the nonce: cancelling again fails with
+      // "nonce too low" forever, so reset directly.
+      const minedNonce = await this.provider.getTransactionCount(this.config.signerAddress, "latest");
+      if (message.claimTxNonce !== undefined && minedNonce > message.claimTxNonce) {
+        this.logger.warn("Stuck tx nonce already consumed, skipping cancel.", {
+          messageHash: message.messageHash,
+          claimTxNonce: message.claimTxNonce,
+          minedNonce,
+        });
+      } else if (message.claimTxNonce !== undefined) {
         const stuckFees =
           message.claimTxMaxFeePerGas && message.claimTxMaxPriorityFeePerGas
             ? { maxFeePerGas: message.claimTxMaxFeePerGas, maxPriorityFeePerGas: message.claimTxMaxPriorityFeePerGas }
             : undefined;
-        const cancelTxHash = await this.transactionRetrier.cancelTransaction(message.claimTxNonce, stuckFees);
-        // Wait for the cancel tx to be mined before resetting, otherwise the anchoring
-        // processor can re-queue the message while the cancel is still in flight.
-        await this.receiptPoller.poll(
-          cancelTxHash,
-          this.config.receiptPollingTimeout,
-          this.config.receiptPollingInterval,
-        );
+        try {
+          const cancelTxHash = await this.transactionRetrier.cancelTransaction(message.claimTxNonce, stuckFees);
+          // Wait for the cancel tx to be mined before resetting, otherwise the anchoring
+          // processor can re-queue the message while the cancel is still in flight.
+          await this.receiptPoller.poll(
+            cancelTxHash,
+            this.config.receiptPollingTimeout,
+            this.config.receiptPollingInterval,
+          );
+        } catch (e) {
+          // Cancel not sent or not mined in time: count the cycle so maxCycles still ends in
+          // NEEDS_MANUAL_INTERVENTION, and refresh updatedAt so the next try waits for the submission timeout.
+          this.logger.error("Cancel tx was not sent or not mined in time.", {
+            messageHash: message.messageHash,
+            error: e,
+          });
+          message.edit({ claimCycleCount: message.claimCycleCount + 1 });
+          await this.messageRepository.updateMessage(message);
+          throw e;
+        }
       }
 
       // edit() skips undefined values, so clear these directly before calling edit()

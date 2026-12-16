@@ -13,12 +13,17 @@ import linea.ethapi.systemContracts
 import linea.ftx.ForcedTransactionsApp
 import linea.kotlin.encodeHex
 import lineth.conflation.ConflationService
+import lineth.conflation.FixedLaggingHeadSafeBlockProvider
 import lineth.conflation.calculators.CalculatorsFactory
 import lineth.conflation.calculators.GlobalBlockConflationCalculator
 import lineth.coordination.SimpleCompositeSafeFutureHandler
 import lineth.coordination.blockcreation.BlockCreated
 import lineth.coordination.blockcreation.BlockCreationListener
 import lineth.coordination.proofcreation.BatchProofHandlerImpl
+import lineth.coordination.riscv.aggregation.RollupAggregationProofGeneratingCoordinator
+import lineth.coordination.riscv.aggregation.RollupAggregationProofPersistenceHandler
+import lineth.coordination.riscv.aggregation.RollupAggregationProofPoller
+import lineth.coordination.riscv.aggregation.RollupAggregationResumePoint
 import lineth.coordination.riscv.da.FakeDaCompressorFactory
 import lineth.coordination.riscv.da.FakeDaStreamFactory
 import lineth.coordination.riscv.execution.ExecutionProofGeneratingCoordinator
@@ -38,6 +43,7 @@ import lineth.coordinator.config.v2.RiscvProverConfig
 import lineth.da.DaCodecVersion
 import lineth.da.ZigDaFactory
 import lineth.encoding.BlockRLPEncoder
+import lineth.persistence.AggregationsRepositoryV2
 import lineth.persistence.BatchesRepository
 import lineth.persistence.ForcedTransactionsDao
 import lineth.persistence.RiscvRollupsDao
@@ -49,6 +55,7 @@ import org.apache.logging.log4j.LogManager
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 import java.util.concurrent.Callable
 import java.util.concurrent.CompletableFuture
+import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Instant
 
@@ -57,6 +64,14 @@ data class RollupStageDependencies(
   val config: ConflationConfig.Rollup,
   val rollupsDao: RiscvRollupsDao,
   val resumePointSupplier: () -> SafeFuture<RollupResumePoint>,
+)
+
+/** What the rollup aggregation stage needs, present only when `conflation.rollup-aggregation` is set. */
+data class RollupAggregationStageDependencies(
+  val config: ConflationConfig.RollupAggregation,
+  val rollupsDao: RiscvRollupsDao,
+  val aggregationsRepository: AggregationsRepositoryV2,
+  val resumePointSupplier: () -> SafeFuture<RollupAggregationResumePoint>,
 )
 
 /**
@@ -80,7 +95,9 @@ class ConflationAppV2(
   private val targetCheckpointPauseController: TargetCheckpointPauseController,
   private val lastProcessedBlocks: LastProcessedBlocks,
   private val rollupStageDependencies: RollupStageDependencies?,
+  private val rollupAggregationStageDependencies: RollupAggregationStageDependencies?,
   private val l2Clients: RiscvL2Clients,
+  private val clock: Clock = Clock.System,
 ) : LongRunningService {
 
   private val log = LogManager.getLogger(ConflationAppV2::class.java)
@@ -111,8 +128,8 @@ class ConflationAppV2(
     configs.conflation.proofAggregation.targetEndBlocks?.toSet() ?: emptySet()
 
   private val executionPipeline: ExecutionPipeline = configs.proversConfig.let {
-    val blocksPerBatch = requireNotNull(configs.conflation.blocksLimit) {
-      "conflation.blocksLimit must be set when riscv is enabled"
+    val l2Executions = requireNotNull(configs.conflation.l2Executions) {
+      "conflation.l2Executions must be set when riscv is enabled"
     }
 
     val riscvCalculators = CalculatorsFactory.createForRiscv(
@@ -121,15 +138,27 @@ class ConflationAppV2(
         configs.conflation.riscvStartingBlockTimestampInclusive!!,
         Instant.fromEpochSeconds(lastProcessedBlocks.lastConflatedBlock.timestamp.toLong()),
       ),
-      blocksPerBatch = blocksPerBatch,
+      blocksPerBatch = l2Executions.blocksLimit,
+      uncompressedDataLimit = l2Executions.uncompressedDataLimit,
+      gasLimit = l2Executions.gasLimit,
+      txCountLimit = l2Executions.txCountLimit,
+      deadline = l2Executions.deadline,
+      deadlineCheckInterval = configs.conflation.conflationDeadlineCheckInterval,
+      deadlineLastBlockConfirmationDelay = configs.conflation.conflationDeadlineLastBlockConfirmationDelay,
       metricsFacade = metricsFacade,
       safeBlockNumberProvider = forcedTransactionsApp.conflationSafeBlockNumberProvider,
+      safeBlockProvider = FixedLaggingHeadSafeBlockProvider(
+        ethApiBlockClient = l2EthClient,
+        blocksToFinalization = 0UL,
+      ),
+      clock = clock,
       extraSyncCalculators = emptyList(),
       timestampBasedHardForks = configs.conflation.proofAggregation.timestampBasedHardForks,
       aggregationTargetEndBlockNumbers = aggregationTargetEndBlockNumbers,
     )
     val conflationCalculator = riscvCalculators.conflationCalculator
     val conflationService = riscvCalculators.conflationService
+    val conflationDeadlineService = riscvCalculators.deadlineService
 
     val l2ExecutionProverClient = proverClientFactory.l2ExecutionProverClient()
 
@@ -163,7 +192,7 @@ class ConflationAppV2(
       ),
       metricsFacade = metricsFacade,
     )
-    ExecutionPipeline(conflationCalculator, conflationService, coordinator)
+    ExecutionPipeline(conflationCalculator, conflationService, conflationDeadlineService, coordinator)
   }
 
   private val rollupStage: RollupStage? = rollupStageDependencies?.let { dependencies ->
@@ -213,6 +242,52 @@ class ConflationAppV2(
       vertx = vertx,
     )
     RollupStage(coordinator, rollupProofPoller)
+  }
+
+  private val rollupAggregationStage: RollupAggregationStage? = rollupAggregationStageDependencies?.let { deps ->
+    val (aggregationConfig, rollupsDao, aggregationsRepository, resumePointSupplier) = deps
+    val proverClient = proverClientFactory.rollupAggregationProverClient()
+    val proofPoller = RollupAggregationProofPoller(
+      proverClient = proverClient,
+      proofHandler = RollupAggregationProofPersistenceHandler(aggregationsRepository),
+      vertx = vertx,
+      config = RollupAggregationProofPoller.Config(
+        pollingInterval = riscvProverConfig.rollupAggregation.pollingInterval,
+      ),
+      metricsFacade = metricsFacade,
+    )
+    val coordinator = RollupAggregationProofGeneratingCoordinator(
+      proverClient = proverClient,
+      rollupsDao = rollupsDao,
+      resumePointSupplier = resumePointSupplier,
+      calculatorsFactory = { resumePoint ->
+        CalculatorsFactory.createForRiscvAggregation(
+          lastAggregatedBlockNumber = resumePoint.lastAggregatedBlockNumber,
+          lastAggregatedTimestamp = resumePoint.lastAggregatedBlockTimestamp,
+          rollupsLimit = aggregationConfig.rollupsLimit,
+          blocksLimit = aggregationConfig.blocksLimit,
+          aggregationTargetEndBlockNumbers = aggregationTargetEndBlockNumbers,
+          timestampBasedHardForks = configs.conflation.proofAggregation.timestampBasedHardForks,
+          deadline = aggregationConfig.deadline,
+          // As for pre-RISC-V aggregations: L2 counts as idle once no block came for this long.
+          deadlineNoL2ActivityTimeout = if (aggregationConfig.waitForNoL2ActivityToTriggerAggregation) {
+            configs.conflation.conflationDeadlineLastBlockConfirmationDelay
+          } else {
+            Duration.ZERO
+          },
+          safeBlockProvider = FixedLaggingHeadSafeBlockProvider(
+            ethApiBlockClient = l2EthClient,
+            blocksToFinalization = 0UL,
+          ),
+          clock = clock,
+          metricsFacade = metricsFacade,
+        )
+      },
+      proofPoller = proofPoller,
+      config = RollupAggregationProofGeneratingCoordinator.Config(pollingInterval = aggregationConfig.pollingInterval),
+      vertx = vertx,
+    )
+    RollupAggregationStage(coordinator, proofPoller)
   }
 
   init {
@@ -305,7 +380,9 @@ class ConflationAppV2(
         targetCheckpointPauseController = targetCheckpointPauseController,
       )
     return executionPipeline.executionProofCoordinator.start()
+      .thenCompose { executionPipeline.conflationDeadlineService.start() }
       .thenCompose { rollupStage?.start() ?: SafeFuture.completedFuture(Unit) }
+      .thenCompose { rollupAggregationStage?.start() ?: SafeFuture.completedFuture(Unit) }
       .thenCompose { blockCreationMonitor!!.start() }
       .thenPeek { log.info("ConflationAppV2 started with startingPoint={}", startingPoint) }
   }
@@ -313,8 +390,16 @@ class ConflationAppV2(
   override fun stop(): CompletableFuture<Unit> {
     val monitorStop = blockCreationMonitor?.stop() ?: SafeFuture.completedFuture(Unit)
     val coordinatorStop = executionPipeline.executionProofCoordinator.stop().toSafeFuture()
+    val conflationDeadlineStop = executionPipeline.conflationDeadlineService.stop().toSafeFuture()
     val rollupStageStop = rollupStage?.stop() ?: SafeFuture.completedFuture(Unit)
-    return SafeFuture.allOf(monitorStop, coordinatorStop, rollupStageStop)
+    val rollupAggregationStageStop = rollupAggregationStage?.stop() ?: SafeFuture.completedFuture(Unit)
+    return SafeFuture.allOf(
+      monitorStop,
+      coordinatorStop,
+      conflationDeadlineStop,
+      rollupStageStop,
+      rollupAggregationStageStop,
+    )
       .thenApply { log.info("ConflationAppV2 stopped") }
   }
 
@@ -324,12 +409,22 @@ class ConflationAppV2(
   ) {
     fun start(): SafeFuture<Unit> = proofPoller.start().thenCompose { coordinator.start() }
 
-    fun stop(): SafeFuture<Unit> = coordinator.stop().thenCompose { proofPoller.stop() }
+    fun stop(): SafeFuture<Unit> = SafeFuture.allOf(coordinator.stop(), proofPoller.stop()).thenApply { }
+  }
+
+  private class RollupAggregationStage(
+    val coordinator: RollupAggregationProofGeneratingCoordinator,
+    val proofPoller: RollupAggregationProofPoller,
+  ) {
+    fun start(): SafeFuture<Unit> = proofPoller.start().thenCompose { coordinator.start() }
+
+    fun stop(): SafeFuture<Unit> = SafeFuture.allOf(coordinator.stop(), proofPoller.stop()).thenApply { }
   }
 
   private data class ExecutionPipeline(
     val conflationCalculator: GlobalBlockConflationCalculator,
     val conflationService: ConflationService,
+    val conflationDeadlineService: LongRunningService,
     val executionProofCoordinator: ExecutionProofGeneratingCoordinator,
   )
 }

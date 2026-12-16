@@ -70,10 +70,10 @@ export const LOCAL_L2_POLICY_DEFAULTS = {
 } as const;
 
 export function buildSepoliaPolicyConfig(env: EnvMap): SepoliaPolicyConfig {
-  const dataAvailabilityMode = envValue("LINEA_COORDINATOR_DATA_AVAILABILITY", env, "ROLLUP");
+  const dataAvailabilityMode = envValue("LINETH_COORDINATOR_DATA_AVAILABILITY", env, "ROLLUP");
   if (dataAvailabilityMode !== "ROLLUP") {
     throw new Error(
-      `LINEA_COORDINATOR_DATA_AVAILABILITY=${dataAvailabilityMode} is not supported by this quickstart; use ROLLUP`,
+      `LINETH_COORDINATOR_DATA_AVAILABILITY=${dataAvailabilityMode} is not supported by this quickstart; use ROLLUP`,
     );
   }
 

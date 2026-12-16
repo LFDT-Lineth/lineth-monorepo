@@ -11,6 +11,7 @@
 - *(riscv-guest)* Refactoring for the Aggregation guest program (#4630)
 - *(riscv-guest)* Zkvm accel refactoring (#4670)
 - *(riscv-guest)* Upgrade Zig to 0.17.1 (#4675)
+- *(riscv-guest, e2e)* Make Osaka the default fork of the RISC-V stack (#4715)
 
 ### 🐛 Bug Fixes
 
@@ -20,6 +21,7 @@
 - *(riscv-guest)* Zesu update with some small breaking change (#4586)
 - *(riscv-guest)* Hash address lists as abi.encodePacked(address[]) (#4615)
 - *(riscv-guest)* Generate the devmode system before staging the release ELF (#4669)
+- *(riscv-guest)* Aligning the public input computation to the L1 contract (#4748)
 
 ### 🚜 Refactor
 

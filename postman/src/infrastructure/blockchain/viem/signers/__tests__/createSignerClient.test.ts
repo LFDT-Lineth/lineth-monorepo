@@ -48,7 +48,7 @@ describe("createSignerClient", () => {
 
     const client = await createSignerClient(config, logger, TEST_RPC_URL, mainnet);
 
-    expect(Web3SignerClientAdapter).toHaveBeenCalledWith(logger, config.endpoint, config.publicKey, "", "", "", "");
+    expect(Web3SignerClientAdapter).toHaveBeenCalledWith(logger, config.endpoint, config.publicKey, undefined);
     expect(client).toBeDefined();
   });
 
@@ -67,15 +67,7 @@ describe("createSignerClient", () => {
 
     await createSignerClient(config, logger, TEST_RPC_URL, mainnet);
 
-    expect(Web3SignerClientAdapter).toHaveBeenCalledWith(
-      logger,
-      config.endpoint,
-      config.publicKey,
-      config.tls!.keyStorePath,
-      config.tls!.keyStorePassword,
-      config.tls!.trustStorePath,
-      config.tls!.trustStorePassword,
-    );
+    expect(Web3SignerClientAdapter).toHaveBeenCalledWith(logger, config.endpoint, config.publicKey, config.tls);
   });
 
   it("creates an AwsKmsSignerClientAdapter for aws-kms config without region", async () => {

@@ -28,6 +28,7 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/jobadapter/subprocess"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/config"
 	"github.com/sirupsen/logrus"
+	"golang.org/x/sys/unix"
 )
 
 func main() {
@@ -71,7 +72,6 @@ func loadConfig(configPath string) (*config.Config, string, error) {
 type pipeline struct {
 	mode            backend.ProverMode
 	requestsRootDir string
-	shardSize       uint64
 	shardWorkers    int
 	gogen           bool
 	guestsDir       string
@@ -93,7 +93,6 @@ func pipelineFor(cfg *config.Config, t backend.ProofType) (p pipeline, ok bool) 
 		return pipeline{
 			mode:            backend.ProverMode(cfg.Execution.ProverMode),
 			requestsRootDir: cfg.Execution.RequestsRootDir,
-			shardSize:       cfg.ShardSize,
 			shardWorkers:    cfg.ShardWorkers,
 			gogen:           cfg.GoGen,
 			guestsDir:       cfg.GuestsDir,
@@ -106,7 +105,6 @@ func pipelineFor(cfg *config.Config, t backend.ProofType) (p pipeline, ok bool) 
 		return pipeline{
 			mode:            backend.ProverMode(cfg.Rollup.ProverMode),
 			requestsRootDir: cfg.Rollup.RequestsRootDir,
-			shardSize:       cfg.ShardSize,
 			shardWorkers:    cfg.ShardWorkers,
 			gogen:           cfg.GoGen,
 			guestsDir:       cfg.GuestsDir,
@@ -119,7 +117,6 @@ func pipelineFor(cfg *config.Config, t backend.ProofType) (p pipeline, ok bool) 
 		return pipeline{
 			mode:            backend.ProverMode(cfg.Aggregation.ProverMode),
 			requestsRootDir: cfg.Aggregation.RequestsRootDir,
-			shardSize:       cfg.ShardSize,
 			shardWorkers:    cfg.ShardWorkers,
 			gogen:           cfg.GoGen,
 			guestsDir:       cfg.GuestsDir,
@@ -133,8 +130,9 @@ func pipelineFor(cfg *config.Config, t backend.ProofType) (p pipeline, ok bool) 
 // in-process Core, and returns that Core for the caller to close.
 func buildRunner(version string, p pipeline) (*jobadapter.Runner, *backend.Core, error) {
 	core, err := backend.New(backend.Config{
-		Mode: p.mode, GuestsDir: p.guestsDir, ShardSize: p.shardSize, ShardWorkers: p.shardWorkers, GoGen: p.gogen,
+		Mode: p.mode, GuestsDir: p.guestsDir, ShardWorkers: p.shardWorkers, GoGen: p.gogen,
 	})
+
 	if err != nil {
 		return nil, nil, fmt.Errorf("building prover core: %w", err)
 	}
@@ -266,8 +264,12 @@ func runProve(args []string) error {
 	// os.Stdout.
 	respOut := os.Stdout
 	if *outPath == stdStream {
-		os.Stdout = os.Stderr
-		defer func() { os.Stdout = respOut }()
+		out, restore, err := reserveStdout()
+		if err != nil {
+			return err
+		}
+		defer restore()
+		respOut = out
 	}
 
 	cfg, path, err := loadConfig(*configPath)
@@ -363,6 +365,27 @@ func readRequest(inPath string) ([]byte, error) {
 		return nil, fmt.Errorf("reading request file: %w", err)
 	}
 	return body, nil
+}
+
+// reserveStdout returns a copy of the stdout file descriptor and points file
+// descriptor 1 at stderr. All other output to stdout then goes to stderr,
+// including writers that took os.Stdout at package initialization. restore
+// points file descriptor 1 back at the original stdout.
+func reserveStdout() (out *os.File, restore func(), err error) {
+	fd, err := unix.Dup(unix.Stdout)
+	if err != nil {
+		return nil, nil, fmt.Errorf("reserving stdout: %w", err)
+	}
+	out = os.NewFile(uintptr(fd), "stdout")
+	if err := unix.Dup2(unix.Stderr, unix.Stdout); err != nil {
+		_ = out.Close()
+		return nil, nil, fmt.Errorf("redirecting stdout to stderr: %w", err)
+	}
+	restore = func() {
+		_ = unix.Dup2(fd, unix.Stdout)
+		_ = out.Close()
+	}
+	return out, restore, nil
 }
 
 func writeResponse(outPath string, stdout io.Writer, data []byte) error {

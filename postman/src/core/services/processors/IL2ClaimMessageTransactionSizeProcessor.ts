@@ -9,4 +9,5 @@ export interface IL2ClaimMessageTransactionSizeProcessor {
 export type L2ClaimMessageTransactionSizeProcessorConfig = {
   direction: Direction;
   originContractAddress: Address;
+  maxFetchMessagesFromDb: number;
 };

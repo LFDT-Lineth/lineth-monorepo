@@ -35,6 +35,8 @@ on:
       - "coordinator/config/src/configDocs/**"
       - "coordinator/config/src/main/kotlin/lineth/coordinator/config/v2/toml/**"
       - "jvm-libs/linea/config-docs/**"
+      - "docs/tech/components/coordinator-config-reference.md"
+      - "docs/tech/components/coordinator-config-schema.json"
   push:
     branches:
       - main
@@ -49,6 +51,8 @@ on:
       - "coordinator/config/src/configDocs/**"
       - "coordinator/config/src/main/kotlin/lineth/coordinator/config/v2/toml/**"
       - "jvm-libs/linea/config-docs/**"
+      - "docs/tech/components/coordinator-config-reference.md"
+      - "docs/tech/components/coordinator-config-schema.json"
     # Automatic publishing fires only when a Coordinator release tag is cut, so docs on
     # lineth-docs always describe a released version (not in-flight main changes).
     tags:

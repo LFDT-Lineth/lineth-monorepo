@@ -97,8 +97,8 @@ def aggregation_input():
 
 
 def aggregation_outputs():
-    # keccak256(frame) || frame, frame = 0x0007 || SSZ(finalization public
-    # inputs), for the public inputs of the reference response and for the
+    # The L1 public-input hash, then the frame 0x0007 || SSZ(finalization
+    # public inputs), for the public inputs of the reference response and for the
     # same public inputs with messaging-block offsets.
     pi = json.loads(AGGREGATION_RESPONSE.read_text())["publicInputs"]
 
@@ -123,7 +123,7 @@ def aggregation_outputs():
             l2_l1_tree_depth=pi["l2L1TreeDepth"],
             l2_l1_roots=[h(v) for v in pi["l2L1Roots"]],
             filtered_addresses=[h(v) for v in pi["filteredAddresses"]],
-            program_ids=[h(v) for v in pi["programIds"]],
+            program_vks=[h(v) for v in pi["programVks"]],
             l2_messaging_blocks_offsets=pi["l2MessagingBlocksOffsets"],
         )
         return rollup_aggregation_ssz.encode_aggregation_output(

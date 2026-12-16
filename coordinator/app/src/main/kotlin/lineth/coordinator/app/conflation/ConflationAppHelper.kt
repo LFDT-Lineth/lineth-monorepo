@@ -12,10 +12,10 @@ import lineth.conflation.calculators.BlobTriggerCalculatorByHardForkTimestamp
 import lineth.conflation.calculators.BlobTriggerCalculatorByTargetBlockNumbers
 import lineth.conflation.calculators.RollupTriggerCalculator
 import lineth.conflation.calculators.RollupTriggerCalculatorByConflationCount
-import lineth.conflation.calculators.RollupTriggerCalculatorByDataLimit
 import lineth.conflation.calculators.RollupTriggerCalculatorByGas
 import lineth.conflation.calculators.RollupTriggerCalculatorByTargetBlockNumbers
 import lineth.conflation.calculators.RollupTriggerCalculatorByTxCount
+import lineth.conflation.calculators.RollupTriggerCalculatorByUncompressedDataLimit
 import lineth.coordination.riscv.RiscvCutoverStatus
 import lineth.coordinator.config.v2.ConflationConfig
 import lineth.coordinator.config.v2.ForcedTransactionsConfig
@@ -67,7 +67,11 @@ object ConflationAppHelper {
       }
   }
 
-  private fun resumeAggregationFrom(
+  /**
+   * End block of the highest consecutive aggregation from the last finalized block + 1, or the last finalized block if
+   * there is none. It reads only the aggregation rows' block ranges, so it works for pre-RISC-V and RISC-V rows alike.
+   */
+  internal fun resumeAggregationFrom(
     aggregationsRepository: AggregationsRepository,
     lastFinalizedBlock: ULong,
   ): SafeFuture<ULong> {
@@ -143,7 +147,7 @@ object ConflationAppHelper {
       if (aggregationTargetEndBlockNumbers.isNotEmpty()) {
         add(RollupTriggerCalculatorByTargetBlockNumbers(aggregationTargetEndBlockNumbers))
       }
-      config.dataLimit?.let { add(RollupTriggerCalculatorByDataLimit(it)) }
+      config.uncompressedDataLimit?.let { add(RollupTriggerCalculatorByUncompressedDataLimit(it)) }
       config.gasLimit?.let { add(RollupTriggerCalculatorByGas(it)) }
       config.txCountLimit?.let { add(RollupTriggerCalculatorByTxCount(it)) }
     }
@@ -182,17 +186,16 @@ object ConflationAppHelper {
   }
 
   /**
-   * Completes once L1 has finalized the last pre-RISC-V block, polling [latestL1FinalizedBlock] every
-   * [pollingInterval]. L1 cannot finalize a RISC-V block before the RISC-V pipeline has proven one, so finding one
-   * instead is an error.
+   * Completes once L1 has finalized the last pre-RISC-V block or a RISC-V block, polling [latestL1FinalizedBlock] every
+   * [pollingInterval], with the cutover status then.
    */
-  fun awaitLastPreRiscvBlockFinalized(
+  fun awaitRiscvCutoverCrossed(
     vertx: Vertx,
     pollingInterval: Duration,
     riscvCutoverTimestamp: Instant,
     latestL1FinalizedBlock: () -> ULong,
     l2EthClient: EthApiClient,
-  ): SafeFuture<RiscvCutoverStatus.LastPreRiscvBlockFinalized> =
+  ): SafeFuture<RiscvCutoverStatus> =
     AsyncRetryer.retry<RiscvCutoverStatus>(
       vertx = vertx,
       backoffDelay = pollingInterval,
@@ -206,7 +209,27 @@ object ConflationAppHelper {
           l2EthClient = l2EthClient,
         )
       }
-    }.thenApply { status ->
+    }
+
+  /**
+   * Completes once L1 has finalized the last pre-RISC-V block, polling [latestL1FinalizedBlock] every
+   * [pollingInterval]. L1 cannot finalize a RISC-V block before the RISC-V pipeline has proven one, so finding one
+   * instead is an error.
+   */
+  fun awaitLastPreRiscvBlockFinalized(
+    vertx: Vertx,
+    pollingInterval: Duration,
+    riscvCutoverTimestamp: Instant,
+    latestL1FinalizedBlock: () -> ULong,
+    l2EthClient: EthApiClient,
+  ): SafeFuture<RiscvCutoverStatus.LastPreRiscvBlockFinalized> =
+    awaitRiscvCutoverCrossed(
+      vertx = vertx,
+      pollingInterval = pollingInterval,
+      riscvCutoverTimestamp = riscvCutoverTimestamp,
+      latestL1FinalizedBlock = latestL1FinalizedBlock,
+      l2EthClient = l2EthClient,
+    ).thenApply { status ->
       status as? RiscvCutoverStatus.LastPreRiscvBlockFinalized
         ?: throw IllegalStateException("expected L1 to finalize the last pre-RISC-V block, but got $status")
     }
@@ -216,7 +239,8 @@ object ConflationAppHelper {
    * - conflation after the highest consecutive persisted batch from the last finalized block + 1, so already proven
    *   batches are kept;
    * - the rollup stage after the highest consecutive rollup row from the last finalized block + 1;
-   * - aggregation at the last finalized block, as there is no RISC-V aggregation yet.
+   * - aggregation after the highest consecutive aggregation from the last finalized block + 1, so already proven
+   *   aggregations are kept.
    * Each falls back to the last finalized block when nothing follows it. [rollupsDao] is null on a DB schema without the
    * rollup tables, where no rollup can exist.
    */
@@ -224,6 +248,7 @@ object ConflationAppHelper {
     lastFinalizedBlock: ULong,
     batchesRepository: BatchesRepository,
     rollupsDao: RiscvRollupsDao?,
+    aggregationsRepository: AggregationsRepository,
     l2EthClient: EthApiClient,
   ): SafeFuture<RiscvLastProcessedBlocks> {
     val lastConflatedBlock = batchesRepository
@@ -231,7 +256,8 @@ object ConflationAppHelper {
       .thenCompose { highestEnd ->
         l2EthClient.ethGetBlockByNumberTxHashes((highestEnd?.toULong() ?: lastFinalizedBlock).toBlockParameter())
       }
-    val lastAggregatedBlock = l2EthClient.ethGetBlockByNumberTxHashes(lastFinalizedBlock.toBlockParameter())
+    val lastAggregatedBlock = resumeAggregationFrom(aggregationsRepository, lastFinalizedBlock)
+      .thenCompose { lastAggregated -> l2EthClient.ethGetBlockByNumberTxHashes(lastAggregated.toBlockParameter()) }
     val lastRollupEndBlockNumber = resumeRiscvRollupFrom(rollupsDao, lastFinalizedBlock)
     return SafeFuture.collectAll(lastConflatedBlock, lastAggregatedBlock)
       .thenCombine(lastRollupEndBlockNumber) { blocks, lastRollupEnd ->

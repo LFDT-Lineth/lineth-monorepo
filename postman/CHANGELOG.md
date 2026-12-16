@@ -1,3 +1,23 @@
+## [unreleased]
+
+### 🚀 Features
+
+- *(docker,misc)* [**breaking**] Harden Dockerfiles — non-root users, digest pinning, re-enable KICS (#4471)
+
+### 🐛 Bug Fixes
+
+- *(postman)* Claim recovery, L1 fee cap, blocked claims (#4583)
+- *(postman)* Dead code, config defaults, linea estimate gas default (#4762)
+- *(misc)* Web3signer without TLS, signer timeouts (#4818)
+
+### 🚜 Refactor
+
+- *(postman)* Pollers, shutdown, metrics, RPC load (#4751)
+- *(postman)* Single direction pipeline, status table (#4771)
+
+### ⚙️ Miscellaneous Tasks
+
+- *(misc)* Use the LINETH prefix for env vars (#4722)
 ## [1.0.3] - 2026-11-12
 
 ### 🐛 Bug Fixes

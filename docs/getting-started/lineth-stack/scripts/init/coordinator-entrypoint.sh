@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-raw_da_mode="${LINEA_COORDINATOR_DATA_AVAILABILITY:-}"
+raw_da_mode="${LINETH_COORDINATOR_DATA_AVAILABILITY:-}"
 override_da_mode="${config__override__l1_submission__data_availability:-}"
 
 if [ -n "$raw_da_mode" ] && [ "$raw_da_mode" != "ROLLUP" ]; then

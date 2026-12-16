@@ -3,16 +3,10 @@ package lineth.coordinator.app
 import io.vertx.core.Vertx
 import linea.LongRunningService
 import linea.contract.l1.LineaSmartContractClient
-import linea.domain.BlobSubmittedEvent
-import linea.domain.FinalizationSubmittedEvent
 import linea.ethapi.EthApiClient
 import linea.web3j.SmartContractErrors
 import linea.web3j.createWeb3jHttpClient
 import linea.web3j.ethapi.createEthApiClient
-import lineth.coordination.EventDispatcher
-import lineth.coordination.HighestULongTracker
-import lineth.coordination.LatestBlobSubmittedBlockNumberTracker
-import lineth.coordination.LatestFinalizationSubmittedBlockNumberTracker
 import lineth.coordinator.config.v2.CoordinatorConfig
 import lineth.coordinator.config.v2.L1SubmissionConfig
 import lineth.coordinator.config.v2.isDisabled
@@ -20,21 +14,16 @@ import lineth.coordinator.config.v2.isEnabled
 import lineth.ethereum.gaspricing.FeesCalculator
 import lineth.ethereum.gaspricing.FeesFetcher
 import lineth.ethereum.gaspricing.WMAFeesCalculator
-import lineth.ethereum.gaspricing.dynamiccap.FeeHistoriesRepositoryImpl
-import lineth.ethereum.gaspricing.dynamiccap.FeeHistoryCachingService
+import lineth.ethereum.gaspricing.dynamiccap.FeeHistoriesRepositoryWithCache
 import lineth.ethereum.gaspricing.dynamiccap.GasPriceCapCalculatorImpl
-import lineth.ethereum.gaspricing.dynamiccap.GasPriceCapFeeHistoryFetcher
-import lineth.ethereum.gaspricing.dynamiccap.GasPriceCapFeeHistoryFetcherImpl
 import lineth.ethereum.gaspricing.dynamiccap.GasPriceCapProviderForDataSubmission
 import lineth.ethereum.gaspricing.dynamiccap.GasPriceCapProviderForFinalization
 import lineth.ethereum.gaspricing.dynamiccap.GasPriceCapProviderImpl
 import lineth.ethereum.gaspricing.staticcap.FeeHistoryFetcherImpl
 import lineth.finalization.AggregationFinalizationCoordinator
 import lineth.finalization.AggregationSubmitterImpl
-import lineth.metrics.LineaMetricsCategory
 import lineth.persistence.AggregationsRepository
 import lineth.persistence.BlobsRepository
-import lineth.persistence.FeeHistoriesDao
 import lineth.submission.BlobSubmissionCoordinator
 import lineth.submission.L1ShnarfBasedAlreadySubmittedBlobsFilter
 import net.consensys.linea.metrics.MetricsFacade
@@ -42,7 +31,6 @@ import org.apache.logging.log4j.LogManager
 import org.apache.logging.log4j.Logger
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 import java.util.concurrent.CompletableFuture
-import java.util.function.Consumer
 import kotlin.time.Clock
 
 /**
@@ -60,9 +48,12 @@ open class L1RelayingAppV1(
   private val lastFinalizedBlock: ULong,
   private val smartContractErrors: SmartContractErrors,
   private val metricsFacade: MetricsFacade,
-  private val feeHistoriesDao: FeeHistoriesDao,
+  // Filled by the L1FeeHistoryCaching service that L1RelayingAppOrchestrator owns, which this app does not start.
+  private val l1FeeHistoriesRepository: FeeHistoriesRepositoryWithCache,
   private val blobsRepository: BlobsRepository,
   private val aggregationsRepository: AggregationsRepository,
+  // Shared with L1RelayingAppV2, so the gauges keep following the submissions after the RISC-V switch.
+  private val relayingMetrics: L1RelayingMetrics = L1RelayingMetrics(metricsFacade, lastFinalizedBlock),
   private val signerFactory: SignerFactory = DefaultSignerFactory,
   private val l1EthApiClient: EthApiClient = createEthApiClient(
     rpcUrl = l1SubmissionConfig.dynamicGasPriceCap.feeHistoryFetcher.l1Endpoint.toString(),
@@ -136,77 +127,14 @@ open class L1RelayingAppV1(
     }
   }
 
-  // Metrics Setup
-  val highestAcceptedBlobTracker = HighestULongTracker(lastFinalizedBlock)
-  val latestBlobSubmittedBlockNumberTracker = LatestBlobSubmittedBlockNumberTracker(lastFinalizedBlock)
-  val latestFinalizationSubmittedBlockNumberTracker = LatestFinalizationSubmittedBlockNumberTracker(lastFinalizedBlock)
-  val blobSubmissionDelayHistogram = metricsFacade.createHistogram(
-    category = LineaMetricsCategory.BLOB,
-    name = "submission.delay",
-    description = "Delay between blob submission and end block timestamps",
-    baseUnit = "seconds",
-  )
-  val finalizationSubmissionDelayHistogram = metricsFacade.createHistogram(
-    category = LineaMetricsCategory.AGGREGATION,
-    name = "submission.delay",
-    description = "Delay between finalization submission and end block timestamps",
-    baseUnit = "seconds",
-  )
-  val blobSubmittedEventConsumers: Map<Consumer<BlobSubmittedEvent>, String> = mapOf(
-    Consumer<BlobSubmittedEvent> { blobSubmission ->
-      latestBlobSubmittedBlockNumberTracker(blobSubmission)
-    } to "Submitted Blob Tracker Consumer",
-    Consumer<BlobSubmittedEvent> { blobSubmission ->
-      blobSubmissionDelayHistogram.record(blobSubmission.getSubmissionDelay().toDouble())
-    } to "Blob Submission Delay Consumer",
-  )
-  val submittedFinalizationConsumers: Map<Consumer<FinalizationSubmittedEvent>, String> = mapOf(
-    Consumer<FinalizationSubmittedEvent> { finalizationSubmission ->
-      latestFinalizationSubmittedBlockNumberTracker(finalizationSubmission)
-    } to "Finalization Submission Consumer",
-    Consumer<FinalizationSubmittedEvent> { finalizationSubmission ->
-      finalizationSubmissionDelayHistogram.record(finalizationSubmission.getSubmissionDelay().toDouble())
-    } to "Finalization Submission Delay Consumer",
-  )
-
   open fun init() {
-    metricsFacade.createGauge(
-      category = LineaMetricsCategory.AGGREGATION,
-      name = "highest.submitted.on.l1",
-      description = "Highest submitted finalization end block number on l1",
-      measurementSupplier = latestFinalizationSubmittedBlockNumberTracker::get,
-    )
-    metricsFacade.createGauge(
-      category = LineaMetricsCategory.BLOB,
-      name = "highest.accepted.block.number",
-      description = "Highest accepted blob end block number",
-      measurementSupplier = highestAcceptedBlobTracker::get,
-    )
-    metricsFacade.createGauge(
-      category = LineaMetricsCategory.BLOB,
-      name = "highest.submitted.on.l1",
-      description = "Highest submitted blob end block number on l1",
-      measurementSupplier = latestBlobSubmittedBlockNumberTracker::get,
-    )
+    relayingMetrics.registerGauges()
   }
 
   private val alreadySubmittedBlobsFilter =
     L1ShnarfBasedAlreadySubmittedBlobsFilter(
       lineaSmartContractClientReadOnly = lineaSmartContractClientForDataSubmission,
-      acceptedBlobEndBlockNumberConsumer = { highestAcceptedBlobTracker(it) },
-    )
-
-  private val l1FeeHistoriesRepository =
-    FeeHistoriesRepositoryImpl(
-      FeeHistoriesRepositoryImpl.Config(
-        rewardPercentiles = l1SubmissionConfig.dynamicGasPriceCap.feeHistoryFetcher
-          .rewardPercentiles.map { it.toDouble() },
-        minBaseFeePerBlobGasToCache = l1SubmissionConfig.dynamicGasPriceCap
-          .gasPriceCapCalculation.historicBaseFeePerBlobGasLowerBound,
-        fixedAverageRewardToCache = l1SubmissionConfig.dynamicGasPriceCap
-          .gasPriceCapCalculation.historicAvgRewardConstant,
-      ),
-      feeHistoriesDao = this.feeHistoriesDao,
+      acceptedBlobEndBlockNumberConsumer = { relayingMetrics.highestAcceptedBlobTracker(it) },
     )
 
   private val gasPriceCapProvider =
@@ -296,7 +224,7 @@ open class L1RelayingAppV1(
         lineaSmartContractClient = lineaSmartContractClientForDataSubmission,
         gasPriceCapProvider = gasPriceCapProviderForDataSubmission,
         alreadySubmittedBlobsFilter = alreadySubmittedBlobsFilter,
-        blobSubmittedEventDispatcher = EventDispatcher(blobSubmittedEventConsumers),
+        blobSubmittedEventDispatcher = relayingMetrics.blobSubmittedEventDispatcher(),
         vertx = vertx,
         clock = Clock.System,
       )
@@ -319,7 +247,7 @@ open class L1RelayingAppV1(
         aggregationSubmitter = AggregationSubmitterImpl(
           lineaSmartContractClient = lineaSmartContractClientForFinalization,
           gasPriceCapProvider = gasPriceCapProviderForFinalization,
-          aggregationSubmittedEventConsumer = EventDispatcher(submittedFinalizationConsumers),
+          aggregationSubmittedEventConsumer = relayingMetrics.finalizationSubmittedEventDispatcher(),
         ),
         vertx = vertx,
         clock = Clock.System,
@@ -327,52 +255,11 @@ open class L1RelayingAppV1(
     }
   }
 
-  private val l1FeeHistoryCachingService: LongRunningService =
-    if (l1SubmissionConfig.isEnabled() && l1SubmissionConfig.dynamicGasPriceCap.isEnabled()) {
-      val feeHistoryPercentileWindowInBlocks =
-        l1SubmissionConfig.dynamicGasPriceCap.gasPriceCapCalculation.baseFeePerGasPercentileWindow
-          .div(configs.protocol.l1.blockTime).toUInt()
-      val feeHistoryStoragePeriodInBlocks =
-        l1SubmissionConfig.dynamicGasPriceCap.feeHistoryFetcher.storagePeriod
-          .div(configs.protocol.l1.blockTime).toUInt()
-
-      val l1FeeHistoryFetcher: GasPriceCapFeeHistoryFetcher = GasPriceCapFeeHistoryFetcherImpl(
-        ethApiFeeClient = l1EthApiClient,
-        config = GasPriceCapFeeHistoryFetcherImpl.Config(
-          maxBlockCount = l1SubmissionConfig.dynamicGasPriceCap.feeHistoryFetcher.maxBlockCount,
-          rewardPercentiles = l1SubmissionConfig.dynamicGasPriceCap.feeHistoryFetcher.rewardPercentiles
-            .map { it.toDouble() },
-        ),
-      )
-
-      FeeHistoryCachingService(
-        config = FeeHistoryCachingService.Config(
-          pollingInterval =
-          l1SubmissionConfig.dynamicGasPriceCap.feeHistoryFetcher.fetchInterval,
-          feeHistoryMaxBlockCount =
-          l1SubmissionConfig.dynamicGasPriceCap.feeHistoryFetcher.maxBlockCount,
-          gasFeePercentile =
-          l1SubmissionConfig.dynamicGasPriceCap.gasPriceCapCalculation.baseFeePerGasPercentile.toDouble(),
-          feeHistoryStoragePeriodInBlocks = feeHistoryStoragePeriodInBlocks,
-          feeHistoryWindowInBlocks = feeHistoryPercentileWindowInBlocks,
-          numOfBlocksBeforeLatest =
-          l1SubmissionConfig.dynamicGasPriceCap.feeHistoryFetcher.numOfBlocksBeforeLatest,
-        ),
-        vertx = vertx,
-        ethApiBlockClient = l1EthApiClient,
-        feeHistoryFetcher = l1FeeHistoryFetcher,
-        feeHistoriesRepository = l1FeeHistoriesRepository,
-      )
-    } else {
-      DisabledLongRunningService
-    }
-
   override fun start(): CompletableFuture<Unit> {
     init()
     return SafeFuture.completedFuture(Unit)
       .thenCompose { blobSubmissionCoordinator.start() }
       .thenCompose { aggregationFinalizationCoordinator.start() }
-      .thenCompose { l1FeeHistoryCachingService.start() }
       .thenPeek {
         log.info("L1RelayingApp started")
       }
@@ -382,7 +269,6 @@ open class L1RelayingAppV1(
     return SafeFuture.allOf(
       blobSubmissionCoordinator.stop(),
       aggregationFinalizationCoordinator.stop(),
-      l1FeeHistoryCachingService.stop(),
     )
       .thenApply { log.info("L1RelayingApp Stopped") }
   }

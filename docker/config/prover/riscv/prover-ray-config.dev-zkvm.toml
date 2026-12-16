@@ -9,3 +9,7 @@ requests_root_dir = "/data/prover/riscv/execution"
 [rollup]
 prover_mode = "dev-zkvm"
 requests_root_dir = "/data/prover/riscv/rollup"
+
+[aggregation]
+prover_mode = "dev-zkvm"
+requests_root_dir = "/data/prover/riscv/aggregation"

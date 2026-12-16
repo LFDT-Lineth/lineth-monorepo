@@ -24,7 +24,9 @@ public input. The zkVM/prover layer attaches `proof`, which is a placeholder
 (`b""`) in this reference. The l2-execution and rollup responses carry that
 output as `guestOutput`, and the requests embed it unchanged; the aggregation
 response carries its public inputs as JSON. The Coordinator receives the final
-roots for L1 finalization.
+roots for L1 finalization. Every response also carries `programVk`, the VK of
+the guest that produced the proof; the aggregation one is the second public
+input of the final SNARK on L1.
 
 Design notes:
   - The JSON field names are NOT a clean camel->snake mapping of the dataclass
@@ -62,6 +64,7 @@ from .block import (
     LinethRollupExtension,
     SystemContracts,
 )
+from .fork import ProtocolFork
 from .stateless_input import InvalidSsz, encode_stateless_input_ssz
 from .l2_execution import (
     L2ExecutionProof,
@@ -347,9 +350,12 @@ def encode_response_json(
 
 
 def run_from_request_json(text: str | bytes, prover_version: str, *, program_vk: Hash32) -> dict:
-    """Full host flow: parse request JSON, run the guest, return response JSON dict."""
-    execution_input = decode_request_json(text)
-    proof = run_l2_execution_guest(execution_input)
+    """Full host flow: parse request JSON, run the guest of its fork, return response JSON dict."""
+    obj = json.loads(text)
+    execution_input = decode_request(obj)
+    # The prover runs the guest built for the request's fork (§2.6); `decode_request` validated it.
+    guest_fork = ProtocolFork(obj["proofRequest"]["chainConfig"]["forkName"])
+    proof = run_l2_execution_guest(execution_input, guest_fork=guest_fork)
     return encode_response(proof, prover_version, program_vk=program_vk)
 
 
@@ -637,6 +643,7 @@ def encode_aggregation_response(
     submission: FinalizationSubmission,
     prover_version: str,
     *,
+    program_vk: Hash32,
     start_block_number: int,
 ) -> dict:
     """
@@ -644,21 +651,27 @@ def encode_aggregation_response(
     `getZkRollupAggregationProofV1.response.json` object the coordinator's
     Jackson mapper consumes directly.
 
-    The response equals the guest output plus the prover-attached `proof` and
-    host-supplied `startBlockNumber`. `l2MessagingBlocksOffsets` is already
-    included in the guest's public inputs. `endBlockNumber` lives in
-    `publicInputs`; only `startBlockNumber` (not in the PI tuple) is supplied as
-    host-side range metadata.
+    The response equals the guest output plus the prover-attached `programVk`
+    and `proof` and the host-supplied `startBlockNumber`.
+    `l2MessagingBlocksOffsets` is already included in the guest's public
+    inputs. `endBlockNumber` lives in `publicInputs`; only `startBlockNumber`
+    (not in the PI tuple) is supplied as host-side range metadata.
+
+    §ProgramVK anchoring: `program_vk` is the VK of the aggregation guest that
+    produced this proof. It is not in `publicInputs` (§2.6); the Coordinator
+    submits it to L1, which passes it to the verifier as the second public
+    input (`l1_rollup.snark_public_inputs`).
     """
     return {
         "proverVersion": prover_version,
+        "programVk": _hx(program_vk),
         "proof": _hx(submission.proof),
         "startBlockNumber": int(start_block_number),
         "publicInputs": {
             **_encode_finalization_shared_inputs(submission.public_inputs),
             "l2L1Roots": [_hx(r) for r in submission.public_inputs.l2_l1_roots],
             "l2L1TreeDepth": submission.public_inputs.l2_l1_tree_depth,
-            "programIds": [_hx(program_id) for program_id in submission.public_inputs.program_ids],
+            "programVks": [_hx(program_vk) for program_vk in submission.public_inputs.program_vks],
         },
     }
 
@@ -667,12 +680,13 @@ def encode_aggregation_response_json(
     submission: FinalizationSubmission,
     prover_version: str,
     *,
+    program_vk: Hash32,
     start_block_number: int,
     indent: int | None = None,
 ) -> str:
     return json.dumps(
         encode_aggregation_response(
-            submission, prover_version, start_block_number=start_block_number
+            submission, prover_version, program_vk=program_vk, start_block_number=start_block_number
         ),
         indent=indent,
     )
@@ -681,7 +695,7 @@ def encode_aggregation_response_json(
 # ── rollup-aggregation prover entrypoint ──────────────────────────────────────
 
 
-def run_aggregation_from_request_json(text: str | bytes, prover_version: str) -> dict:
+def run_aggregation_from_request_json(text: str | bytes, prover_version: str, *, program_vk: Hash32) -> dict:
     """Full host flow: parse aggregation request JSON, run the guest, return response JSON dict."""
     aggregation_input = decode_aggregation_request_json(text)
     submission = run_rollup_aggregation_guest(aggregation_input)
@@ -689,5 +703,5 @@ def run_aggregation_from_request_json(text: str | bytes, prover_version: str) ->
     # rollup proof's range (the aggregation covers a contiguous range).
     start_block_number = int(aggregation_input.rollup_proofs[0].proof.start_block_number)
     return encode_aggregation_response(
-        submission, prover_version, start_block_number=start_block_number
+        submission, prover_version, program_vk=program_vk, start_block_number=start_block_number
     )

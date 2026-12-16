@@ -220,8 +220,8 @@ arithmetization/src/test/common_inputs/*.json.err
 
 # Runtime sequencer deny-list, seeded empty by Makefile/gradle before each env start
 # and mutated by E2E tests via withDenyListAddresses. Never commit.
-docker/config/linea-besu-sequencer/deny-list.txt
-docker/config/linea-besu-sequencer/deny-list.txt.lock
+docker/config/lineth-besu-sequencer/deny-list.txt
+docker/config/lineth-besu-sequencer/deny-list.txt.lock
 
 **/.venv
 ai-generated

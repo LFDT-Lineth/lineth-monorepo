@@ -307,7 +307,7 @@ describe("loadPostmanOptionsFromEnv", () => {
       {
         ...TEST_ENV_VARS,
         L2_MESSAGE_TREE_DEPTH: "32",
-        ENABLE_LINEA_ESTIMATE_GAS: "true",
+        LINETH_ENABLE_LINEA_ESTIMATE_GAS: "true",
       },
       () => {
         const options = loadPostmanOptionsFromEnv();
@@ -316,6 +316,15 @@ describe("loadPostmanOptionsFromEnv", () => {
         expect(options.l2Options.enableLineaEstimateGas).toBe(true);
       },
     );
+  });
+
+  it("should leave enableLineaEstimateGas unset so the schema default applies", async () => {
+    await withEnv(TEST_ENV_VARS, () => {
+      expect(loadPostmanOptionsFromEnv().l2Options.enableLineaEstimateGas).toBeUndefined();
+    });
+    await withEnv({ ...TEST_ENV_VARS, LINETH_ENABLE_LINEA_ESTIMATE_GAS: "false" }, () => {
+      expect(loadPostmanOptionsFromEnv().l2Options.enableLineaEstimateGas).toBe(false);
+    });
   });
 
   it("should parse calldata enabled flags", async () => {

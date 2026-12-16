@@ -196,30 +196,4 @@ describe("ViemProvider", () => {
       });
     });
   });
-
-  describe("call", () => {
-    it("returns the response data", async () => {
-      publicClient.call.mockResolvedValue({ data: "0xdeadbeef" });
-      const result = await provider.call({ to: TEST_ADDRESS_1 });
-      expect(result).toBe("0xdeadbeef");
-    });
-
-    it("returns 0x when data is undefined", async () => {
-      publicClient.call.mockResolvedValue({ data: undefined });
-      const result = await provider.call({ to: TEST_ADDRESS_1 });
-      expect(result).toBe("0x");
-    });
-  });
-
-  describe("getFees", () => {
-    it("returns estimated fees per gas", async () => {
-      publicClient.estimateFeesPerGas.mockResolvedValue({
-        maxFeePerGas: 3000000000n,
-        maxPriorityFeePerGas: 1500000000n,
-      } as never);
-
-      const fees = await provider.getFees();
-      expect(fees).toEqual({ maxFeePerGas: 3000000000n, maxPriorityFeePerGas: 1500000000n });
-    });
-  });
 });

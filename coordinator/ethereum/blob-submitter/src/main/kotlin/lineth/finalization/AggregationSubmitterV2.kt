@@ -1,6 +1,6 @@
 package lineth.finalization
 
-import linea.contract.l1.FinalizationDataV9
+import linea.contract.l1.FinalizationDataV5
 import linea.contract.l1.LinethFinalizationSmartContractClient
 import linea.domain.CommonDomainFunctions
 import linea.domain.FinalizationSubmittedEvent
@@ -23,7 +23,7 @@ interface AggregationSubmitterV2 {
     startBlockNumber: ULong,
     endBlockNumber: ULong,
     startBlockTimestamp: Instant,
-    finalizationData: FinalizationDataV9,
+    finalizationData: FinalizationDataV5,
   ): SafeFuture<String?>
 }
 
@@ -40,7 +40,7 @@ class AggregationSubmitterV2Impl(
     startBlockNumber: ULong,
     endBlockNumber: ULong,
     startBlockTimestamp: Instant,
-    finalizationData: FinalizationDataV9,
+    finalizationData: FinalizationDataV5,
   ): SafeFuture<String?> {
     val blockInterval = CommonDomainFunctions.blockIntervalString(startBlockNumber, endBlockNumber)
     log.debug("submitting aggregation={}", blockInterval)

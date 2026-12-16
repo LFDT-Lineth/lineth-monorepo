@@ -47,7 +47,7 @@ outputs:
 
   staterecovery_version:
     description: staterecovery plugin version
-    value: ${{ steps.dotenv.outputs.LINEA_STATERECOVERY_PLUGIN_VERSION }}
+    value: ${{ steps.dotenv.outputs.LINETH_STATERECOVERY_PLUGIN_VERSION }}
 
   shomei_version:
     description: shomei plugin version

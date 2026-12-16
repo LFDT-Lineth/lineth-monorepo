@@ -8,7 +8,6 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/proofserialization"
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/wioptest"
 )
 
 // selfAssignLagrange fills a LagrangeEval's claim cells from the committed
@@ -32,7 +31,7 @@ var rsBlowupBenchWorkloads = []rsBlowupBenchWorkload{
 
 // newRSBlowupBenchSystem compiles w at cfg and returns the System with the
 // honest assignment.
-func newRSBlowupBenchSystem(w rsBlowupBenchWorkload, cfg wioptest.RSBlowupBenchConfig) (*wiop.System, func(*wiop.Runtime)) {
+func newRSBlowupBenchSystem(w rsBlowupBenchWorkload, cfg pcs.RSParams) (*wiop.System, func(*wiop.Runtime)) {
 	var (
 		sys   = wiop.NewSystemf("pcs-rs-blowup-bench")
 		r0    = sys.NewRound()
@@ -63,7 +62,7 @@ func newRSBlowupBenchSystem(w rsBlowupBenchWorkload, cfg wioptest.RSBlowupBenchC
 	zeta := r1.NewCoinField(sys.Context.Childf("zeta"))
 	le := sys.NewLagrangeEval(sys.Context.Childf("le"), views, zeta)
 	r1.RegisterAction(&selfAssignLagrange{le: le})
-	pcs.Compile(sys, cfg.PCSOptions()...)
+	pcs.Compile(sys, cfg.Option())
 
 	return sys, func(rt *wiop.Runtime) {
 		for i, col := range cols {
@@ -79,8 +78,9 @@ func newRSBlowupBenchSystem(w rsBlowupBenchWorkload, cfg wioptest.RSBlowupBenchC
 //	go test -run=NONE -bench=BenchmarkRSBlowup -benchmem ./wiop/compilers/pcs/
 func BenchmarkRSBlowup(b *testing.B) {
 	for _, w := range rsBlowupBenchWorkloads {
-		for _, cfg := range wioptest.RSBlowupBenchConfigs() {
+		for _, cfg := range pcs.StandardRSParams() {
 			name := fmt.Sprintf("rows=2^%d/cols=%d/%s", w.rowsLog2, 2*w.numCols, cfg.Name())
+
 			b.Run("prove/"+name, func(b *testing.B) {
 				sys, assign := newRSBlowupBenchSystem(w, cfg)
 				// The first proof at a blowup builds the process-wide FRI
