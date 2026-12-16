@@ -74,7 +74,7 @@ func TestGenerateIsReproducible(t *testing.T) {
 	require.NoError(t, err)
 
 	withoutProofs := func() string {
-		fixtures, err := generate(context.Background(), s, guest, kzg)
+		fixtures, err := generate(context.Background(), s, guest, kzg, nil)
 		require.NoError(t, err)
 		b, err := json.Marshal(fixtures)
 		require.NoError(t, err)

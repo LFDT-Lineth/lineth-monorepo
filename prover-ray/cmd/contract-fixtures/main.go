@@ -8,7 +8,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -56,6 +58,13 @@ func run(ctx context.Context, guestDir, out, verifierDir string, scenarioPaths [
 	if err != nil {
 		return fmt.Errorf("kzg setup: %w", err)
 	}
+	sol, err := devVerifierSolidity(verifierName)
+	if err != nil {
+		return err
+	}
+	solPath := filepath.Join(verifierDir, verifierName+".sol")
+	old, err := os.ReadFile(solPath)
+	sameVerifier := err == nil && bytes.Equal(old, sol)
 	for _, path := range scenarioPaths {
 		s, err := readScenario(path)
 		if err != nil {
@@ -65,11 +74,19 @@ func run(ctx context.Context, guestDir, out, verifierDir string, scenarioPaths [
 		for i, st := range s.Steps {
 			logrus.Infof("  step %d %s: %s", i, st.kind(), st.Why)
 		}
-		fixtures, err := generate(ctx, s, guest, kzg)
+		dir := filepath.Join(out, strings.TrimSuffix(filepath.Base(path), ".json"))
+		var previous previousProof
+		if sameVerifier {
+			previous = func(name string, inputs [2]string) []byte { return writtenProof(dir, name, inputs) }
+		}
+		fixtures, err := generate(ctx, s, guest, kzg, previous)
 		if err != nil {
 			return fmt.Errorf("%s: %w", path, err)
 		}
-		dir := filepath.Join(out, strings.TrimSuffix(filepath.Base(path), ".json"))
+		// Replace the directory, so a removed step leaves no fixture behind.
+		if err := os.RemoveAll(dir); err != nil {
+			return err
+		}
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
@@ -79,11 +96,32 @@ func run(ctx context.Context, guestDir, out, verifierDir string, scenarioPaths [
 			}
 		}
 	}
-	sol, err := devVerifierSolidity(verifierName)
+	return os.WriteFile(solPath, sol, 0o600)
+}
+
+// writtenProof returns the proof of the finalization fixture dir/name.json
+// when its public inputs are inputs, or nil. With the same verifier, checked
+// by the caller, a PLONK proof stays valid for the same public inputs.
+func writtenProof(dir, name string, inputs [2]string) []byte {
+	b, err := os.ReadFile(filepath.Join(dir, name+".json"))
 	if err != nil {
-		return err
+		return nil
 	}
-	return os.WriteFile(filepath.Join(verifierDir, verifierName+".sol"), sol, 0o600)
+	var f struct {
+		SnarkPublicInputs [2]string `json:"snarkPublicInputs"`
+		Response          struct {
+			Proof string `json:"proof"`
+		} `json:"response"`
+	}
+	if json.Unmarshal(b, &f) != nil || f.SnarkPublicInputs != inputs {
+		return nil
+	}
+	proof, err := hex.DecodeString(strings.TrimPrefix(f.Response.Proof, "0x"))
+	if err != nil || len(proof) == 0 {
+		return nil
+	}
+	logrus.Infof("  %s: same verifier and public inputs, keeping its proof", name)
+	return proof
 }
 
 func writeJSON(path string, v any) error {
