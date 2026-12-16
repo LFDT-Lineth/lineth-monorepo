@@ -40,6 +40,9 @@ Block conflation, blob compression, and proof aggregation settings.
 | `conflation.l2-engine-endpoint` | L2 Engine API endpoint for RISC-V payload bodies; required by ConflationAppV2. JWT-protected endpoints require an authenticating proxy; this client does not generate JWT tokens. Example: `http://sequencer:8550`. | `URL?` | no | - | active |
 | `conflation.l2-executions.blocks-limit` | Maximum number of L2 blocks in a batch. Omit for no block-count limit. Example: `2`. | `UInt?` | no | - | active |
 | `conflation.l2-executions.deadline` | Ends the open batch once its first block is this old and no newer block has come within conflation.conflation-deadline-last-block-confirmation-delay; checked every conflation.conflation-deadline-check-interval. Omit to disable it. Example: `PT6S`. | `Duration?` | no | - | active |
+| `conflation.l2-executions.gas-limit` | Maximum gas used in a batch. A single block over the limit forms a batch on its own. Omit to use conflation.rollup.gas-limit, or for no limit when that is not set either. Example: `60000000`. | `ULong?` | no | - | active |
+| `conflation.l2-executions.tx-count-limit` | Maximum number of transactions in a batch. A single block over the limit forms a batch on its own. Omit to use conflation.rollup.tx-count-limit, or for no limit when that is not set either. Example: `1000`. | `ULong?` | no | - | active |
+| `conflation.l2-executions.uncompressed-data-limit` | Maximum uncompressed bytes in a batch: the RLP of its blocks. A single block over the limit forms a batch on its own. Omit to use conflation.rollup.uncompressed-data-limit, or for no limit when that is not set either. Example: `1048576`. | `ULong?` | no | - | active |
 | `conflation.l2-fetch-blocks-limit` | Maximum number of L2 blocks to fetch that are unproven and held in memory. Omit for no limit. Example: `4000`. | `UInt?` | no | - | active |
 | `conflation.l2-logs-endpoint` | L2 endpoint used for eth_getLogs during conflation. Falls back to l2-endpoint/defaults. Example: `http://sequencer:8545`. | `URL?` | no | - | active |
 | `conflation.l2-request-retries.backoff-delay` | Delay between retry attempts. Example: `PT1S`. | `Duration` | no | `PT1S` | active |
@@ -69,12 +72,12 @@ Block conflation, blob compression, and proof aggregation settings.
 | `conflation.rollup.blob-target-end-blocks` | L2 block numbers that must end a blob. Omit for none. Example: `[]`. | `List<ULong>` | no | - | active |
 | `conflation.rollup.conflations-limit` | Maximum number of conflations in a rollup. Omit for no limit. Example: `10`. | `UInt?` | no | - | active |
 | `conflation.rollup.da-codec` | DA stream codec version: `v0.1.0`, or `fake-v1` for the pure-Kotlin stand-in used in tests. | `String` | no | `v0.1.0` | active |
-| `conflation.rollup.data-limit` | Maximum uncompressed bytes in a rollup: the RLP of its blocks. Omit for no limit. Example: `4194304`. | `ULong?` | no | - | active |
 | `conflation.rollup.deadline` | Maximum time, from the first block's timestamp, a rollup stays open before it is ended. Batches reach the DA stream only once their execution proof is persisted, so set it well above the execution proving time, or every rollup holds a single conflation. Omit to disable. Example: `PT30M`. | `Duration?` | no | - | active |
 | `conflation.rollup.gas-limit` | Maximum gas used in a rollup. Omit for no limit. Example: `300000000`. | `ULong?` | no | - | active |
 | `conflation.rollup.max-conflations-to-feed-per-tick` | Maximum number of persisted batches fed into the DA stream per tick. | `UInt` | no | `100` | active |
 | `conflation.rollup.polling-interval` | Interval between rollup stage ticks. | `Duration` | no | `PT1S` | active |
 | `conflation.rollup.tx-count-limit` | Maximum number of transactions in a rollup. Omit for no limit. Example: `10000`. | `ULong?` | no | - | active |
+| `conflation.rollup.uncompressed-data-limit` | Maximum uncompressed bytes in a rollup: the RLP of its blocks. Omit for no limit. Example: `4194304`. | `ULong?` | no | - | active |
 
 ### `database`
 

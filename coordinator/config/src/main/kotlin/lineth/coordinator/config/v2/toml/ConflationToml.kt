@@ -95,7 +95,8 @@ data class ConflationToml(
   val riscvStartingBlockTimestampInclusive: Instant? = null,
   @param:ConfigSection(
     "Batches: the conflations whose blocks one l2-execution proof covers. Required when " +
-      "riscv-starting-block-timestamp-inclusive is set; every limit is optional, but at least one must be set.",
+      "riscv-starting-block-timestamp-inclusive is set; every limit is optional, but at least one must be set, " +
+      "here or as a conflation.rollup data, gas or tx-count limit that a batch falls back to.",
   )
   val l2Executions: L2ExecutionsToml? = null,
   @param:ConfigSection(
@@ -136,6 +137,23 @@ data class ConflationToml(
         }
       }
     }
+    // A rollup holds at least one whole batch, so a rollup limit below the batch one would make every large batch a
+    // rollup on its own.
+    requireRollupLimitFitsBatch(
+      "uncompressed-data-limit",
+      rollup?.uncompressedDataLimit,
+      l2Executions?.uncompressedDataLimit,
+    )
+    requireRollupLimitFitsBatch("gas-limit", rollup?.gasLimit, l2Executions?.gasLimit)
+    requireRollupLimitFitsBatch("tx-count-limit", rollup?.txCountLimit, l2Executions?.txCountLimit)
+  }
+
+  private fun requireRollupLimitFitsBatch(key: String, rollupLimit: ULong?, l2ExecutionsLimit: ULong?) {
+    if (rollupLimit != null && l2ExecutionsLimit != null) {
+      require(rollupLimit >= l2ExecutionsLimit) {
+        "conflation.rollup.$key=$rollupLimit must be >= conflation.l2-executions.$key=$l2ExecutionsLimit"
+      }
+    }
   }
 
   data class L2ExecutionsToml(
@@ -145,6 +163,25 @@ data class ConflationToml(
     )
     val blocksLimit: UInt? = null,
     @param:ConfigDoc(
+      description = "Maximum uncompressed bytes in a batch: the RLP of its blocks. A single block over the " +
+        "limit forms a batch on its own. Omit to use conflation.rollup.uncompressed-data-limit, or for no limit " +
+        "when that is not set either.",
+      example = "1048576",
+    )
+    val uncompressedDataLimit: ULong? = null,
+    @param:ConfigDoc(
+      description = "Maximum gas used in a batch. A single block over the limit forms a batch on its own. " +
+        "Omit to use conflation.rollup.gas-limit, or for no limit when that is not set either.",
+      example = "60000000",
+    )
+    val gasLimit: ULong? = null,
+    @param:ConfigDoc(
+      description = "Maximum number of transactions in a batch. A single block over the limit forms a batch on its " +
+        "own. Omit to use conflation.rollup.tx-count-limit, or for no limit when that is not set either.",
+      example = "1000",
+    )
+    val txCountLimit: ULong? = null,
+    @param:ConfigDoc(
       description = "Ends the open batch once its first block is this old and no newer block has come within " +
         "conflation.conflation-deadline-last-block-confirmation-delay; checked every " +
         "conflation.conflation-deadline-check-interval. Omit to disable it.",
@@ -152,8 +189,18 @@ data class ConflationToml(
     )
     val deadline: Duration? = null,
   ) {
-    fun reified(): ConflationConfig.L2Executions =
-      ConflationConfig.L2Executions(blocksLimit = blocksLimit, deadline = deadline)
+    /**
+     * A limit left unset falls back to the matching [rollup] limit: a rollup holds whole batches, so a larger batch
+     * would form a rollup over its limit.
+     */
+    fun reified(rollup: RollupToml?): ConflationConfig.L2Executions =
+      ConflationConfig.L2Executions(
+        blocksLimit = blocksLimit,
+        uncompressedDataLimit = uncompressedDataLimit ?: rollup?.uncompressedDataLimit,
+        gasLimit = gasLimit ?: rollup?.gasLimit,
+        txCountLimit = txCountLimit ?: rollup?.txCountLimit,
+        deadline = deadline,
+      )
   }
 
   data class BlobCompressionToml(
@@ -311,7 +358,7 @@ data class ConflationToml(
       description = "Maximum uncompressed bytes in a rollup: the RLP of its blocks. Omit for no limit.",
       example = "4194304",
     )
-    val dataLimit: ULong? = null,
+    val uncompressedDataLimit: ULong? = null,
     @param:ConfigDoc(description = "Maximum gas used in a rollup. Omit for no limit.", example = "300000000")
     val gasLimit: ULong? = null,
     @param:ConfigDoc(description = "Maximum number of transactions in a rollup. Omit for no limit.", example = "10000")
@@ -326,7 +373,7 @@ data class ConflationToml(
         blobTargetEndBlocks = blobTargetEndBlocks.toSet(),
         conflationsLimit = conflationsLimit,
         deadline = deadline,
-        dataLimit = dataLimit,
+        uncompressedDataLimit = uncompressedDataLimit,
         gasLimit = gasLimit,
         txCountLimit = txCountLimit,
       )
@@ -403,7 +450,7 @@ data class ConflationToml(
       tracesLimits = tracesCountersLimitsV5,
       backtestingDirectory = backtestingDirectory,
       riscvStartingBlockTimestampInclusive = this.riscvStartingBlockTimestampInclusive,
-      l2Executions = this.l2Executions?.reified(),
+      l2Executions = this.l2Executions?.reified(this.rollup),
       rollup = this.rollup?.reified(),
       rollupAggregation = this.rollupAggregation?.reified(),
     )
