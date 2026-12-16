@@ -37,27 +37,29 @@ Tests used for the numbers: `backend/zz_shard_dump_test.go` (dump and replay a s
 ## GPU against our CPU prover
 
 Same shard, same replay test, CPU build without the `gpu` tag (proof bytes equal the golden ones in every CPU run).
-The totals include a test-only trace replay: about 0.33 s on the CPU and about 0.2 s on the GPU. CPU: mean of 5 reps,
-branch at `9e71b641d`. GPU on g6e.4xlarge: Dec 16, mean of 5 reps after a warm-up (`PROF_REPS=5 PROF_TIMED=1`), built at
+The totals include a test-only trace replay: about 0.33 s on the CPU and about 0.2 s on the GPU. CPU on r7i.12xlarge
+(48 vCPU, Xeon 8488C): Dec 16, mean of 5 reps (`PROF_REPS=5 PROF_TIMED=1`, `GOMAXPROCS=48`), built at `5e5bf895e`, proof
+bytes equal to the golden ones. GPU on g6e.4xlarge: Dec 16, mean of 5 reps after a warm-up (`PROF_REPS=5 PROF_TIMED=1`), built at
 `aa5624f67`, proof bytes equal to the golden ones.
 
-| Step | CPU, r7i.8xlarge (32 vCPU) | L40S, g6e.2xlarge | L40S, g6e.4xlarge |
-|---|---|---|---|
-| Quotient | 1,911 ms | 187 ms | 185 ms |
-| Lookup multiplicities | 502 | 147 | 149 |
-| r1 commit | 635 | 97 | 97 |
-| r3 commit | 667 | 58 | 58 |
-| r4 commit | 652 | 55 | 55 |
-| LogUp Z columns | 637 | 83 | 82 |
-| Opening | 323 | — | 71 |
-| **Total per shard** | **5.85 s** | **0.96 s** | **0.95 s** |
+| Step | CPU, r7i.12xlarge (48 vCPU) | L40S, g6e.4xlarge |
+|---|---|---|
+| Quotient | 1,334 ms | 185 ms |
+| Lookup multiplicities | 456 | 149 |
+| r1 commit | 433 | 97 |
+| r3 commit | 451 | 58 |
+| r4 commit | 434 | 55 |
+| LogUp Z columns | 393 | 82 |
+| Opening | 254 | 71 |
+| **Total per shard** | **4.23 s** (3.96–4.41 s) | **0.95 s** |
 
-- **Speed per shard:** the GPU is **6.1× faster** than 32 vCPU.
-- **The GPU step times do not depend on the host:** the g6e.4xlarge, with twice the vCPU of the g6e.2xlarge, is within
-  2 ms on every step and 1% on the total (median 0.94 s, min 0.77 s, max 1.28 s). The trace replay inside the total
+- **Speed per shard:** the GPU is **4.5× faster** than 48 vCPU.
+- **The GPU step times do not depend on the host:** the g6e.4xlarge, with twice the vCPU of the g6e.2xlarge (0.96 s), is
+  within 2 ms on every step and 1% on the total (median 0.94 s, min 0.77 s, max 1.28 s). The trace replay inside the total
   is 221 ms on it. Peak host memory of the replay: 7.3 GB.
 - On the CPU the quotient is a third of the time; on the GPU no single step dominates.
-- **Peak host memory:** 30–41 GiB RSS per CPU prove process (the replay holds the 1 GB dump).
+- **Peak host memory:** 33 GiB RSS for the CPU prove process on the r7i.12xlarge, 30–41 GiB per process in the
+  r7i.8xlarge runs below (the replay holds the 1 GB dump).
 
 ### Throughput and cost
 
