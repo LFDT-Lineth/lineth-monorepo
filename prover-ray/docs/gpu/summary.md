@@ -233,18 +233,19 @@ work. This section times only the prove (and its verification), the part the GPU
 
 Same benchmark and block, with `BENCH_SHARD_WORKERS=1` and `BENCH_MAX_SHARDS=20`: one worker traces a shard, then proves
 and verifies it, so each prove has the whole box to itself, with no tracing beside it and no wait for the GPU. Shards
-0–19 of 171. GPU: g6e.4xlarge, Dec 16, built at `aa5624f67`. CPU: not measured yet.
+0–19 of 171. GPU: g6e.4xlarge, Dec 16, built at `aa5624f67`. CPU: r7i.12xlarge, Dec 16, CPU build at `e8c19f585`
+(the only non-GPU change since, the GPU prove lock in `core.go`, is off on the CPU).
 
 | | CPU r7i.12xlarge | GPU g6e.4xlarge |
 |---|---|---|
-| **Prove and verify per shard** (shards 1–19) | to be measured | **1.48 s** (1.46–1.94 s) |
-| Shard 0 (618M cells) | to be measured | 7.5 s |
-| Best prove throughput | to be measured (1 and 4 workers) | 0.68 shards/s (one shard at a time on the L40S) |
-| Prove-only time for the 171 shards | to be measured | ≈ 259 s (4.3 min: 170 × 1.48 s + 7.5 s) |
+| **Prove and verify per shard** (shards 1–19) | **4.55 s** (4.43–4.60 s) | **1.48 s** (1.46–1.94 s) |
+| Shard 0 (618M cells) | 11.3 s | 7.5 s |
+| Prove throughput | 0.220 shards/s one at a time; **0.277 shards/s** 4 at once (4 × 12 vCPU, 14.5 s each) | 0.68 shards/s (one shard at a time on the L40S) |
+| Prove-only time for the 171 shards | ≈ 624 s (10.4 min: (170 × 14.46 s + 39.0 s) ÷ 4) | ≈ 259 s (4.3 min: 170 × 1.48 s + 7.5 s) |
 | On-demand price | ~$3.18/h | ~$3.00/h |
-| **Cost per shard, prove only** | to be measured | **$0.0012** |
-| Cost per block, prove only | to be measured | ≈ $0.22 |
-| Peak host memory | to be measured | 14.6 GB |
+| **Cost per shard, prove only** | **$0.0032** (one at a time: $0.0040) | **$0.0012** |
+| Cost per block, prove only | ≈ $0.55 | ≈ $0.22 |
+| Peak host memory | 56 GB one at a time; 4 × 54 GB 4 at once | 14.6 GB |
 
 - **The GPU times are steady:** 18 of shards 1–19 take 1.46–1.51 s. They include the CPU-side verification after the
   prove (about 0.2 s on `mixed` shards on this box, see `TestZZFullProve` above).
@@ -254,11 +255,17 @@ and verifies it, so each prove has the whole box to itself, with no tracing besi
   - the first ~19 shards finish tracing together and queue for the GPU (4–16 s);
   - after them, 1.74 s on average against 1.48 s alone, as the CPU-side steps share the cores with 10 tracers;
   - the end-to-end GPU run reaches 0.527 shards/s, 78% of the 0.68 shards/s the GPU proves alone: the rest is tracing.
+- **The L40S proves a shard 3.1× faster than the whole r7i.12xlarge** (1.48 s against 4.55 s), and at prove-only
+  throughput it is 2.5× faster and 2.7× cheaper per shard ($0.0012 against $0.0032).
 - **The CPU's 27.3 s in the end-to-end table is not comparable:** it is 10 proves in parallel sharing 48 vCPU with
-  10 tracers. The CPU column needs its own runs:
-  - `BENCH_SHARD_WORKERS=1` gives one prove with the whole box, as for the GPU above;
-  - `BENCH_SHARD_WORKERS=4` gives the CPU's best prove throughput, as running a few shards in parallel did best on the
-    r7i.8xlarge (4 × 8 vCPU, above). Its prove throughput is 4 ÷ the mean prove and verify per shard.
+  10 tracers. The CPU column comes from two kinds of runs:
+  - `BENCH_SHARD_WORKERS=1`: one prove with the whole box, as for the GPU above (4.55 s);
+  - 4 copies of that run at once, each pinned with `taskset` to 12 vCPU (6 cores and their hyperthreads) with
+    `GOMAXPROCS=12`. They do the same shards in step, so their proves overlap: 14.46 s each (13.9–15.0 s, 76 proves),
+    so 4 ÷ 14.46 s = 0.277 shards/s, 26% more than one at a time. As on the r7i.8xlarge (4 × 8 vCPU, above), a few
+    shards in parallel beat one shard on every core.
+  - `BENCH_SHARD_WORKERS=4` does not do this: with `BENCH_MAX_SHARDS` set, the harness proves the shards one at a time
+    (`benchDevPartial` runs them in parallel only when `BENCH_MAX_SHARDS=0`). A 4-worker run gave the same 4.55 s.
 
 ```
 cd prover-ray/backend
