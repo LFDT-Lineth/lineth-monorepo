@@ -1,6 +1,6 @@
 # The zkEVM stack (compose-tracing-v2.yml) set from the start to switch to RISC-V at R5_CUTOVER_TIMESTAMP, as in
 # production: the chain and the L1 contract carry on, and the sequencer and the coordinator do not restart at the
-# cutover. start-env-with-riscv-switch starts it; switch-env-to-riscv completes the switch.
+# cutover. Used by start-env-with-riscv-switch.
 
 services:
   prover-ray:

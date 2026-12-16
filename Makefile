@@ -65,19 +65,21 @@ start-env-with-riscv:
 	COMPOSE_PROFILES=l1,l2,riscv docker compose -f $(LINETH_RISCV_COMPOSE_FILE) up -d --no-deps --wait --wait-timeout 600 prover-ray coordinator
 	$(MAKE) deploy-l2-evm-opcode-tester
 
-.PHONY: start-env-with-riscv-switch switch-env-to-riscv
+.PHONY: start-env-with-riscv-switch
 
 # Seconds from the start of start-env-with-riscv-switch to the RISC-V cutover: time to start the stack, then for the
 # zkEVM path to prove some blocks.
-LINETH_RISCV_SWITCH_DELAY_SECONDS ?= 600
+LINETH_RISCV_SWITCH_DELAY_SECONDS ?= 300
 LINETH_RISCV_SWITCH_COMPOSE_FILE = docker/compose-tracing-v2.yml -f docker/compose-riscv-switch.yml
-# The cutover and the guests' Program IDs, written by start-env-with-riscv-switch for switch-env-to-riscv.
-LINETH_RISCV_SWITCH_ENV_FILE = tmp/local/riscv-switch.env
 
-# Starts the zkEVM stack like start-env, already set to switch to RISC-V at a cutover LINETH_RISCV_SWITCH_DELAY_SECONDS
-# from now, as production will: the sequencer stops tracing at the cutover and the coordinator moves to the RISC-V
-# provers on its own, so neither restarts. switch-env-to-riscv then completes the switch. Takes the same LINETH_RISCV_*
-# guest options as start-env-with-riscv.
+# Rehearses the production switch from the zkEVM stack to RISC-V, on the same chain and L1 contract. It starts the
+# zkEVM stack like start-env, with a cutover LINETH_RISCV_SWITCH_DELAY_SECONDS from now: the sequencer stops tracing at
+# the cutover and the coordinator moves to the RISC-V provers on its own, so neither restarts. It sends L2 transactions
+# so blocks keep coming, as the zkEVM stack's Maru produces no empty blocks. Once L1 finalizes the last block before the
+# cutover, it upgrades LinethRollup V8 in place and allows the guests' program keys. Once L1 finalizes the first RISC-V
+# block, it turns off what only the zkEVM flow uses: the tracer and Shomei features of l2-node-besu, which restarts as
+# in the RISC-V stack, shomei and prover-v3. Takes the same LINETH_RISCV_* guest options as start-env-with-riscv. The
+# transactions come from "account 17" of the local L2 genesis (WARNING: FOR LOCAL DEV ONLY).
 start-env-with-riscv-switch:
 	@test -f docker/config/prover/riscv/prover-ray-config.$(LINETH_RISCV_PROVER_MODE).toml || \
 		{ echo "Unsupported LINETH_RISCV_PROVER_MODE=$(LINETH_RISCV_PROVER_MODE) (expected dev-mock or dev-zkvm)"; exit 1; }
@@ -91,6 +93,12 @@ start-env-with-riscv-switch:
 	export R5_CUTOVER_TIMESTAMP R5_CUTOVER_INSTANT; \
 	echo "RISC-V cutover timestamp: $$R5_CUTOVER_TIMESTAMP"; \
 	$(MAKE) start-env COMPOSE_FILE="$(LINETH_RISCV_SWITCH_COMPOSE_FILE)" || exit 1; \
+	echo "Sending L2 transactions until the switch completes, logged to tmp/riscv-switch-traffic.log"; \
+	(cd contracts && L2_RPC_URL=http://localhost:8545 \
+		L2_TRAFFIC_PRIVATE_KEY=0xb35972d9380d1be620a2c61da77f68f127ef248ec55e1bc6033d20a7e13ef3fa \
+		exec node_modules/.bin/ts-node local-deployments-artifacts/sendL2Traffic.ts) > tmp/riscv-switch-traffic.log 2>&1 & \
+	TRAFFIC_PID=$$!; \
+	trap 'kill $$TRAFFIC_PID 2>/dev/null' EXIT; \
 	if [ "$(LINETH_RISCV_PROVER_MODE)" = dev-zkvm ]; then \
 		R5_L2_EXECUTION_PROGRAM_ID=$$(prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS),"$(LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS)")) || exit 1; \
 		R5_ROLLUP_PROGRAM_ID=$$(GUEST=rollup prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS),"$(LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS)")) || exit 1; \
@@ -100,26 +108,6 @@ start-env-with-riscv-switch:
 	[ "$$(date +%s)" -lt "$$R5_CUTOVER_TIMESTAMP" ] || \
 		{ echo "The cutover passed before the coordinator started: raise LINETH_RISCV_SWITCH_DELAY_SECONDS"; exit 1; }; \
 	COMPOSE_PROFILES=l1,l2,riscv docker compose -f $(LINETH_RISCV_SWITCH_COMPOSE_FILE) up -d --no-deps --wait --wait-timeout 600 prover-ray coordinator || exit 1; \
-	printf 'R5_CUTOVER_TIMESTAMP=%s\nR5_CUTOVER_INSTANT=%s\nR5_L2_EXECUTION_PROGRAM_ID=%s\nR5_ROLLUP_PROGRAM_ID=%s\nR5_ROLLUP_AGGREGATION_PROGRAM_ID=%s\n' \
-		"$$R5_CUTOVER_TIMESTAMP" "$$R5_CUTOVER_INSTANT" "$$R5_L2_EXECUTION_PROGRAM_ID" "$$R5_ROLLUP_PROGRAM_ID" \
-		"$$R5_ROLLUP_AGGREGATION_PROGRAM_ID" > $(LINETH_RISCV_SWITCH_ENV_FILE)
-
-# Completes the switch of a stack started with start-env-with-riscv-switch, as production will. It sends L2
-# transactions so blocks keep coming, as the zkEVM stack's Maru produces no empty blocks. Once L1 finalizes the last
-# block before the cutover, it upgrades LinethRollup V8 in place and allows the guests' program keys. Once L1 finalizes
-# the first RISC-V block, it turns off what only the zkEVM flow uses: the tracer and Shomei features of l2-node-besu,
-# which restarts as in the RISC-V stack, shomei and prover-v3. The transactions come from "account 17" of the local L2
-# genesis (WARNING: FOR LOCAL DEV ONLY).
-switch-env-to-riscv:
-	@test -f $(LINETH_RISCV_SWITCH_ENV_FILE) || \
-		{ echo "$(LINETH_RISCV_SWITCH_ENV_FILE) not found: start the stack with start-env-with-riscv-switch"; exit 1; }
-	set -a; . ./$(LINETH_RISCV_SWITCH_ENV_FILE); set +a; \
-	echo "Sending L2 transactions until the switch completes, logged to tmp/riscv-switch-traffic.log"; \
-	(cd contracts && L2_RPC_URL=http://localhost:8545 \
-		L2_TRAFFIC_PRIVATE_KEY=0xb35972d9380d1be620a2c61da77f68f127ef248ec55e1bc6033d20a7e13ef3fa \
-		exec node_modules/.bin/ts-node local-deployments-artifacts/sendL2Traffic.ts) > tmp/riscv-switch-traffic.log 2>&1 & \
-	TRAFFIC_PID=$$!; \
-	trap 'kill $$TRAFFIC_PID 2>/dev/null' EXIT; \
 	$(MAKE) upgrade-lineth-rollup-v8-to-v10 CUTOVER_TIMESTAMP=$$R5_CUTOVER_TIMESTAMP \
 		GUEST_PROGRAM_IDS="$$R5_L2_EXECUTION_PROGRAM_ID,$$R5_ROLLUP_PROGRAM_ID" || exit 1; \
 	echo "Turning off the zkEVM-only services: the tracer and Shomei features of l2-node-besu, shomei and prover-v3"; \
