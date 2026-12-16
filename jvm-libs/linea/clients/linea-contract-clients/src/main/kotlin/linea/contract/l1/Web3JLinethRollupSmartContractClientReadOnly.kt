@@ -263,6 +263,10 @@ open class Web3JLinethRollupSmartContractClientReadOnly(
    * both emit, and from storage only when there is none: on a fresh deployment, where storage holds the genesis
    * state. Every storage field is read at the same block, so a new L1 block or a reorg between the reads cannot mix
    * two finalized states.
+   *
+   * TEMPORARY: the event search only covers the in-place upgrade from V8. Once every network has finalized on V9 and
+   * the contract's TEMPORARY MIGRATION CODE is removed, read the state from storage only, which is cheaper than
+   * searching for the event.
    */
   private fun getLatestFinalizedStateV9(
     blockParameter: BlockParameter.BlockNumber,
