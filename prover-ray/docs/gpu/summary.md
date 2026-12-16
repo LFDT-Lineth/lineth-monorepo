@@ -6,8 +6,8 @@ Status 2026-12-16, branch `exp/root-blowup-wrap` (last GPU change `30ee25bb2`).
   - g6e.4xlarge, 16 vCPU (8 cores), 128 GiB: all GPU numbers, as of Dec 16;
   - g6e.2xlarge, 8 vCPU (4 cores), 64 GiB: the earlier runs, kept for comparison.
 - **CPU:** Xeon Platinum 8488C (Sapphire Rapids):
-  - r7i.12xlarge, 48 vCPU (24 cores), 384 GiB: the 2M block sections;
-  - r7i.8xlarge, 32 vCPU (16 cores), 256 GiB: the per-shard sections, and the 2M block for comparison.
+  - r7i.12xlarge, 48 vCPU (24 cores), 384 GiB: the per-shard prove and throughput numbers, and the 2M block sections;
+  - r7i.8xlarge, 32 vCPU (16 cores), 256 GiB: tracing, and the 2M block for comparison.
 - **Workload:** the same full-size shard for the per-shard numbers, `mixed-shard0`: 500,000 instructions from the public
   mixed-loop guest. The block section uses a real 2M block (171 shards) instead.
 
@@ -58,26 +58,31 @@ bytes equal to the golden ones. GPU on g6e.4xlarge: Dec 16, mean of 5 reps after
   within 2 ms on every step and 1% on the total (median 0.94 s, min 0.77 s, max 1.28 s). The trace replay inside the total
   is 221 ms on it. Peak host memory of the replay: 7.3 GB.
 - On the CPU the quotient is a third of the time; on the GPU no single step dominates.
-- **Peak host memory:** 33 GiB RSS for the CPU prove process on the r7i.12xlarge, 30–41 GiB per process in the
-  r7i.8xlarge runs below (the replay holds the 1 GB dump).
+- **Peak host memory:** 33 GiB RSS for the CPU prove process on the r7i.12xlarge, 37–40 GiB per process in the
+  parallel runs below (the replay holds the 1 GB dump).
 
 ### Throughput and cost
 
 A CPU box can prove several shards at once, so the fair comparison is shards per second per dollar, measured with
-whole shards in parallel (r7i.8xlarge, 8 reps per worker):
+whole shards in parallel. CPU: r7i.12xlarge, Dec 16, the replay test above run as separate processes at once, each
+pinned with `taskset` to its share of the cores (whole cores with their hyperthreads) and `GOMAXPROCS` set to match,
+8 reps per process (5 for the whole-box row); every proof matched the golden bytes.
 
-| Box | Config | Shards/s | $/h on-demand | $ per shard |
-|---|---|---|---|---|
-| r7i.8xlarge | 1 shard × 32 vCPU | 0.171 | ~2.12 | 0.0034 |
-| r7i.8xlarge | 2 shards × 16 vCPU | 0.210 | ~2.12 | 0.0028 |
-| r7i.8xlarge | 4 shards × 8 vCPU | **0.218** | ~2.12 | **0.0027** |
-| **g6e.4xlarge** | 1 shard on the L40S | **1.05** | ~3.00 | **0.0008** |
+| Box | Config | Each prove | Shards/s | $/h on-demand | $ per shard |
+|---|---|---|---|---|---|
+| r7i.12xlarge | 1 shard × 48 vCPU | 4.23 s | 0.237 | ~3.18 | 0.0037 |
+| r7i.12xlarge | 2 shards × 24 vCPU | 7.18 s | 0.278 | ~3.18 | 0.0032 |
+| r7i.12xlarge | 4 shards × 12 vCPU | 12.80 s | 0.313 | ~3.18 | 0.0028 |
+| r7i.12xlarge | 6 shards × 8 vCPU | 18.54 s | **0.324** | ~3.18 | **0.0027** |
+| **g6e.4xlarge** | 1 shard on the L40S | 0.95 s | **1.05** | 3.00 | **0.0008** |
 
-- Running shards in parallel gains only 28% over one shard on the whole box (0.218 vs 0.171 shard/s).
-- Prove only, the GPU proves **4.8× more shards per second** and is **3.4× cheaper per shard** than the best CPU
-  configuration (4 shards in parallel). The GPU row is the replay above (0.95 s per shard); on the g6e.2xlarge, with
+- Running shards in parallel gains 37% over one shard on the whole box (0.324 against 0.237 shards/s): one prove
+  cannot keep 48 vCPU busy. Most of the gain comes by 4 shards; 6 add 4% more.
+- Prove only, the GPU proves **3.2× more shards per second** and is **3.4× cheaper per shard** than the best CPU
+  configuration (6 shards in parallel). The GPU row is the replay above (0.95 s per shard); on the g6e.2xlarge, with
   the same L40S at ~$2.24/h, it was 1.04 shards/s and $0.0006 per shard.
-- Prices are on-demand us-east-1 from memory; check before quoting.
+- Prices are on-demand us-east-1: the g6e.4xlarge's $3.0042/h was checked on Dec 16, the r7i.12xlarge's from memory;
+  check before quoting.
 
 ### Tracing
 
@@ -264,7 +269,7 @@ and verifies it, so each prove has the whole box to itself, with no tracing besi
   - `BENCH_SHARD_WORKERS=1`: one prove with the whole box, as for the GPU above (4.55 s);
   - 4 copies of that run at once, each pinned with `taskset` to 12 vCPU (6 cores and their hyperthreads) with
     `GOMAXPROCS=12`. They do the same shards in step, so their proves overlap: 14.46 s each (13.9–15.0 s, 76 proves),
-    so 4 ÷ 14.46 s = 0.277 shards/s, 26% more than one at a time. As on the r7i.8xlarge (4 × 8 vCPU, above), a few
+    so 4 ÷ 14.46 s = 0.277 shards/s, 26% more than one at a time. As in the replay (6 × 8 vCPU, above), a few
     shards in parallel beat one shard on every core.
   - `BENCH_SHARD_WORKERS=4` does not do this: with `BENCH_MAX_SHARDS` set, the harness proves the shards one at a time
     (`benchDevPartial` runs them in parallel only when `BENCH_MAX_SHARDS=0`). A 4-worker run gave the same 4.55 s.
