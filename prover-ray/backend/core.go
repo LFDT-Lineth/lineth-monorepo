@@ -374,7 +374,8 @@ func (c *Core) proveDevZkVM(job Job) Result {
 	if err != nil {
 		return failResult(job.ID, err)
 	}
-	proofBytes, err := devmodeProof(job.Type, executedPublicInputs(out[:guestOutputHashSize]))
+	vk := devProgramVK(job.GuestProgramID)
+	proofBytes, err := devmodeProof(job.Type, executedPublicInputs(out[:guestOutputHashSize], vk))
 	if err != nil {
 		return failResult(job.ID, err)
 	}
@@ -385,6 +386,7 @@ func (c *Core) proveDevZkVM(job Job) Result {
 		ProofBytes:              proofBytes,
 		AggregationPublicInputs: pi,
 		GuestOutput:             out,
+		ProgramVK:               field.OctupletToBytes(vk),
 	}
 }
 
@@ -413,7 +415,8 @@ func (c *Core) proveDevPartial(ctx context.Context, job Job) Result {
 	if err != nil {
 		return failResult(job.ID, err)
 	}
-	pub, err := c.devmodePublicInputs(root.Pub, out[:guestOutputHashSize])
+	vk := devProgramVK(job.GuestProgramID)
+	pub, err := c.devmodePublicInputs(root.Pub, out[:guestOutputHashSize], vk)
 	if err != nil {
 		return failResult(job.ID, err)
 	}
@@ -428,7 +431,7 @@ func (c *Core) proveDevPartial(ctx context.Context, job Job) Result {
 		ProofBytes:              proofBytes,
 		AggregationPublicInputs: pi,
 		GuestOutput:             out,
-		ProgramVK:               c.programVK(root.Pub),
+		ProgramVK:               field.OctupletToBytes(vk),
 	}
 }
 
@@ -451,9 +454,9 @@ func (c *Core) checkAssignment(assign func(*wiop.Runtime)) (proof wiop.Proof, pu
 }
 
 // devmodePublicInputs returns the public inputs of the devmode proof from those
-// of the trace: the guest output hash, which must be hash, then the program
-// VK, zero as nothing is committed.
-func (c *Core) devmodePublicInputs(pub wiop.PublicInput, hash []byte) (wiop.PublicInput, error) {
+// of the trace: the guest output hash, which must be hash, then the dev
+// program VK vk, as the trace commits nothing.
+func (c *Core) devmodePublicInputs(pub wiop.PublicInput, hash []byte, vk field.Octuplet) (wiop.PublicInput, error) {
 	out := make(wiop.PublicInput, 0, devmode.NumPublicInputs)
 	for i, b := range hash {
 		var e field.Element
@@ -464,25 +467,37 @@ func (c *Core) devmodePublicInputs(pub wiop.PublicInput, hash []byte) (wiop.Publ
 		}
 		out = append(out, pub[pos])
 	}
-	for i := range risc5.NumProgramVK {
-		_, pos := c.sys.LookupPublicInputByTag(risc5.ProgramVKPI, i)
-		out = append(out, pub[pos])
+	for _, limb := range vk {
+		out = append(out, field.ElemFromBase(limb))
 	}
 	return out, nil
 }
 
 // executedPublicInputs returns the public inputs of the devmode proof of a run
-// with no trace: the guest output hash, then a zero program VK.
-func executedPublicInputs(hash []byte) wiop.PublicInput {
-	out := make(wiop.PublicInput, devmode.NumPublicInputs)
-	for i := range out {
+// with no trace: the guest output hash, then the dev program VK vk.
+func executedPublicInputs(hash []byte, vk field.Octuplet) wiop.PublicInput {
+	out := make(wiop.PublicInput, 0, devmode.NumPublicInputs)
+	for _, b := range hash {
 		var e field.Element
-		if i < len(hash) {
-			e.SetUint64(uint64(hash[i]))
-		}
-		out[i] = field.ElemFromBase(e)
+		e.SetUint64(uint64(b))
+		out = append(out, field.ElemFromBase(e))
+	}
+	for _, limb := range vk {
+		out = append(out, field.ElemFromBase(limb))
 	}
 	return out
+}
+
+// devProgramVK returns the program VK of the devmode proofs, which commit
+// nothing: the guest's Program ID, each 4-byte big-endian limb reduced into the
+// field. Unlike a real VK it is not bound to the program, but it differs per
+// guest, so L1 can allowlist it as it does a real one.
+func devProgramVK(programID [32]byte) field.Octuplet {
+	var vk field.Octuplet
+	for i := range vk {
+		vk[i].SetUint64(uint64(binary.BigEndian.Uint32(programID[4*i:])))
+	}
+	return vk
 }
 
 // devmodeProof returns a devmode proof of pub for a job of type t. An

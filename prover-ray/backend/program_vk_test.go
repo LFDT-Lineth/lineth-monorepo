@@ -118,3 +118,19 @@ func TestProgramVKMisuse(t *testing.T) {
 		assert.Panics(t, func() { risc5.CheckPublicInputs(sys) })
 	})
 }
+
+// TestDevProgramVK checks that the dev program VK reduces each limb of the
+// Program ID into the field, as the guests read only canonical limbs, and
+// differs per guest.
+func TestDevProgramVK(t *testing.T) {
+	var high [32]byte
+	for i := range high {
+		high[i] = 0xff
+	}
+	// 0xffffffff mod (2^31 - 2^24 + 1) = 0x01fffffd.
+	want := bytes.Repeat([]byte{0x01, 0xff, 0xff, 0xfd}, 8)
+	got := field.OctupletToBytes(devProgramVK(high))
+	assert.Equal(t, want, got[:], "every limb above the modulus should be reduced")
+	assert.NotEqual(t, devProgramVK([32]byte{31: 1}), devProgramVK([32]byte{31: 2}),
+		"two Program IDs should give two VKs")
+}
