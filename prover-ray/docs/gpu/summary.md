@@ -152,17 +152,18 @@ shard proved and verified, mock merger (no recursion or final wrap).
 - **The g6e.4xlarge is still mostly limited by tracing, but much less than the g6e.2xlarge:**
   - its 10 workers deliver a traced shard about every 1.9 s: 171 × (16.1 s + 2.5 s) ÷ 10 = 318 s, against 324 s
     measured;
-  - a GPU prove takes about 1.3–1.5 s, so the L40S proves about 70–80% of the shard phase and idles the rest;
+  - a GPU prove and verify takes 1.48 s alone (below), so the L40S works about 80% of the shard phase (259 s of
+    324 s) and idles the rest;
   - the first ~19 shards wait longest (4–16 s) because they all finish tracing at once and queue for the GPU.
-- **Where the g6e.4xlarge block's $0.37 goes.** Estimated, as the run did not record GPU busy time:
+- **Where the g6e.4xlarge block's $0.37 goes,** from the prove-only times below (the run did not record GPU busy time):
 
   | What the box is doing | Cost | Share |
   |---|---|---|
-  | L40S proving (171 × about 1.1–1.5 s, shard 0 about 9 s) | $0.16–0.22 | 44–59% |
-  | L40S idle, waiting for traced shards | $0.05–0.11 | 13–28% |
+  | L40S proving and verifying (170 × 1.48 s + 7.5 s for shard 0 ≈ 259 s) | $0.22 | 58% |
+  | L40S idle, waiting for traced shards (324 s − 259 s) | $0.05 | 14% |
   | L40S idle during execute and the fast pass (124 s) | $0.10 | 28% |
 
-  With the GPU always busy, the block would take about 171 × 1.4 s + 124 s ≈ 6.1 min; the rest is the fast pass.
+  With the GPU always busy, the block would take about 259 s + 124 s ≈ 6.4 min; the rest is the fast pass.
   Tracing stays a real cost even with the GPU busy: it runs only on the CPU, at about 10–12 core-seconds per shard.
   Enough cores per GPU removes the cost of the idle L40S; only faster tracing (parallel column expansion, a faster zkc
   interpreter, about 61% of a trace) lowers the cost of tracing itself.
@@ -202,6 +203,48 @@ REAL_GUEST_TESTS=1 BENCH_PCS=1 BENCH_SHARD_WORKERS=10 BENCH_BLOCK=block_amsterda
 For the GPU, add `PROVER_ACCEL=gpu` and `-tags gpu`. Any number of workers works: they share the GPU one prove at a
 time. The runs above used `BENCH_SHARD_WORKERS=10`. Building the guest also needs Nim for Constantine:
 `make -C riscv-guests install-constantine-deps`, then `make -C riscv-guests/l2_execution compile`.
+
+## The 2M block, prove only
+
+The end-to-end table above includes tracing, which runs on the CPU on both boxes and is out of scope of the GPU
+work. This section times only the prove (and its verification), the part the GPU replaces.
+
+Same benchmark and block, with `BENCH_SHARD_WORKERS=1` and `BENCH_MAX_SHARDS=20`: one worker traces a shard, then proves
+and verifies it, so each prove has the whole box to itself, with no tracing beside it and no wait for the GPU. Shards
+0–19 of 171. GPU: g6e.4xlarge, Dec 16, built at `aa5624f67`. CPU: not measured yet.
+
+| | CPU r7i.12xlarge | GPU g6e.4xlarge |
+|---|---|---|
+| **Prove and verify per shard** (shards 1–19) | to be measured | **1.48 s** (1.46–1.94 s) |
+| Shard 0 (618M cells) | to be measured | 7.5 s |
+| Best prove throughput | to be measured (1 and 4 workers) | 0.68 shards/s (one shard at a time on the L40S) |
+| Prove-only time for the 171 shards | to be measured | ≈ 259 s (4.3 min: 170 × 1.48 s + 7.5 s) |
+| On-demand price | ~$3.18/h | ~$3.00/h |
+| **Cost per shard, prove only** | to be measured | **$0.0012** |
+| Cost per block, prove only | to be measured | ≈ $0.22 |
+| Peak host memory | to be measured | 14.6 GB |
+
+- **The GPU times are steady:** 18 of shards 1–19 take 1.46–1.51 s. They include the CPU-side verification after the
+  prove (about 0.4–0.5 s, see `TestZZFullProve` above).
+- **The block-level rows extrapolate shards 1–19 to all 171.** Shards from 34 on have about 5% fewer cells (about 251M
+  against 266M), so they probably slightly overstate the GPU time.
+- **In the end-to-end run, the same prove and verify take 2.5 s on average:**
+  - the first ~19 shards finish tracing together and queue for the GPU (4–16 s);
+  - after them, 1.74 s on average against 1.48 s alone, as the CPU-side steps share the cores with 10 tracers;
+  - the end-to-end GPU run reaches 0.527 shards/s, 78% of the 0.68 shards/s the GPU proves alone: the rest is tracing.
+- **The CPU's 27.3 s in the end-to-end table is not comparable:** it is 10 proves in parallel sharing 48 vCPU with
+  10 tracers. The CPU column needs its own runs:
+  - `BENCH_SHARD_WORKERS=1` gives one prove with the whole box, as for the GPU above;
+  - `BENCH_SHARD_WORKERS=4` gives the CPU's best prove throughput, as running a few shards in parallel did best on the
+    r7i.8xlarge (4 × 8 vCPU, above). Its prove throughput is 4 ÷ the mean prove and verify per shard.
+
+```
+cd prover-ray/backend
+REAL_GUEST_TESTS=1 BENCH_PCS=1 BENCH_SHARD_WORKERS=1 BENCH_BLOCK=block_amsterdam_52861_2M.ssz BENCH_MAX_SHARDS=20 \
+  BENCH_RECORD=2M-prove-1w.json go test ./ -run 'TestDevPartial_Benchmark$' -v -count=1 -timeout 0
+```
+
+For the GPU, add `PROVER_ACCEL=gpu` and `-tags gpu`.
 
 ## Next steps
 
