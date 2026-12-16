@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -77,5 +78,17 @@ func TestScenarioCheck(t *testing.T) {
 			tt.change(&s)
 			assert.ErrorIs(t, s.check(), tt.want)
 		})
+	}
+}
+
+// Every committed scenario passes the format checks, so a broken scenario
+// fails in CI, which does not run the aggregation guest.
+func TestCommittedScenariosAreValid(t *testing.T) {
+	paths, err := filepath.Glob("scenarios/*.json")
+	require.NoError(t, err)
+	require.NotEmpty(t, paths)
+	for _, path := range paths {
+		_, err := readScenario(path)
+		require.NoError(t, err, path)
 	}
 }
