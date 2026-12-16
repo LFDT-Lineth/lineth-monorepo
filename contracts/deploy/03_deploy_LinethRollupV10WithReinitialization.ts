@@ -3,7 +3,7 @@ import { ethers, upgrades } from "hardhat";
 import { HardhatRuntimeEnvironment } from "hardhat/types";
 import { DeployFunction } from "hardhat-deploy/types";
 
-import { tryVerifyContract, requireAddressFromRegistryOrEnv } from "../common/helpers";
+import { getRequiredEnvVar, tryVerifyContract, requireAddressFromRegistryOrEnv } from "../common/helpers";
 import { getUiSigner, withSignerUiSession } from "../scripts/hardhat/signer-ui-bridge";
 
 const func: DeployFunction = withSignerUiSession(
@@ -12,6 +12,9 @@ const func: DeployFunction = withSignerUiSession(
     const signer = await getUiSigner(hre);
 
     const proxyAddress = requireAddressFromRegistryOrEnv(hre.network.name, "LinethRollup", "LINETH_ROLLUP_ADDRESS");
+
+    // The L2 block hash of currentL2BlockNumber() on the proxy, the last block finalized before the upgrade.
+    const lastFinalizedBlockHash = getRequiredEnvVar("LAST_FINALIZED_BLOCK_HASH");
 
     const contractName = "LinethRollup";
 
@@ -35,7 +38,9 @@ const func: DeployFunction = withSignerUiSession(
         [
           proxyAddress,
           newImplementation,
-          LinethRollup__factory.createInterface().encodeFunctionData("reinitializeLineaRollupV10", []),
+          LinethRollup__factory.createInterface().encodeFunctionData("reinitializeLineaRollupV10", [
+            lastFinalizedBlockHash,
+          ]),
         ],
       ),
     ]);

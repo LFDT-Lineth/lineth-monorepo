@@ -48,7 +48,7 @@ VERIFY_CONTRACT=true DEPLOYER_PRIVATE_KEY=<key> ETHERSCAN_API_KEY=<key> INFURA_A
 
 Live proxies moving to ABI `"9.0"` perform a single cutover:
 
-- **Blob-spanning cutover** — `LinethRollupV10WithReinitialization` → `reinitializeLineaRollupV10()` (OpenZeppelin `reinitializer(10)`, ABI `"8.0"`→`"9.0"`).
+- **Blob-spanning cutover** — `LinethRollupV10WithReinitialization` → `reinitializeLineaRollupV10(bytes32)` (OpenZeppelin `reinitializer(10)`, ABI `"8.0"`→`"9.0"`).
 
 The `V10` in the deploy tag and the reinitializer name is the OpenZeppelin initializer version, not the ABI version: `CONTRACT_VERSION()` returns `"9.0"` after the cutover.
 
@@ -72,9 +72,9 @@ pnpm exec hardhat deploy --network sepolia --tags LinethRollupWithReinitializati
 
 ### LinethRollupV10WithReinitialization
 
-Deploys a new LinethRollup implementation and generates encoded `upgradeAndCall` calldata for `reinitializeLineaRollupV10()` (blob-spanning dataRollingHash cutover). Submit the printed calldata through the Security Council Safe targeting the ProxyAdmin.
+Deploys a new LinethRollup implementation and generates encoded `upgradeAndCall` calldata for `reinitializeLineaRollupV10(LAST_FINALIZED_BLOCK_HASH)` (blob-spanning dataRollingHash cutover). Submit the printed calldata through the Security Council Safe targeting the ProxyAdmin.
 
-`reinitializeLineaRollupV10` performs the one-time legacy shnarf -> dataRollingHash migration: it sets `currentDataRollingHash` to the live legacy finalized shnarf, anchors it so post-upgrade submissions can chain from it, wipes the deprecated shnarf slot, and emits `LegacyShnarfMigrated` and `LineaRollupVersionChanged("8.0", "9.0")`. Program keys and `SET_PROGRAM_KEY_ROLE` / `UNSET_PROGRAM_KEY_ROLE` are configured separately after upgrade via `grantRole` and `setProgramKeys`.
+`reinitializeLineaRollupV10` performs the one-time legacy shnarf -> dataRollingHash migration: it sets `currentDataRollingHash` to the live legacy finalized shnarf, anchors it so post-upgrade submissions can chain from it, wipes the deprecated shnarf slot, and emits `LegacyShnarfMigrated` and `LineaRollupVersionChanged("8.0", "9.0")`. It also anchors `LAST_FINALIZED_BLOCK_HASH` as the block hash of `currentL2BlockNumber()`, the last block finalized before the upgrade, which the previous version did not store: the first finalization after the upgrade must declare it as its parent block hash. The contract cannot check this value, so it must be read from the L2 chain for the block `currentL2BlockNumber()` returns when the upgrade is submitted; it reverts with `ZeroHashNotAllowed` if it is zero. Program keys and `SET_PROGRAM_KEY_ROLE` / `UNSET_PROGRAM_KEY_ROLE` are configured separately after upgrade via `grantRole` and `setProgramKeys`.
 
 > Note: the currently-deployed contract on `main` is `CONTRACT_VERSION() == "8.0"`. OpenZeppelin's `reinitializer(10)` only requires the proxy's initializer version to be below 10, so an in-place upgrade calls `reinitializeLineaRollupV10` directly and the initializer version jumps to 10. The ABI version moves from `"8.0"` to `"9.0"`; there is no ABI version `"10.0"`.
 
@@ -84,6 +84,7 @@ Deploys a new LinethRollup implementation and generates encoded `upgradeAndCall`
 |---|---|---|---|
 | \**DEPLOYER_PRIVATE_KEY* | true | key | Network-specific private key |
 | LINETH_ROLLUP_ADDRESS | registry\|env | address | Existing LinethRollup proxy address. Read from registry on stable networks; env var used as fallback. |
+| LAST_FINALIZED_BLOCK_HASH | true | bytes32 | L2 block hash of the proxy's `currentL2BlockNumber()` |
 
 ```shell
 pnpm exec hardhat deploy --network sepolia --tags LinethRollupV10WithReinitialization

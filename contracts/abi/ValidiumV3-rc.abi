@@ -2674,7 +2674,13 @@
       "type": "function"
     },
     {
-      "inputs": [],
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "_lastFinalizedBlockHash",
+          "type": "bytes32"
+        }
+      ],
       "name": "reinitializeValidiumV3",
       "outputs": [],
       "stateMutability": "nonpayable",

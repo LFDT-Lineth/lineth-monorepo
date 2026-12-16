@@ -2925,7 +2925,13 @@
       "type": "function"
     },
     {
-      "inputs": [],
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "_lastFinalizedBlockHash",
+          "type": "bytes32"
+        }
+      ],
       "name": "reinitializeLineaRollupV10",
       "outputs": [],
       "stateMutability": "nonpayable",

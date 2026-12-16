@@ -45,18 +45,19 @@ VERIFY_CONTRACT=true DEPLOYER_PRIVATE_KEY=<key> ETHERSCAN_API_KEY=<key> INFURA_A
 
 Fresh deployments use `initialize`, which is restricted to a fresh proxy (initialized version `0`) and consumes reinitializer version `3`, so `reinitializeValidiumV3` can never run on them. Already deployed Validium `"2.0"` proxies (initialized with `initializer`, version `1`) perform a single cutover:
 
-- **Blob-spanning cutover** — `ValidiumV3WithReinitialization` → `reinitializeValidiumV3()` (`reinitializer(3)`, ABI `"2.0"`→`"3.0"`).
+- **Blob-spanning cutover** — `ValidiumV3WithReinitialization` → `reinitializeValidiumV3(bytes32)` (`reinitializer(3)`, ABI `"2.0"`→`"3.0"`).
 
 ### ValidiumV3WithReinitialization
 
-Deploys a new Validium implementation and generates encoded `upgradeAndCall` calldata for `reinitializeValidiumV3()` (blob-spanning dataRollingHash cutover). Submit the printed calldata through the Security Council Safe targeting the ProxyAdmin.
+Deploys a new Validium implementation and generates encoded `upgradeAndCall` calldata for `reinitializeValidiumV3(LAST_FINALIZED_BLOCK_HASH)` (blob-spanning dataRollingHash cutover). Submit the printed calldata through the Security Council Safe targeting the ProxyAdmin.
 
-`reinitializeValidiumV3` performs the one-time legacy shnarf -> dataRollingHash migration: it sets `currentDataRollingHash` to the live legacy finalized shnarf, anchors it so post-upgrade submissions can chain from it, wipes the deprecated shnarf slot, and emits `LegacyShnarfMigrated` and `LineaRollupVersionChanged("2.0", "3.0")`. It reverts with `ZeroHashNotAllowed` if there is no legacy shnarf to migrate. Data submitted but not yet finalized before the upgrade is not carried over and must be resubmitted from the migrated value. Program keys and `SET_PROGRAM_KEY_ROLE` / `UNSET_PROGRAM_KEY_ROLE` are configured separately after upgrade via `grantRole` and `setProgramKeys`.
+`reinitializeValidiumV3` performs the one-time legacy shnarf -> dataRollingHash migration: it sets `currentDataRollingHash` to the live legacy finalized shnarf, anchors it so post-upgrade submissions can chain from it, wipes the deprecated shnarf slot, and emits `LegacyShnarfMigrated` and `LineaRollupVersionChanged("2.0", "3.0")`. It reverts with `ZeroHashNotAllowed` if there is no legacy shnarf to migrate. It also anchors `LAST_FINALIZED_BLOCK_HASH` as the block hash of `currentL2BlockNumber()`, the last block finalized before the upgrade, which the previous version did not store: the first finalization after the upgrade must declare it as its parent block hash. The contract cannot check this value, so it must be read from the L2 chain for the block `currentL2BlockNumber()` returns when the upgrade is submitted; it is also rejected if zero. Data submitted but not yet finalized before the upgrade is not carried over and must be resubmitted from the migrated value. Program keys and `SET_PROGRAM_KEY_ROLE` / `UNSET_PROGRAM_KEY_ROLE` are configured separately after upgrade via `grantRole` and `setProgramKeys`.
 
 | Parameter name | Required | Input value | Description |
 |---|---|---|---|
 | \**DEPLOYER_PRIVATE_KEY* | true | key | Network-specific private key |
 | VALIDIUM_ADDRESS | registry\|env | address | Existing Validium proxy address. Read from registry on stable networks; env var used as fallback. |
+| LAST_FINALIZED_BLOCK_HASH | true | bytes32 | L2 block hash of the proxy's `currentL2BlockNumber()` |
 
 ```shell
 pnpm exec hardhat deploy --network sepolia --tags ValidiumV3WithReinitialization
