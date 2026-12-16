@@ -26,7 +26,9 @@ open class Web3JLineaValidiumSmartContractClientReadOnly(
   private val versionRefreshInterval: Duration = 6.seconds,
   private val clock: Clock = Clock.System,
   private val log: Logger = LogManager.getLogger(Web3JLineaValidiumSmartContractClientReadOnly::class.java),
-) : LineaValidiumSmartContractClientReadOnly, FinalizedStateDataClientReadOnly {
+) : LineaValidiumSmartContractClientReadOnly,
+  LinethRollupSmartContractClientReadOnlyFinalizedStateProvider,
+  FinalizedStateDataClientReadOnly {
   protected fun contractClientAtBlock(blockParameter: BlockParameter): ValidiumV1 {
     return ValidiumV1.load(
       contractAddress,
@@ -151,6 +153,36 @@ open class Web3JLineaValidiumSmartContractClientReadOnly(
               blockNumber = finalizedBlockNumber,
               forcedTransactionNumber = 0UL,
             )
+        }
+      }
+  }
+
+  /**
+   * Reads the finalized state from the contract storage, from V3, the RISC-V version, on which RISC-V aggregations are
+   * finalized. The code path is chosen with the contract version at [blockParameter], which is resolved to a block
+   * number once: every field is read at that block, so a new L1 block or a reorg between the reads cannot mix two
+   * finalized states.
+   *
+   * @throws UnsupportedOperationException when the contract is V1 or V2
+   */
+  override fun getLatestFinalizedState(blockParameter: BlockParameter): SafeFuture<LinethRollupFinalizedState> {
+    return getVersion(blockParameter)
+      .thenCompose { contractVersion ->
+        when (contractVersion) {
+          LineaValidiumContractVersion.V1,
+          LineaValidiumContractVersion.V2,
+          -> throw UnsupportedOperationException("Contract $contractVersion does not support getLatestFinalizedState")
+
+          LineaValidiumContractVersion.V3 ->
+            resolveBlockNumber(web3j, blockParameter).thenCompose { blockNumber ->
+              getLatestFinalizedStateFromStorage(
+                web3j = web3j,
+                contractAddress = contractAddress,
+                blockParameter = blockNumber,
+                currentL2BlockNumber = contractClientV3AtBlock(blockNumber).currentL2BlockNumber().sendAsync()
+                  .toSafeFuture(),
+              )
+            }
         }
       }
   }

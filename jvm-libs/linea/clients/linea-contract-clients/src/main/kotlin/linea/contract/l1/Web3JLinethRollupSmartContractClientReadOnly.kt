@@ -16,16 +16,9 @@ import linea.web3j.domain.toWeb3j
 import net.consensys.linea.async.toSafeFuture
 import org.apache.logging.log4j.LogManager
 import org.apache.logging.log4j.Logger
-import org.web3j.abi.FunctionEncoder
-import org.web3j.abi.FunctionReturnDecoder
-import org.web3j.abi.TypeReference
-import org.web3j.abi.datatypes.Function
-import org.web3j.abi.datatypes.generated.Uint64
 import org.web3j.protocol.Web3j
-import org.web3j.protocol.core.methods.request.Transaction
 import org.web3j.tx.Contract
 import org.web3j.tx.gas.StaticGasProvider
-import org.web3j.utils.Async
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 import java.math.BigInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -301,64 +294,16 @@ open class Web3JLinethRollupSmartContractClientReadOnly(
 
   private fun getLatestFinalizedStateFromStorage(
     blockParameter: BlockParameter.BlockNumber,
-  ): SafeFuture<LinethRollupFinalizedState> {
-    val blockNumber = contractClientV9AtBlock(blockParameter).currentL2BlockNumber().sendAsync().toSafeFuture()
-    val timestamp = currentFinalizedTimestampV9(blockParameter)
-    val messageNumber = currentFinalizedL1RollingHashMessageNumberV9(blockParameter)
-    val forcedTransactionNumber = currentFinalizedForcedTransactionNumberV9(blockParameter)
-    return SafeFuture.allOf(blockNumber, timestamp, messageNumber, forcedTransactionNumber)
-      .thenApply {
-        LinethRollupFinalizedState(
-          blockNumber = blockNumber.join().toULong(),
-          blockTimestamp = Instant.fromEpochSeconds(timestamp.join().toLong()),
-          messageNumber = messageNumber.join(),
-          forcedTransactionNumber = forcedTransactionNumber.join(),
-        )
-      }
-  }
+  ): SafeFuture<LinethRollupFinalizedState> =
+    getLatestFinalizedStateFromStorage(
+      web3j = web3j,
+      contractAddress = contractAddress,
+      blockParameter = blockParameter,
+      currentL2BlockNumber = contractClientV9AtBlock(blockParameter).currentL2BlockNumber().sendAsync().toSafeFuture(),
+    )
 
-  /** [blockParameter] as a block number, so that several reads can be pinned to the same L1 block. */
-  internal open fun resolveBlockNumber(blockParameter: BlockParameter): SafeFuture<BlockParameter.BlockNumber> {
-    if (blockParameter is BlockParameter.BlockNumber) {
-      return SafeFuture.completedFuture(blockParameter)
-    }
-    return web3j.ethGetBlockByNumber(blockParameter.toWeb3j(), false)
-      .sendAsync()
-      .toSafeFuture()
-      .thenApply { response ->
-        val block = checkNotNull(response.block) { "L1 block $blockParameter not found" }
-        BlockParameter.BlockNumber(block.number.toULong())
-      }
-  }
-
-  // TODO(#4446): the V9 getters below are not in the generated LinethRollupV9 wrapper yet. Once #4446 is merged and
-  //  the wrapper is regenerated, replace each with `contractClientV9AtBlock(blockParameter).<getter>().sendAsync()`.
-  protected fun currentFinalizedTimestampV9(blockParameter: BlockParameter): SafeFuture<ULong> =
-    callUint64Getter("currentFinalizedTimestamp", blockParameter)
-
-  protected fun currentFinalizedL1RollingHashMessageNumberV9(blockParameter: BlockParameter): SafeFuture<ULong> =
-    callUint64Getter("currentFinalizedL1RollingHashMessageNumber", blockParameter)
-
-  protected fun currentFinalizedForcedTransactionNumberV9(blockParameter: BlockParameter): SafeFuture<ULong> =
-    callUint64Getter("currentFinalizedForcedTransactionNumber", blockParameter)
-
-  private fun callUint64Getter(functionName: String, blockParameter: BlockParameter): SafeFuture<ULong> {
-    val function = Function(functionName, emptyList(), listOf(object : TypeReference<Uint64>() {}))
-    val call = Transaction.createEthCallTransaction(null, contractAddress, FunctionEncoder.encode(function))
-    return Async.run { web3j.ethCall(call, blockParameter.toWeb3j()).send() }
-      .toSafeFuture()
-      .thenApply { response ->
-        if (response.hasError() || response.isReverted) {
-          throw IllegalStateException(
-            "eth_call $functionName() failed on contract=$contractAddress at block=$blockParameter: " +
-              (response.error?.message ?: response.revertReason),
-          )
-        }
-        val decoded = FunctionReturnDecoder.decode(response.value, function.outputParameters)
-        check(decoded.size == 1) { "$functionName() returned no value: ${response.value}" }
-        (decoded.single() as Uint64).value.toULong()
-      }
-  }
+  private fun resolveBlockNumber(blockParameter: BlockParameter): SafeFuture<BlockParameter.BlockNumber> =
+    resolveBlockNumber(web3j, blockParameter)
 
   override fun getFinalizedStateData(
     blockParameter: BlockParameter,
