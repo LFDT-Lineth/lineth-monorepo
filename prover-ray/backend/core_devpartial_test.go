@@ -21,19 +21,21 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// devmodeImage is the devmode proof image dev-partial must return for the guest
-// output hash: the hash bytes and a zero program VK as the public inputs.
-func devmodeImage(t *testing.T, hash []byte) []byte {
+// devmodeImage is the devmode proof image the dev modes must return for the
+// guest output hash and the guest's Program ID: the hash bytes and the limbs of
+// its dev program VK as the public inputs.
+func devmodeImage(t *testing.T, hash []byte, programID [32]byte) []byte {
 	t.Helper()
 	sys, err := devmode.NewSystem()
 	require.NoError(t, err)
-	pub := make(wiop.PublicInput, devmode.NumPublicInputs)
-	for i := range pub {
+	pub := make(wiop.PublicInput, 0, devmode.NumPublicInputs)
+	for _, b := range hash {
 		var e field.Element
-		if i < len(hash) {
-			e.SetUint64(uint64(hash[i]))
-		}
-		pub[i] = field.ElemFromBase(e)
+		e.SetUint64(uint64(b))
+		pub = append(pub, field.ElemFromBase(e))
+	}
+	for _, limb := range devProgramVK(programID) {
+		pub = append(pub, field.ElemFromBase(limb))
 	}
 	proof, pub, err := devmode.Prove(sys, pub)
 	require.NoError(t, err)
@@ -92,9 +94,9 @@ func TestProveDevPartial(t *testing.T) {
 		result := prove(valid)
 		require.Equal(t, ResultStatusOK, result.Status, "prove err: %v", result.Err)
 		assert.Equal(t, slices.Concat(hash, framed), result.GuestOutput, "the guest output should be returned for the response")
-		assert.Equal(t, devmodeImage(t, hash), result.ProofBytes, "the proof should be a devmode proof of the output hash")
-		assert.Equal(t, [32]byte{}, result.ProgramVK,
-			"the VK should be the one in the devmode proof, zero as nothing is committed")
+		assert.Equal(t, devmodeImage(t, hash, valid), result.ProofBytes, "the proof should be a devmode proof of the output hash")
+		assert.Equal(t, field.OctupletToBytes(devProgramVK(valid)), result.ProgramVK,
+			"the VK should be the one in the devmode proof, the guest's dev program VK")
 	})
 
 	t.Run("hash does not match the frame", func(t *testing.T) {
@@ -122,13 +124,17 @@ func TestDevmodePublicInputs(t *testing.T) {
 		pub[i] = field.ElemFromBase(field.Element{})
 	}
 
-	got, err := c.devmodePublicInputs(pub, make([]byte, guestOutputHashSize))
+	vk := devProgramVK([32]byte{31: 1})
+	got, err := c.devmodePublicInputs(pub, make([]byte, guestOutputHashSize), vk)
 	require.NoError(t, err)
-	assert.Len(t, got, devmode.NumPublicInputs)
+	require.Len(t, got, devmode.NumPublicInputs)
+	for i, limb := range vk {
+		assert.Equal(t, field.ElemFromBase(limb), got[guestOutputHashSize+i], "VK cell %d should hold the dev program VK", i)
+	}
 
 	hash := make([]byte, guestOutputHashSize)
 	hash[3] = 1
-	_, err = c.devmodePublicInputs(pub, hash)
+	_, err = c.devmodePublicInputs(pub, hash, vk)
 	assert.ErrorContains(t, err, "traced guest output byte 3")
 }
 
