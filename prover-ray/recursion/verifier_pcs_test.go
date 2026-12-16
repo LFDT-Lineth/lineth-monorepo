@@ -271,7 +271,7 @@ func TestVerifierPCS_Unsupported(t *testing.T) {
 		{pcs.WithModuleGroups(), "grouped"},
 		{pcs.WithColumnElision(), "elision"},
 		{pcs.WithFixedFRIDomain(), "not size-oblivious"},
-		{pcs.WithMerkleHash(fri.MerkleHashBNPacked), "Merkle hash"},
+		{pcs.WithMerkleHash(fri.MerkleHashBLSPacked), "Merkle hash"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			sys := wiop.NewSystemf("unsupported")

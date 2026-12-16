@@ -17,9 +17,9 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/risc5"
 	"github.com/consensys/gnark-crypto/ecc"
-	"github.com/consensys/gnark-crypto/ecc/bn254/fr"
+	"github.com/consensys/gnark-crypto/ecc/bls12-381/fr"
 	"github.com/consensys/gnark/backend/plonk"
-	cs_bn254 "github.com/consensys/gnark/constraint/bn254"
+	cs_bls12381 "github.com/consensys/gnark/constraint/bls12-381"
 	"github.com/consensys/gnark/frontend"
 	"github.com/consensys/gnark/frontend/cs/scs"
 	"github.com/consensys/gnark/std/math/emulated"
@@ -46,7 +46,7 @@ func wrapperPub() wiop.PublicInput {
 // TestPackBigEndian checks the packing against the byte layout the contract
 // hashes: bytes big-endian, VK limb i in bytes 4i to 4i+4, reduced mod r.
 func TestPackBigEndian(t *testing.T) {
-	r := ecc.BN254.ScalarField()
+	r := ecc.BN254.ScalarField() // the contract reduces mod the BN254 order
 
 	var outBytes, vkBytes [32]byte
 	out := make([]field.Element, 32)
@@ -82,14 +82,14 @@ func TestWrapperCircuit_Misuse(t *testing.T) {
 }
 
 // TestWrapperCircuit_PLONKProve wraps a devmode wiop proof: PLONK prove and
-// verify over BN254 and the proof is rejected under a changed public input.
+// verify over BLS12-381 and the proof is rejected under a changed public input.
 // The checks that need no proof are in [TestWrapperCircuit_IsSolved]. The SRS
 // comes from [unsafekzg].
 func TestWrapperCircuit_PLONKProve(t *testing.T) {
 	if testing.Short() {
 		t.Skip("PLONK setup and proving")
 	}
-	modulus := ecc.BN254.ScalarField()
+	modulus := ecc.BLS12_381.ScalarField()
 
 	sys := newWrapperSystem(t)
 	proof, pub, err := devmode.Prove(sys, wrapperPub())
@@ -134,7 +134,7 @@ func TestWrapperCircuit_PLONKProve(t *testing.T) {
 // packed values, guest output first; a tampered wiop proof does not solve; and
 // a non-canonical public-input cell does not solve.
 func TestWrapperCircuit_IsSolved(t *testing.T) {
-	modulus := ecc.BN254.ScalarField()
+	modulus := ecc.BLS12_381.ScalarField()
 
 	sys := newWrapperSystem(t)
 	proof, pub, err := devmode.Prove(sys, wrapperPub())
@@ -155,7 +155,7 @@ func TestWrapperCircuit_IsSolved(t *testing.T) {
 		require.NoError(t, err)
 		wantOut, wantVK := wantPacked(sys, pub)
 		vec, ok := public.Vector().(fr.Vector)
-		require.True(t, ok, "the public witness must be a BN254 vector")
+		require.True(t, ok, "the public witness must be a BLS12-381 vector")
 		require.Len(t, vec, 2, "the public witness must be the two packed values")
 		var e0, e1 fr.Element
 		e0.SetBigInt(wantOut)
@@ -218,7 +218,7 @@ func wantPacked(sys *wiop.System, pub wiop.PublicInput) (out, vk *big.Int) {
 // any other failure (a bad assignment, a missing value).
 func requireUnsatisfied(t *testing.T, err error, msg string) {
 	t.Helper()
-	var unsat *cs_bn254.UnsatisfiedConstraintError
+	var unsat *cs_bls12381.UnsatisfiedConstraintError
 	require.ErrorAs(t, err, &unsat, msg)
 }
 
@@ -227,7 +227,7 @@ func requireUnsatisfied(t *testing.T, err error, msg string) {
 // constrain the guest output to bytes, so only the wrapper's 8-bit range check
 // can reject it.
 func TestWrapperCircuit_GuestOutputNotByte(t *testing.T) {
-	modulus := ecc.BN254.ScalarField()
+	modulus := ecc.BLS12_381.ScalarField()
 
 	sys := newWrapperSystem(t)
 	in := wrapperPub()
@@ -260,18 +260,18 @@ func newWrapperSystem(t *testing.T) *wiop.System {
 	return sys
 }
 
-// TestWrapperCircuit_BNPackedGKR wraps a devmode proof committed with the
-// BN-packed Merkle hash, the root's hash, whose in-circuit compressions are
-// proven with GKR (see poseidon2.BNNodeCompressGnark): the honest witness
+// TestWrapperCircuit_BLSPackedGKR wraps a devmode proof committed with the
+// BLS-packed Merkle hash, the root's hash, whose in-circuit compressions are
+// proven with GKR (see poseidon2.BLSNodeCompressGnark): the honest witness
 // solves, a tampered proof does not, and a PLONK setup, prove and verify round
 // trip succeeds, which checks that the GKR sub-protocol needs nothing from the
 // prover beyond the compiled constraint system.
-func TestWrapperCircuit_BNPackedGKR(t *testing.T) {
-	modulus := ecc.BN254.ScalarField()
+func TestWrapperCircuit_BLSPackedGKR(t *testing.T) {
+	modulus := ecc.BLS12_381.ScalarField()
 
 	sys, err := devmode.NewSystem(compilers.ConfigurePCS(
 		pcs.WithFRINumQueries(devmode.FRINumQueries),
-		pcs.WithMerkleHash(fri.MerkleHashBNPacked),
+		pcs.WithMerkleHash(fri.MerkleHashBLSPacked),
 	))
 	require.NoError(t, err)
 	proof, pub, err := devmode.Prove(sys, wrapperPub())

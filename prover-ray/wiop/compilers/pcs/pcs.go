@@ -69,10 +69,10 @@ const maxRSBlowup = 1 << field.MaxOrderRoot
 //
 // The 128 bits cover FRI soundness only; the Merkle hash also bounds the
 // security. [fri.MerkleHashKoalaBear] octuplet digests give about 2^124
-// collision resistance, [fri.MerkleHashBNPacked] keeps 240 bits of its BN254
+// collision resistance, [fri.MerkleHashBLSPacked] keeps 240 bits of its BLS12-381
 // digest and gives about 2^120 (birthday bound on 240 bits: the digest is
-// stored as 8 limbs of 30 bits, thus the 254-bit BN element does not
-// fit into a KoalaBear octuplet, so the top 14 of its 254 bits are dropped).
+// stored as 8 limbs of 30 bits, thus the 255-bit BLS12-381 element does not
+// fit into a KoalaBear octuplet, so the top 15 of its 255 bits are dropped).
 // Raising the query count does not lift either bound.
 const defaultFRINumQueries = 229
 
@@ -303,8 +303,8 @@ func WithFixedFRIDomain() Option {
 
 // WithMerkleHash selects the hash of every committed Merkle tree, FRI layer
 // tree and their openings (see [fri.MerkleHash]). The default is
-// [fri.MerkleHashKoalaBear]. [fri.MerkleHashBNPacked] makes the proof much
-// cheaper to verify in a BN254 gnark circuit, at a higher native proving cost;
+// [fri.MerkleHashKoalaBear]. [fri.MerkleHashBLSPacked] makes the proof much
+// cheaper to verify in a BLS12-381 gnark circuit, at a higher native proving cost;
 // the transcript keeps KoalaBear Poseidon2 either way.
 //
 // The in-circuit KoalaBear recursion verifies KoalaBear trees only, so a

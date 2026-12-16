@@ -5,7 +5,6 @@ import (
 	"math/big"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
-	"github.com/consensys/gnark-crypto/ecc"
 	"github.com/consensys/gnark/frontend"
 	"github.com/consensys/gnark/std/math/emulated"
 	"github.com/consensys/gnark/std/rangecheck"
@@ -20,13 +19,16 @@ const (
 	packedBits = 256
 )
 
-// WrapperCircuit is the BN254 gnark circuit wrapping a wiop proof: it verifies
-// the wiop proof in-circuit and exposes the wiop public inputs, packed into two
-// BN254 elements, as its only public inputs: the guest output first, then the
-// program VK, in the order of the wiop [PublicInput] vector.
+// WrapperCircuit is the BLS12-381 gnark circuit wrapping a wiop proof: it
+// verifies the wiop proof in-circuit and exposes the wiop public inputs, packed
+// into two field elements, as its only public inputs: the guest output first,
+// then the program VK, in the order of the wiop [PublicInput] vector.
 //
 // Each group is 32 bytes read as one big-endian number and reduced mod r, the
-// way the contract turns a keccak hash into a public input. The guest output
+// way the contract turns a keccak hash into a public input. Here r is the
+// BN254 order the contract reduces by, not the circuit's own BLS12-381 order,
+// so the reduction is constrained explicitly (see
+// gnark_wrapper_bn254_reduction.go, temporary). The guest output
 // has one byte per cell; the program VK has one 4-byte limb per cell, limb i in
 // bytes 4i to 4i+4. See [PackBigEndian].
 //
@@ -97,7 +99,8 @@ func (c *WrapperCircuit) Define(api frontend.API) error {
 	}
 	// Bind each public input to its group: take the cells the verifier used,
 	// make sure each is the canonical value (rejecting x+p), then pack them
-	// big-endian mod r.
+	// big-endian mod r. The canonical cells keep each 128-bit half of a group
+	// below 2^128, which the reduction mod r relies on.
 	// Guest output: 32 cells, one byte each. An 8-bit range check both rejects
 	// x+p and enforces the byte width, more cheaply than a strict reduction.
 	guestOutputCells := c.byteCells(api, c.guestOutputPos)
@@ -181,7 +184,8 @@ func gather(pub PublicInput, positions []int) []field.Element {
 }
 
 // PackBigEndian reads cells as one big-endian number, bits per cell, cell 0
-// the most significant, and reduces it mod the BN254 scalar field order r:
+// the most significant, and reduces it mod r, the order the contract reduces
+// the public inputs by (currently BN254's, see [reduceModBN254]):
 // sum_i cells[i] * 2^(bits*(n-1-i)) mod r. Cells are taken in canonical form
 // and are not range-checked against bits.
 func PackBigEndian(cells []field.Element, bits uint) *big.Int {
@@ -190,17 +194,15 @@ func PackBigEndian(cells []field.Element, bits uint) *big.Int {
 		acc.Lsh(acc, bits)
 		acc.Add(acc, new(big.Int).SetUint64(c.Uint64()))
 	}
-	return acc.Mod(acc, ecc.BN254.ScalarField())
+	return reduceModBN254(acc)
 }
 
-// PackBigEndianCircuit is the in-circuit counterpart of [PackBigEndian], over
-// BN254: the reduction mod r is the circuit's native arithmetic. The cells are
-// not range-checked; the caller must pass canonical values.
+// PackBigEndianCircuit is the in-circuit counterpart of [PackBigEndian]. The
+// cells must span exactly 256 bits. They are not range-checked; the caller
+// must pass canonical values of at most bits bits.
+//
+// The reduction mod the BN254 order is not native to the BLS12-381 circuit
+// and is constrained by [packBigEndianModBN254Circuit] (temporary).
 func PackBigEndianCircuit(api frontend.API, cells []frontend.Variable, bits uint) frontend.Variable {
-	shift := new(big.Int).Lsh(big.NewInt(1), bits)
-	var acc frontend.Variable = 0
-	for _, c := range cells {
-		acc = api.Add(api.Mul(acc, shift), c)
-	}
-	return acc
+	return packBigEndianModBN254Circuit(api, cells, bits)
 }

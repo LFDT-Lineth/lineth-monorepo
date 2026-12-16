@@ -95,19 +95,19 @@ func TestMerkleHashKoalaBearGolden(t *testing.T) {
 	require.Equal(t, goldenKoalaBearDigest, goldenDigest(committed, proof))
 }
 
-func TestMerkleHashBNPackedRoundTrip(t *testing.T) {
-	pcs, in, proof, committed := goldenFixtureProof(t, WithMerkleHash(MerkleHashBNPacked))
+func TestMerkleHashBLSPackedRoundTrip(t *testing.T) {
+	pcs, in, proof, committed := goldenFixtureProof(t, WithMerkleHash(MerkleHashBLSPacked))
 	require.NoError(t, pcs.Verify(in, proof))
 	require.NotEqual(t, goldenKoalaBearDigest, goldenDigest(committed, proof))
 
-	// Every digest the BN mode produces is an octuplet encoding: 30-bit limbs.
+	// Every digest the BLS mode produces is an octuplet encoding: 30-bit limbs.
 	for _, o := range append([]field.Octuplet{committed.Tree.Root()}, proof.FRIProof.RoundRoots...) {
 		for _, x := range o {
 			require.Less(t, x.Uint64(), uint64(1<<30))
 		}
 	}
 
-	// A KoalaBear verifier rejects a BN-packed proof, and the other way round.
+	// A KoalaBear verifier rejects a BLS-packed proof, and the other way round.
 	koala, _, _, _ := goldenFixtureProof(t)
 	require.ErrorContains(t, koala.Verify(in, proof), "input cap 0: invalid Merkle cap")
 
@@ -125,7 +125,7 @@ func TestMerkleHashBNPackedRoundTrip(t *testing.T) {
 }
 
 func TestMerkleHashAddOpeningRejectsMismatch(t *testing.T) {
-	params, err := NewParams(3, 2, 1, WithMerkleHash(MerkleHashBNPacked))
+	params, err := NewParams(3, 2, 1, WithMerkleHash(MerkleHashBLSPacked))
 	require.NoError(t, err)
 	encoders := makeEncoders(int(params.numRounds()+1), 2)
 	pcs, err := NewPCS(params, encoders)
@@ -148,17 +148,17 @@ func TestWithMerkleHashRejectsUnknown(t *testing.T) {
 	require.ErrorContains(t, err, "fri: unknown Merkle hash MerkleHash(7)")
 }
 
-// TestMerkleHashBNPackedTree checks the BN-packed tree, built on its scalar
+// TestMerkleHashBLSPackedTree checks the BLS-packed tree, built on its scalar
 // parallel path, against a recursive reference, and opens and authenticates
 // a few branches.
-func TestMerkleHashBNPackedTree(t *testing.T) {
+func TestMerkleHashBLSPackedTree(t *testing.T) {
 	const n = 2048 // above minParallelTreeLevel, so the parallel path runs
 	prng := rand.New(utils.NewRandSource(7))
 	leaves := make([]field.Octuplet, n)
 	for i := range leaves {
 		leaves[i] = field.PseudoRandOctuplet(prng)
 	}
-	tree := NewTree(MerkleHashBNPacked, [][]field.Octuplet{11: leaves})
+	tree := NewTree(MerkleHashBLSPacked, [][]field.Octuplet{11: leaves})
 
 	var ref func(lo, hi int) field.Octuplet
 	ref = func(lo, hi int) field.Octuplet {
@@ -166,23 +166,23 @@ func TestMerkleHashBNPackedTree(t *testing.T) {
 			return leaves[lo]
 		}
 		mid := (lo + hi) / 2
-		return poseidon2.BNCompressOctuplet(ref(lo, mid), ref(mid, hi))
+		return poseidon2.BLSCompressOctuplet(ref(lo, mid), ref(mid, hi))
 	}
 	require.Equal(t, ref(0, n), tree.Root())
 
 	for _, idx := range []int{0, 1, 777, n - 1} {
 		branch := tree.OpenBranch(idx)
 		frontier := []field.Octuplet{tree.Root()}
-		require.NoError(t, branch.AuthenticateToCap(MerkleHashBNPacked, idx, frontier))
+		require.NoError(t, branch.AuthenticateToCap(MerkleHashBLSPacked, idx, frontier))
 		require.ErrorContains(t, branch.AuthenticateToCap(MerkleHashKoalaBear, idx, frontier), "invalid Merkle proof")
 	}
 }
 
-// TestPCSVerifyGnarkBNPacked runs the in-circuit verifier in BN-packed mode
+// TestPCSVerifyGnarkBLSPacked runs the in-circuit verifier in BLS-packed mode
 // against the native one, over cap heights and a FixedDomain PCS (whose top
 // rounds commit zero-layer trees), and checks tampering is rejected.
-func TestPCSVerifyGnarkBNPacked(t *testing.T) {
-	bn := WithMerkleHash(MerkleHashBNPacked)
+func TestPCSVerifyGnarkBLSPacked(t *testing.T) {
+	bn := WithMerkleHash(MerkleHashBLSPacked)
 	cases := []struct {
 		capHeight, extraRounds uint8
 	}{{0, 0}, {1, 0}, {pcsCircuitCapHeight, 0}, {pcsCircuitCapHeight, 1}}
@@ -216,10 +216,10 @@ func TestPCSVerifyGnarkConstraintsByHash(t *testing.T) {
 	count := func(opts ...Option) int {
 		fx := newPCSCircuitFixtureAt(t, pcsCircuitCapHeight, 0, opts...)
 		template, _ := circuitFor(fx, fx.proof)
-		ccs, err := frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder, template)
+		ccs, err := frontend.Compile(ecc.BLS12_381.ScalarField(), scs.NewBuilder, template)
 		require.NoError(t, err)
 		return ccs.GetNbConstraints()
 	}
-	koala, bn := count(), count(WithMerkleHash(MerkleHashBNPacked))
-	t.Logf("PCS verifier: koalabear=%d  bn-packed=%d  (%.2fx)", koala, bn, float64(koala)/float64(bn))
+	koala, bn := count(), count(WithMerkleHash(MerkleHashBLSPacked))
+	t.Logf("PCS verifier: koalabear=%d  bls-packed=%d  (%.2fx)", koala, bn, float64(koala)/float64(bn))
 }

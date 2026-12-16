@@ -20,7 +20,7 @@ import (
 )
 
 // gnarkVerifier is the verifier circuit of a fully compiled system, compiled
-// once over BN254 so several witnesses can be solved against it.
+// once over BLS12-381 so several witnesses can be solved against it.
 type gnarkVerifier struct {
 	sys *wiop.System
 	// circ is the unassigned circuit assignments are made from; the one
@@ -36,7 +36,7 @@ func compileGnarkVerifier(t *testing.T, sys *wiop.System) *gnarkVerifier {
 	t.Helper()
 	gv := &gnarkVerifier{sys: sys, circ: wiop.AllocateVerifierCircuit(sys)}
 	var err error
-	gv.ccs, err = frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder,
+	gv.ccs, err = frontend.Compile(ecc.BLS12_381.ScalarField(), scs.NewBuilder,
 		wiop.AllocateVerifierCircuit(sys))
 	require.NoError(t, err, "verifier circuit must compile")
 	return gv
@@ -45,7 +45,7 @@ func compileGnarkVerifier(t *testing.T, sys *wiop.System) *gnarkVerifier {
 func (gv *gnarkVerifier) solve(t *testing.T, proof wiop.Proof, pub wiop.PublicInput) error {
 	t.Helper()
 	assignment := gv.circ.AssignVerifierCircuit(proof, pub)
-	w, err := frontend.NewWitness(assignment, ecc.BN254.ScalarField())
+	w, err := frontend.NewWitness(assignment, ecc.BLS12_381.ScalarField())
 	require.NoError(t, err, "assignment must produce a witness")
 	_, err = gv.ccs.Solve(w)
 	return err
@@ -62,7 +62,7 @@ func (gv *gnarkVerifier) requireRejectedBy(t *testing.T, proof wiop.Proof, pub w
 	require.Error(t, gv.solve(t, proof, pub), "proof must not satisfy the compiled circuit")
 	circuit := wiop.AllocateVerifierCircuit(gv.sys)
 	assignment := gv.circ.AssignVerifierCircuit(proof, pub)
-	err := test.IsSolved(circuit, assignment, ecc.BN254.ScalarField())
+	err := test.IsSolved(circuit, assignment, ecc.BLS12_381.ScalarField())
 	require.Error(t, err, "proof must not satisfy the circuit in the test engine")
 	require.Contains(t, err.Error(), check, "proof must be rejected by %s", check)
 }

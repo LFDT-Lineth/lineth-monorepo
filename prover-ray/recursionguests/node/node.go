@@ -68,8 +68,8 @@
 // The root program is not verified by the in-machine verifier but by an
 // external target verifier, so it is not compiled size-oblivious: it takes
 // only the caller's compiler options, which pick its target, e.g. column
-// elision and a Merkle cap for the Zig verifier, or the BNPacked Merkle hash
-// for a gnark BN254 verifier. The options size-obliviousness excludes, see
+// elision and a Merkle cap for the Zig verifier, or the BLSPacked Merkle hash
+// for a gnark BLS12-381 verifier. The options size-obliviousness excludes, see
 // pcs.WithSizeOblivious, are then allowed at the root only. Several roots, one
 // per target, can be built over the same leaf and internal programs.
 //

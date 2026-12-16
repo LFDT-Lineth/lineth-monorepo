@@ -42,7 +42,7 @@ func newMerkleHashSystem(opts ...pcs.Option) (*wiop.System, *wiop.Column) {
 func TestVerifierCircuit_MerkleHash(t *testing.T) {
 	// The Merkle hash is a property of the System
 	// iterate over the two supported Merkle hash modes
-	for _, hashMode := range []fri.MerkleHash{fri.MerkleHashKoalaBear, fri.MerkleHashBNPacked} {
+	for _, hashMode := range []fri.MerkleHash{fri.MerkleHashKoalaBear, fri.MerkleHashBLSPacked} {
 		// Each subtest builds its own System, since the cap height is fixed at compile
 		// time. 0 commits to a single root; 2 stands in for any non-zero cap.
 		for _, capHeight := range []int{0, 2} {
@@ -82,8 +82,8 @@ func TestVerifierCircuit_MerkleHash(t *testing.T) {
 // of the System: a proof made in one mode is rejected by the other.
 func TestCompile_MerkleHashBindsProof(t *testing.T) {
 	koala, colK := newMerkleHashSystem()
-	// BN-packed mode is not compatible with KoalaBear mode, so we cannot use the default options.
-	bn, colB := newMerkleHashSystem(pcs.WithMerkleHash(fri.MerkleHashBNPacked))
+	// BLS-packed mode is not compatible with KoalaBear mode, so we cannot use the default options.
+	bn, colB := newMerkleHashSystem(pcs.WithMerkleHash(fri.MerkleHashBLSPacked))
 
 	proofK, pubK := koala.Prove(func(rt *wiop.Runtime) { rt.AssignColumn(colK, nonConstVec(16)) })
 	proofB, pubB := bn.Prove(func(rt *wiop.Runtime) { rt.AssignColumn(colB, nonConstVec(16)) })
@@ -97,9 +97,9 @@ func TestCompile_MerkleHashBindsProof(t *testing.T) {
 // hash a consumed compile already froze.
 func TestConfigure_MerkleHashConflict(t *testing.T) {
 	sys, _ := newMerkleHashSystem()
-	require.ErrorContains(t, pcs.Validate(sys, pcs.WithMerkleHash(fri.MerkleHashBNPacked)), "WithMerkleHash(bn-packed-poseidon2) conflicts with the consumed compile with koalabear-poseidon2")
+	require.ErrorContains(t, pcs.Validate(sys, pcs.WithMerkleHash(fri.MerkleHashBLSPacked)), "WithMerkleHash(bls-packed-poseidon2) conflicts with the consumed compile with koalabear-poseidon2")
 	require.PanicsWithValue(t, "unknown Merkle hash MerkleHash(2)",
-		func() { pcs.WithMerkleHash(fri.MerkleHashBNPacked + 1) })
+		func() { pcs.WithMerkleHash(fri.MerkleHashBLSPacked + 1) })
 }
 
 // TestVerifierCircuit_PLONKProve runs the full gnark PLONK flow (setup,
@@ -110,10 +110,10 @@ func TestVerifierCircuit_PLONKProve(t *testing.T) {
 	if testing.Short() {
 		t.Skip("PLONK setup and proving")
 	}
-	modulus := ecc.BN254.ScalarField()
+	modulus := ecc.BLS12_381.ScalarField()
 	// PLONK setup and proving dominate the runtime, so this runs each Merkle hash mode once, without a Merkle cap.
 	// Cap heights are covered by TestVerifierCircuit_MerkleHash, which compiles and solves the circuit without proving.
-	for _, hashMode := range []fri.MerkleHash{fri.MerkleHashKoalaBear, fri.MerkleHashBNPacked} {
+	for _, hashMode := range []fri.MerkleHash{fri.MerkleHashKoalaBear, fri.MerkleHashBLSPacked} {
 		t.Run(hashMode.String(), func(t *testing.T) {
 			sys, col := newMerkleHashSystem(pcs.WithMerkleHash(hashMode))
 			proof, pub := sys.Prove(func(rt *wiop.Runtime) { rt.AssignColumn(col, nonConstVec(16)) })

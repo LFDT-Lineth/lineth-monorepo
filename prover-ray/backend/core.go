@@ -486,7 +486,7 @@ func executedPublicInputs(hash []byte) wiop.PublicInput {
 }
 
 // devmodeProof returns a devmode proof of pub for a job of type t. An
-// aggregation proof is read by L1, so it is a gnark (BN254 PLONK) proof in the
+// aggregation proof is read by L1, so it is a gnark (BLS12-381 PLONK) proof in the
 // layout of the gnark Solidity verifier. The other proofs are read by the
 // guests, so they are the image of a wiop devmode proof, for the guest base.
 func devmodeProof(t ProofType, pub wiop.PublicInput) ([]byte, error) {

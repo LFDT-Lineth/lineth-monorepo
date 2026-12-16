@@ -41,7 +41,7 @@ var modeLayers = map[backend.ProverMode]layers{
 	backend.ProverModeDevZkVM:    {execution: true, rollup: true, aggregation: true},
 	backend.ProverModeDevPartial: {execution: true, rollup: true, aggregation: true},
 	backend.ProverModeFull:       {execution: true, rollup: true, aggregation: true},
-	// Planned, not a mode yet: real proofs, but a dummy BN254 proof for L1.
+	// Planned, not a mode yet: real proofs, but a dummy BLS12-381 proof for L1.
 	// backend.ProverModeDevFullDummyWrap: {execution: false, rollup: false, aggregation: true},
 }
 

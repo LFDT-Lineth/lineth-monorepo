@@ -8,5 +8,5 @@ func init() {
 
 // GetHints returns the hints of this package.
 func GetHints() []solver.Hint {
-	return []solver.Hint{bnDigestSplitHint, koalaCanonicalSplitHint}
+	return []solver.Hint{blsDigestSplitHint, koalaCanonicalSplitHint}
 }

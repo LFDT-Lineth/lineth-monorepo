@@ -268,7 +268,7 @@ func (plan VerifierPlan) VerifyGnark(api frontend.API, in GnarkVerifyInputs, pro
 	}
 	// One cap authentication per input tree, outside the query loop. Mirrors
 	// the inputFrontiers block of [PCS.Verify].
-	// The frontiers are packed here too (BN-packed hash), not in every query.
+	// The frontiers are packed here too (BLS-packed hash), not in every query.
 	inputFrontiers := make([]gnarkFrontier, len(plan.Trees))
 	for t, tree := range plan.Trees {
 		nodes := authenticateInputCapGnark(
@@ -1023,8 +1023,8 @@ func authenticateInputToCapGnark(
 	api *circuit.KoalaBearAPI, hash MerkleHash, branch GnarkInputTreeOpening, idxBits []frontend.Variable,
 	frontier gnarkFrontier, depth int, levelGroups [][]GroupShape,
 ) {
-	if hash == MerkleHashBNPacked { // cheaper path on packed BN254 nodes, see bn_native_circuit.go
-		bnAuthenticateInputToCap(api, branch, idxBits, frontier.Packed, depth, levelGroups)
+	if hash == MerkleHashBLSPacked { // cheaper path on packed BLS12-381 nodes, see bls_native_circuit.go
+		blsAuthenticateInputToCap(api, branch, idxBits, frontier.Packed, depth, levelGroups)
 		return
 	}
 	numLevels := len(branch.Leaves)
@@ -1171,7 +1171,7 @@ func absorbLeafHeaderGnark(api *circuit.KoalaBearAPI, h gnarkLeafHasher, baseWid
 
 // leafHeaderGnark returns the elements [absorbLeafHeader] writes: the domain
 // tag, then the row widths. Every in-circuit leaf hash starts with them, the
-// BN-packed one included ([bnLeafPacked]), so that they all stay identical to
+// BLS-packed one included ([blsLeafPacked]), so that they all stay identical to
 // the native leaf hash.
 func leafHeaderGnark(api *circuit.KoalaBearAPI, baseWidth, extWidth int) []circuit.Element {
 	var tag field.Element

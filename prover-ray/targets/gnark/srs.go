@@ -6,10 +6,10 @@ import (
 	"io"
 
 	"github.com/consensys/gnark-crypto/ecc"
-	"github.com/consensys/gnark-crypto/ecc/bn254"
-	"github.com/consensys/gnark-crypto/ecc/bn254/fr"
-	"github.com/consensys/gnark-crypto/ecc/bn254/fr/fft"
-	"github.com/consensys/gnark-crypto/ecc/bn254/kzg"
+	bls12381 "github.com/consensys/gnark-crypto/ecc/bls12-381"
+	"github.com/consensys/gnark-crypto/ecc/bls12-381/fr"
+	"github.com/consensys/gnark-crypto/ecc/bls12-381/fr/fft"
+	"github.com/consensys/gnark-crypto/ecc/bls12-381/kzg"
 	"github.com/consensys/gnark-crypto/utils"
 	"github.com/consensys/gnark/backend/plonk"
 	"github.com/consensys/gnark/constraint"
@@ -69,7 +69,7 @@ func checkLagrange(canonical, lagrange *kzg.SRS) error {
 	if err := v.SetRandom(); err != nil {
 		return fmt.Errorf("sampling the check polynomial: %w", err)
 	}
-	var fromValues, fromCoeffs bn254.G1Affine
+	var fromValues, fromCoeffs bls12381.G1Affine
 	if _, err := fromValues.MultiExp(lagrange.Pk.G1, v, ecc.MultiExpConfig{}); err != nil {
 		return err
 	}

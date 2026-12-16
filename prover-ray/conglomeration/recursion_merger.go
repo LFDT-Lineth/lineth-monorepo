@@ -80,7 +80,7 @@ type RecursionRoot struct {
 // NewRoot compiles a root program over m's leaf and internal programs with
 // opts alone, not size-oblivious, as the options of the target verifier of
 // its proofs: e.g. column elision and a Merkle cap for the Zig verifier, or
-// the BNPacked Merkle hash for a gnark BN254 verifier (see package
+// the BLSPacked Merkle hash for a gnark BLS12-381 verifier (see package
 // recursionguests/node). The roots of several targets share m's programs.
 func (m *RecursionMerger) NewRoot(opts ...compilers.Option) (*RecursionRoot, error) {
 	root, err := node.NewRoot(m.shard, m.leaf, m.internal, m.newVerifier, opts...)

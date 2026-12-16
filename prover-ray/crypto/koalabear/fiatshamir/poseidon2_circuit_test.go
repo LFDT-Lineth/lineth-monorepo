@@ -140,7 +140,7 @@ func fsReplayWitness(t *testing.T) *fsReplayCircuit {
 
 // TestGnarkFiatShamir_MatchesNative is the primary guard on the two transcripts
 // agreeing. It solves the replay circuit against challenges the native
-// transcript produced, with KoalaBear emulated over BN254.
+// transcript produced, with KoalaBear emulated over BLS12-381.
 //
 // If the two drift apart, the consequence splits. A circuit that derives
 // *different* coins rejects honest proofs, so the recursive prover simply
@@ -159,10 +159,10 @@ func fsReplayWitness(t *testing.T) *fsReplayCircuit {
 func TestGnarkFiatShamir_MatchesNative(t *testing.T) {
 	// gnark also mutates the assignment while building a witness, so each
 	// subtest builds its own.
-	t.Run("emulated-bn254", func(t *testing.T) {
-		ccs, err := frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder, fsReplayCircuitTemplate())
+	t.Run("emulated-bls12-381", func(t *testing.T) {
+		ccs, err := frontend.Compile(ecc.BLS12_381.ScalarField(), scs.NewBuilder, fsReplayCircuitTemplate())
 		require.NoError(t, err)
-		w, err := frontend.NewWitness(fsReplayWitness(t), ecc.BN254.ScalarField())
+		w, err := frontend.NewWitness(fsReplayWitness(t), ecc.BLS12_381.ScalarField())
 		require.NoError(t, err)
 		_, err = ccs.Solve(w)
 		require.NoError(t, err, "circuit transcript must derive the native challenges")
@@ -180,9 +180,9 @@ func TestGnarkFiatShamir_RejectsWrongCoin(t *testing.T) {
 	tampered.B0.A0 = one
 	witness.Coin = circuit.NewExt(tampered)
 
-	ccs, err := frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder, fsReplayCircuitTemplate())
+	ccs, err := frontend.Compile(ecc.BLS12_381.ScalarField(), scs.NewBuilder, fsReplayCircuitTemplate())
 	require.NoError(t, err)
-	w, err := frontend.NewWitness(witness, ecc.BN254.ScalarField())
+	w, err := frontend.NewWitness(witness, ecc.BLS12_381.ScalarField())
 	require.NoError(t, err)
 	_, err = ccs.Solve(w)
 	require.Error(t, err, "a forged coin must not satisfy the circuit")

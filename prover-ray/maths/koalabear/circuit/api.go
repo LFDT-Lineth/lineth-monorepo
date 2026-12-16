@@ -10,7 +10,7 @@ import (
 
 // KoalaBearAPI provides arithmetic operations for KoalaBear circuit variables.
 // KoalaBear is always emulated in the circuit's field: the gnark circuits only
-// wrap the final proof (KoalaBear-in-BN254), so there is no native mode.
+// wrap the final proof (KoalaBear-in-BLS12-381), so there is no native mode.
 type KoalaBearAPI struct {
 	frontendAPI frontend.API
 	emulatedAPI *emulated.Field[emulated.KoalaBear]
@@ -21,7 +21,7 @@ type KoalaBearAPI struct {
 // not supported.
 func NewAPI(api frontend.API) *KoalaBearAPI {
 	if api.Compiler().Field().Cmp(koalabearModulus) == 0 {
-		panic("koalabear circuit: native KoalaBear circuits are not supported, compile over a different field (e.g. BN254)")
+		panic("koalabear circuit: native KoalaBear circuits are not supported, compile over a different field (e.g. BLS12-381)")
 	}
 	f, err := emulated.NewField[emulated.KoalaBear](api)
 	if err != nil {

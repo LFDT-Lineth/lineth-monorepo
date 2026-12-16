@@ -276,7 +276,7 @@ func TestRecursionMerger_RootOptions(t *testing.T) {
 			pcs.WithColumnElision(), pcs.WithOptimalMerkleCap(), pcs.WithFRINumQueries(2),
 		)}},
 		{name: "gnark", opts: []compilers.Option{compilers.ConfigurePCS(
-			pcs.WithMerkleHash(fri.MerkleHashBNPacked), pcs.WithFRINumQueries(2),
+			pcs.WithMerkleHash(fri.MerkleHashBLSPacked), pcs.WithFRINumQueries(2),
 		)}},
 	}
 	for _, tc := range cases {

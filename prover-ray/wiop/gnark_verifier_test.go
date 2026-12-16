@@ -70,7 +70,7 @@ func newPCSOnlySystem() (*wiop.System, *wiop.Column, *wiop.LagrangeEval) {
 }
 
 // compiledVerifier is the verifier circuit of a system compiled once over
-// BN254, so that many witnesses can be solved against it without paying
+// BLS12-381, so that many witnesses can be solved against it without paying
 // for compilation again (it dominates the cost of the emulated circuit).
 type compiledVerifier struct {
 	sys     *wiop.System
@@ -82,11 +82,11 @@ type compiledVerifier struct {
 	}
 }
 
-// compileVerifierCircuit compiles the verifier circuit of sys over BN254. The
+// compileVerifierCircuit compiles the verifier circuit of sys over BLS12-381. The
 // circuit is allocated from the System alone: no proof is needed.
 func compileVerifierCircuit(t *testing.T, sys *wiop.System) *compiledVerifier {
 	t.Helper()
-	modulus := ecc.BN254.ScalarField()
+	modulus := ecc.BLS12_381.ScalarField()
 	cv := &compiledVerifier{sys: sys, circ: wiop.AllocateVerifierCircuit(sys), modulus: modulus}
 	var err error
 	cv.ccs, err = frontend.Compile(modulus, scs.NewBuilder, cv.circ)
@@ -116,7 +116,7 @@ func TestVerifierCircuit_PCSOnly(t *testing.T) {
 	cv := compileVerifierCircuit(t, sys)
 	t.Run("honest", func(t *testing.T) {
 		require.NoError(t, cv.solve(t, proof, pub), "honest proof must satisfy the circuit")
-		t.Logf("constraints (emulated over BN254): %d", cv.ccs.GetNbConstraints())
+		t.Logf("constraints (emulated over BLS12-381): %d", cv.ccs.GetNbConstraints())
 	})
 	t.Run("tampered-claim", func(t *testing.T) {
 		bad := cloneProof(proof)
@@ -217,7 +217,7 @@ func TestVerifierCircuit_PCSOnly_MerkleCapMismatch(t *testing.T) {
 				err = fmt.Errorf("circuit definition panicked: %v", r)
 			}
 		}()
-		modulus := ecc.BN254.ScalarField()
+		modulus := ecc.BLS12_381.ScalarField()
 		circ := wiop.AllocateVerifierCircuit(verifierSys)
 		ccs, err := frontend.Compile(modulus, scs.NewBuilder, circ)
 		if err != nil {

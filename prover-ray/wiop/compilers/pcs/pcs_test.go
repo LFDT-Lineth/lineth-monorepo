@@ -292,33 +292,33 @@ func TestConfigure_RSBlowup(t *testing.T) {
 func TestConfigure_MerkleHash(t *testing.T) {
 	t.Run("unset inherits", func(t *testing.T) {
 		sys, _, _ := newPCSTestSystem()
-		require.NoError(t, Configure(sys, WithMerkleHash(fri.MerkleHashBNPacked)))
+		require.NoError(t, Configure(sys, WithMerkleHash(fri.MerkleHashBLSPacked)))
 		Compile(sys, WithFRINumQueries(2))
-		require.Equal(t, fri.MerkleHashBNPacked, MerkleHash(sys))
+		require.Equal(t, fri.MerkleHashBLSPacked, MerkleHash(sys))
 	})
 	t.Run("explicit default conflicts", func(t *testing.T) {
 		sys, _, _ := newPCSTestSystem()
-		require.NoError(t, Configure(sys, WithMerkleHash(fri.MerkleHashBNPacked)))
+		require.NoError(t, Configure(sys, WithMerkleHash(fri.MerkleHashBLSPacked)))
 		require.ErrorContains(t, Validate(sys, WithMerkleHash(fri.MerkleHashKoalaBear)),
-			"pcs: WithMerkleHash(koalabear-poseidon2) conflicts with preconfigured bn-packed-poseidon2")
+			"pcs: WithMerkleHash(koalabear-poseidon2) conflicts with preconfigured bls-packed-poseidon2")
 	})
-	t.Run("explicit BN conflicts with explicit default", func(t *testing.T) {
+	t.Run("explicit BLS conflicts with explicit default", func(t *testing.T) {
 		sys, _, _ := newPCSTestSystem()
 		require.NoError(t, Configure(sys, WithMerkleHash(fri.MerkleHashKoalaBear)))
-		require.ErrorContains(t, Validate(sys, WithMerkleHash(fri.MerkleHashBNPacked)),
-			"pcs: WithMerkleHash(bn-packed-poseidon2) conflicts with preconfigured koalabear-poseidon2")
+		require.ErrorContains(t, Validate(sys, WithMerkleHash(fri.MerkleHashBLSPacked)),
+			"pcs: WithMerkleHash(bls-packed-poseidon2) conflicts with preconfigured koalabear-poseidon2")
 	})
 	t.Run("matching", func(t *testing.T) {
 		sys, _, _ := newPCSTestSystem()
-		require.NoError(t, Configure(sys, WithMerkleHash(fri.MerkleHashBNPacked)))
-		Compile(sys, WithFRINumQueries(2), WithMerkleHash(fri.MerkleHashBNPacked))
-		require.Equal(t, fri.MerkleHashBNPacked, MerkleHash(sys))
+		require.NoError(t, Configure(sys, WithMerkleHash(fri.MerkleHashBLSPacked)))
+		Compile(sys, WithFRINumQueries(2), WithMerkleHash(fri.MerkleHashBLSPacked))
+		require.Equal(t, fri.MerkleHashBLSPacked, MerkleHash(sys))
 	})
 	t.Run("consumed default", func(t *testing.T) {
 		sys, _, _ := newPCSTestSystem()
 		Compile(sys, WithFRINumQueries(2))
-		require.ErrorContains(t, Validate(sys, WithMerkleHash(fri.MerkleHashBNPacked)),
-			"pcs: WithMerkleHash(bn-packed-poseidon2) conflicts with the consumed compile with koalabear-poseidon2")
+		require.ErrorContains(t, Validate(sys, WithMerkleHash(fri.MerkleHashBLSPacked)),
+			"pcs: WithMerkleHash(bls-packed-poseidon2) conflicts with the consumed compile with koalabear-poseidon2")
 		require.NoError(t, Validate(sys, WithMerkleHash(fri.MerkleHashKoalaBear)), "restating the consumed default is fine")
 	})
 }

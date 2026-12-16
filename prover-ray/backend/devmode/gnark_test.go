@@ -9,7 +9,7 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/consensys/gnark-crypto/ecc"
-	"github.com/consensys/gnark-crypto/ecc/bn254/fr"
+	"github.com/consensys/gnark-crypto/ecc/bls12-381/fr"
 	"github.com/consensys/gnark/backend/plonk"
 	"github.com/consensys/gnark/frontend"
 	"github.com/stretchr/testify/require"
@@ -41,7 +41,7 @@ func asBase(pub wiop.PublicInput) []field.Element {
 
 // TestPack checks the packing against the byte layout the contract hashes.
 func TestPack(t *testing.T) {
-	r := ecc.BN254.ScalarField()
+	r := ecc.BN254.ScalarField() // the contract reduces mod the BN254 order
 
 	out := make([]field.Element, devmode.NumGuestOutputCells)
 	var outBytes [32]byte
@@ -69,7 +69,7 @@ func TestPack(t *testing.T) {
 // separate [devmode.GnarkSetup], so the keys are the same on every setup. It
 // also checks that the proof is rejected under a changed public input.
 func TestGnarkCircuit_PLONKProve(t *testing.T) {
-	modulus := ecc.BN254.ScalarField()
+	modulus := ecc.BLS12_381.ScalarField()
 
 	sys, err := devmode.NewSystem()
 	require.NoError(t, err)

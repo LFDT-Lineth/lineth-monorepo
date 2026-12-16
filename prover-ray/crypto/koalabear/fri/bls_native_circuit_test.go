@@ -17,13 +17,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestPCSVerifyGnarkBNPackedRejectsTamperedInput checks that the packed
+// TestPCSVerifyGnarkBLSPackedRejectsTamperedInput checks that the packed
 // Merkle path of the input trees rejects a tampered input-tree sibling and a
 // tampered sibling row of the bottom pair, natively and in circuit. Siblings
 // are packed without a canonical check, so these are the inputs the circuit
 // trusts least.
-func TestPCSVerifyGnarkBNPackedRejectsTamperedInput(t *testing.T) {
-	bn := WithMerkleHash(MerkleHashBNPacked)
+func TestPCSVerifyGnarkBLSPackedRejectsTamperedInput(t *testing.T) {
+	bn := WithMerkleHash(MerkleHashBLSPacked)
 	cases := []struct {
 		capHeight, extraRounds uint8
 	}{{0, 0}, {pcsCircuitCapHeight, 0}, {pcsCircuitCapHeight, 1}}
@@ -79,28 +79,28 @@ func TestPCSVerifyGnarkBNPackedRejectsTamperedInput(t *testing.T) {
 	}
 }
 
-// bnLayerBranchCircuit runs [bnAuthenticateToCap] alone on a FRI layer branch
+// blsLayerBranchCircuit runs [blsAuthenticateToCap] alone on a FRI layer branch
 // against its root (no cap), with nothing downstream reading the opened
 // values. It checks that the function binds the values it opens by itself,
 // rather than through the emulated range checks FRI folding happens to add.
-type bnLayerBranchCircuit struct {
+type blsLayerBranchCircuit struct {
 	Branch  GnarkBranch
 	Root    circuit.Octuplet
 	IdxBits []frontend.Variable
 }
 
-func (c *bnLayerBranchCircuit) Define(api frontend.API) error {
+func (c *blsLayerBranchCircuit) Define(api frontend.API) error {
 	f := circuit.NewAPI(api)
-	bnAuthenticateToCap(f, c.Branch, c.IdxBits, bnPackFrontier(f, []circuit.Octuplet{c.Root}))
+	blsAuthenticateToCap(f, c.Branch, c.IdxBits, blsPackFrontier(f, []circuit.Octuplet{c.Root}))
 	return nil
 }
 
-// TestBNAuthenticateToCapBindsBottomSibling forges the bottom sibling of a FRI
+// TestBLSAuthenticateToCapBindsBottomSibling forges the bottom sibling of a FRI
 // layer branch: different coordinates whose unchecked packing equals the
 // honest one, the last limb absorbing the difference as a large field element.
 // The bottom sibling is the raw value f(−x) that FRI folds, so it must be
 // packed with the range check; without it the forged branch would verify.
-func TestBNAuthenticateToCapBindsBottomSibling(t *testing.T) {
+func TestBLSAuthenticateToCapBindsBottomSibling(t *testing.T) {
 	const (
 		numLeaves = 16
 		idx       = 6
@@ -109,9 +109,9 @@ func TestBNAuthenticateToCapBindsBottomSibling(t *testing.T) {
 	height := utils.Log2Ceil(numLeaves)
 	levels := make([][]field.Octuplet, height+1)
 	levels[height] = pseudoRandOctuplets(prng, numLeaves)
-	tree := NewTree(MerkleHashBNPacked, levels)
+	tree := NewTree(MerkleHashBLSPacked, levels)
 	branch := tree.OpenBranchToDepth(idx, 0)
-	require.NoError(t, branch.AuthenticateToCap(MerkleHashBNPacked, idx, []field.Octuplet{tree.Root()}),
+	require.NoError(t, branch.AuthenticateToCap(MerkleHashBLSPacked, idx, []field.Octuplet{tree.Root()}),
 		"native branch must authenticate")
 
 	n := len(branch.Siblings)
@@ -119,19 +119,19 @@ func TestBNAuthenticateToCapBindsBottomSibling(t *testing.T) {
 	for i := range idxBits {
 		idxBits[i] = (idx >> i) & 1
 	}
-	honest := func() *bnLayerBranchCircuit {
-		return &bnLayerBranchCircuit{
+	honest := func() *blsLayerBranchCircuit {
+		return &blsLayerBranchCircuit{
 			Branch:  GnarkBranch{Leaf: convertOctuplet(branch.Leaf, true), Siblings: convertOctuplets(branch.Siblings, true)},
 			Root:    poseidon2.NewKoalagnarkOctuplet(tree.Root()),
 			IdxBits: idxBits,
 		}
 	}
-	template := &bnLayerBranchCircuit{
+	template := &blsLayerBranchCircuit{
 		Branch:  GnarkBranch{Siblings: make([]circuit.Octuplet, n)},
 		IdxBits: make([]frontend.Variable, height),
 	}
-	solve := func(assignment *bnLayerBranchCircuit) error {
-		modulus := ecc.BN254.ScalarField()
+	solve := func(assignment *blsLayerBranchCircuit) error {
+		modulus := ecc.BLS12_381.ScalarField()
 		ccs, err := frontend.Compile(modulus, scs.NewBuilder, template)
 		require.NoError(t, err, "circuit must compile")
 		w, err := frontend.NewWitness(assignment, modulus)
@@ -143,20 +143,20 @@ func TestBNAuthenticateToCapBindsBottomSibling(t *testing.T) {
 	require.NoError(t, solve(honest()), "honest layer branch must satisfy the circuit")
 
 	// Forge: shift limbs 0..6, then solve limb 7 (slot weight 1) so the
-	// packing, taken over the BN254 field without range checks, is unchanged.
+	// packing, taken over the BLS12-381 field without range checks, is unchanged.
 	bottom := branch.Siblings[n-1]
-	packed := poseidon2.BNPackOctuplet(bottom)
+	packed := poseidon2.BLSPackOctuplet(bottom)
 	target := packed.BigInt(new(big.Int))
-	modulus := ecc.BN254.ScalarField()
+	modulus := ecc.BLS12_381.ScalarField()
 	var forged circuit.Octuplet
 	acc := new(big.Int)
 	for i := range 7 {
 		v := new(big.Int).SetUint64(bottom[i].Uint64() + 1)
 		forged[i] = circuit.Element{EV: emulated.Element[emulated.KoalaBear]{Limbs: []frontend.Variable{v}}}
-		acc.Mul(acc, big.NewInt(1<<poseidon2.BNPackedBitsPerKoala))
+		acc.Mul(acc, big.NewInt(1<<poseidon2.BLSPackedBitsPerKoala))
 		acc.Add(acc, v)
 	}
-	acc.Mul(acc, big.NewInt(1<<poseidon2.BNPackedBitsPerKoala))
+	acc.Mul(acc, big.NewInt(1<<poseidon2.BLSPackedBitsPerKoala))
 	last := new(big.Int).Sub(target, acc)
 	last.Mod(last, modulus)
 	forged[7] = circuit.Element{EV: emulated.Element[emulated.KoalaBear]{Limbs: []frontend.Variable{last}}}
