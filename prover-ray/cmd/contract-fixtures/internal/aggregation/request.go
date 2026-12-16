@@ -25,15 +25,13 @@ type Rollup struct {
 
 // BuildRequest returns the aggregation request (SSZ, schema 0x0006) for
 // rollups, in order, each with the devmode proof dev-zkvm would have given
-// it. It also returns each rollup's program VK, which the aggregation guest
-// lists in its output and L1 must allow (programKeys).
-func BuildRequest(rollups []Rollup) (request []byte, programVKs [][32]byte, err error) {
+// it.
+func BuildRequest(rollups []Rollup) ([]byte, error) {
 	proofs := make([]ssz.RollupProof, len(rollups))
-	programVKs = make([][32]byte, len(rollups))
 	for i, r := range rollups {
 		pi, err := ssz.EncodeRollupPublicInputs(r.PublicInputs)
 		if err != nil {
-			return nil, nil, fmt.Errorf("rollup %d: %w", i, err)
+			return nil, fmt.Errorf("rollup %d: %w", i, err)
 		}
 		// The rollup guest's output hash: keccak256(schema id || public inputs).
 		h := sha3.NewLegacyKeccak256()
@@ -41,7 +39,7 @@ func BuildRequest(rollups []Rollup) (request []byte, programVKs [][32]byte, err 
 		h.Write(pi)
 		proof, vk, err := backend.DevmodeGuestProof(backend.ProofTypeRollup, h.Sum(nil), r.ProgramID)
 		if err != nil {
-			return nil, nil, fmt.Errorf("rollup %d: devmode proof: %w", i, err)
+			return nil, fmt.Errorf("rollup %d: devmode proof: %w", i, err)
 		}
 		proofs[i] = ssz.RollupProof{
 			PublicInputsSSZ:  pi,
@@ -49,11 +47,6 @@ func BuildRequest(rollups []Rollup) (request []byte, programVKs [][32]byte, err 
 			Proof:            proof,
 			ProgramVk:        vk,
 		}
-		programVKs[i] = vk
 	}
-	request, err = ssz.EncodeAggregationInput(ssz.AggregationInput{RollupProofs: proofs})
-	if err != nil {
-		return nil, nil, err
-	}
-	return request, programVKs, nil
+	return ssz.EncodeAggregationInput(ssz.AggregationInput{RollupProofs: proofs})
 }

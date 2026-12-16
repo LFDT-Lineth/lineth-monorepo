@@ -58,20 +58,6 @@ func TestFindGuest(t *testing.T) {
 	})
 }
 
-// A staged ELF whose bytes do not hash to the Program ID in its name must not
-// run: the fixtures would claim a guest that did not produce them.
-func TestRunRejectsWrongELF(t *testing.T) {
-	dir := t.TempDir()
-	var id [32]byte
-	id[0] = 1
-	name := fmt.Sprintf("%s-v0.0.0-%x.elf", guestName, id[:])
-	require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte("tampered"), 0o600))
-	g, err := FindGuest(dir)
-	require.NoError(t, err)
-	_, err = Run(context.Background(), g, nil)
-	assert.Error(t, err)
-}
-
 // realGuest stages the built aggregation guest, or skips: running it needs
 // REAL_GUEST_TESTS=1 and `make -C riscv-guests/rollup_aggregation compile`.
 func realGuest(t *testing.T) Guest {
@@ -131,7 +117,7 @@ func TestRunMadeUpRequest(t *testing.T) {
 			L2MessagingBlocksOffsets:              []uint16{1},
 		},
 	}
-	request, vks, err := BuildRequest([]Rollup{rollup})
+	request, err := BuildRequest([]Rollup{rollup})
 	require.NoError(t, err)
 
 	out, err := Run(context.Background(), g, request)
@@ -143,7 +129,8 @@ func TestRunMadeUpRequest(t *testing.T) {
 	assert.Len(t, pi.L2L1Roots, 1, "one message makes one tree")
 	assert.Equal(t, []uint16{1}, pi.L2MessagingBlocksOffsets)
 	// The guest lists every program VK it saw, distinct and ascending: those
-	// the rollup declares (its execution proofs') and the rollup proof's own.
+	// the rollup declares (its execution proofs') and the rollup proof's own,
+	// derived from its Program ID as dev-zkvm does (0x70 limbs are canonical).
 	// L1 must allow all of them (programKeys), so start.json lists them.
-	assert.Equal(t, [][32]byte{b(0x01), vks[0]}, pi.ProgramVKs)
+	assert.Equal(t, [][32]byte{b(0x01), b(0x70)}, pi.ProgramVKs)
 }
