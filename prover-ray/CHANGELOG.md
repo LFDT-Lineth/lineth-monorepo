@@ -1,3 +1,8 @@
+## [unreleased]
+
+### 🚀 Features
+
+- *(prover-ray)* Derive the program VK of the dev modes from the Program ID (#4840)
 ## [1.4.0] - 2026-12-16
 
 ### 🚀 Features
