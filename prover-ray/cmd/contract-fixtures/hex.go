@@ -36,3 +36,8 @@ func fixedFromJSON(b []byte, dst []byte) error {
 	copy(dst, raw)
 	return nil
 }
+
+// hexBytes is a byte string of any length, written in JSON as 0x-prefixed hex.
+type hexBytes []byte
+
+func (b hexBytes) MarshalJSON() ([]byte, error) { return json.Marshal(hexOf(b)) }
