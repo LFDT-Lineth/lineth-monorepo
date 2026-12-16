@@ -154,7 +154,7 @@ func assertDirsIdentical(t *testing.T, dir1, dir2 string) {
 	require.NoError(t, err)
 	e2, err := os.ReadDir(dir2)
 	require.NoError(t, err)
-	require.Equal(t, len(e1), len(e2), "directories must contain the same number of files")
+	require.Len(t, e1, len(e2), "directories must contain the same number of files")
 	for i := range e1 {
 		require.Equal(t, e1[i].Name(), e2[i].Name())
 		b1, err := os.ReadFile(filepath.Join(dir1, e1[i].Name()))

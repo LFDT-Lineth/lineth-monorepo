@@ -274,7 +274,7 @@ func TestStreamingAssetIO(t *testing.T) {
 		raw, err := os.ReadFile(tc.path)
 		require.NoError(t, err)
 		sum := sha256.Sum256(raw)
-		assert.Equal(t, hex.EncodeToString(sum[:]), tc.want, "streaming hash must match file contents for %s", tc.path)
+		assert.Equal(t, tc.want, hex.EncodeToString(sum[:]), "streaming hash must match file contents for %s", tc.path)
 	}
 
 	gotCCS, err := gnark.ReadCircuit(ccsPath, ccsHash)
@@ -297,7 +297,7 @@ func TestStreamingAssetIO(t *testing.T) {
 		tamperedPath := filepath.Join(dir, "trailing.vk")
 		raw, err := os.ReadFile(vkPath)
 		require.NoError(t, err)
-		require.NoError(t, os.WriteFile(tamperedPath, append(raw, 0x42), 0o644))
+		require.NoError(t, os.WriteFile(tamperedPath, append(raw, 0x42), 0o600)) //nolint:gosec // G703: test-controlled path
 
 		_, err = gnark.ReadVerifyingKey(tamperedPath, vkHash)
 		require.ErrorContains(t, err, "sha256 mismatch")
@@ -306,7 +306,7 @@ func TestStreamingAssetIO(t *testing.T) {
 
 	t.Run("hash mismatch reported even when file is truncated", func(t *testing.T) {
 		corruptPath := filepath.Join(dir, "corrupt.pk")
-		require.NoError(t, os.WriteFile(corruptPath, []byte("corrupt"), 0o644))
+		require.NoError(t, os.WriteFile(corruptPath, []byte("corrupt"), 0o600))
 
 		_, err := gnark.ReadProvingKey(corruptPath, pkHash)
 		require.ErrorContains(t, err, "sha256 mismatch")

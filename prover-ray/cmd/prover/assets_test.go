@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,7 +31,7 @@ func TestRunGenerateVerifierAssets_Flags(t *testing.T) {
 	})
 
 	t.Run("unknown target", func(t *testing.T) {
-		err := runGenerateVerifierAssets([]string{flagTarget, "bogus", flagOutput, dir})
+		err := runGenerateVerifierAssets([]string{flagTarget, "unknown-target", flagOutput, dir})
 		require.Error(t, err)
 		assert.Equal(t, 1, exitCodeFor(err))
 	})
@@ -50,7 +49,7 @@ func TestRunGenerateVerifierAssets_Flags(t *testing.T) {
 	})
 
 	t.Run("rejects test and unsupported modes", func(t *testing.T) {
-		for _, mode := range []string{"test", string(backend.ProverModeDevMock), string(backend.ProverModeDevZkVM), "bogus"} {
+		for _, mode := range []string{"test", string(backend.ProverModeDevMock), string(backend.ProverModeDevZkVM), "unknown-mode"} {
 			err := runGenerateVerifierAssets([]string{
 				flagTarget, string(targets.Zig),
 				flagMode, mode,
@@ -94,7 +93,7 @@ func TestBinary_GenerateVerifierAssets(t *testing.T) {
 		cmd := exec.Command(bin, cmdGenerateVerifierAssets, flagTarget, string(targets.Gnark), flagOutput, filepath.Join(tmp, "unimpl")) //nolint:gosec // test binary
 		err := cmd.Run()
 		var exitErr *exec.ExitError
-		require.True(t, errors.As(err, &exitErr), "expected ExitError, got %v", err)
+		require.ErrorAs(t, err, &exitErr)
 		assert.Equal(t, 2, exitErr.ExitCode())
 	})
 
@@ -103,7 +102,7 @@ func TestBinary_GenerateVerifierAssets(t *testing.T) {
 		cmd := exec.Command(bin, cmdGenerateVerifierAssets, flagTarget, string(targets.Zig)) //nolint:gosec // test binary
 		err := cmd.Run()
 		var exitErr *exec.ExitError
-		require.True(t, errors.As(err, &exitErr), "expected ExitError, got %v", err)
+		require.ErrorAs(t, err, &exitErr)
 		assert.Equal(t, 1, exitErr.ExitCode())
 	})
 

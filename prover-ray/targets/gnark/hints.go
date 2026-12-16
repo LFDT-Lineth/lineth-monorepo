@@ -32,12 +32,21 @@ func hints() []solver.Hint {
 }
 
 func allHints() []solver.Hint {
-	var all []solver.Hint
-	all = append(all, hints()...)
-	all = append(all, bits.GetHints()...)
-	all = append(all, cmp.GetHints()...)
-	all = append(all, emulated.GetHints()...)
-	all = append(all, rangecheck.GetHints()...)
-	all = append(all, selector.GetHints()...)
+	groups := [][]solver.Hint{
+		hints(),
+		bits.GetHints(),
+		cmp.GetHints(),
+		emulated.GetHints(),
+		rangecheck.GetHints(),
+		selector.GetHints(),
+	}
+	n := 0
+	for _, g := range groups {
+		n += len(g)
+	}
+	all := make([]solver.Hint, 0, n)
+	for _, g := range groups {
+		all = append(all, g...)
+	}
 	return all
 }
