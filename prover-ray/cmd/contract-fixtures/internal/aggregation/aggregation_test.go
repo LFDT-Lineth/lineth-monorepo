@@ -100,7 +100,7 @@ func TestRunMadeUpRequest(t *testing.T) {
 	message := b(0x4d)
 	rollup := Rollup{
 		StartBlockNumber: 1,
-		ProgramID:        b(0x70),
+		ProgramVK:        b(0x70),
 		PublicInputs: ssz.RollupPublicInputs{
 			EndBlockNumber:                        1,
 			EndBlockTimestamp:                     1_700_000_001,
@@ -129,8 +129,14 @@ func TestRunMadeUpRequest(t *testing.T) {
 	assert.Len(t, pi.L2L1Roots, 1, "one message makes one tree")
 	assert.Equal(t, []uint16{1}, pi.L2MessagingBlocksOffsets)
 	// The guest lists every program VK it saw, distinct and ascending: those
-	// the rollup declares (its execution proofs') and the rollup proof's own,
-	// derived from its Program ID as dev-zkvm does (0x70 limbs are canonical).
+	// the rollup declares (its execution proofs') and the rollup proof's own.
 	// L1 must allow all of them (programKeys), so start.json lists them.
 	assert.Equal(t, [][32]byte{b(0x01), b(0x70)}, pi.ProgramVKs)
+}
+
+// A VK limb at or above the KoalaBear modulus cannot be a field element, so
+// no devmode proof exists for it; refuse it rather than reduce it silently.
+func TestBuildRequestRejectsNonCanonicalVK(t *testing.T) {
+	_, err := BuildRequest([]Rollup{{ProgramVK: [32]byte(bytes.Repeat([]byte{0xff}, 32))}})
+	assert.ErrorContains(t, err, "not below the KoalaBear modulus")
 }
