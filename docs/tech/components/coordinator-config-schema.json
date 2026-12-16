@@ -227,7 +227,7 @@
         "section": true,
         "required": false,
         "default": null,
-        "description": "Batches: the conflations whose blocks one l2-execution proof covers. Required when riscv-starting-block-timestamp-inclusive is set; every limit is optional, but at least one must be set.",
+        "description": "Batches: the conflations whose blocks one l2-execution proof covers. Required when riscv-starting-block-timestamp-inclusive is set; every limit is optional, but at least one must be set, here or as a conflation.rollup data, gas or tx-count limit that a batch falls back to.",
         "example": null,
         "deprecated": false,
         "replacement": null
@@ -257,7 +257,7 @@
         "section": false,
         "required": false,
         "default": null,
-        "description": "Maximum gas used in a batch. A single block over the limit forms a batch on its own. Omit for no limit.",
+        "description": "Maximum gas used in a batch. A single block over the limit forms a batch on its own. Omit to use conflation.rollup.gas-limit, or for no limit when that is not set either.",
         "example": "60000000",
         "deprecated": false,
         "replacement": null
@@ -267,7 +267,7 @@
         "section": false,
         "required": false,
         "default": null,
-        "description": "Maximum number of transactions in a batch. A single block over the limit forms a batch on its own. Omit for no limit.",
+        "description": "Maximum number of transactions in a batch. A single block over the limit forms a batch on its own. Omit to use conflation.rollup.tx-count-limit, or for no limit when that is not set either.",
         "example": "1000",
         "deprecated": false,
         "replacement": null
@@ -277,7 +277,7 @@
         "section": false,
         "required": false,
         "default": null,
-        "description": "Maximum uncompressed bytes in a batch: the RLP of its blocks. A single block over the limit forms a batch on its own. Omit for no limit.",
+        "description": "Maximum uncompressed bytes in a batch: the RLP of its blocks. A single block over the limit forms a batch on its own. Omit to use conflation.rollup.uncompressed-data-limit, or for no limit when that is not set either.",
         "example": "1048576",
         "deprecated": false,
         "replacement": null
