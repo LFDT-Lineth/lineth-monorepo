@@ -14,7 +14,7 @@ da-codec = "v0.1.0"
 blob-deadline = "PT2M"
 conflations-limit = 5
 deadline = "PT5M"
-datalimit=300
+uncompressed-data-limit = 300
 
 # RISC-V rollup aggregation stage. It starts once L1 finalizes the last pre-RISC-V block. The deadline counts from block
 # timestamps and must stay well above the rollup proving time.
