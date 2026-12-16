@@ -24,17 +24,17 @@ func TestProgramVK(t *testing.T) {
 	dir := t.TempDir()
 	elf, _ := minimal_elf.AllInOneElfProgram()
 	id := writeGuest(t, dir, elf)
-	c, err := New(Config{GuestsDir: dir, Profile: profile.Test().WithoutSharding()})
+	c, err := New(Config{GuestsDir: dir, Profile: profile.Test().WithShardSizes(1000, 1000)})
 	require.NoError(t, err)
 
-	proof, pub, err := proveJob(c, Job{GuestProgramID: id})
+	proof, pub, err := proveShard0(c, Job{GuestProgramID: id})
 	require.NoError(t, err)
 	vk := risc5.GetProgramVK(c.sys, pub)
 	assert.Equal(t, proof.Commitments[zkcdriver.ProgramRound], vk)
 	assert.NotEqual(t, field.Octuplet{}, vk, "the program round must be committed")
 
 	t.Run("same program", func(t *testing.T) {
-		other, otherPub, err := proveJob(c, Job{GuestProgramID: id, Payload: make([]byte, 1<<12)})
+		other, otherPub, err := proveShard0(c, Job{GuestProgramID: id, Payload: make([]byte, 1<<12)})
 		require.NoError(t, err)
 		require.NotEqual(t, proof.Commitments[1], other.Commitments[1], "the two executions must differ")
 		assert.Equal(t, vk, risc5.GetProgramVK(c.sys, otherPub))
@@ -43,7 +43,7 @@ func TestProgramVK(t *testing.T) {
 	t.Run("other program on the same Core", func(t *testing.T) {
 		otherElf, _ := minimal_elf.OutputELF(risc5.NumGuestPublicOutputs)
 		otherID := writeGuest(t, dir, otherElf)
-		_, otherPub, err := proveJob(c, Job{GuestProgramID: otherID})
+		_, otherPub, err := proveShard0(c, Job{GuestProgramID: otherID})
 		require.NoError(t, err)
 		assert.NotEqual(t, vk, risc5.GetProgramVK(c.sys, otherPub), "each job must prove the guest named by its own ID")
 	})
