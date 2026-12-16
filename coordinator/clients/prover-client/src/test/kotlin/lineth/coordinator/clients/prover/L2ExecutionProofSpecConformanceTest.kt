@@ -34,10 +34,9 @@ class L2ExecutionProofSpecConformanceTest {
   @Test
   fun `l2-execution request built by the mapper is valid against the request schema`() {
     val dto = L2ExecutionProofRequestDtoMapper(
-      guestProgramId = RiscvProverClientTestFixtures.L2_EXECUTION_PROGRAM_ID,
       provingSystem = RiscvProverClientTestFixtures.PROVING_SYSTEM_VERSION,
       l2MessageServiceAddress = RiscvProverClientTestFixtures.L2_MESSAGE_SERVICE_ADDRESS,
-      forkName = RiscvProverClientTestFixtures.FORK_NAME,
+      guestAt = { RiscvProverClientTestFixtures.L2_EXECUTION_GUEST },
     ).invoke(RiscvProverClientTestFixtures.l2ExecutionProofRequestV1()).get()
 
     val json = toJson(dto)
@@ -56,7 +55,7 @@ class L2ExecutionProofSpecConformanceTest {
     assertThat(response.proverVersion).isNotNull()
 
     val dto = RollupProofRequestDtoMapper(
-      guestProgramId = RiscvProverClientTestFixtures.ROLLUP_PROGRAM_ID,
+      programIdAt = { RiscvProverClientTestFixtures.ROLLUP_PROGRAM_ID },
       provingSystem = RiscvProverClientTestFixtures.PROVING_SYSTEM_VERSION,
       chainId = RiscvProverClientTestFixtures.CHAIN_ID,
       l2ExecutionProofProvider = { _ -> SafeFuture.completedFuture(response) },

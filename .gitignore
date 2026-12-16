@@ -151,6 +151,7 @@ __pycache__/
 /docker/config/l2-genesis-initialization/*.json
 /docker/config/l2-genesis-initialization/*.toml
 /docker/config/l2-genesis-initialization/fork-timestamp.txt
+/docker/config/l2-genesis-initialization/amsterdam-time.txt
 
 # Lineth Stack quickstart local runtime artifacts and evidence bundles.
 /docs/getting-started/lineth-stack/.rendered/

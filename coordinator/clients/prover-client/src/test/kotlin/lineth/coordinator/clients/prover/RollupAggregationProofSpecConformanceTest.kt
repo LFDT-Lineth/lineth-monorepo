@@ -21,7 +21,7 @@ class RollupAggregationProofSpecConformanceTest {
   private val aggregationRequest = RiscvProverClientTestFixtures.rollupAggregationProofRequestV1()
 
   private fun aggregationRequestMapper(withProvider: Boolean) = RollupAggregationProofRequestDtoMapper(
-    guestProgramId = RiscvProverClientTestFixtures.ROLLUP_AGGREGATION_PROGRAM_ID,
+    programIdAt = { RiscvProverClientTestFixtures.ROLLUP_AGGREGATION_PROGRAM_ID },
     provingSystem = RiscvProverClientTestFixtures.PROVING_SYSTEM_VERSION,
     rollupProofProvider = if (withProvider) {
       { _ -> SafeFuture.completedFuture(rollupResponse) }

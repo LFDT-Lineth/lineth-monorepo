@@ -51,7 +51,7 @@ class FileBasedRollupAggregationProverClientTest {
     client = RollupAggregationProverClient(
       transport = transport,
       rollupProofProvider = rollupProofTransport::findResponse,
-      guestProgramId = ROLLUP_AGGREGATION_PROGRAM_ID,
+      programIdAt = { ROLLUP_AGGREGATION_PROGRAM_ID },
       provingSystem = PROVING_SYSTEM_VERSION,
     )
   }
@@ -67,7 +67,7 @@ class FileBasedRollupAggregationProverClientTest {
 
     val writtenDto = jsonMapper.readValue(requestFile.toFile(), FileBasedRollupAggregationProofRequestDto::class.java)
     val expectedDto = RollupAggregationProofRequestDtoMapper(
-      ROLLUP_AGGREGATION_PROGRAM_ID,
+      { ROLLUP_AGGREGATION_PROGRAM_ID },
       PROVING_SYSTEM_VERSION,
       rollupProofTransport::findResponse,
     ).invoke(request).get()

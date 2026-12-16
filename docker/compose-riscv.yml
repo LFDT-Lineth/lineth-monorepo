@@ -73,6 +73,9 @@ services:
     environment:
       COORDINATOR_CONFIG_FILES: config/coordinator-config.toml config/coordinator-config-riscv.toml
       config__override__prover__l2_execution__program_id: *riscv-execution-program-id
+      # Set by start-env-with-riscv: the Amsterdam activation of the L2 genesis, and in dev-zkvm its guest.
+      R5_AMSTERDAM_TIME: ${R5_AMSTERDAM_TIME:-}
+      R5_L2_EXECUTION_AMSTERDAM_PROGRAM_ID: ${R5_L2_EXECUTION_AMSTERDAM_PROGRAM_ID:-0x0000000000000000000000000000000000000000000000000000000000000000}
       # Set by start-env-with-riscv in dev-zkvm, where the rollup guest needs real blobs.
       config__override__prover__rollup__program_id: ${R5_ROLLUP_PROGRAM_ID:-0x0000000000000000000000000000000000000000000000000000000000000000}
       # Set by start-env-with-riscv in dev-zkvm.

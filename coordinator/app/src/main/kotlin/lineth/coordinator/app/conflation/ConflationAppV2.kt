@@ -9,7 +9,6 @@ import linea.domain.BlockCounters
 import linea.domain.BlocksConflation
 import linea.ethapi.EthApiClient
 import linea.ethapi.extensions.ethGetBlocksByNumberRangeFullTxs
-import linea.ethapi.systemContracts
 import linea.ftx.ForcedTransactionsApp
 import linea.kotlin.encodeHex
 import lineth.conflation.ConflationService
@@ -159,12 +158,18 @@ class ConflationAppV2(
 
     val l2ExecutionProverClient = proverClientFactory.l2ExecutionProverClient()
 
+    val l2ExecutionConfig = riscvProverConfig.l2Execution
+    checkForkSchedule(l2Clients.ethConfig.ethConfig().get(), chainId, l2ExecutionConfig)
     val requestBuilder = L2ExecutionRequestBuilderImpl(
       executionWitnessClient = l2Clients.executionWitness,
       executionPayloadClient = l2Clients.executionPayload,
       forcedTransactionsDao = forcedTransactionsDao,
       chainId = chainId,
-      systemContracts = l2Clients.ethConfig.ethConfig().get().systemContracts(expectedChainId = chainId),
+      systemContractsAt = { blockTimestamp ->
+        checkNotNull(l2ExecutionConfig.guestAt(Instant.fromEpochSeconds(blockTimestamp.toLong())).systemContracts) {
+          "l2-execution system contracts are not configured"
+        }
+      },
     )
 
     val batchProofHandler = BatchProofHandlerImpl(batchesRepository)

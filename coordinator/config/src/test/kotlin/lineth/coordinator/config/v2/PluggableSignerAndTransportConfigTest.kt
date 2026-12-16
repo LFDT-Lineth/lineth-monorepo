@@ -120,9 +120,12 @@ class PluggableSignerAndTransportConfigTest {
     fs-responses-directory = "/a/resp"
     """.trimIndent()
 
+  private val l2ExecutionToml =
+    "\n[l2-execution]\nprogram-id = \"0x1\"\nsystem-contracts = ${ProverParsingTest.osakaSystemContractsToml}\n"
+
   @Test
   fun `riscv provers can use a non-file transport and skip fs directories`() {
-    val toml = "transport = \"http\"\n" + riscvToml + "\n[l2-execution]\nprogram-id = \"0x1\"\n"
+    val toml = "transport = \"http\"\n" + riscvToml + l2ExecutionToml
 
     val config = parseConfig<ProverToml>(toml).reified().currentProver.riscvConfig!!
 
@@ -136,7 +139,7 @@ class PluggableSignerAndTransportConfigTest {
 
   @Test
   fun `riscv provers default to the file transport`() {
-    val toml = riscvToml + "\n[l2-execution]\nprogram-id = \"0x1\"\nfs-requests-directory = \"/e/req\"\n" +
+    val toml = riscvToml + l2ExecutionToml + "fs-requests-directory = \"/e/req\"\n" +
       "fs-responses-directory = \"/e/resp\"\n"
 
     val config = parseConfig<ProverToml>(toml).reified().currentProver.riscvConfig!!
@@ -147,7 +150,7 @@ class PluggableSignerAndTransportConfigTest {
 
   @Test
   fun `file transport still requires the fs directories`() {
-    val toml = riscvToml + "\n[l2-execution]\nprogram-id = \"0x1\"\n"
+    val toml = riscvToml + l2ExecutionToml
 
     assertThatThrownBy { parseConfig<ProverToml>(toml).reified() }
       .hasMessageContaining("fs-requests-directory and fs-responses-directory are required")

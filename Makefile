@@ -36,6 +36,8 @@ export LINETH_RISCV_PROVER_MODE
 # dev-zkvm l2-execution guest ELF source dir (e.g. release assets); empty builds it natively from
 # riscv-guests (needs Zig, Nim, clang and Go).
 LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS ?=
+# The same for the Amsterdam l2-execution guest, which proves the blocks from the Amsterdam fork on.
+LINETH_RISCV_L2_EXECUTION_AMSTERDAM_GUEST_ARTIFACTS ?=
 # The same for the rollup guest.
 LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS ?=
 # The same for the rollup-aggregation (finalization) guest.
@@ -46,8 +48,8 @@ start-env-with-riscv:
 	@test -f docker/config/prover/riscv/prover-ray-config.$(LINETH_RISCV_PROVER_MODE).toml || \
 		{ echo "Unsupported LINETH_RISCV_PROVER_MODE=$(LINETH_RISCV_PROVER_MODE) (expected dev-mock or dev-zkvm)"; exit 1; }
 	@if [ "$(LINETH_RISCV_PROVER_MODE)" = dev-zkvm ] && \
-		{ [ -z "$(LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS)" ] || [ -z "$(LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS)" ] || \
-			[ -z "$(LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS)" ]; }; then \
+		{ [ -z "$(LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS)" ] || [ -z "$(LINETH_RISCV_L2_EXECUTION_AMSTERDAM_GUEST_ARTIFACTS)" ] || \
+			[ -z "$(LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS)" ] || [ -z "$(LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS)" ]; }; then \
 		$(MAKE) -C riscv-guests install-deps; \
 	fi
 	$(MAKE) start-env COMPOSE_FILE="$(LINETH_RISCV_COMPOSE_FILE)" \
@@ -55,12 +57,16 @@ start-env-with-riscv:
 		LINETH_L1_CONTRACT_DEPLOYMENT_TARGET=deploy-lineth-rollup-v9-stub \
 		DEPLOY_FORCED_TRANSACTION_GATEWAY=false
 	# The coordinator needs the deployed L1 contract, so it starts last. dev-zkvm
-	# stages the guests and gives the coordinator their Program IDs.
+	# stages the guests and gives the coordinator their Program IDs. The L2 genesis
+	# initialization writes the Amsterdam activation time.
+	R5_AMSTERDAM_TIME=$$(cat docker/config/l2-genesis-initialization/amsterdam-time.txt) || exit 1; \
+	export R5_AMSTERDAM_TIME; \
 	if [ "$(LINETH_RISCV_PROVER_MODE)" = dev-zkvm ]; then \
 		R5_L2_EXECUTION_PROGRAM_ID=$$(prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS),"$(LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS)")) || exit 1; \
+		R5_L2_EXECUTION_AMSTERDAM_PROGRAM_ID=$$(FORK=amsterdam prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_L2_EXECUTION_AMSTERDAM_GUEST_ARTIFACTS),"$(LINETH_RISCV_L2_EXECUTION_AMSTERDAM_GUEST_ARTIFACTS)")) || exit 1; \
 		R5_ROLLUP_PROGRAM_ID=$$(GUEST=rollup prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS),"$(LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS)")) || exit 1; \
 		R5_ROLLUP_AGGREGATION_PROGRAM_ID=$$(GUEST=rollup-aggregation prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS),"$(LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS)")) || exit 1; \
-		export R5_L2_EXECUTION_PROGRAM_ID R5_ROLLUP_PROGRAM_ID R5_ROLLUP_AGGREGATION_PROGRAM_ID; \
+		export R5_L2_EXECUTION_PROGRAM_ID R5_L2_EXECUTION_AMSTERDAM_PROGRAM_ID R5_ROLLUP_PROGRAM_ID R5_ROLLUP_AGGREGATION_PROGRAM_ID; \
 	fi; \
 	COMPOSE_PROFILES=l1,l2,riscv docker compose -f $(LINETH_RISCV_COMPOSE_FILE) up -d --no-deps --wait --wait-timeout 600 prover-ray coordinator
 	$(MAKE) deploy-l2-evm-opcode-tester
@@ -70,8 +76,8 @@ start-env-with-riscv:
 ## E2E_STACK selects the stack and suite: zkevm (default) or riscv.
 ##
 .PHONY: e2e-ci-detect-changes e2e-ci-load-images e2e-ci-pull-external-images e2e-ci-build-images \
-	e2e-ci-build-l2-execution-guest e2e-ci-build-rollup-guest e2e-ci-build-rollup-aggregation-guest \
-	e2e-ci-start-env e2e-ci-start-env-with-retry e2e-ci-test
+	e2e-ci-build-l2-execution-guest e2e-ci-build-l2-execution-amsterdam-guest e2e-ci-build-rollup-guest \
+	e2e-ci-build-rollup-aggregation-guest e2e-ci-start-env e2e-ci-start-env-with-retry e2e-ci-test
 
 E2E_STACK ?= zkevm
 E2E_IMAGE_TAG ?=
@@ -97,6 +103,7 @@ export LINETH_COORDINATOR_TAG := $(E2E_IMAGE_TAG)
 endif
 e2e_guest_artifacts = tmp/e2e-$(1)-guest-artifacts
 export LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS := $(CURDIR)/$(call e2e_guest_artifacts,l2-execution)
+export LINETH_RISCV_L2_EXECUTION_AMSTERDAM_GUEST_ARTIFACTS := $(CURDIR)/$(call e2e_guest_artifacts,l2-execution-amsterdam)
 export LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS := $(CURDIR)/$(call e2e_guest_artifacts,rollup)
 export LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS := $(CURDIR)/$(call e2e_guest_artifacts,rollup-aggregation)
 else ifeq ($(E2E_STACK),zkevm)
@@ -138,10 +145,13 @@ endif
 
 # Built natively, like start-env-with-riscv does, once here and outside tmp/local, which env
 # retries wipe. Cleared first: a stale Program-ID-named ELF would make staging ambiguous.
-e2e-ci-build-l2-execution-guest e2e-ci-build-rollup-guest e2e-ci-build-rollup-aggregation-guest: e2e-ci-build-%-guest:
+# l2-execution-amsterdam is the l2-execution guest built for Amsterdam.
+e2e-ci-build-l2-execution-guest e2e-ci-build-l2-execution-amsterdam-guest e2e-ci-build-rollup-guest \
+	e2e-ci-build-rollup-aggregation-guest: e2e-ci-build-%-guest:
 ifeq ($(E2E_STACK),riscv)
 	rm -rf "$(CURDIR)/$(call e2e_guest_artifacts,$*)"
-	$(MAKE) -C riscv-guests release-asset GUEST=$* RELEASE_VERSION=0.0.0-dev \
+	$(MAKE) -C riscv-guests release-asset GUEST=$(patsubst %-amsterdam,%,$*) $(if $(filter %-amsterdam,$*),FORK=amsterdam) \
+		RELEASE_VERSION=0.0.0-dev \
 		RELEASE_DIR="$(CURDIR)/$(call e2e_guest_artifacts,$*)"
 else
 	@echo "No guest to build for E2E_STACK=$(E2E_STACK)"

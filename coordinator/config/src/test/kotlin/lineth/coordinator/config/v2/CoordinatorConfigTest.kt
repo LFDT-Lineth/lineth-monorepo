@@ -87,6 +87,63 @@ class CoordinatorConfigTest {
   }
 
   @Test
+  fun `should fail to parse full configs if a guest upgrade is not a hard fork`() {
+    // ConflationParsingTest.toml has the hard fork at 1758083127 but not those at 1758083100 and 1758083200
+    val toml =
+      """
+      ${DefaultsParsingTest.toml}
+      ${ProtocolParsingTest.toml}
+      ${ConflationParsingTest.toml}
+      ${ProverParsingTest.tomlWithGuestUpgrades}
+      ${TracesParsingTest.toml}
+      ${StateManagerParsingTest.toml}
+      ${Type2StateProofProviderParsingTest.toml}
+      ${L1FinalizationMonitorParsingTest.toml}
+      ${L1SubmissionConfigParsingTest.toml}
+      ${MessageAnchoringConfigParsingTest.toml}
+      ${ForcedTransactionsConfigParsingTest.toml}
+      ${L2NetWorkingGasPricingConfigParsingTest.toml}
+      ${DataBaseConfigParsingTest.toml}
+      ${ApiConfigParsingTest.toml}
+      """.trimIndent()
+    assertThatThrownBy { parseConfig<CoordinatorConfigFilesToml>(toml) }
+      .isInstanceOf(ConfigException::class.java)
+      .hasMessageContaining(
+        "conflation.proofAggregation.timestampBasedHardForks must contain the activation timestamp of every " +
+          "prover.guestUpgrades entry, so no conflation, rollup or aggregation spans a guest change: " +
+          "missing [2025-09-17T04:25:00Z, 2025-09-17T04:26:40Z]",
+      )
+  }
+
+  @Test
+  fun `should fail to parse full configs if a switch between RISC-V provers is not a hard fork`() {
+    val toml =
+      """
+      ${DefaultsParsingTest.toml}
+      ${ProtocolParsingTest.toml}
+      ${ConflationParsingTest.toml}
+      ${ProverParsingTest.tomlMinimal}
+      ${ProverParsingTest.riscvProverUpgradeToml}
+      ${TracesParsingTest.toml}
+      ${StateManagerParsingTest.toml}
+      ${Type2StateProofProviderParsingTest.toml}
+      ${L1FinalizationMonitorParsingTest.toml}
+      ${L1SubmissionConfigParsingTest.toml}
+      ${MessageAnchoringConfigParsingTest.toml}
+      ${ForcedTransactionsConfigParsingTest.toml}
+      ${L2NetWorkingGasPricingConfigParsingTest.toml}
+      ${DataBaseConfigParsingTest.toml}
+      ${ApiConfigParsingTest.toml}
+      """.trimIndent()
+    assertThatThrownBy { parseConfig<CoordinatorConfigFilesToml>(toml) }
+      .isInstanceOf(ConfigException::class.java)
+      .hasMessageContaining(
+        "conflation.proofAggregation.timestampBasedHardForks must contain prover.switchBlockTimestamp " +
+          "2025-09-17T04:28:20Z of a switch between RISC-V provers",
+      )
+  }
+
+  @Test
   fun `should fail to parse full configs if switching RISC-V block timestamps not aligned`() {
     val toml =
       """

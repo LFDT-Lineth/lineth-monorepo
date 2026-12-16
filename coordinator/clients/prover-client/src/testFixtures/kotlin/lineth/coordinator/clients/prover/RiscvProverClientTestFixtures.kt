@@ -14,6 +14,7 @@ import linea.ethapi.SystemContracts
 import linea.forcedtx.ForcedTransactionInclusionResult
 import lineth.coordinator.clients.prover.serialization.JsonSerialization
 import lineth.coordinator.config.v2.FileBasedProverConfig
+import lineth.coordinator.config.v2.GuestConfig
 import lineth.da.DaConstants
 import java.math.BigInteger
 import java.nio.file.Path
@@ -49,6 +50,9 @@ object RiscvProverClientTestFixtures {
     builderDepositRequest = "0x0000bff46984e3725691fa540a8c7589300d8282",
     builderExitRequest = "0x000064d678505ad48f8ccb093bc65613800e8282",
   )
+
+  /** The l2-execution guest of every block: [L2_EXECUTION_PROGRAM_ID], proving [FORK_NAME]. */
+  val L2_EXECUTION_GUEST = GuestConfig(Instant.DISTANT_PAST, L2_EXECUTION_PROGRAM_ID, FORK_NAME, SYSTEM_CONTRACTS)
 
   val jsonMapper = JsonSerialization.proofResponseMapperV1
 

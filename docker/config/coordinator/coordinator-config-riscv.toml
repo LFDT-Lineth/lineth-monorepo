@@ -7,6 +7,10 @@ riscv-starting-block-timestamp-inclusive = 0
 [conflation.l2-executions]
 blocks-limit = 2
 
+# Conflations end at the Amsterdam activation.
+[conflation.proof-aggregation]
+timestamp-based-hard-forks = ["${R5_AMSTERDAM_TIME}"]
+
 # RISC-V rollup stage with the native DA codec. The DA stream starts from the shnarf of the last pre-RISC-V block L1 finalized.
 # The deadlines count from block timestamps and must stay well above the execution proving time.
 [conflation.rollup]
@@ -28,6 +32,8 @@ proving-system-version = "riscv-local"
 fork-name = "Osaka"
 [prover.l2-execution]
 program-id = "0x0000000000000000000000000000000000000000000000000000000000000000"
+# The L2 genesis system contracts, as eth_config reports them; checked against it at startup.
+system-contracts = { BEACON_ROOTS_ADDRESS = "0x000f3df6d732807ef1319fb7b8bb8522d0beac02", HISTORY_STORAGE_ADDRESS = "0x0000f90827f1c53a10cb7a02335b175320002935", DEPOSIT_CONTRACT_ADDRESS = "0x3a69ed7fa6f6ca1db2649327c4a2e666130823be", WITHDRAWAL_REQUEST_PREDEPLOY_ADDRESS = "0x3a69ed7fa6f6ca1db2649327c4a2e666130823be", CONSOLIDATION_REQUEST_PREDEPLOY_ADDRESS = "0x9afc00f4ceaadb97a3822fca2225fad78839fbde" }
 fs-requests-directory = "/data/prover/riscv/execution/requests"
 fs-responses-directory = "/data/prover/riscv/execution/responses"
 [prover.rollup]
@@ -38,6 +44,12 @@ fs-responses-directory = "/data/prover/riscv/rollup/responses"
 program-id = "0x0000000000000000000000000000000000000000000000000000000000000000"
 fs-requests-directory = "/data/prover/riscv/aggregation/requests"
 fs-responses-directory = "/data/prover/riscv/aggregation/responses"
+# The L2 genesis activates Amsterdam a few minutes in; start-env-with-riscv sets its time and guest.
+[[prover.guest-upgrades]]
+activation-timestamp = "${R5_AMSTERDAM_TIME}"
+fork-name = "Amsterdam"
+l2-execution-program-id = "${R5_L2_EXECUTION_AMSTERDAM_PROGRAM_ID}"
+system-contracts = { BEACON_ROOTS_ADDRESS = "0x000f3df6d732807ef1319fb7b8bb8522d0beac02", HISTORY_STORAGE_ADDRESS = "0x0000f90827f1c53a10cb7a02335b175320002935", DEPOSIT_CONTRACT_ADDRESS = "0x3a69ed7fa6f6ca1db2649327c4a2e666130823be", WITHDRAWAL_REQUEST_PREDEPLOY_ADDRESS = "0x3a69ed7fa6f6ca1db2649327c4a2e666130823be", CONSOLIDATION_REQUEST_PREDEPLOY_ADDRESS = "0x9afc00f4ceaadb97a3822fca2225fad78839fbde", BUILDER_DEPOSIT_CONTRACT_ADDRESS = "0x0000000000000000000000000000000000009999", BUILDER_EXIT_CONTRACT_ADDRESS = "0x0000000000000000000000000000000000009999" }
 
 # The rollup stage reads each batch's proof index hash, stored from schema version 5.
 [database]

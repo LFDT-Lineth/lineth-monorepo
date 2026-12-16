@@ -59,7 +59,7 @@ class L2ExecutionRequestBuilderImplTest {
     },
     forcedTransactionsDao = FakeForcedTransactionsDao(),
     chainId = 59144UL,
-    systemContracts = systemContracts,
+    systemContractsAt = { systemContracts },
   )
 
   @Test

@@ -22,7 +22,7 @@ class RollupProofSpecConformanceTest {
     fixtureAs<L2ExecutionProofResponseDto>("10-11-getZkL2ExecutionProofV1.response.json")
 
   private fun rollupRequestMapper(withProvider: Boolean) = RollupProofRequestDtoMapper(
-    guestProgramId = RiscvProverClientTestFixtures.ROLLUP_PROGRAM_ID,
+    programIdAt = { RiscvProverClientTestFixtures.ROLLUP_PROGRAM_ID },
     provingSystem = RiscvProverClientTestFixtures.PROVING_SYSTEM_VERSION,
     chainId = RiscvProverClientTestFixtures.CHAIN_ID,
     l2ExecutionProofProvider = if (withProvider) {
@@ -124,7 +124,7 @@ class RollupProofSpecConformanceTest {
     assertThat(response.proverVersion).isNotNull()
 
     val dto = RollupAggregationProofRequestDtoMapper(
-      guestProgramId = RiscvProverClientTestFixtures.ROLLUP_AGGREGATION_PROGRAM_ID,
+      programIdAt = { RiscvProverClientTestFixtures.ROLLUP_AGGREGATION_PROGRAM_ID },
       provingSystem = RiscvProverClientTestFixtures.PROVING_SYSTEM_VERSION,
       rollupProofProvider = { _ -> SafeFuture.completedFuture(response) },
     ).invoke(RiscvProverClientTestFixtures.rollupAggregationProofRequestV1()).get()

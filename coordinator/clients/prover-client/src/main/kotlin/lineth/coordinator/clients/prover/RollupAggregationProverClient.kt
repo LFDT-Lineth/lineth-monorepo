@@ -12,15 +12,18 @@ import lineth.coordinator.clients.prover.BlockIntervalDto.Companion.toDto
 import org.apache.logging.log4j.LogManager
 import org.apache.logging.log4j.Logger
 import tech.pegasys.teku.infrastructure.async.SafeFuture
+import kotlin.time.Instant
 
 /**
  * Maps a [RollupAggregationProofRequestV1] domain request to the RISC-V rollup-aggregation proof request DTO
  * described by `rollup_spec/src/rollup_spec/prover_io/schemas/getZkRollupAggregationProofV1.request.schema.json`.
  *
+ * The request names the guest in effect at its first block, as [programIdAt] gives it.
+ *
  * When rollupProofProvider is null, it will provide only rollup indexes and prover gateway will fill in the proof
  */
 class RollupAggregationProofRequestDtoMapper(
-  private val guestProgramId: String,
+  private val programIdAt: (Instant) -> String,
   private val provingSystem: String,
   private val rollupProofProvider: ProofProvider<RollupProofResponseDto>?,
 ) : (RollupAggregationProofRequestV1) -> SafeFuture<FileBasedRollupAggregationProofRequestDto> {
@@ -47,7 +50,7 @@ class RollupAggregationProofRequestDtoMapper(
       .collectAll(rollupProofFutures.stream())
       .thenApply { rollupResponseDtos ->
         FileBasedRollupAggregationProofRequestDto(
-          guestProgramId = guestProgramId,
+          guestProgramId = programIdAt(request.startBlockTimestamp),
           provingSystem = provingSystem,
           proofRequest = FileBasedRollupAggregationProofRequestParamsDto(
             rollupProofs = rollupResponseDtos.ifEmpty { null },
@@ -101,11 +104,12 @@ typealias RollupAggregationProofTransport =
 class RollupAggregationProverClient(
   transport: RollupAggregationProofTransport,
   rollupProofProvider: ProofProvider<RollupProofResponseDto>?,
-  guestProgramId: String,
+  /** The rollup-aggregation guest in effect at a block timestamp. */
+  programIdAt: (Instant) -> String,
   provingSystem: String,
   proofRequestDtoMapper: (RollupAggregationProofRequestV1)
   -> SafeFuture<FileBasedRollupAggregationProofRequestDto> = RollupAggregationProofRequestDtoMapper(
-    guestProgramId,
+    programIdAt,
     provingSystem,
     rollupProofProvider,
   ),

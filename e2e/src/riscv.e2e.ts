@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { execFile } from "node:child_process";
-import { posix } from "node:path";
+import { readFileSync } from "node:fs";
+import { posix, resolve } from "node:path";
 import { promisify } from "node:util";
 import { bytesToHex, encodeFunctionData, hexToBytes, keccak256, stringToHex, zeroHash } from "viem";
 
@@ -18,6 +19,7 @@ const PROVER_CONTAINER = "prover-ray";
 const PIPELINE_DIRS = {
   execution: "/data/prover/riscv/execution",
   rollup: "/data/prover/riscv/rollup",
+  aggregation: "/data/prover/riscv/aggregation",
 } as const;
 type Pipeline = keyof typeof PIPELINE_DIRS;
 const execFileAsync = promisify(execFile);
@@ -28,6 +30,35 @@ const proofTimeoutMs = proverMode === "dev-zkvm" ? 20 * 60_000 : 2 * 60_000;
 // conflation.rollup.deadline in coordinator-config-riscv.toml, plus proving.
 const rollupTimeoutMs = proofTimeoutMs + 5 * 60_000;
 const BATCH_STATUS_PROVEN = 2;
+
+// The L2 genesis starts on Osaka and activates Amsterdam a few minutes in, at the time its initialization writes here.
+const AMSTERDAM_TIME = BigInt(
+  Date.parse(
+    readFileSync(resolve(__dirname, "../../docker/config/l2-genesis-initialization/amsterdam-time.txt"), "utf8").trim(),
+  ) / 1000,
+);
+
+async function forkOf(blockNumber: number): Promise<string> {
+  const block = await client.getBlock({ blockNumber: BigInt(blockNumber) });
+  return block.timestamp >= AMSTERDAM_TIME ? "Amsterdam" : "Osaka";
+}
+
+// firstAmsterdamBlock waits for the chain to reach Amsterdam and returns its first block.
+async function firstAmsterdamBlock(): Promise<number> {
+  const head = await awaitUntil(
+    () => client.getBlock(),
+    (block) => block.timestamp >= AMSTERDAM_TIME,
+    { timeoutMs: 10 * 60_000, pollingIntervalMs: 2_000 },
+  );
+  // Binary search for the first block at or after the activation.
+  let [low, high] = [0, Number(head.number)];
+  while (high - low > 1) {
+    const mid = Math.floor((low + high) / 2);
+    if ((await forkOf(mid)) === "Amsterdam") high = mid;
+    else low = mid;
+  }
+  return high;
+}
 
 // Together these execute every EVM opcode and precompile.
 const OPCODE_TESTER_FUNCTIONS = [
@@ -226,15 +257,22 @@ async function expectProvenRollup(rollup: Rollup) {
   }
 }
 
+async function readArchivedRequest(archivedName: string): Promise<ExecutionRequest> {
+  return JSON.parse(await readProverFile("execution", "requests-done", archivedName));
+}
+
 async function expectProvenBatch(receipt: TransactionReceipt) {
   const archivedName = await awaitArchivedRequest(receipt.blockNumber);
   expect(archivedName).toMatch(/\.success$/);
   const fileName = archivedName.replace(/\.success$/, "");
 
-  const request: ExecutionRequest = JSON.parse(await readProverFile("execution", "requests-done", archivedName));
+  const request = await readArchivedRequest(archivedName);
   const { startBlockNumber, endBlockNumber } = request.metadata;
   expect(request.guestProgramId).toMatch(/^0x[0-9a-f]{64}$/i);
-  expect(request.proofRequest.chainConfig).toMatchObject({ chainId: context.getL2ChainId(), forkName: "Osaka" });
+  expect(request.proofRequest.chainConfig).toMatchObject({
+    chainId: context.getL2ChainId(),
+    forkName: await forkOf(startBlockNumber),
+  });
   const input = request.proofRequest.payloads
     .map((payload) => payload.statelessInput)
     .find((entry) => BigInt(entry.newPayloadRequest.executionPayload.blockNumber) === receipt.blockNumber);
@@ -329,6 +367,44 @@ describe(`RISC-V execution proving (${proverMode})`, () => {
       await throwOnProverFailure();
     },
     proofTimeoutMs + 60_000,
+  );
+
+  it(
+    "proves the batches of each fork with that fork's guest, switching at Amsterdam without a restart",
+    async () => {
+      const forkBlock = await firstAmsterdamBlock();
+      // The last Osaka batch ends right before the fork, and the first Amsterdam one starts at it.
+      const [osakaRequest, amsterdamRequest] = await Promise.all(
+        [forkBlock - 1, forkBlock].map(async (blockNumber) =>
+          readArchivedRequest(await awaitArchivedRequest(BigInt(blockNumber))),
+        ),
+      );
+      expect(osakaRequest.metadata.endBlockNumber).toBe(forkBlock - 1);
+      expect(osakaRequest.proofRequest.chainConfig.forkName).toBe("Osaka");
+      expect(amsterdamRequest.metadata.startBlockNumber).toBe(forkBlock);
+      expect(amsterdamRequest.proofRequest.chainConfig.forkName).toBe("Amsterdam");
+      expect(amsterdamRequest.guestProgramId).not.toBe(osakaRequest.guestProgramId);
+
+      await awaitUntil(
+        async () => (await queryBatchesOrThrowOnProverFailure()).find((batch) => batch.startBlockNumber === forkBlock),
+        (batch) => batch?.status === BATCH_STATUS_PROVEN,
+        { timeoutMs: proofTimeoutMs, pollingIntervalMs: 2_000, shouldRetry: retryUnlessProverFailed },
+      );
+
+      // Aggregations are cut at the fork too: the aggregation guest rejects one that spans it.
+      const aggregationRanges = await awaitUntil(
+        async () => {
+          await throwOnProverFailure();
+          return (await readdirIfExists("aggregation", "requests-done"))
+            .filter((name) => name.endsWith(".success"))
+            .map((name) => name.split("-", 2).map(Number));
+        },
+        (ranges) => ranges.some(([start]) => start === forkBlock),
+        { timeoutMs: rollupTimeoutMs, pollingIntervalMs: 2_000, shouldRetry: retryUnlessProverFailed },
+      );
+      expect(aggregationRanges.map(([, end]) => end)).toContain(forkBlock - 1);
+    },
+    proofTimeoutMs + rollupTimeoutMs + 10 * 60_000,
   );
 
   it(

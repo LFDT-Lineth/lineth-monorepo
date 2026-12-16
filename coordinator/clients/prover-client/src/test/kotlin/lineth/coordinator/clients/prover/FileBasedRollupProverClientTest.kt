@@ -54,7 +54,7 @@ class FileBasedRollupProverClientTest {
     client = RollupProverClient(
       transport = transport,
       l2ExecutionProofProvider = l2ExecutionProofTransport::findResponse,
-      guestProgramId = ROLLUP_PROGRAM_ID,
+      programIdAt = { ROLLUP_PROGRAM_ID },
       provingSystem = PROVING_SYSTEM_VERSION,
       chainId = CHAIN_ID,
     )
@@ -74,7 +74,7 @@ class FileBasedRollupProverClientTest {
 
     val writtenDto = jsonMapper.readValue(requestFile.toFile(), FileBasedRollupProofRequestDto::class.java)
     val expectedDto = RollupProofRequestDtoMapper(
-      ROLLUP_PROGRAM_ID,
+      { ROLLUP_PROGRAM_ID },
       PROVING_SYSTEM_VERSION,
       CHAIN_ID,
       l2ExecutionProofTransport::findResponse,

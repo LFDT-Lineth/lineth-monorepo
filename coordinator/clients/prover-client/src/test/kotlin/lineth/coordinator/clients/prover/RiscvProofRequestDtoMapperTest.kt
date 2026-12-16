@@ -13,6 +13,7 @@ import linea.ethapi.ExecutionWitness
 import linea.forcedtx.ForcedTransactionInclusionResult
 import linea.kotlin.encodeHex
 import linea.kotlin.toHexString
+import lineth.coordinator.clients.prover.RiscvProverClientTestFixtures.PROVING_SYSTEM_VERSION
 import lineth.coordinator.clients.prover.serialization.JsonSerialization
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -49,11 +50,9 @@ class RiscvProofRequestDtoMapperTest {
     val execution = request.executions.first()
 
     val dto = L2ExecutionProofRequestDtoMapper(
-      RiscvProverClientTestFixtures.L2_EXECUTION_PROGRAM_ID,
       RiscvProverClientTestFixtures.PROVING_SYSTEM_VERSION,
       l2MessageServiceAddress,
-      forkName,
-    ).invoke(request).get()
+    ) { RiscvProverClientTestFixtures.L2_EXECUTION_GUEST }.invoke(request).get()
 
     assertThat(dto).isEqualTo(
       L2ExecutionProofRequestDto(
@@ -118,16 +117,45 @@ class RiscvProofRequestDtoMapperTest {
   }
 
   @Test
+  fun `L2ExecutionProofRequestDtoMapper names the guest in effect at the first block and its fork`() {
+    val request = l2Request()
+    val amsterdam = RiscvProverClientTestFixtures.L2_EXECUTION_GUEST.copy(forkName = "Amsterdam", programId = "0x0a3")
+    val guestLookups = mutableListOf<Instant>()
+
+    val dto = L2ExecutionProofRequestDtoMapper(
+      RiscvProverClientTestFixtures.PROVING_SYSTEM_VERSION,
+      l2MessageServiceAddress,
+    ) { timestamp -> amsterdam.also { guestLookups += timestamp } }.invoke(request).get()
+
+    assertThat(guestLookups).containsExactly(request.startBlockTimestamp)
+    assertThat(dto.proofRequest.chainConfig.forkName to dto.guestProgramId).isEqualTo("Amsterdam" to "0x0a3")
+  }
+
+  @Test
+  fun `rollup and rollup-aggregation mappers name the guest in effect at the first block`() {
+    val guestLookups = mutableListOf<Instant>()
+    val programIdAt = { timestamp: Instant -> "0x0b4".also { guestLookups += timestamp } }
+    val rollupRequest = RiscvProverClientTestFixtures.rollupProofRequestV1()
+    val aggregationRequest = RiscvProverClientTestFixtures.rollupAggregationProofRequestV1()
+
+    val rollupDto = RollupProofRequestDtoMapper(programIdAt, PROVING_SYSTEM_VERSION, chainId)
+      .invoke(rollupRequest).get()
+    val aggregationDto = RollupAggregationProofRequestDtoMapper(programIdAt, PROVING_SYSTEM_VERSION, null)
+      .invoke(aggregationRequest).get()
+
+    assertThat(guestLookups).containsExactly(rollupRequest.startBlockTimestamp, aggregationRequest.startBlockTimestamp)
+    assertThat(rollupDto.guestProgramId to aggregationDto.guestProgramId).isEqualTo("0x0b4" to "0x0b4")
+  }
+
+  @Test
   fun `L2ExecutionProofRequestDtoMapper throws on unsupported forced-transaction inclusion result`() {
     val badRequest = l2Request(acceptance = ForcedTransactionInclusionResult.BadPrecompile)
 
     assertThatThrownBy {
       L2ExecutionProofRequestDtoMapper(
-        RiscvProverClientTestFixtures.L2_EXECUTION_PROGRAM_ID,
         RiscvProverClientTestFixtures.PROVING_SYSTEM_VERSION,
         l2MessageServiceAddress,
-        forkName,
-      ).invoke(badRequest)
+      ) { RiscvProverClientTestFixtures.L2_EXECUTION_GUEST }.invoke(badRequest)
     }
       .isInstanceOf(IllegalArgumentException::class.java)
       .hasMessageContaining("Unsupported FTX inclusion result")
@@ -153,7 +181,7 @@ class RiscvProofRequestDtoMapperTest {
     val l2ExecutionProofTransport = FakeL2ExecutionProofTransport()
 
     val dto = RollupProofRequestDtoMapper(
-      RiscvProverClientTestFixtures.ROLLUP_PROGRAM_ID,
+      { RiscvProverClientTestFixtures.ROLLUP_PROGRAM_ID },
       RiscvProverClientTestFixtures.PROVING_SYSTEM_VERSION,
       chainId,
       l2ExecutionProofTransport::findResponse,
@@ -215,7 +243,7 @@ class RiscvProofRequestDtoMapperTest {
 
     assertThatThrownBy {
       RollupProofRequestDtoMapper(
-        RiscvProverClientTestFixtures.ROLLUP_PROGRAM_ID,
+        { RiscvProverClientTestFixtures.ROLLUP_PROGRAM_ID },
         RiscvProverClientTestFixtures.PROVING_SYSTEM_VERSION,
         chainId,
         transport::findResponse,
@@ -235,7 +263,7 @@ class RiscvProofRequestDtoMapperTest {
     val rollupProofTransport = FakeRollupProofTransport()
 
     val dto = RollupAggregationProofRequestDtoMapper(
-      RiscvProverClientTestFixtures.ROLLUP_AGGREGATION_PROGRAM_ID,
+      { RiscvProverClientTestFixtures.ROLLUP_AGGREGATION_PROGRAM_ID },
       RiscvProverClientTestFixtures.PROVING_SYSTEM_VERSION,
       rollupProofTransport::findResponse,
     ).invoke(request).get()
@@ -272,7 +300,7 @@ class RiscvProofRequestDtoMapperTest {
 
     assertThatThrownBy {
       RollupAggregationProofRequestDtoMapper(
-        RiscvProverClientTestFixtures.ROLLUP_AGGREGATION_PROGRAM_ID,
+        { RiscvProverClientTestFixtures.ROLLUP_AGGREGATION_PROGRAM_ID },
         RiscvProverClientTestFixtures.PROVING_SYSTEM_VERSION,
         transport::findResponse,
       ).invoke(request).get()
