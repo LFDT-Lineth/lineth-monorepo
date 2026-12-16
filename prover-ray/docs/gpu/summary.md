@@ -121,27 +121,36 @@ shard proved and verified, mock merger (no recursion or final wrap).
   371 GiB, the same Xeon 8488C).
 - **GPU:** `PROVER_ACCEL=gpu`, g6e.2xlarge (1× L40S, 8 vCPU, 62 GB), Dec 15, with the two GPU fixes of `5c36f17c5` and
   `30ee25bb2`. Each worker still traces a shard and then proves it, but `Core.proveShard` lets one prove onto the GPU
-  at a time while the others wait.
+  at a time while the others wait. On Dec 16 also on g6e.4xlarge (the same L40S, 16 vCPU, 124 GiB, AMD EPYC 7R13),
+  built at `aa5624f67` (no code change since `30ee25bb2`).
 
-| | CPU r7i.8xlarge, 10 workers | CPU r7i.12xlarge, 10 workers | GPU, 10 workers |
-|---|---|---|---|
-| Fast pass (once per block, 1 thread) | 107 s | 105 s | 123 s |
-| Shards: trace, then prove and verify, workers in parallel | 932 s | 695 s | 559 s |
-| Merges | 0 s | 0 s | 0 s |
-| **Block** | **1,041 s (17.4 min)** | **819 s (13.7 min)** | **684 s (11.4 min)** |
-| On-demand price | ~$2.12/h | ~$3.18/h | ~$2.24/h |
-| Cost per block | $0.61 | $0.72 | **$0.43** |
-| Cost per shard (block ÷ 171) | $0.0036 | $0.0042 | **$0.0025** |
-| Mean trace per shard | 20.5 s (shard 0: 63.1 s) | 12.8 s (shard 0: 46.2 s) | 27.2 s (shard 0: 47.0 s) |
-| Mean prove and verify per shard (GPU: including the wait for the GPU) | 33.0 s | 27.3 s | 5.0 s (min 1.9 s) |
-| Throughput | 0.183 shards/s | 0.246 shards/s | 0.306 shards/s |
-| Peak host memory | 222 GB, with `GOMEMLIMIT=225GiB` | 300 GB, with `GOMEMLIMIT=340GiB` | 32.2 GB |
+| | CPU r7i.8xlarge, 10 workers | CPU r7i.12xlarge, 10 workers | GPU g6e.2xlarge, 10 workers | GPU g6e.4xlarge, 10 workers |
+|---|---|---|---|---|
+| Fast pass (once per block, 1 thread) | 107 s | 105 s | 123 s | 122 s |
+| Shards: trace, then prove and verify, workers in parallel | 932 s | 695 s | 559 s | 324 s |
+| Merges | 0 s | 0 s | 0 s | 0 s |
+| **Block** | **1,041 s (17.4 min)** | **819 s (13.7 min)** | **684 s (11.4 min)** | **449 s (7.5 min)** |
+| On-demand price | ~$2.12/h | ~$3.18/h | ~$2.24/h | ~$3.00/h |
+| Cost per block | $0.61 | $0.72 | $0.43 | **$0.37** |
+| Cost per shard (block ÷ 171) | $0.0036 | $0.0042 | $0.0025 | **$0.0022** |
+| Mean trace per shard | 20.5 s (shard 0: 63.1 s) | 12.8 s (shard 0: 46.2 s) | 27.2 s (shard 0: 47.0 s) | 16.1 s (shard 0: 31.3 s) |
+| Mean prove and verify per shard (GPU: including the wait for the GPU) | 33.0 s | 27.3 s | 5.0 s (min 1.9 s) | 2.5 s (min 1.4 s) |
+| Throughput | 0.183 shards/s | 0.246 shards/s | 0.306 shards/s | 0.527 shards/s |
+| Peak host memory | 222 GB, with `GOMEMLIMIT=225GiB` | 300 GB, with `GOMEMLIMIT=340GiB` | 32.2 GB | 31.2 GB |
 
-- **The GPU box does the block 1.5× faster than the r7i.8xlarge (684 s against 1,041 s) for 30% less money.** It is limited by tracing,
+- **The g6e.2xlarge does the block 1.5× faster than the r7i.8xlarge (684 s against 1,041 s) for 30% less money.** It is limited by tracing,
   not by the GPU:
   - its 8 vCPU trace one shard every 3.3 s;
   - a GPU prove and its verification take about 2 s.
-- **About half of the GPU block's $0.43 pays for an L40S waiting on tracing.** Estimated, as the run did not record GPU
+- **The g6e.4xlarge is the cheapest box measured: $0.0022 per shard, 12% below the g6e.2xlarge and 39% below the
+  r7i.8xlarge.** It costs 34% more per hour than the g6e.2xlarge but does the block 1.52× faster (449 s against 684 s):
+  - with 16 vCPU, a trace takes 16.1 s instead of 27.2 s, so a traced shard is ready about every 1.9 s instead of 3.3 s;
+  - the GPU now waits much less: prove and verify average 2.5 s including the wait, against 5.0 s;
+  - the first ~19 shards are slower (4–16 s) because they all finish tracing at once and queue for the GPU;
+  - shard 0 and the fast pass take the same time as on the g6e.2xlarge, and peak host memory is the same.
+
+  The fast pass is now 27% of the block (122 s of 449 s), about $0.10, with 15 of the 16 vCPU and the GPU idle.
+- **About half of the g6e.2xlarge block's $0.43 pays for an L40S waiting on tracing.** Estimated, as the run did not record GPU
   busy time:
 
   | What the box is doing | Cost | Share |
@@ -164,7 +173,7 @@ shard proved and verified, mock merger (no recursion or final wrap).
   tracing itself.
 - **The r7i.12xlarge is 21% faster than the r7i.8xlarge but 17% dearer per shard** ($0.0042 against $0.0036). With
   24 physical cores instead of 16, its 10 tracers no longer slow each other (12.8 s per trace against 20.5 s), but
-  the box costs 50% more per hour. The GPU box is still 1.2× faster per block and about 40% cheaper per shard.
+  the box costs 50% more per hour. The g6e.2xlarge is still 1.2× faster per block and about 40% cheaper per shard.
   Its `execute` step took 16.7 s against 1.2 s on the r7i.8xlarge, probably a cold start on the new instance; it is
   inside the 819 s.
 - **On the CPU, shards take about shards × (trace + prove) ÷ workers:** 171 × 53.5 s ÷ 10 = 915 s on the r7i.8xlarge
@@ -175,11 +184,11 @@ shard proved and verified, mock merger (no recursion or final wrap).
   7.85 s for `mixed-shard0` alone.
 - **Shard 0 is the heaviest shard** (618M cells, `ram` at 4,194,304 rows): 8–10 s to prove on the GPU, against about
   1.4 s for the others.
-- **With enough tracing cores** (about 14 of this box's, or a separate CPU fleet), the GPU's 2 s per shard and the fast
-  pass would give about 171 × 2 s + 123 s ≈ 7.7 min. That is an estimate, not measured.
+- **With enough tracing cores** (about 14 of the g6e.2xlarge's, or a separate CPU fleet), the GPU's 2 s per shard and the fast
+  pass would give about 171 × 2 s + 123 s ≈ 7.7 min. The g6e.4xlarge, with twice the cores, measured 7.5 min.
 - Ten CPU workers ran with `GOMEMLIMIT=225GiB` to stay inside 247 GiB; its extra GC is part of their times. Ten workers
   without it were not run.
-- Prices are from memory: check before quoting.
+- Prices are from memory, except the g6e.4xlarge's $3.0042/h (us-east-1, checked Dec 16): check before quoting.
 - **The two GPU fixes this needed:**
   - `5c36f17c5` clears the error a failed `cudaMalloc` leaves behind, and drains both device caches before retrying.
     Before it, shard 0 failed with a false `k_combine_shares: out of memory` after other shards had been proved.
@@ -196,7 +205,8 @@ REAL_GUEST_TESTS=1 BENCH_PCS=1 BENCH_SHARD_WORKERS=10 BENCH_BLOCK=block_amsterda
 ```
 
 For the GPU, add `PROVER_ACCEL=gpu` and `-tags gpu`. Any number of workers works: they share the GPU one prove at a
-time. The runs above used `BENCH_SHARD_WORKERS=10`.
+time. The runs above used `BENCH_SHARD_WORKERS=10`. Building the guest also needs Nim for Constantine:
+`make -C riscv-guests install-constantine-deps`, then `make -C riscv-guests/l2_execution compile`.
 
 ## Next steps
 
