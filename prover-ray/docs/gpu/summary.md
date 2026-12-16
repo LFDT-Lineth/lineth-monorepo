@@ -1,9 +1,13 @@
 # GPU proving for prover-ray: summary
 
-Status 2026-12-15, branch `exp/root-blowup-wrap` (last GPU change `30ee25bb2`).
+Status 2026-12-16, branch `exp/root-blowup-wrap` (last GPU change `30ee25bb2`).
 
-- **GPU:** g6e.2xlarge, 1× L40S, PCIe gen4 x8, 8 vCPU.
-- **CPU:** r7i.8xlarge, Xeon Platinum 8488C (Sapphire Rapids), 32 vCPU (16 cores), 256 GiB.
+- **GPU:** 1× L40S, PCIe gen4 x8, on AMD EPYC 7R13:
+  - g6e.4xlarge, 16 vCPU (8 cores), 128 GiB: the 2M block sections;
+  - g6e.2xlarge, 8 vCPU (4 cores), 64 GiB: the per-shard sections, and the 2M block for comparison.
+- **CPU:** Xeon Platinum 8488C (Sapphire Rapids):
+  - r7i.12xlarge, 48 vCPU (24 cores), 384 GiB: the 2M block sections;
+  - r7i.8xlarge, 32 vCPU (16 cores), 256 GiB: the per-shard sections, and the 2M block for comparison.
 - **Workload:** the same full-size shard for the per-shard numbers, `mixed-shard0`: 500,000 instructions from the public
   mixed-loop guest. The block section uses a real 2M block (171 shards) instead.
 
@@ -22,16 +26,13 @@ Tests used for the numbers: `backend/zz_shard_dump_test.go` (dump and replay a s
 - **Still on the CPU:**
   - Fiat–Shamir and small verifier-side steps;
   - **tracing**, at about 8.3 s per shard on one thread (7.85 s for the shard, plus 0.42 s of fast pass; measured below).
-- **Correctness:** proofs are byte-identical to the CPU prover's on the full shard. The replay test compares them
-  against golden bytes.
 
-| Gate | Result |
-|---|---|
-| A dumped shard reloads, re-proves, same bytes | passed |
-| GPU paths are opt-in; the CPU build is unchanged without the tag and without CUDA | passed |
-| GPU commit, byte-identical | passed |
-| GPU quotient, byte-identical | passed |
-| Whole prove on the GPU except Fiat–Shamir, byte-identical | passed |
+  Both are sequential: Fiat–Shamir and the verifier-side steps are small chained hashes and checks (about 7 ms per
+  shard, too little to gain from the GPU), and tracing is mostly the zkc interpreter re-executing the shard one
+  instruction at a time, which is out of scope of the GPU work.
+- **Correctness:** proofs are byte-identical to the CPU prover's on the full shard, checked against golden bytes by
+  the replay test (`backend/zz_shard_dump_test.go`). The GPU paths are opt-in: without the `gpu` tag and CUDA, the CPU
+  build is unchanged.
 
 ## GPU against our CPU prover
 
