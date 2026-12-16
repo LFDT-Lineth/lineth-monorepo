@@ -1,8 +1,8 @@
 /*
- * Sends a 1 wei self-transfer on the local L2 every few seconds until it is stopped, so that blocks keep coming on a
- * stack whose Maru does not produce empty blocks. FOR LOCAL DEV ONLY.
+ * Sends a 1 wei self-transfer on the local L2 every few seconds until it is stopped, so that blocks keep coming.
+ * FOR LOCAL DEV ONLY.
  *
- * A failed send, as while the sequencer restarts, is retried with the nonce read again from the node.
+ * A failed send is retried with the nonce read again from the node.
  */
 import * as dotenv from "dotenv";
 import { ethers } from "ethers";

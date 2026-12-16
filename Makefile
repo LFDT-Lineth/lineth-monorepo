@@ -75,11 +75,11 @@ LINETH_RISCV_SWITCH_COMPOSE_FILE = docker/compose-tracing-v2.yml -f docker/compo
 # Rehearses the production switch from the zkEVM stack to RISC-V, on the same chain and L1 contract. It starts the
 # zkEVM stack like start-env, with a cutover LINETH_RISCV_SWITCH_DELAY_SECONDS from now: the sequencer stops tracing at
 # the cutover and the coordinator moves to the RISC-V provers on its own, so neither restarts. It sends L2 transactions
-# so blocks keep coming, as the zkEVM stack's Maru produces no empty blocks. Once L1 finalizes the last block before the
-# cutover, it upgrades LinethRollup V8 in place and allows the guests' program keys. Once L1 finalizes the first RISC-V
-# block, it turns off what only the zkEVM flow uses: the tracer and Shomei features of l2-node-besu, which restarts as
-# in the RISC-V stack, shomei and prover-v3. Takes the same LINETH_RISCV_* guest options as start-env-with-riscv. The
-# transactions come from "account 17" of the local L2 genesis (WARNING: FOR LOCAL DEV ONLY).
+# so blocks keep coming. Once L1 finalizes the last block before the cutover, it upgrades LinethRollup V8 in place and
+# allows the guests' program keys. Once L1 finalizes the first RISC-V block, it turns off what only the zkEVM flow
+# uses: the tracer and Shomei features of l2-node-besu, which restarts as in the RISC-V stack, shomei and prover-v3.
+# Takes the same LINETH_RISCV_* guest options as start-env-with-riscv. The transactions come from "account 17" of the
+# local L2 genesis (WARNING: FOR LOCAL DEV ONLY).
 start-env-with-riscv-switch:
 	@test -f docker/config/prover/riscv/prover-ray-config.$(LINETH_RISCV_PROVER_MODE).toml || \
 		{ echo "Unsupported LINETH_RISCV_PROVER_MODE=$(LINETH_RISCV_PROVER_MODE) (expected dev-mock or dev-zkvm)"; exit 1; }
