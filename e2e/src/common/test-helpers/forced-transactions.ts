@@ -39,6 +39,10 @@ export type BuildForcedTransactionParams = {
   data?: Hex;
 };
 
+/**
+ * The legacy (V8) gateway transaction struct. Access lists are not supported for forced transactions: the access
+ * list is always empty and the transaction is signed over an empty one. The V9 gateway drops the field entirely.
+ */
 export type ForcedTransactionStruct = {
   nonce: bigint;
   maxPriorityFeePerGas: bigint;
@@ -193,7 +197,7 @@ export async function buildSignedForcedTransaction(
       to,
       value,
       input: data as Hex,
-      accessList: [] as { contractAddress: Address; storageKeys: Hex[] }[],
+      accessList: [],
       yParity: parsed.yParity,
       r: BigInt(parsed.r),
       s: BigInt(parsed.s),
