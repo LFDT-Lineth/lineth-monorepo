@@ -2,6 +2,8 @@ package sysinfo
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -32,10 +34,50 @@ func SystemInfo(mode string) ([]byte, error) {
 	return systemInfoFor(mode, CurrentBuildInfo())
 }
 
+// SystemInfoForProfile returns the canonical JSON descriptor for prof using
+// [CurrentBuildInfo]. It is intended for Go callers and tests (such as
+// [profile.Test]); CLI entry points must use [SystemInfo] so only `full` and
+// `dev-partial` are reachable.
+func SystemInfoForProfile(prof profile.SystemProfile) ([]byte, error) {
+	return systemInfoForProfile(prof, CurrentBuildInfo())
+}
+
+// SystemDigest returns `"sha256:<hex>"` over the canonical [SystemInfo] output
+// for mode (`full` or `dev-partial`).
+func SystemDigest(mode string) (string, error) {
+	raw, err := SystemInfo(mode)
+	if err != nil {
+		return "", err
+	}
+	return sha256Digest(raw), nil
+}
+
+// SystemDigestForProfile returns `"sha256:<hex>"` over the canonical
+// [SystemInfoForProfile] output for prof.
+func SystemDigestForProfile(prof profile.SystemProfile) (string, error) {
+	raw, err := SystemInfoForProfile(prof)
+	if err != nil {
+		return "", err
+	}
+	return sha256Digest(raw), nil
+}
+
+func sha256Digest(data []byte) string {
+	sum := sha256.Sum256(data)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
 func systemInfoFor(mode string, bi BuildInfo) ([]byte, error) {
 	prof, err := profile.ForMode(mode)
 	if err != nil {
 		return nil, err
+	}
+	return systemInfoForProfile(prof, bi)
+}
+
+func systemInfoForProfile(prof profile.SystemProfile, bi BuildInfo) ([]byte, error) {
+	if err := prof.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid system profile: %w", err)
 	}
 
 	var missing []string
@@ -53,17 +95,17 @@ func systemInfoFor(mode string, bi BuildInfo) ([]byte, error) {
 		Schema:        SystemInfoSchema,
 		ProvingSystem: bi.Version,
 		Commit:        bi.Commit,
-		Mode:          mode,
+		Mode:          prof.Name,
 		Dependencies:  bi.Dependencies,
 		Profile:       prof,
 	}
-	return marshalCanonicalJSON(doc)
+	return MarshalCanonicalJSON(doc)
 }
 
-// marshalCanonicalJSON encodes v as deterministic JSON with every object's keys
+// MarshalCanonicalJSON encodes v as deterministic JSON with every object's keys
 // sorted lexicographically at every nesting depth, 2-space indentation, LF line
 // endings, a trailing LF, and HTML escaping disabled.
-func marshalCanonicalJSON(v any) ([]byte, error) {
+func MarshalCanonicalJSON(v any) ([]byte, error) {
 	raw, err := json.Marshal(v)
 	if err != nil {
 		return nil, err
