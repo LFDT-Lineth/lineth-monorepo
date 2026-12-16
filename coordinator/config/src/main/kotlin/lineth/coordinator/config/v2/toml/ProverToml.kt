@@ -160,11 +160,41 @@ data class ProverToml(
   }
 
   data class GuestUpgradeToml(
+    @param:ConfigDoc(
+      description = "Timestamp of the first block proven with the guests of this entry. Must be later than the " +
+        "previous entry's and listed in `conflation.proof-aggregation.timestamp-based-hard-forks`.",
+      example = "2027-03-01T00:00:00Z",
+    )
     val activationTimestamp: Instant,
+    @param:ConfigDoc(
+      description = "Guest program identifier of the l2-execution guest from `activation-timestamp`. " +
+        "Required when the entry sets `fork-name`. Left out, the l2-execution guest stays the same.",
+      example = "0xabcdef1234567890",
+    )
     val l2ExecutionProgramId: String? = null,
+    @param:ConfigDoc(
+      description = "Guest program identifier of the rollup guest from `activation-timestamp`. " +
+        "Left out, the rollup guest stays the same.",
+      example = "0xabcdef1234567890",
+    )
     val rollupProgramId: String? = null,
+    @param:ConfigDoc(
+      description = "Guest program identifier of the rollup-aggregation guest from `activation-timestamp`. " +
+        "Left out, the rollup-aggregation guest stays the same.",
+      example = "0xabcdef1234567890",
+    )
     val rollupAggregationProgramId: String? = null,
+    @param:ConfigDoc(
+      description = "L2 EVM fork that starts at `activation-timestamp`: \"Osaka\" or \"Amsterdam\". Set together " +
+        "with `system-contracts` and `l2-execution-program-id`. Left out, the fork stays the same.",
+      example = "Amsterdam",
+    )
     val forkName: String? = null,
+    @param:ConfigDoc(
+      description = "System contracts of `fork-name`, keyed by their `eth_config` names. Set together with " +
+        "`fork-name`. At startup the coordinator checks them against the node's `eth_config`.",
+      example = "{ BEACON_ROOTS_ADDRESS = \"0x000f3df6d732807ef1319fb7b8bb8522d0beac02\", ... }",
+    )
     val systemContracts: Map<String, String>? = null,
   )
 
