@@ -2,6 +2,7 @@ package common
 
 import (
 	"github.com/consensys/linea-monorepo/prover/maths/field"
+	"github.com/consensys/linea-monorepo/prover/protocol/distributed/pragmas"
 	"github.com/consensys/linea-monorepo/prover/protocol/ifaces"
 	"github.com/consensys/linea-monorepo/prover/protocol/limbs"
 	"github.com/consensys/linea-monorepo/prover/protocol/query"
@@ -77,6 +78,11 @@ func NewFlattenColumn[E limbs.Endianness](
 
 	res.initColumns(comp)
 	res.Mask = comp.InsertCommit(0, res.MaskColID(), flattenSize, true)
+	// The mask is zero beyond the flattened data (it is assigned with
+	// PadAndAssign(run, field.Zero())). Without this pragma, LPP segments past
+	// the column's single segment would repeat its last value, which is 1 when
+	// the last source row is selected, and break the projection Horner sums.
+	pragmas.MarkZeroPadded(res.Mask)
 
 	return res
 }
