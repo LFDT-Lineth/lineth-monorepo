@@ -10,6 +10,7 @@ import {
   deployCallForwardingProxy,
   deployForcedTransactionGatewayFixture,
   deployLinethRollupFixture,
+  deployTrueVerifier,
   expectFinalizedState,
   getStateVariableSlot,
   expectSuccessfulFinalizeViaCallForwarder,
@@ -41,6 +42,7 @@ import {
   LINETH_ROLLUP_INITIALIZE_SIGNATURE,
   SET_ADDRESS_FILTER_ROLE,
   INITIALIZED_ALREADY_MESSAGE,
+  TEST_PUBLIC_VERIFIER_HASH,
 } from "../common/constants";
 import { deployUpgradableFromFactory, reinitializeUpgradeableProxy } from "../common/deployment";
 import {
@@ -109,6 +111,7 @@ describe("Lineth Rollup contract", () => {
       initialL2BlockNumber: INITIAL_MIGRATION_BLOCK,
       genesisTimestamp: GENESIS_L2_TIMESTAMP,
       defaultVerifier: verifier,
+      defaultVerifierHash: TEST_PUBLIC_VERIFIER_HASH,
       rateLimitPeriodInSeconds: ONE_DAY_IN_SECONDS,
       rateLimitAmountInWei: INITIAL_WITHDRAW_LIMIT,
       roleAddresses: [...roleAddresses.slice(1)],
@@ -176,7 +179,8 @@ describe("Lineth Rollup contract", () => {
 
     it("Should store verifier address in storage", async () => {
       ({ verifier, linethRollup } = await loadFixture(deployLinethRollupFixture));
-      expect(await linethRollup.verifiers(0)).to.be.equal(verifier);
+      expect(await linethRollup.verifiers(TEST_PUBLIC_VERIFIER_HASH)).to.be.equal(verifier);
+      expect(await linethRollup.verifiers(0)).to.be.equal(ADDRESS_ZERO);
     });
 
     it("Should assign the OPERATOR_ROLE to operator addresses", async () => {
@@ -207,6 +211,7 @@ describe("Lineth Rollup contract", () => {
         initialL2BlockNumber: BigInt(INITIAL_MIGRATION_BLOCK),
         genesisTimestamp: BigInt(GENESIS_L2_TIMESTAMP),
         defaultVerifier: verifier,
+        defaultVerifierHash: TEST_PUBLIC_VERIFIER_HASH,
         rateLimitPeriodInSeconds: BigInt(ONE_DAY_IN_SECONDS),
         rateLimitAmountInWei: INITIAL_WITHDRAW_LIMIT,
         roleAddresses,
@@ -223,6 +228,7 @@ describe("Lineth Rollup contract", () => {
         initializationData.initialL2BlockNumber,
         initializationData.genesisTimestamp,
         initializationData.defaultVerifier,
+        initializationData.defaultVerifierHash,
         initializationData.rateLimitPeriodInSeconds,
         initializationData.rateLimitAmountInWei,
         initializationData.roleAddresses.map((r) => [r.addressWithRole, r.role]),
@@ -524,7 +530,9 @@ describe("Lineth Rollup contract", () => {
 
   describe("Change verifier address", () => {
     it("Should revert if the caller has not the VERIFIER_SETTER_ROLE", async () => {
-      const setVerifierCall = linethRollup.connect(nonAuthorizedAccount).setVerifierAddress(verifier, 2);
+      const setVerifierCall = linethRollup
+        .connect(nonAuthorizedAccount)
+        .setVerifierAddress(verifier, TEST_PUBLIC_VERIFIER_HASH);
 
       await expectRevertWithReason(
         setVerifierCall,
@@ -535,29 +543,46 @@ describe("Lineth Rollup contract", () => {
     it("Should revert if the address being set is the zero address", async () => {
       await linethRollup.connect(securityCouncil).grantRole(VERIFIER_SETTER_ROLE, securityCouncil.address);
 
-      const setVerifierCall = linethRollup.connect(securityCouncil).setVerifierAddress(ADDRESS_ZERO, 2);
+      const setVerifierCall = linethRollup
+        .connect(securityCouncil)
+        .setVerifierAddress(ADDRESS_ZERO, TEST_PUBLIC_VERIFIER_HASH);
       await expectRevertWithCustomError(linethRollup, setVerifierCall, "ZeroAddressNotAllowed");
     });
 
     it("Should set the new verifier address", async () => {
       await linethRollup.connect(securityCouncil).grantRole(VERIFIER_SETTER_ROLE, securityCouncil.address);
 
-      await linethRollup.connect(securityCouncil).setVerifierAddress(verifier, 2);
-      expect(await linethRollup.verifiers(2)).to.be.equal(verifier);
+      const newVerifier = await deployTrueVerifier();
+      const newVerifierHash = ethers.id("IntegrationTestTrueVerifier");
+
+      await linethRollup.connect(securityCouncil).setVerifierAddress(newVerifier, newVerifierHash);
+      expect(await linethRollup.verifiers(newVerifierHash)).to.be.equal(newVerifier);
+    });
+
+    it("Should revert if the verifier hash does not match the verifier's VERIFIER_HASH", async () => {
+      await linethRollup.connect(securityCouncil).grantRole(VERIFIER_SETTER_ROLE, securityCouncil.address);
+      const wrongVerifierHash = generateRandomBytes(32);
+
+      await expectRevertWithCustomError(
+        linethRollup,
+        linethRollup.connect(securityCouncil).setVerifierAddress(verifier, wrongVerifierHash),
+        "VerifierHashMismatch",
+        [wrongVerifierHash, TEST_PUBLIC_VERIFIER_HASH],
+      );
     });
 
     it("Should remove verifier address in storage ", async () => {
       ({ verifier, linethRollup } = await loadFixture(deployLinethRollupFixture));
-      await linethRollup.connect(securityCouncil).unsetVerifierAddress(0);
+      await linethRollup.connect(securityCouncil).unsetVerifierAddress(TEST_PUBLIC_VERIFIER_HASH);
 
-      expect(await linethRollup.verifiers(0)).to.be.equal(ADDRESS_ZERO);
+      expect(await linethRollup.verifiers(TEST_PUBLIC_VERIFIER_HASH)).to.be.equal(ADDRESS_ZERO);
     });
 
     it("Should revert when removing verifier address if the caller has not the VERIFIER_UNSETTER_ROLE ", async () => {
       ({ verifier, linethRollup } = await loadFixture(deployLinethRollupFixture));
 
       await expectRevertWithReason(
-        linethRollup.connect(nonAuthorizedAccount).unsetVerifierAddress(0),
+        linethRollup.connect(nonAuthorizedAccount).unsetVerifierAddress(TEST_PUBLIC_VERIFIER_HASH),
         buildAccessErrorMessage(nonAuthorizedAccount, VERIFIER_UNSETTER_ROLE),
       );
     });
@@ -565,17 +590,19 @@ describe("Lineth Rollup contract", () => {
     it("Should emit the correct event", async () => {
       await linethRollup.connect(securityCouncil).grantRole(VERIFIER_SETTER_ROLE, securityCouncil.address);
 
-      const oldVerifierAddress = await linethRollup.verifiers(2);
+      const oldVerifierAddress = await linethRollup.verifiers(TEST_PUBLIC_VERIFIER_HASH);
 
-      const setVerifierCall = linethRollup.connect(securityCouncil).setVerifierAddress(verifier, 2);
-      let expectedArgs = [verifier, 2, securityCouncil.address, oldVerifierAddress];
+      const setVerifierCall = linethRollup
+        .connect(securityCouncil)
+        .setVerifierAddress(verifier, TEST_PUBLIC_VERIFIER_HASH);
+      let expectedArgs = [verifier, TEST_PUBLIC_VERIFIER_HASH, securityCouncil.address, oldVerifierAddress];
 
       await expectEvent(linethRollup, setVerifierCall, "VerifierAddressChanged", expectedArgs);
 
-      await linethRollup.connect(securityCouncil).unsetVerifierAddress(2);
+      await linethRollup.connect(securityCouncil).unsetVerifierAddress(TEST_PUBLIC_VERIFIER_HASH);
 
-      const unsetVerifierCall = linethRollup.connect(securityCouncil).unsetVerifierAddress(2);
-      expectedArgs = [ADDRESS_ZERO, 2, securityCouncil.address, oldVerifierAddress];
+      const unsetVerifierCall = linethRollup.connect(securityCouncil).unsetVerifierAddress(TEST_PUBLIC_VERIFIER_HASH);
+      expectedArgs = [ADDRESS_ZERO, TEST_PUBLIC_VERIFIER_HASH, securityCouncil.address, ADDRESS_ZERO];
 
       await expectEvent(linethRollup, unsetVerifierCall, "VerifierAddressChanged", expectedArgs);
     });

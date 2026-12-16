@@ -12,8 +12,11 @@ contract RevertingVerifier is IPlonkVerifier {
 
   Scenario private scenario;
 
-  constructor(Scenario _scenario) {
+  bytes32 public immutable VERIFIER_HASH;
+
+  constructor(Scenario _scenario, bytes32 _verifierHash) {
     scenario = _scenario;
+    VERIFIER_HASH = _verifierHash;
   }
 
   function getChainConfiguration() external pure returns (bytes32) {

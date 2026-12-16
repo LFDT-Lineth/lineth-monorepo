@@ -182,7 +182,7 @@ function submitBlobs(
 // Finalize state with ZK proof
 function finalizeBlocks(
     bytes calldata _aggregatedProof,
-    uint256 _proofType,
+    bytes32 _verifierHash,
     FinalizationDataV5 calldata _finalizationData
 ) public whenTypeAndGeneralNotPaused(PauseType.FINALIZATION) onlyRole(OPERATOR_ROLE);
 // - The finalized state is three uint64 public variables (currentFinalizedTimestamp, currentFinalizedL1RollingHashMessageNumber,

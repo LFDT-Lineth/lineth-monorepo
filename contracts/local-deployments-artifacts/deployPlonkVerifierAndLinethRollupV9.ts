@@ -51,6 +51,7 @@ dotenv.config();
 async function main() {
   const networkName = getDeploymentNetworkName();
   const verifierName = getRequiredEnvVar("VERIFIER_CONTRACT_NAME");
+  const verifierHash = getRequiredEnvVar("VERIFIER_HASH");
   const linethRollupInitialBlockHash = getRequiredEnvVar("INITIAL_L2_BLOCK_HASH");
   const linethRollupInitialL2BlockNumber = getRequiredEnvVar("INITIAL_L2_BLOCK_NUMBER");
   const linethRollupSecurityCouncil = requireAddressFromRegistryOrEnv(
@@ -149,6 +150,7 @@ async function main() {
       initialL2BlockNumber: linethRollupInitialL2BlockNumber,
       genesisTimestamp: linethRollupGenesisTimestamp,
       defaultVerifier: verifierAddress,
+      defaultVerifierHash: verifierHash,
       rateLimitPeriodInSeconds: linethRollupRateLimitPeriodInSeconds,
       rateLimitAmountInWei: linethRollupRateLimitAmountInWei,
       roleAddresses,

@@ -197,7 +197,7 @@ Parameters that should be filled either in .env or passed as CLI arguments:
 | ------------------ | -------- | ---------- | ----------- |
 | \**DEPLOYER_PRIVATE_KEY* | true     | key | Network-specific private key used when deploying the contract |
 | INFURA_API_KEY     | true     | key | Infura API Key |
-| VERIFIER_PROOF_TYPE | true | uint256 | Verifier Proof type ("0" - Full Verifier, "1" - Full-Large Verifier, "2" - Light Verifier). If omitted in the .env, it must be provided as CLI argument using the `--verifier-proof-type` flag|
+| VERIFIER_HASH | true | bytes32 | Verifier hash, which must equal the verifier's `VERIFIER_HASH()`. If omitted in the .env, it must be provided as CLI argument using the `--verifier-hash` flag|
 | LINETH_ROLLUP_ADDRESS | true | address | Proxy contract address. If omitted in the .env, it must be provided as CLI argument using the `--proxy-address` flag|
 | VERIFIER_ADDRESS | true | address | Verifier Address. If omitted in the .env, it must be provided as CLI argument using the `--verifier-address` flag|
 | VERIFIER_CONTRACT_NAME | true | string | Verifier Name. If omitted in the .env, it must be provided as CLI argument using the `--verifier-contract-name` flag|
@@ -216,7 +216,7 @@ Base command with cli arguments:
 DEPLOYER_PRIVATE_KEY=<key> \
 INFURA_API_KEY=<key> \
 pnpm exec hardhat setVerifierAddress \
---verifier-proof-type <uint256> \
+--verifier-hash <bytes32> \
 --proxy-address <address> \
 --verifier-address <address> \
 --verifier-contract-name <string> \

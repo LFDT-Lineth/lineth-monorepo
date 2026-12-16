@@ -30,7 +30,7 @@ This document outlines the secure and auditable flow for **setting or unsetting 
 - This transaction goes to the `TimelockController`
 - It schedules a call to the `Proxy` to invoke:
   - `setVerifierAddress` or `unsetVerifierAddress`
-  - At a specific index (e.g. `0xAbCd1234 at index 0`)
+  - Under the verifier's own `VERIFIER_HASH()` (e.g. `0xAbCd1234 at 0x7208…5944`); any other hash reverts with `VerifierHashMismatch`
 
 **Verification Requirements:**
 - ✅ Transaction hash, details, and simulation must be verified

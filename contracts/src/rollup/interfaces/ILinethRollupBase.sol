@@ -16,6 +16,7 @@ interface ILinethRollupBase {
    * @param initialL2BlockNumber The initial block number at initialization.
    * @param genesisTimestamp The L2 genesis timestamp for first initialization.
    * @param defaultVerifier The default verifier for rollup proofs.
+   * @param defaultVerifierHash The verifier hash `defaultVerifier` is mapped to.
    * @param rateLimitPeriodInSeconds The period in which withdrawal amounts and fees will be accumulated.
    * @param rateLimitAmountInWei The limit allowed for withdrawing in the rate limit period.
    * @param roleAddresses The list of role address and roles to assign permissions to.
@@ -31,6 +32,7 @@ interface ILinethRollupBase {
     uint256 initialL2BlockNumber;
     uint256 genesisTimestamp;
     address defaultVerifier;
+    bytes32 defaultVerifierHash;
     uint256 rateLimitPeriodInSeconds;
     uint256 rateLimitAmountInWei;
     IPermissionsManager.RoleAddress[] roleAddresses;
@@ -67,6 +69,8 @@ interface ILinethRollupBase {
    *   this range. Must lie in `[0, MAX_DATA_TAIL_BYTES]`; always 0 for calldata submissions. If
    *   `parentDataRollingHash == endDataRollingHash` (same shared chunk, no new chunk anchored),
    *   `parentDataTailTakeBytes` must be strictly greater than `finalDataTailDiscardBytes`.
+   * @param aggregationProgramKey The program key of the aggregation guest that produced the proof. Must be in the
+   *   allowed program key set; passed to the verifier as the second public input.
    * @param l2MerkleRoots is an array of L2 message Merkle roots of depth l2MerkleTreesDepth between last finalized block and finalSubmissionData.finalBlockNumber.
    * @param filteredAddresses is an array of addresses that are filtered from forced transactions.
    * @param programKeys is an array of guest-program keys used in this finalization batch.
@@ -88,6 +92,7 @@ interface ILinethRollupBase {
     bytes32 endDataRollingHash;
     uint256 parentDataTailTakeBytes;
     uint256 finalDataTailDiscardBytes;
+    bytes32 aggregationProgramKey;
     bytes32[] l2MerkleRoots;
     address[] filteredAddresses;
     bytes32[] programKeys;
@@ -103,17 +108,17 @@ interface ILinethRollupBase {
   event LineaRollupVersionChanged(bytes8 indexed previousVersion, bytes8 indexed newVersion);
 
   /**
-   * @notice Emitted when a verifier is set for a particular proof type.
-   * @param verifierAddress The indexed new verifier address being set.
-   * @param proofType The indexed proof type/index that the verifier is mapped to.
-   * @param verifierSetBy The index address who set the verifier at the mapping.
-   * @param oldVerifierAddress Indicates the previous address mapped to the proof type.
+   * @notice Emitted when a verifier is set or unset for a verifier hash.
+   * @param verifierAddress The indexed new verifier address being set, or the zero address when unset.
+   * @param verifierHash The indexed verifier hash, as uint256, that the verifier is mapped to.
+   * @param verifierSetBy The indexed address that set the verifier at the mapping.
+   * @param oldVerifierAddress Indicates the previous address mapped to the verifier hash.
    * @dev The verifier will be set by an account with the VERIFIER_SETTER_ROLE. Typically the Safe.
    * @dev The oldVerifierAddress can be the zero address.
    */
   event VerifierAddressChanged(
     address indexed verifierAddress,
-    uint256 indexed proofType,
+    uint256 indexed verifierHash,
     address indexed verifierSetBy,
     address oldVerifierAddress
   );
@@ -274,6 +279,11 @@ interface ILinethRollupBase {
   error ProgramKeysEmpty();
 
   /**
+   * @dev Thrown when the verifier hash given does not match the verifier's `VERIFIER_HASH()`.
+   */
+  error VerifierHashMismatch(bytes32 expected, bytes32 actual);
+
+  /**
    * @dev Thrown when a program key is not found in the allowed set.
    */
   error ProgramKeyNotFound(bytes32 programKey);
@@ -290,19 +300,20 @@ interface ILinethRollupBase {
   function CONTRACT_VERSION() external view returns (string memory contractVersion);
 
   /**
-   * @notice Adds or updates the verifier contract address for a proof type.
+   * @notice Adds or updates the verifier contract address for a verifier hash.
    * @dev VERIFIER_SETTER_ROLE is required to execute.
+   * @dev `_verifierHash` must equal the verifier's own `VERIFIER_HASH()`.
    * @param _newVerifierAddress The address for the verifier contract.
-   * @param _proofType The proof type being set/updated.
+   * @param _verifierHash The verifier hash the verifier is mapped to.
    */
-  function setVerifierAddress(address _newVerifierAddress, uint256 _proofType) external;
+  function setVerifierAddress(address _newVerifierAddress, bytes32 _verifierHash) external;
 
   /**
-   * @notice Unsets the verifier contract address for a proof type.
+   * @notice Unsets the verifier contract address for a verifier hash.
    * @dev VERIFIER_UNSETTER_ROLE is required to execute.
-   * @param _proofType The proof type being set/updated.
+   * @param _verifierHash The verifier hash being unset.
    */
-  function unsetVerifierAddress(uint256 _proofType) external;
+  function unsetVerifierAddress(bytes32 _verifierHash) external;
 
   /**
    * @notice Adds program keys to the allowed set.
@@ -322,12 +333,12 @@ interface ILinethRollupBase {
    * @notice Finalize compressed blocks with proof.
    * @dev OPERATOR_ROLE is required to execute.
    * @param _aggregatedProof The aggregated proof.
-   * @param _proofType The proof type.
+   * @param _verifierHash The hash of the verifier to verify `_aggregatedProof` with.
    * @param _finalizationData The full finalization data.
    */
   function finalizeBlocks(
     bytes calldata _aggregatedProof,
-    uint256 _proofType,
+    bytes32 _verifierHash,
     FinalizationDataV5 calldata _finalizationData
   ) external;
 }

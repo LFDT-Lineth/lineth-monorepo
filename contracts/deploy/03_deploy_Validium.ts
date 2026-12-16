@@ -27,6 +27,7 @@ const func: DeployFunction = withSignerUiSession("03_deploy_Validium.ts", async 
 
   // Validium DEPLOYED AS UPGRADEABLE PROXY
   const verifierAddress = requireAddressFromRegistryOrEnv(network.name, "PlonkVerifier", "VERIFIER_ADDRESS");
+  const verifierHash = getRequiredEnvVar("VERIFIER_HASH");
   const validiumInitialBlockHash = getRequiredEnvVar("INITIAL_L2_BLOCK_HASH");
   const validiumInitialL2BlockNumber = getRequiredEnvVar("INITIAL_L2_BLOCK_NUMBER");
   const validiumSecurityCouncil = requireAddressFromRegistryOrEnv(
@@ -56,6 +57,7 @@ const func: DeployFunction = withSignerUiSession("03_deploy_Validium.ts", async 
         initialL2BlockNumber: validiumInitialL2BlockNumber,
         genesisTimestamp: validiumGenesisTimestamp,
         defaultVerifier: verifierAddress,
+        defaultVerifierHash: verifierHash,
         rateLimitPeriodInSeconds: validiumRateLimitPeriodInSeconds,
         rateLimitAmountInWei: validiumRateLimitAmountInWei,
         roleAddresses,

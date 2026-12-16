@@ -1,4 +1,5 @@
 import { loadFixture } from "@nomicfoundation/hardhat-network-helpers";
+import { expect } from "chai";
 import { PRECOMPILES_ADDRESSES } from "contracts/common/constants";
 import {
   LINETH_ROLLUP_V8_PAUSE_TYPES_ROLES,
@@ -6,7 +7,6 @@ import {
   VALIDIUM_PAUSE_TYPES_ROLES,
   VALIDIUM_UNPAUSE_TYPES_ROLES,
 } from "contracts/common/constants/pauseTypes";
-import { deployContractFromArtifacts } from "contracts/common/helpers/deployments";
 import {
   AddressFilter,
   CallForwardingProxy,
@@ -18,14 +18,6 @@ import { toBeHex } from "ethers";
 import { artifacts, ethers } from "hardhat";
 
 import { getAccountsFixture, getRoleAddressesFixture, getValidiumRoleAddressesFixture } from "./before";
-import {
-  abi as MimcAbi,
-  bytecode as MimcBytecode,
-} from "../../../../local-deployments-artifacts/static-artifacts/Mimc.json";
-import {
-  abi as PlonkVerifierForDataAggregationAbi,
-  bytecode as PlonkVerifierForDataAggregationBytecode,
-} from "../../../../local-deployments-artifacts/static-artifacts/PlonkVerifierForDataAggregation.json";
 import firstCompressedDataContent from "../../_testData/compressedData/blocks-1-46.json";
 import {
   ADDRESS_ZERO,
@@ -40,66 +32,52 @@ import {
   MAX_INPUT_LENGTH_LIMIT,
   MIN_FORCED_TRANSACTION_GAS_LIMIT,
   ONE_DAY_IN_SECONDS,
+  SNARK_SCALAR_FIELD,
+  TEST_AGGREGATION_PROGRAM_KEY,
+  TEST_PUBLIC_VERIFIER_HASH,
   THREE_DAYS_IN_SECONDS,
   VALIDIUM_INITIALIZE_SIGNATURE,
 } from "../../common/constants";
 import { deployUpgradableFromFactory } from "../../common/deployment";
 import { LinethRollupInitializationData, PauseTypeRole } from "../../common/types";
 
-export async function deployRevertingVerifier(scenario: bigint): Promise<string> {
+export async function deployRevertingVerifier(
+  scenario: bigint,
+  verifierHash: string = TEST_PUBLIC_VERIFIER_HASH,
+): Promise<string> {
   const revertingVerifierFactory = await ethers.getContractFactory("RevertingVerifier");
-  const verifier = await revertingVerifierFactory.deploy(scenario);
+  const verifier = await revertingVerifierFactory.deploy(scenario, verifierHash);
   await verifier.waitForDeployment();
   return await verifier.getAddress();
 }
 
 /**
- * Runtime bytecode of a minimal verifier mock that records the (single) public input it was asked to verify.
- *
- * - `getChainConfiguration()` (calldata is just the 4 byte selector) returns 32 zero bytes.
- * - `Verify(bytes,uint256[])` stores `public_inputs[0]` in storage slot 0 and returns `true`.
+ * Deploys a verifier mock that always accepts the proof and records the public inputs the rollup computed. Used
+ * instead of the real PLONK verifier because the pre-generated proof fixtures were produced for an older public input
+ * layout and can no longer be verified; the recorded public inputs are asserted against `computeExpectedPublicInput`.
+ * @param verifierHash The hash the mock reports, e.g. the default verifier's hash to replace it.
  */
-const PUBLIC_INPUT_CAPTURING_VERIFIER_RUNTIME_CODE = [
-  "6004", // PUSH1 4
-  "36", // CALLDATASIZE
-  "11", // GT                    (calldatasize > 4)
-  "600e", // PUSH1 0x0e
-  "57", // JUMPI                 -> Verify path
-  "6020", // PUSH1 0x20
-  "6000", // PUSH1 0
-  "f3", // RETURN                (getChainConfiguration: 32 zero bytes)
-  "fefe", // padding
-  "5b", // JUMPDEST (0x0e)
-  "6024", // PUSH1 0x24
-  "35", // CALLDATALOAD          (offset of the public inputs array)
-  "6024", // PUSH1 0x24
-  "01", // ADD                   (4 + offset + 0x20: first array element)
-  "35", // CALLDATALOAD
-  "6000", // PUSH1 0
-  "55", // SSTORE                (slot 0 = public_inputs[0])
-  "6001", // PUSH1 1
-  "6000", // PUSH1 0
-  "52", // MSTORE
-  "6020", // PUSH1 0x20
-  "6000", // PUSH1 0
-  "f3", // RETURN                (true)
-].reduce((code, op) => code + op, "0x");
-
-/**
- * Deploys (via `hardhat_setCode`) a verifier mock that always accepts the proof and records the public input
- * the rollup computed. Used instead of the real PLONK verifier because the pre-generated proof fixtures were
- * produced for an older public input layout and can no longer be verified; the recorded public input is asserted
- * against `computeExpectedPublicInput` instead.
- */
-export async function deployPublicInputCapturingVerifier(): Promise<string> {
-  const address = ethers.Wallet.createRandom().address;
-  await ethers.provider.send("hardhat_setCode", [address, PUBLIC_INPUT_CAPTURING_VERIFIER_RUNTIME_CODE]);
-  return address;
+export async function deployPublicInputCapturingVerifier(
+  verifierHash: string = TEST_PUBLIC_VERIFIER_HASH,
+): Promise<string> {
+  const verifier = await (await ethers.getContractFactory("PublicInputCapturingVerifier")).deploy(verifierHash);
+  await verifier.waitForDeployment();
+  return await verifier.getAddress();
 }
 
-/** Reads the public input recorded by the capturing verifier during the last `Verify` call. */
-export async function getCapturedPublicInput(verifier: string): Promise<bigint> {
-  return BigInt(await ethers.provider.getStorage(verifier, 0));
+/**
+ * Reads the finalization public input recorded by the capturing verifier during the last `Verify` call, after
+ * asserting the second public input is the fixtures' aggregation program key reduced modulo the scalar field.
+ */
+export async function getCapturedPublicInput(
+  verifier: string,
+  aggregationProgramKey: string = TEST_AGGREGATION_PROGRAM_KEY,
+): Promise<bigint> {
+  const capturingVerifier = await ethers.getContractAt("PublicInputCapturingVerifier", verifier);
+  const publicInputs = await capturingVerifier.getLastPublicInputs();
+  expect(publicInputs).to.have.length(2);
+  expect(publicInputs[1]).to.equal(BigInt(aggregationProgramKey) % SNARK_SCALAR_FIELD);
+  return publicInputs[0];
 }
 
 export async function deployCallForwardingProxy(target: string): Promise<CallForwardingProxy> {
@@ -118,7 +96,7 @@ async function deployValidiumContract<T>(contractName: string) {
 
   const { addressFilter } = await deployAddressFilter(securityCouncil.address, [nonAuthorizedAccount.address]);
 
-  const verifier = await deployTestPlonkVerifierForDataAggregation();
+  const verifier = await deployPlonkVerifierForDataAggregationRiscV();
   const { parentStateRootHash } = firstCompressedDataContent;
 
   const initializationData = {
@@ -126,12 +104,13 @@ async function deployValidiumContract<T>(contractName: string) {
     initialL2BlockNumber: 0,
     genesisTimestamp: DEFAULT_LAST_FINALIZED_TIMESTAMP,
     defaultVerifier: verifier,
+    defaultVerifierHash: TEST_PUBLIC_VERIFIER_HASH,
     rateLimitPeriodInSeconds: ONE_DAY_IN_SECONDS,
     rateLimitAmountInWei: INITIAL_WITHDRAW_LIMIT,
     roleAddresses,
     pauseTypeRoles: VALIDIUM_PAUSE_TYPES_ROLES,
     unpauseTypeRoles: VALIDIUM_UNPAUSE_TYPES_ROLES,
-    programKeys: [] as string[],
+    programKeys: [TEST_AGGREGATION_PROGRAM_KEY],
     defaultAdmin: securityCouncil.address,
     dataRollingHashProvider: ADDRESS_ZERO,
     addressFilter: await addressFilter.getAddress(),
@@ -162,7 +141,7 @@ async function deployLinethRollupContract<T>(contractName: string) {
 
   const { addressFilter } = await deployAddressFilter(securityCouncil.address, [nonAuthorizedAccount.address]);
 
-  const verifier = await deployTestPlonkVerifierForDataAggregation();
+  const verifier = await deployPlonkVerifierForDataAggregationRiscV();
   const { parentStateRootHash } = firstCompressedDataContent;
 
   const yieldManager = await deployMockYieldManager();
@@ -172,12 +151,13 @@ async function deployLinethRollupContract<T>(contractName: string) {
     initialL2BlockNumber: 0n,
     genesisTimestamp: DEFAULT_LAST_FINALIZED_TIMESTAMP,
     defaultVerifier: verifier,
+    defaultVerifierHash: TEST_PUBLIC_VERIFIER_HASH,
     rateLimitPeriodInSeconds: BigInt(ONE_DAY_IN_SECONDS),
     rateLimitAmountInWei: BigInt(INITIAL_WITHDRAW_LIMIT),
     roleAddresses,
     pauseTypeRoles: LINETH_ROLLUP_V8_PAUSE_TYPES_ROLES as unknown as PauseTypeRole[],
     unpauseTypeRoles: LINETH_ROLLUP_V8_UNPAUSE_TYPES_ROLES as unknown as PauseTypeRole[],
-    programKeys: [],
+    programKeys: [TEST_AGGREGATION_PROGRAM_KEY],
     defaultAdmin: securityCouncil.address,
     dataRollingHashProvider: ADDRESS_ZERO,
     addressFilter: await addressFilter.getAddress(),
@@ -267,44 +247,18 @@ export async function deployTrueVerifier(): Promise<string> {
   return await verifier.getAddress();
 }
 
-// Deploys from the frozen, Mimc-linked static artifacts (rather than compiling live source) because
-// the fixed proof fixtures used in these tests were generated against a chain configuration hash
-// computed with Mimc.hash, not the current keccak256-based implementation.
-async function deployTestPlonkVerifierForDataAggregation(): Promise<string> {
-  const [deployer] = await ethers.getSigners();
-
-  const mimc = await deployContractFromArtifacts("Mimc", MimcAbi, MimcBytecode, deployer);
-  const mimcAddress = await mimc.getAddress();
-
-  const verifier = await deployContractFromArtifacts(
-    "PlonkVerifierForDataAggregation",
-    PlonkVerifierForDataAggregationAbi,
-    PlonkVerifierForDataAggregationBytecode,
-    deployer,
-    { libraries: { "src/libraries/Mimc.sol:Mimc": mimcAddress } },
-    [
-      {
-        value: toBeHex(59144, 32),
-        name: "chainId",
-      },
-      {
-        value: toBeHex(7n, 32),
-        name: "baseFee",
-      },
-      {
-        value: toBeHex("0x8f81e2e3f8b46467523463835f965ffe476e1c9e", 32),
-        name: "coinbase",
-      },
-      {
-        value: toBeHex("0x508Ca82Df566dCD1B0DE8296e70a96332cD644ec", 32),
-        name: "l2MessageServiceAddress",
-      },
-      {
-        value: toBeHex(0n, 32),
-        name: "isAllowedCircuitID",
-      },
-    ],
-  );
+// The real verifier accepts one public input, so it can no longer verify any rollup finalization (two public
+// inputs); it is the default verifier so revert paths still reach a real PLONK verifier. Chain configuration order
+// follows the RISC-V guest program: chainId, coinbase, l2MessageService, baseFee.
+async function deployPlonkVerifierForDataAggregationRiscV(): Promise<string> {
+  const verifier = await (
+    await ethers.getContractFactory("PlonkVerifierForDataAggregationRiscV")
+  ).deploy([
+    { value: toBeHex(59144, 32), name: "chainId" },
+    { value: toBeHex("0x8f81e2e3f8b46467523463835f965ffe476e1c9e", 32), name: "coinbase" },
+    { value: toBeHex("0x508Ca82Df566dCD1B0DE8296e70a96332cD644ec", 32), name: "l2MessageServiceAddress" },
+    { value: toBeHex(7n, 32), name: "baseFee" },
+  ]);
   await verifier.waitForDeployment();
   return await verifier.getAddress();
 }

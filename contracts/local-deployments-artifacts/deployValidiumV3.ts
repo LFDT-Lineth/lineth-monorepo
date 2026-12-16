@@ -51,6 +51,7 @@ dotenv.config();
 async function main() {
   const networkName = getDeploymentNetworkName();
   const verifierName = getRequiredEnvVar("VERIFIER_CONTRACT_NAME");
+  const verifierHash = getRequiredEnvVar("VERIFIER_HASH");
   const validiumInitialBlockHash = getRequiredEnvVar("INITIAL_L2_BLOCK_HASH");
   const validiumInitialL2BlockNumber = getRequiredEnvVar("INITIAL_L2_BLOCK_NUMBER");
   const validiumSecurityCouncil = requireAddressFromRegistryOrEnv(
@@ -140,6 +141,7 @@ async function main() {
       initialL2BlockNumber: validiumInitialL2BlockNumber,
       genesisTimestamp: validiumGenesisTimestamp,
       defaultVerifier: verifierAddress,
+      defaultVerifierHash: verifierHash,
       rateLimitPeriodInSeconds: validiumRateLimitPeriodInSeconds,
       rateLimitAmountInWei: validiumRateLimitAmountInWei,
       roleAddresses,

@@ -24,6 +24,7 @@ Parameters that should be filled either in .env or passed as CLI arguments:
 | LINETH_ROLLUP_RATE_LIMIT_PERIOD     | true  | uint256   | L1 Rate Limit Period |
 | LINETH_ROLLUP_RATE_LIMIT_AMOUNT     | true  | uint256   | L1 Rate Limit Amount |
 | VERIFIER_ADDRESS | registry\|env | address | PlonkVerifier contract address. Read from registry on stable networks; env var used as fallback (set automatically when deploying Verifier in same chain). |
+| VERIFIER_HASH | true | bytes32 | Verifier hash the default verifier is mapped to. Use the verifier's `VERIFIER_HASH()`; it is not checked at initialization. |
 | YIELD_MANAGER_ADDRESS | registry\|env | address | Yield Manager contract address. Read from registry on stable networks; env var used as fallback. |
 | LINETH_ROLLUP_ADDRESS_FILTER | registry\|env | address | AddressFilter contract address. Read from registry on stable networks; env var used as fallback. |
 | LINETH_ROLLUP_PROGRAM_KEYS | false | bytes32 list | Comma-delimited guest-program keys to seed at initialization (defaults to empty). `SET_PROGRAM_KEY_ROLE` / `UNSET_PROGRAM_KEY_ROLE` are granted to the security council via default role assignments. |
