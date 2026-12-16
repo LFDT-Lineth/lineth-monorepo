@@ -25,6 +25,10 @@ type Config struct {
 	// GuestsDir holds the guest ELFs, found by the guestProgramId of each
 	// request. Required by every mode that runs a guest.
 	GuestsDir string `mapstructure:"guests_dir"`
+	// AssetsDir holds verifier assets and canonical asset manifests produced by
+	// `prover generate-verifier-assets` (e.g. `full_gnark.json`, `.ccs`, `.pk`).
+	// Required for aggregation in full mode; optional in dev-partial mode.
+	AssetsDir string `mapstructure:"assets_dir"`
 	// GoGen runs the guests of every pipeline with gogen instead of the
 	// interpreter. On by default.
 	GoGen bool `mapstructure:"gogen"`
