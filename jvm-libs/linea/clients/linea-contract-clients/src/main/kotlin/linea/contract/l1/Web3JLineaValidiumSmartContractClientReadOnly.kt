@@ -1,5 +1,6 @@
 package linea.contract.l1
 
+import linea.EthLogsSearcher
 import linea.contract.FAKE_READ_ONLY_CREDENTIALS
 import linea.contract.ValidiumV1
 import linea.contract.ValidiumV3
@@ -20,9 +21,17 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
+/**
+ * @param ethLogsSearcher searches for the `FinalizedStateUpdated` event in [getLatestFinalizedState]
+ * @param finalizedStateSearchInitialBlockParameter the L1 block to search for that event from, such as the contract
+ * deployment block
+ */
 open class Web3JLineaValidiumSmartContractClientReadOnly(
   val web3j: Web3j,
   val contractAddress: String,
+  ethLogsSearcher: EthLogsSearcher,
+  l1EventSearchMaxBlockRange: UInt = 10_000u,
+  finalizedStateSearchInitialBlockParameter: BlockParameter = BlockParameter.Tag.EARLIEST,
   private val versionRefreshInterval: Duration = 6.seconds,
   private val clock: Clock = Clock.System,
   private val log: Logger = LogManager.getLogger(Web3JLineaValidiumSmartContractClientReadOnly::class.java),
@@ -50,6 +59,13 @@ open class Web3JLineaValidiumSmartContractClientReadOnly(
       this.setDefaultBlockParameter(blockParameter.toWeb3j())
     }
   }
+
+  private val finalizedStateEventFinder = FinalizedStateUpdatedEventFinder(
+    contractAddress = contractAddress,
+    ethLogsSearcher = ethLogsSearcher,
+    l1EventSearchMaxBlockRange = l1EventSearchMaxBlockRange,
+    initialSearchFromBlock = finalizedStateSearchInitialBlockParameter,
+  )
 
   override fun getAddress(): String = contractAddress
 
@@ -158,10 +174,9 @@ open class Web3JLineaValidiumSmartContractClientReadOnly(
   }
 
   /**
-   * Reads the finalized state from the contract storage, from V3, the RISC-V version, on which RISC-V aggregations are
-   * finalized. The code path is chosen with the contract version at [blockParameter], which is resolved to a block
-   * number once: every field is read at that block, so a new L1 block or a reorg between the reads cannot mix two
-   * finalized states.
+   * The finalized state from V3, the RISC-V version, on which RISC-V aggregations are finalized: see
+   * [getRiscvLatestFinalizedState]. The code path is chosen with the contract version at [blockParameter], which is
+   * resolved to a block number once, so that every read is at that block.
    *
    * @throws UnsupportedOperationException when the contract is V1 or V2
    */
@@ -175,12 +190,11 @@ open class Web3JLineaValidiumSmartContractClientReadOnly(
 
           LineaValidiumContractVersion.V3 ->
             resolveBlockNumber(web3j, blockParameter).thenCompose { blockNumber ->
-              getLatestFinalizedStateFromStorage(
-                web3j = web3j,
-                contractAddress = contractAddress,
+              getRiscvLatestFinalizedState(
+                eventFinder = finalizedStateEventFinder,
                 blockParameter = blockNumber,
-                currentL2BlockNumber = contractClientV3AtBlock(blockNumber).currentL2BlockNumber().sendAsync()
-                  .toSafeFuture(),
+                finalizedL2BlockNumber = ::finalizedL2BlockNumber,
+                finalizedStateFromStorage = { contractClientV3AtBlock(it).getLatestFinalizedStateFromStorage() },
               )
             }
         }

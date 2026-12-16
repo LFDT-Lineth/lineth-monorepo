@@ -1,5 +1,6 @@
 package lineth.contract.l1
 
+import linea.EthLogsSearcher
 import linea.contract.ValidiumV1
 import linea.contract.l1.BlockAndNonce
 import linea.contract.l1.FinalizationDataV5
@@ -25,7 +26,9 @@ class Web3JLineaValidiumSmartContractClient(
   private val transactionManager: AsyncFriendlyTransactionManager,
   private val web3jContractHelper: Web3JContractAsyncHelper,
   private val web3jLineaClient: ValidiumV1,
-) : Web3JLineaValidiumSmartContractClientReadOnly(web3j, contractAddress), LineaValidiumSmartContractClient {
+  ethLogsSearcher: EthLogsSearcher,
+) : Web3JLineaValidiumSmartContractClientReadOnly(web3j, contractAddress, ethLogsSearcher),
+  LineaValidiumSmartContractClient {
   companion object {
     fun load(
       contractAddress: String,
@@ -33,6 +36,7 @@ class Web3JLineaValidiumSmartContractClient(
       transactionManager: AsyncFriendlyTransactionManager,
       contractGasProvider: ContractGasProvider,
       smartContractErrors: SmartContractErrors,
+      ethLogsSearcher: EthLogsSearcher,
       useEthEstimateGas: Boolean,
     ): Web3JLineaValidiumSmartContractClient {
       val web3JContractAsyncHelper =
@@ -58,6 +62,7 @@ class Web3JLineaValidiumSmartContractClient(
         transactionManager = transactionManager,
         web3jContractHelper = web3JContractAsyncHelper,
         web3jLineaClient = lineaValidiumEnhancedWrapper,
+        ethLogsSearcher = ethLogsSearcher,
       )
     }
   }

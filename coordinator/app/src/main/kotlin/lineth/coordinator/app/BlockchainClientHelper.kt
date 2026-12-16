@@ -64,6 +64,7 @@ fun createLineaContractClient(
         transactionManager = transactionManager,
         contractGasProvider = contractGasProvider,
         smartContractErrors = smartContractErrors,
+        ethLogsSearcher = EthLogsSearcherImpl(vertx = vertx, ethApiClient = createEthApiClient(web3jClient)),
         useEthEstimateGas = useEthEstimateGas,
       )
   }

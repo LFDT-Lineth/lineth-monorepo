@@ -1,19 +1,16 @@
 package linea.contract.l1
 
+import linea.contract.LinethRollupV9
+import linea.contract.ValidiumV3
 import linea.domain.BlockParameter
 import linea.kotlin.toULong
 import linea.web3j.domain.toWeb3j
 import net.consensys.linea.async.toSafeFuture
-import org.web3j.abi.FunctionEncoder
-import org.web3j.abi.FunctionReturnDecoder
-import org.web3j.abi.TypeReference
-import org.web3j.abi.datatypes.Function
-import org.web3j.abi.datatypes.generated.Uint64
 import org.web3j.protocol.Web3j
-import org.web3j.protocol.core.methods.request.Transaction
-import org.web3j.utils.Async
+import org.web3j.protocol.core.RemoteFunctionCall
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 import java.math.BigInteger
+import java.util.concurrent.CompletionException
 import kotlin.time.Instant
 
 /*
@@ -35,27 +32,44 @@ internal fun resolveBlockNumber(web3j: Web3j, blockParameter: BlockParameter): S
     }
 }
 
-/**
- * Reads the finalized state at [blockParameter]: the last finalized block number, with [currentL2BlockNumber], and
- * the finalized timestamp, message number and forced transaction number, all at that same block.
- */
-internal fun getLatestFinalizedStateFromStorage(
-  web3j: Web3j,
+/** Reads the finalized state from the storage of this contract, all at the L1 block the wrapper is loaded at. */
+internal fun LinethRollupV9.getLatestFinalizedStateFromStorage(): SafeFuture<LinethRollupFinalizedState> =
+  getLatestFinalizedStateFromStorage(
+    contractAddress = contractAddress,
+    currentL2BlockNumber = currentL2BlockNumber(),
+    currentFinalizedTimestamp = currentFinalizedTimestamp(),
+    currentFinalizedL1RollingHashMessageNumber = currentFinalizedL1RollingHashMessageNumber(),
+    currentFinalizedForcedTransactionNumber = currentFinalizedForcedTransactionNumber(),
+  )
+
+/** Reads the finalized state from the storage of this contract, all at the L1 block the wrapper is loaded at. */
+internal fun ValidiumV3.getLatestFinalizedStateFromStorage(): SafeFuture<LinethRollupFinalizedState> =
+  getLatestFinalizedStateFromStorage(
+    contractAddress = contractAddress,
+    currentL2BlockNumber = currentL2BlockNumber(),
+    currentFinalizedTimestamp = currentFinalizedTimestamp(),
+    currentFinalizedL1RollingHashMessageNumber = currentFinalizedL1RollingHashMessageNumber(),
+    currentFinalizedForcedTransactionNumber = currentFinalizedForcedTransactionNumber(),
+  )
+
+// The generated LinethRollupV9 and ValidiumV3 wrappers share no interface, so each passes its own getters here.
+private fun getLatestFinalizedStateFromStorage(
   contractAddress: String,
-  blockParameter: BlockParameter.BlockNumber,
-  currentL2BlockNumber: SafeFuture<BigInteger>,
+  currentL2BlockNumber: RemoteFunctionCall<BigInteger>,
+  currentFinalizedTimestamp: RemoteFunctionCall<BigInteger>,
+  currentFinalizedL1RollingHashMessageNumber: RemoteFunctionCall<BigInteger>,
+  currentFinalizedForcedTransactionNumber: RemoteFunctionCall<BigInteger>,
 ): SafeFuture<LinethRollupFinalizedState> {
-  // TODO(#4446): these getters are not in the generated LinethRollupV9 and ValidiumV3 wrappers yet. Once #4446 is
-  //  merged and the wrappers are regenerated, read them with the wrappers' getters instead.
-  val timestamp = callUint64Getter(web3j, contractAddress, "currentFinalizedTimestamp", blockParameter)
+  val blockNumber = currentL2BlockNumber.read("currentL2BlockNumber", contractAddress)
+  val timestamp = currentFinalizedTimestamp.read("currentFinalizedTimestamp", contractAddress)
   val messageNumber =
-    callUint64Getter(web3j, contractAddress, "currentFinalizedL1RollingHashMessageNumber", blockParameter)
+    currentFinalizedL1RollingHashMessageNumber.read("currentFinalizedL1RollingHashMessageNumber", contractAddress)
   val forcedTransactionNumber =
-    callUint64Getter(web3j, contractAddress, "currentFinalizedForcedTransactionNumber", blockParameter)
-  return SafeFuture.allOf(currentL2BlockNumber, timestamp, messageNumber, forcedTransactionNumber)
+    currentFinalizedForcedTransactionNumber.read("currentFinalizedForcedTransactionNumber", contractAddress)
+  return SafeFuture.allOf(blockNumber, timestamp, messageNumber, forcedTransactionNumber)
     .thenApply {
       LinethRollupFinalizedState(
-        blockNumber = currentL2BlockNumber.join().toULong(),
+        blockNumber = blockNumber.join(),
         blockTimestamp = Instant.fromEpochSeconds(timestamp.join().toLong()),
         messageNumber = messageNumber.join(),
         forcedTransactionNumber = forcedTransactionNumber.join(),
@@ -63,25 +77,14 @@ internal fun getLatestFinalizedStateFromStorage(
     }
 }
 
-internal fun callUint64Getter(
-  web3j: Web3j,
-  contractAddress: String,
-  functionName: String,
-  blockParameter: BlockParameter,
-): SafeFuture<ULong> {
-  val function = Function(functionName, emptyList(), listOf(object : TypeReference<Uint64>() {}))
-  val call = Transaction.createEthCallTransaction(null, contractAddress, FunctionEncoder.encode(function))
-  return Async.run { web3j.ethCall(call, blockParameter.toWeb3j()).send() }
+/** Sends this eth_call, naming [functionName] in its error, as the wrapper's error does not. */
+private fun RemoteFunctionCall<BigInteger>.read(functionName: String, contractAddress: String): SafeFuture<ULong> =
+  sendAsync()
     .toSafeFuture()
-    .thenApply { response ->
-      if (response.hasError() || response.isReverted) {
-        throw IllegalStateException(
-          "eth_call $functionName() failed on contract=$contractAddress at block=$blockParameter: " +
-            (response.error?.message ?: response.revertReason),
-        )
-      }
-      val decoded = FunctionReturnDecoder.decode(response.value, function.outputParameters)
-      check(decoded.size == 1) { "$functionName() returned no value: ${response.value}" }
-      (decoded.single() as Uint64).value.toULong()
+    .exceptionallyCompose { error ->
+      val cause = (error as? CompletionException)?.cause ?: error
+      SafeFuture.failedFuture(
+        IllegalStateException("eth_call $functionName() failed on contract=$contractAddress: ${cause.message}", cause),
+      )
     }
-}
+    .thenApply { it.toULong() }

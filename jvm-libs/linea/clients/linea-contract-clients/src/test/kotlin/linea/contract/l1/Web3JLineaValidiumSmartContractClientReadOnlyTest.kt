@@ -1,9 +1,16 @@
 package linea.contract.l1
 
+import io.vertx.core.Vertx
+import linea.EthLogsSearcher
+import linea.contract.events.FactoryFinalizedStateUpdatedEvent
 import linea.domain.BlockParameter
+import linea.ethapi.EthLogsSearcherImpl
+import linea.ethapi.FakeEthApiClient
+import lineth.vertx.vertxTestOptions
 import net.consensys.FakeFixedClock
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
@@ -27,11 +34,19 @@ import kotlin.time.Instant
 
 class Web3JLineaValidiumSmartContractClientReadOnlyTest {
   private val contractAddress = "0x" + "aa".repeat(20)
+  private val vertx = Vertx.vertx(vertxTestOptions)
+  private val l1Client = FakeEthApiClient()
 
   private val client = Web3JLineaValidiumSmartContractClientReadOnly(
     web3j = mock<Web3j>(), // not used by parseContractVersion
     contractAddress = contractAddress,
+    ethLogsSearcher = mock<EthLogsSearcher>(),
   )
+
+  @AfterEach
+  fun tearDown() {
+    vertx.close()
+  }
 
   @Test
   fun `parseContractVersion maps major version prefixes and rejects unsupported versions`() {
@@ -58,6 +73,7 @@ class Web3JLineaValidiumSmartContractClientReadOnlyTest {
     val fakeClient = object : Web3JLineaValidiumSmartContractClientReadOnly(
       web3j = mock<Web3j>(),
       contractAddress = contractAddress,
+      ethLogsSearcher = mock<EthLogsSearcher>(),
       versionRefreshInterval = 30.seconds,
       clock = fakeClock,
     ) {
@@ -104,6 +120,7 @@ class Web3JLineaValidiumSmartContractClientReadOnlyTest {
       val fakeClient = object : Web3JLineaValidiumSmartContractClientReadOnly(
         web3j = mock<Web3j>(),
         contractAddress = contractAddress,
+        ethLogsSearcher = mock<EthLogsSearcher>(),
       ) {
         override fun fetchSmartContractVersion(
           blockParameter: BlockParameter,
@@ -129,6 +146,7 @@ class Web3JLineaValidiumSmartContractClientReadOnlyTest {
       val fakeClient = object : Web3JLineaValidiumSmartContractClientReadOnly(
         web3j = mock<Web3j>(),
         contractAddress = contractAddress,
+        ethLogsSearcher = mock<EthLogsSearcher>(),
       ) {
         override fun fetchSmartContractVersion(
           blockParameter: BlockParameter,
@@ -180,7 +198,11 @@ class Web3JLineaValidiumSmartContractClientReadOnlyTest {
         on { sendAsync() } doReturn CompletableFuture.completedFuture(response)
       }
     }
-    return object : Web3JLineaValidiumSmartContractClientReadOnly(web3j = web3j, contractAddress = contractAddress) {
+    return object : Web3JLineaValidiumSmartContractClientReadOnly(
+      web3j = web3j,
+      contractAddress = contractAddress,
+      ethLogsSearcher = EthLogsSearcherImpl(vertx = vertx, ethApiClient = l1Client),
+    ) {
       override fun fetchSmartContractVersion(
         blockParameter: BlockParameter,
       ): SafeFuture<LineaValidiumContractVersion> = SafeFuture.completedFuture(version)
@@ -189,6 +211,7 @@ class Web3JLineaValidiumSmartContractClientReadOnlyTest {
 
   @Test
   fun `V3 getLatestFinalizedState reads the contract storage, all at the L1 block resolved once`() {
+    // no FinalizedStateUpdated event at all on L1 (l1Client has no logs), as on a fresh deployment
     val finalizedState = clientWithStorage(latestL1Block = 100).getLatestFinalizedState(BlockParameter.Tag.LATEST).get()
 
     assertThat(finalizedState).isEqualTo(
@@ -199,6 +222,35 @@ class Web3JLineaValidiumSmartContractClientReadOnlyTest {
         forcedTransactionNumber = 3UL,
       ),
     )
+  }
+
+  @Test
+  fun `V3 finalized state comes from the event of the last finalized block, not the storage, after an upgrade`() {
+    // Upgraded in place from V2: storage still holds the legacy finalized-state hash, whose fragments the storage
+    // getters return (here 1000s, 5 and 3), while the last FinalizedStateUpdated event, emitted by V2, holds the state.
+    l1Client.setLogs(
+      listOf(
+        FactoryFinalizedStateUpdatedEvent.createEthLog(
+          blockNumber = 50UL,
+          contractAddress = contractAddress,
+          l2FinalizedBlockNumber = 10UL,
+          timestamp = 777UL,
+          messageNumber = 4UL,
+          forcedTransactionNumber = 2UL,
+        ),
+      ),
+    )
+    l1Client.setLatestBlockTag(100UL)
+
+    assertThat(clientWithStorage(latestL1Block = 100).getLatestFinalizedState(BlockParameter.Tag.LATEST).get())
+      .isEqualTo(
+        LinethRollupFinalizedState(
+          blockNumber = 10UL,
+          blockTimestamp = Instant.fromEpochSeconds(777),
+          messageNumber = 4UL,
+          forcedTransactionNumber = 2UL,
+        ),
+      )
   }
 
   @Test

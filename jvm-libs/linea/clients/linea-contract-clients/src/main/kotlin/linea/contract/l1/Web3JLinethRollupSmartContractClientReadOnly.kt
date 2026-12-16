@@ -1,15 +1,12 @@
 package linea.contract.l1
 
 import linea.EthLogsSearcher
-import linea.SearchDirection
 import linea.contract.FAKE_READ_ONLY_CREDENTIALS
 import linea.contract.LinethRollupV6
 import linea.contract.LinethRollupV8
 import linea.contract.LinethRollupV9
 import linea.contract.events.FinalizedStateUpdatedEvent
 import linea.domain.BlockParameter
-import linea.domain.EthLogEvent
-import linea.domain.toBlockParameter
 import linea.kotlin.toBigInteger
 import linea.kotlin.toULong
 import linea.web3j.domain.toWeb3j
@@ -248,34 +245,16 @@ open class Web3JLinethRollupSmartContractClientReadOnly(
       }
   }
 
-  /**
-   * The V9 finalized state, read at [blockParameter]. V9 keeps it in storage, but after an in-place upgrade from V8
-   * its three fields share the storage slot of the legacy finalized-state hash: until the first V9 finalization they
-   * read as fragments of that hash, and that finalization must carry the V8 state, which the contract checks against
-   * the hash. So the state comes from the `FinalizedStateUpdated` event of the last finalized block, which V8 and V9
-   * both emit, and from storage only when there is none: on a fresh deployment, where storage holds the genesis
-   * state. Every storage field is read at the same block, so a new L1 block or a reorg between the reads cannot mix
-   * two finalized states.
-   *
-   * TEMPORARY: the event search only covers the in-place upgrade from V8. Once every network has finalized on V9 and
-   * the contract's TEMPORARY MIGRATION CODE is removed, read the state from storage only, which is cheaper than
-   * searching for the event.
-   */
+  /** The V9 finalized state, read at [blockParameter]: see [getRiscvLatestFinalizedState]. */
   private fun getLatestFinalizedStateV9(
     blockParameter: BlockParameter.BlockNumber,
-  ): SafeFuture<LinethRollupFinalizedState> {
-    return finalizedL2BlockNumber(blockParameter)
-      .thenCompose { finalizedBlockNumber ->
-        findFinalizedStateEvent(upToBlock = blockParameter, finalizedBlockNumber = finalizedBlockNumber)
-      }
-      .thenCompose { event ->
-        if (event != null) {
-          SafeFuture.completedFuture(event.toFinalizedState())
-        } else {
-          getLatestFinalizedStateFromStorage(blockParameter)
-        }
-      }
-  }
+  ): SafeFuture<LinethRollupFinalizedState> =
+    getRiscvLatestFinalizedState(
+      eventFinder = finalizedStateEventFinder,
+      blockParameter = blockParameter,
+      finalizedL2BlockNumber = ::finalizedL2BlockNumber,
+      finalizedStateFromStorage = { contractClientV9AtBlock(it).getLatestFinalizedStateFromStorage() },
+    )
 
   private fun getLatestFinalizedStateFromEvent(blockParameter: BlockParameter): SafeFuture<LinethRollupFinalizedState> {
     return finalizedL2BlockNumber(blockParameter)
@@ -284,23 +263,6 @@ open class Web3JLinethRollupSmartContractClientReadOnly(
       }
       .thenApply { it.toFinalizedState() }
   }
-
-  private fun FinalizedStateUpdatedEvent.toFinalizedState() = LinethRollupFinalizedState(
-    blockNumber = blockNumber,
-    blockTimestamp = timestamp,
-    messageNumber = messageNumber,
-    forcedTransactionNumber = forcedTransactionNumber,
-  )
-
-  private fun getLatestFinalizedStateFromStorage(
-    blockParameter: BlockParameter.BlockNumber,
-  ): SafeFuture<LinethRollupFinalizedState> =
-    getLatestFinalizedStateFromStorage(
-      web3j = web3j,
-      contractAddress = contractAddress,
-      blockParameter = blockParameter,
-      currentL2BlockNumber = contractClientV9AtBlock(blockParameter).currentL2BlockNumber().sendAsync().toSafeFuture(),
-    )
 
   private fun resolveBlockNumber(blockParameter: BlockParameter): SafeFuture<BlockParameter.BlockNumber> =
     resolveBlockNumber(web3j, blockParameter)
@@ -346,69 +308,17 @@ open class Web3JLinethRollupSmartContractClientReadOnly(
       }
   }
 
-  // The finalized L2 block number increases monotonically, so each FinalizedStateUpdated event is at
-  // an L1 block >= the previous one. We remember the last found L1 block and start the next search
-  // there, turning the repeated finalization-monitor lookups (polled every ~500ms) into a small
-  // forward search instead of a full-chain binary search. A full-range fallback covers the rare case
-  // where the cached window overshoots (e.g. an L1 reorg moved the event earlier, or a caller queries
-  // a historical block).
-  private val finalizedStateSearchFromBlock = AtomicReference<BlockParameter>(
-    finalizedStateSearchInitialBlockParameter,
+  private val finalizedStateEventFinder = FinalizedStateUpdatedEventFinder(
+    contractAddress = contractAddress,
+    ethLogsSearcher = ethLogsSearcher,
+    l1EventSearchMaxBlockRange = l1EventSearchMaxBlockRange,
+    initialSearchFromBlock = finalizedStateSearchInitialBlockParameter,
   )
 
   internal fun findFinalizedStateEvent(
     upToBlock: BlockParameter,
     finalizedBlockNumber: ULong,
-  ): SafeFuture<FinalizedStateUpdatedEvent?> {
-    val fromBlock = finalizedStateSearchFromBlock.get()
-    val search =
-      if (fromBlock == BlockParameter.Tag.EARLIEST) {
-        searchFinalizedStateEvent(BlockParameter.Tag.EARLIEST, upToBlock, finalizedBlockNumber)
-      } else {
-        searchFinalizedStateEvent(fromBlock, upToBlock, finalizedBlockNumber)
-          // The cached forward window is only an optimization: on a miss OR any failure (e.g. it sits
-          // after a historical upToBlock, which EthLogsSearcher rejects as an invalid range) fall back
-          // to the authoritative full-range search, which re-surfaces any genuine (e.g. RPC) error.
-          .exceptionally { null }
-          .thenCompose { event ->
-            if (event != null) {
-              SafeFuture.completedFuture(event)
-            } else {
-              searchFinalizedStateEvent(finalizedStateSearchInitialBlockParameter, upToBlock, finalizedBlockNumber)
-            }
-          }
-      }
-    return search.thenApply { event ->
-      event?.also { finalizedStateSearchFromBlock.set(it.log.blockNumber.toBlockParameter()) }
-        ?.event
-    }
-  }
-
-  private fun searchFinalizedStateEvent(
-    fromBlock: BlockParameter,
-    upToBlock: BlockParameter,
-    finalizedBlockNumber: ULong,
-  ): SafeFuture<EthLogEvent<FinalizedStateUpdatedEvent>?> {
-    // FinalizedStateUpdated has a unique, monotonically-increasing indexed blockNumber, so we binary
-    // search for it in bounded chunks instead of an unbounded getLogs(EARLIEST..upToBlock) query,
-    // which rate-limited providers (e.g. Infura) reject for spans > 10_000 blocks.
-    return ethLogsSearcher.findLog(
-      fromBlock = fromBlock,
-      toBlock = upToBlock,
-      chunkSize = l1EventSearchMaxBlockRange.toInt(),
-      address = contractAddress,
-      topics = listOf(FinalizedStateUpdatedEvent.topic),
-    ) { ethLog ->
-      val foundBlockNumber = FinalizedStateUpdatedEvent.fromEthLog(ethLog).event.blockNumber
-      when {
-        foundBlockNumber < finalizedBlockNumber -> SearchDirection.FORWARD
-        foundBlockNumber > finalizedBlockNumber -> SearchDirection.BACKWARD
-        else -> null
-      }
-    }.thenApply { ethLog ->
-      ethLog?.let(FinalizedStateUpdatedEvent::fromEthLog)
-    }
-  }
+  ): SafeFuture<FinalizedStateUpdatedEvent?> = finalizedStateEventFinder.find(upToBlock, finalizedBlockNumber)
 
   private fun getFinalizedStateEvent(
     upToBlock: BlockParameter,
