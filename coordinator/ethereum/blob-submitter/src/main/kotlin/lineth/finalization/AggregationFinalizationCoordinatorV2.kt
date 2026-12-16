@@ -10,7 +10,6 @@ import linea.domain.BlockParameter
 import linea.domain.FinalizationSubmittedEvent
 import linea.kotlin.encodeHex
 import linea.kotlin.trimToMinutePrecision
-import linea.kotlin.zeroHash32
 import linea.timer.TimerSchedule
 import linea.timer.VertxPeriodicPollingService
 import lineth.gaspricing.GasPriceCapProviderV2
@@ -145,8 +144,7 @@ class AggregationFinalizationCoordinatorV2(
     /**
      * Maps an aggregation proof to the `finalizeBlocks` data, following `finalize_rollup` in
      * `rollup_spec/src/rollup_spec/l1_rollup.py`. `lastFinalizedTimestamp` and `lastFinalizedL1RollingHashMessageNumber`
-     * come from the last finalized state on L1. `lastFinalizedL1RollingHash` is the zero hash: it is to be
-     * removed from the contract.
+     * come from the last finalized state on L1.
      */
     internal fun toFinalizationData(
       aggregationToFinalize: AggregationToFinalize,
@@ -161,22 +159,19 @@ class AggregationFinalizationCoordinatorV2(
         endBlockNumber = pi.endBlockNumber,
         lastFinalizedTimestamp = lastFinalizedState.blockTimestamp,
         finalTimestamp = pi.endBlockTimestamp,
-        lastFinalizedL1RollingHash = zeroHash32(),
-        l1RollingHash = pi.endL1L2BridgeMessageRollingHash,
         lastFinalizedL1RollingHashMessageNumber = lastFinalizedState.messageNumber,
         l1RollingHashMessageNumber = pi.endL1L2BridgeMessageNumber,
         l2MerkleTreesDepth = pi.l2L1TreeDepth.toUInt(),
-        lastFinalizedForcedTransactionNumber = pi.parentFtxNumber,
+        lastFinalizedForcedTransactionNumber = lastFinalizedState.forcedTransactionNumber,
         finalForcedTransactionNumber = pi.endFtxNumber,
-        lastFinalizedForcedTransactionRollingHash = zeroHash32(),
         finalBlockHash = pi.endBlockHash,
         parentDataRollingHash = pi.parentDataRollingHash,
         endDataRollingHash = pi.endDataRollingHash,
-        startOffset = pi.parentSharedBlobCarryOverTailBytes.toULong(),
-        endOffset = pi.finalSharedBlobCarryOverTailBytes.toULong(),
+        parentDataTailTakeBytes = pi.parentSharedBlobCarryOverTailBytes.toULong(),
+        finalDataTailDiscardBytes = pi.finalSharedBlobCarryOverTailBytes.toULong(),
         l2MerkleRoots = pi.l2L1Roots,
         filteredAddresses = pi.filteredAddresses,
-        verifierKeys = pi.programVks,
+        programKeys = pi.programVks,
         l2MessagingBlocksOffsets = encodeL2MessagingBlocksOffsets(pi.l2MessagingBlocksOffsets),
       )
     }

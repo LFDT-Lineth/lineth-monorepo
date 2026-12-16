@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0
-pragma solidity 0.8.33;
+pragma solidity 0.8.39;
 import { L2MessageServiceBase } from "./L2MessageServiceBase.sol";
 import { InitializationVersionCheck } from "../../common/InitializationVersionCheck.sol";
 /**

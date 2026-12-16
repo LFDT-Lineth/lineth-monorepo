@@ -18,6 +18,8 @@ services:
       - --node-private-key-file=/var/lib/besu/key
       - --plugin-linea-node-type=SEQUENCER
       - --data-storage-format=BONSAI
+      # Coordinator reads past-block witnesses; must stay below --bonsai-trie-logs-pruning-window-size (5000).
+      - --bonsai-historical-block-limit=4096
       - --plugin-linea-tracing-end-timestamp=0
       # The RISC-V local deployment does not include the liveness contract.
       - --plugin-linea-liveness-enabled=false
@@ -42,7 +44,7 @@ services:
   prover-ray:
     container_name: prover-ray
     hostname: prover-ray
-    image: consensys/lineth-prover-ray:${LINETH_PROVER_RAY_TAG:-1.2.0-20261204-6fb0c30}
+    image: consensys/lineth-prover-ray:${LINETH_PROVER_RAY_TAG:-1.4.0-20261216-d365adc}
     profiles: ["riscv"]
     environment:
       CONFIG_FILE: /opt/lineth/prover-ray/config/config.toml
@@ -56,8 +58,7 @@ services:
       - lineth
 
   coordinator:
-    # First release that starts on an Osaka chain, which lists no builder system contracts.
-    image: ${LINETH_COORDINATOR_IMAGE_NAME:-consensys/linea-coordinator}:${LINETH_COORDINATOR_TAG:-3.3.0-20261208-137caf7}
+    image: ${LINETH_COORDINATOR_IMAGE_NAME:-consensys/linea-coordinator}:${LINETH_COORDINATOR_TAG:-3.4.0-20261214-5d85c47}
     # Started by start-env-with-riscv once the L1 contract is deployed.
     profiles: !override ["riscv"]
     depends_on: !override

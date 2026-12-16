@@ -42,17 +42,17 @@ Each guest verifies the proof type of the layer below: a devmode proof below `de
 - The proof is a devmode proof of the guest output hash, the same format as in dev-partial:
   - the next layer can verify it;
   - but anyone can make one, so it proves nothing;
-  - its program VK is zero.
+  - its program VK is derived from the guest's Program ID, as in dev-partial.
 
 ### dev-partial
 
-- Runs the guest and traces it, in pieces called shards when `shard_size` is set. A real block needs it.
-- `shard_size` and `shard_workers` are top-level settings, like `gogen`, for every pipeline.
-- `dev-mock` and `dev-zkvm` ignore `shard_size` and `shard_workers`. The prover logs a warning at startup when an ignored setting is set.
+- Runs the guest and traces it in pieces called shards; the shard sizes come from the compiled-in `dev-partial` profile (matching `full`).
+- `shard_workers` is a top-level setting, like `gogen`, for every pipeline.
+- `dev-mock` and `dev-zkvm` ignore `shard_workers`. The prover logs a warning at startup when an ignored setting is set.
 - `shard_workers` sets how many shards are traced and checked at the same time (default: one). Memory measured with 500000 instructions per shard:
   - each shard in progress: about 30 to 35 GiB;
   - plus the trace checkpoints, shared by all the shards: about 85 MB per shard of the block.
-  - Measured on r8a.24xlarge with the blocks in `riscv-guests/l2_execution/test/testdata/`: `stateless_input.ssz`, `block_amsterdam_175k.ssz`, `block_amsterdam_786k.ssz`, `block_amsterdam_51584_500k.ssz` and `block_amsterdam_52861_2M.ssz`.
+  - Measured on r8a.24xlarge with `stateless_input.ssz` in `riscv-guests/l2_execution/test/testdata/` and `block_amsterdam_200k.ssz`, `block_amsterdam_330k.ssz`, `block_amsterdam_51584_280k.ssz` and `block_amsterdam_52861_2M.ssz` in `riscv-guests/l2_execution/test/testdata/devnet7/`.
 - Checks every shard against every constraint, compiled as in `full` but without the commitment (PCS).
 - With shards, the mock conglomeration checks that:
   - the shards agree on the guest output;
@@ -61,7 +61,8 @@ Each guest verifies the proof type of the layer below: a devmode proof below `de
 - The proof is a devmode proof:
   - a real wiop proof that the next layer can verify;
   - but anyone can make one, so it proves nothing;
-  - its program VK is zero, as nothing is committed.
+  - nothing is committed, so it has no real program VK: it reports one derived from the guest's Program ID, each
+    4-byte big-endian limb reduced modulo KoalaBear, so L1 can allow it as a program key.
 - For aggregation, the proof is a gnark (BN254 PLONK) proof of the same statement, in the layout of the gnark Solidity verifier, which L1 reads. Anyone can make one too.
 - Needs a lot of memory: more than 50 GB for the small test block.
 
@@ -82,7 +83,7 @@ Each guest verifies the proof type of the layer below: a devmode proof below `de
 - Same output, much faster: a 2M-gas block runs in about 1s instead of 78s.
 - The first run in a new container builds the code (a few seconds); later runs reuse the Go build cache in `/tmp/go-build`.
 - The prover image includes the Go toolchain. Outside the image, when `gogen` is on, the prover does not start if `go` is not on `PATH`. Set `gogen = false` to use the interpreter.
-- With `shard_size` set, the tracing fast pass in `dev-partial` (the checkpoints for the shards) also uses gogen. Tracing each shard still uses the interpreter.
+- The tracing fast pass in `dev-partial` (the checkpoints for the shards) also uses gogen. Tracing each shard still uses the interpreter.
 - A job builds each gogen binary once and removes it when it ends.
 
 Sample configs: `prover-ray/config/config-dev-mock.toml`, `config-dev-zkvm.toml`, `config-dev-partial.toml`.

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/profile"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver"
 	"github.com/stretchr/testify/assert"
@@ -39,7 +40,7 @@ const l2ExecutionBlockCountPos = 272
 // Amsterdam one.
 //
 //	make -C riscv-guests/l2_execution compile FORK=amsterdam
-//	REAL_GUEST_TESTS=1 DEV_PARTIAL_BLOCKS=block_amsterdam_175k.ssz \
+//	REAL_GUEST_TESTS=1 DEV_PARTIAL_BLOCKS=devnet7/block_amsterdam_175k.ssz \
 //		GUEST_ELF=../../riscv-guests/l2_execution/zig-out/amsterdam/bin/evm_execution_guest \
 //		go test ./backend -run TestDevPartial_Integration -v -timeout 0
 func TestDevPartial_Integration(t *testing.T) {
@@ -56,7 +57,7 @@ func TestDevPartial_Integration(t *testing.T) {
 
 			blockCount := result.GuestOutput[guestOutputHashSize+guestOutputSchemaIDSize+l2ExecutionBlockCountPos:]
 			assert.Equal(t, uint64(1), binary.LittleEndian.Uint64(blockCount), "a block file holds one block")
-			assert.Equal(t, devmodeImage(t, result.GuestOutput[:guestOutputHashSize]), result.ProofBytes,
+			assert.Equal(t, devmodeImage(t, result.GuestOutput[:guestOutputHashSize], id), result.ProofBytes,
 				"the proof should be a devmode proof of the output hash")
 		})
 	}
@@ -95,15 +96,14 @@ func realGuest(t *testing.T) (string, [32]byte) {
 func realGuestCore(t *testing.T) (*Core, [32]byte, []string) {
 	t.Helper()
 	dir, id := realGuest(t)
-	var err error
-	// A real block does not fit in one shard: some module has more rows than
-	// a column can hold.
-	shardSize := uint64(500000)
+	cfg := Config{Mode: ProverModeDevPartial, GuestsDir: dir}
 	if s := os.Getenv("DEV_PARTIAL_SHARD_SIZE"); s != "" {
-		shardSize, err = strconv.ParseUint(s, 10, 64)
+		shardSize, err := strconv.ParseUint(s, 10, 64)
 		require.NoError(t, err, "parsing DEV_PARTIAL_SHARD_SIZE")
+		cfg.Profile = profile.DevPartial().WithShardSize(shardSize)
 	}
-	core, err := New(Config{Mode: ProverModeDevPartial, GuestsDir: dir, ShardSize: shardSize})
+	core, err := New(cfg)
+
 	require.NoError(t, err, "building dev-partial core")
 	blocks := "stateless_input.ssz"
 	if b := os.Getenv("DEV_PARTIAL_BLOCKS"); b != "" {
@@ -119,7 +119,7 @@ func realGuestCore(t *testing.T) (*Core, [32]byte, []string) {
 // [TestDevPartial_Integration]; SHARD_ROWS_FIRST=1 stops after shard 0:
 //
 //	make -C riscv-guests/l2_execution compile FORK=amsterdam
-//	REAL_GUEST_TESTS=1 DEV_PARTIAL_BLOCKS=block_amsterdam_175k.ssz \
+//	REAL_GUEST_TESTS=1 DEV_PARTIAL_BLOCKS=devnet7/block_amsterdam_175k.ssz \
 //		GUEST_ELF=../../riscv-guests/l2_execution/zig-out/amsterdam/bin/evm_execution_guest \
 //		go test ./backend -run TestDevPartial_ShardRows -v -timeout 0
 func TestDevPartial_ShardRows(t *testing.T) {

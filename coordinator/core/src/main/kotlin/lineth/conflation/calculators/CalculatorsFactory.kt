@@ -31,9 +31,11 @@ data class AggregationCalculators(
   val service: LongRunningService,
 )
 
+/** The RISC-V batch calculator and service; [deadlineService] runs the deadline timer, disabled without a deadline. */
 data class RiscvConflationCalculators(
   val conflationCalculator: GlobalBlockConflationCalculator,
   val conflationService: ConflationService,
+  val deadlineService: LongRunningService,
 )
 
 /**
@@ -93,20 +95,13 @@ object CalculatorsFactory {
     }
 
     val conflationDeadlineCalculator = conflationDeadline?.let {
-      require(conflationDeadlineCheckInterval > Duration.ZERO) {
-        "conflationDeadlineCheckInterval must be > 0 when conflationDeadline is set"
-      }
-      DeadlineConflationTriggerCalculatorRunner(
-        conflationDeadlineCheckInterval = conflationDeadlineCheckInterval,
-        delegate = ConflationTriggerCalculatorByTimeDeadline(
-          config = ConflationTriggerCalculatorByTimeDeadline.Config(
-            conflationDeadline = conflationDeadline,
-            conflationDeadlineLastBlockConfirmationDelay = conflationDeadlineLastBlockConfirmationDelay,
-          ),
-          lastBlockNumber = lastConflatedBlockNumber,
-          clock = clock,
-          latestBlockProvider = safeBlockProvider,
-        ),
+      createConflationDeadlineCalculator(
+        deadline = it,
+        checkInterval = conflationDeadlineCheckInterval,
+        lastBlockConfirmationDelay = conflationDeadlineLastBlockConfirmationDelay,
+        lastConflatedBlockNumber = lastConflatedBlockNumber,
+        safeBlockProvider = safeBlockProvider,
+        clock = clock,
       )
     }
 
@@ -221,9 +216,17 @@ object CalculatorsFactory {
   fun createForRiscv(
     lastConflatedBlockNumber: ULong,
     lastConflatedTimestamp: Instant,
-    blocksPerBatch: UInt,
+    blocksPerBatch: UInt?,
+    uncompressedDataLimit: ULong?,
+    gasLimit: ULong?,
+    txCountLimit: ULong?,
+    deadline: Duration?,
+    deadlineCheckInterval: Duration,
+    deadlineLastBlockConfirmationDelay: Duration,
     metricsFacade: MetricsFacade,
     safeBlockNumberProvider: ConflationSafeBlockNumberProvider,
+    safeBlockProvider: SafeBlockProvider,
+    clock: Clock,
     timestampBasedHardForks: List<Instant>,
     extraSyncCalculators: List<ConflationTriggerCalculator>,
     aggregationTargetEndBlockNumbers: Set<ULong>,
@@ -243,10 +246,27 @@ object CalculatorsFactory {
         log.info("Added timestamp-based hard fork calculator={} ", calculator)
       }
     }
+    val deadlineCalculator = deadline?.let {
+      createConflationDeadlineCalculator(
+        deadline = it,
+        checkInterval = deadlineCheckInterval,
+        lastBlockConfirmationDelay = deadlineLastBlockConfirmationDelay,
+        lastConflatedBlockNumber = lastConflatedBlockNumber,
+        safeBlockProvider = safeBlockProvider,
+        clock = clock,
+      )
+    }
     val conflationCalculator = GlobalBlockConflationCalculator(
       lastBlockNumber = lastConflatedBlockNumber,
-      syncCalculators = syncCalculators + listOf(ConflationTriggerCalculatorByCoinbase()) + extraSyncCalculators,
-      deferredTriggerConflationCalculators = emptyList(),
+      syncCalculators = syncCalculators +
+        listOfNotNull(
+          uncompressedDataLimit?.let(::ConflationTriggerCalculatorByUncompressedDataLimit),
+          gasLimit?.let(::ConflationTriggerCalculatorByGasLimit),
+          txCountLimit?.let(::ConflationTriggerCalculatorByTxCountLimit),
+        ) +
+        listOf(ConflationTriggerCalculatorByCoinbase()) +
+        extraSyncCalculators,
+      deferredTriggerConflationCalculators = listOfNotNull(deadlineCalculator),
       emptyTracesCounters = TracesCountersV5.EMPTY_TRACES_COUNT,
     )
     val conflationService = ConflationServiceImpl(
@@ -257,6 +277,30 @@ object CalculatorsFactory {
     return RiscvConflationCalculators(
       conflationCalculator = conflationCalculator,
       conflationService = conflationService,
+      deadlineService = deadlineCalculator ?: DisabledService("Conflation Deadline"),
+    )
+  }
+
+  private fun createConflationDeadlineCalculator(
+    deadline: Duration,
+    checkInterval: Duration,
+    lastBlockConfirmationDelay: Duration,
+    lastConflatedBlockNumber: ULong,
+    safeBlockProvider: SafeBlockProvider,
+    clock: Clock,
+  ): DeadlineConflationTriggerCalculatorRunner {
+    require(checkInterval > Duration.ZERO) { "conflationDeadlineCheckInterval must be > 0 when a deadline is set" }
+    return DeadlineConflationTriggerCalculatorRunner(
+      conflationDeadlineCheckInterval = checkInterval,
+      delegate = ConflationTriggerCalculatorByTimeDeadline(
+        config = ConflationTriggerCalculatorByTimeDeadline.Config(
+          conflationDeadline = deadline,
+          conflationDeadlineLastBlockConfirmationDelay = lastBlockConfirmationDelay,
+        ),
+        lastBlockNumber = lastConflatedBlockNumber,
+        clock = clock,
+        latestBlockProvider = safeBlockProvider,
+      ),
     )
   }
 

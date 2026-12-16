@@ -5,6 +5,7 @@ import linea.domain.ProofToFinalize
 import linea.domain.gas.GasPriceCaps
 import linea.kotlin.byteArrayListEquals
 import linea.kotlin.byteArrayListHashCode
+import linea.kotlin.encodeHex
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 import kotlin.time.Instant
 
@@ -39,6 +40,11 @@ data class BlobsSubmissionV9(
   }
 }
 
+/**
+ * Arguments of `finalizeBlocks(bytes _aggregatedProof, uint256 _proofType, FinalizationDataV5 _finalizationData)`:
+ * [aggregatedProof] and [proofType] followed by the fields of the contract `FinalizationDataV5` struct, in the same
+ * order. The L1 rolling hashes and the forced transaction rolling hashes are not part of the struct: L1 looks them up.
+ */
 data class FinalizationDataV5(
   val aggregatedProof: ByteArray,
   val proofType: UInt,
@@ -46,22 +52,19 @@ data class FinalizationDataV5(
   val endBlockNumber: ULong,
   val lastFinalizedTimestamp: Instant,
   val finalTimestamp: Instant,
-  val lastFinalizedL1RollingHash: ByteArray,
-  val l1RollingHash: ByteArray,
   val lastFinalizedL1RollingHashMessageNumber: ULong,
   val l1RollingHashMessageNumber: ULong,
   val l2MerkleTreesDepth: UInt,
   val lastFinalizedForcedTransactionNumber: ULong,
   val finalForcedTransactionNumber: ULong,
-  val lastFinalizedForcedTransactionRollingHash: ByteArray,
   val finalBlockHash: ByteArray,
   val parentDataRollingHash: ByteArray,
   val endDataRollingHash: ByteArray,
-  val startOffset: ULong,
-  val endOffset: ULong,
+  val parentDataTailTakeBytes: ULong,
+  val finalDataTailDiscardBytes: ULong,
   val l2MerkleRoots: List<ByteArray>,
   val filteredAddresses: List<ByteArray>,
-  val verifierKeys: List<ByteArray>,
+  val programKeys: List<ByteArray>,
   val l2MessagingBlocksOffsets: ByteArray,
 ) {
   override fun equals(other: Any?): Boolean {
@@ -76,27 +79,19 @@ data class FinalizationDataV5(
     if (endBlockNumber != other.endBlockNumber) return false
     if (lastFinalizedTimestamp != other.lastFinalizedTimestamp) return false
     if (finalTimestamp != other.finalTimestamp) return false
-    if (!lastFinalizedL1RollingHash.contentEquals(other.lastFinalizedL1RollingHash)) return false
-    if (!l1RollingHash.contentEquals(other.l1RollingHash)) return false
     if (lastFinalizedL1RollingHashMessageNumber != other.lastFinalizedL1RollingHashMessageNumber) return false
     if (l1RollingHashMessageNumber != other.l1RollingHashMessageNumber) return false
     if (l2MerkleTreesDepth != other.l2MerkleTreesDepth) return false
     if (lastFinalizedForcedTransactionNumber != other.lastFinalizedForcedTransactionNumber) return false
     if (finalForcedTransactionNumber != other.finalForcedTransactionNumber) return false
-    if (!lastFinalizedForcedTransactionRollingHash.contentEquals(
-        other.lastFinalizedForcedTransactionRollingHash,
-      )
-    ) {
-      return false
-    }
     if (!finalBlockHash.contentEquals(other.finalBlockHash)) return false
     if (!parentDataRollingHash.contentEquals(other.parentDataRollingHash)) return false
     if (!endDataRollingHash.contentEquals(other.endDataRollingHash)) return false
-    if (startOffset != other.startOffset) return false
-    if (endOffset != other.endOffset) return false
+    if (parentDataTailTakeBytes != other.parentDataTailTakeBytes) return false
+    if (finalDataTailDiscardBytes != other.finalDataTailDiscardBytes) return false
     if (!l2MerkleRoots.byteArrayListEquals(other.l2MerkleRoots)) return false
     if (!filteredAddresses.byteArrayListEquals(other.filteredAddresses)) return false
-    if (!verifierKeys.byteArrayListEquals(other.verifierKeys)) return false
+    if (!programKeys.byteArrayListEquals(other.programKeys)) return false
     if (!l2MessagingBlocksOffsets.contentEquals(other.l2MessagingBlocksOffsets)) return false
 
     return true
@@ -109,24 +104,45 @@ data class FinalizationDataV5(
     result = 31 * result + endBlockNumber.hashCode()
     result = 31 * result + lastFinalizedTimestamp.hashCode()
     result = 31 * result + finalTimestamp.hashCode()
-    result = 31 * result + lastFinalizedL1RollingHash.contentHashCode()
-    result = 31 * result + l1RollingHash.contentHashCode()
     result = 31 * result + lastFinalizedL1RollingHashMessageNumber.hashCode()
     result = 31 * result + l1RollingHashMessageNumber.hashCode()
     result = 31 * result + l2MerkleTreesDepth.hashCode()
     result = 31 * result + lastFinalizedForcedTransactionNumber.hashCode()
     result = 31 * result + finalForcedTransactionNumber.hashCode()
-    result = 31 * result + lastFinalizedForcedTransactionRollingHash.contentHashCode()
     result = 31 * result + finalBlockHash.contentHashCode()
     result = 31 * result + parentDataRollingHash.contentHashCode()
     result = 31 * result + endDataRollingHash.contentHashCode()
-    result = 31 * result + startOffset.hashCode()
-    result = 31 * result + endOffset.hashCode()
+    result = 31 * result + parentDataTailTakeBytes.hashCode()
+    result = 31 * result + finalDataTailDiscardBytes.hashCode()
     result = 31 * result + l2MerkleRoots.byteArrayListHashCode()
     result = 31 * result + filteredAddresses.byteArrayListHashCode()
-    result = 31 * result + verifierKeys.byteArrayListHashCode()
+    result = 31 * result + programKeys.byteArrayListHashCode()
     result = 31 * result + l2MessagingBlocksOffsets.contentHashCode()
     return result
+  }
+
+  override fun toString(): String {
+    return "FinalizationDataV5(" +
+      "aggregatedProof=${aggregatedProof.encodeHex()}, " +
+      "proofType=$proofType, " +
+      "parentBlockHash=${parentBlockHash.encodeHex()}, " +
+      "endBlockNumber=$endBlockNumber, " +
+      "lastFinalizedTimestamp=$lastFinalizedTimestamp, " +
+      "finalTimestamp=$finalTimestamp, " +
+      "lastFinalizedL1RollingHashMessageNumber=$lastFinalizedL1RollingHashMessageNumber, " +
+      "l1RollingHashMessageNumber=$l1RollingHashMessageNumber, " +
+      "l2MerkleTreesDepth=$l2MerkleTreesDepth, " +
+      "lastFinalizedForcedTransactionNumber=$lastFinalizedForcedTransactionNumber, " +
+      "finalForcedTransactionNumber=$finalForcedTransactionNumber, " +
+      "finalBlockHash=${finalBlockHash.encodeHex()}, " +
+      "parentDataRollingHash=${parentDataRollingHash.encodeHex()}, " +
+      "endDataRollingHash=${endDataRollingHash.encodeHex()}, " +
+      "parentDataTailTakeBytes=$parentDataTailTakeBytes, " +
+      "finalDataTailDiscardBytes=$finalDataTailDiscardBytes, " +
+      "l2MerkleRoots=$l2MerkleRoots, " +
+      "filteredAddresses=$filteredAddresses, " +
+      "programKeys=$programKeys, " +
+      "l2MessagingBlocksOffsets=${l2MessagingBlocksOffsets.encodeHex()})"
   }
 }
 

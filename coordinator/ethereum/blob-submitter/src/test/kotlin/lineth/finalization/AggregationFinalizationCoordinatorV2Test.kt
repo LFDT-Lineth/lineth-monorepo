@@ -10,7 +10,6 @@ import linea.contract.l1.LinethRollupFinalizedState
 import linea.domain.AggregationV2
 import linea.domain.FinalizationSubmittedEvent
 import linea.domain.gas.GasPriceCaps
-import linea.kotlin.zeroHash32
 import lineth.gaspricing.GasPriceCapProviderV2
 import lineth.persistence.FakeAggregationsRepositoryV2
 import lineth.vertx.vertxTestOptions
@@ -132,22 +131,19 @@ class AggregationFinalizationCoordinatorV2Test {
         endBlockNumber = 20UL,
         lastFinalizedTimestamp = lastFinalizedState.blockTimestamp,
         finalTimestamp = pi.endBlockTimestamp,
-        lastFinalizedL1RollingHash = zeroHash32(),
-        l1RollingHash = pi.endL1L2BridgeMessageRollingHash,
         lastFinalizedL1RollingHashMessageNumber = 5UL,
         l1RollingHashMessageNumber = pi.endL1L2BridgeMessageNumber,
         l2MerkleTreesDepth = pi.l2L1TreeDepth.toUInt(),
         lastFinalizedForcedTransactionNumber = pi.parentFtxNumber,
         finalForcedTransactionNumber = pi.endFtxNumber,
-        lastFinalizedForcedTransactionRollingHash = zeroHash32(),
         finalBlockHash = pi.endBlockHash,
         parentDataRollingHash = pi.parentDataRollingHash,
         endDataRollingHash = pi.endDataRollingHash,
-        startOffset = pi.parentSharedBlobCarryOverTailBytes.toULong(),
-        endOffset = pi.finalSharedBlobCarryOverTailBytes.toULong(),
+        parentDataTailTakeBytes = pi.parentSharedBlobCarryOverTailBytes.toULong(),
+        finalDataTailDiscardBytes = pi.finalSharedBlobCarryOverTailBytes.toULong(),
         l2MerkleRoots = pi.l2L1Roots,
         filteredAddresses = pi.filteredAddresses,
-        verifierKeys = pi.programVks,
+        programKeys = pi.programVks,
         l2MessagingBlocksOffsets = byteArrayOf(0x00, 0x01, 0x01, 0x2C),
       ),
     )

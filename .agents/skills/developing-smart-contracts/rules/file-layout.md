@@ -6,12 +6,12 @@
 
 Use **exact** version for concrete contracts and **caret** version for interfaces, abstract contracts, and libraries (anything expected to be inherited or composed):
 
-- **Contracts**: `pragma solidity 0.8.33;` (exact)
+- **Contracts**: `pragma solidity 0.8.39;` (exact)
 - **Interfaces, abstract contracts, libraries**: `pragma solidity ^0.8.33;` (caret)
 
 ```solidity
 // Correct: exact version for a concrete contract
-pragma solidity 0.8.33;
+pragma solidity 0.8.39;
 
 // Correct: caret version for an interface
 pragma solidity ^0.8.33;
@@ -20,7 +20,7 @@ pragma solidity ^0.8.33;
 // pragma solidity ^0.8.33; // in MyContract.sol
 
 // Incorrect: exact version on an interface
-// pragma solidity 0.8.33; // in IMyContract.sol
+// pragma solidity 0.8.39; // in IMyContract.sol
 ```
 
 ## Interface Structure
@@ -77,7 +77,7 @@ interface ISampleContract {
 
 ```solidity
 // SPDX-License-Identifier: AGPL-3.0
-pragma solidity 0.8.33;
+pragma solidity 0.8.39;
 
 import { ISampleContract } from "./interfaces/ISampleContract.sol";
 import { SafeERC20, IERC20 } from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
@@ -138,7 +138,7 @@ Only add these when the code calls library functions as methods on the type (e.g
 
 ```solidity
 contract PlonkVerifierForDataAggregation is IPlonkVerifier {
-  using Mimc for *;
+  using EfficientLeftRightKeccak for *;
 
   // Constants come after using statements
   uint256 public constant VERSION = 1;
@@ -170,7 +170,7 @@ Every file should have this header structure:
 
 ```solidity
 // SPDX-License-Identifier: [Apache-2.0 for interfaces | AGPL-3.0 for contracts]
-// pragma solidity 0.8.33;   — for concrete contracts
+// pragma solidity 0.8.39;   — for concrete contracts
 // pragma solidity ^0.8.33;  — for interfaces, abstract contracts, libraries
 
 // Named imports

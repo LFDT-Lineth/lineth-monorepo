@@ -132,15 +132,15 @@ The **Sequencer** is responsible for block production:
   ┌─────────────────────────────┐      ┌─────────────────────────────┐
   │        LinethRollup          │      │       AddressFilter         │
   │   ───────────────────────── │      │   ───────────────────────── │
-  │   - currentFinalizedState   │      │   - filteredAddresses       │
+  │   - currentFinalized* (x3)  │      │   - filteredAddresses       │
   │   - nextForcedTxNumber      │◄────►│   ───────────────────────── │
   │   - forcedTxL2BlockNumbers  │      │   + addressIsFiltered       │
   │   - forcedTxRollingHashes   │      │   + setFilteredStatus       │
   │   - forcedTxFeeInWei        │      └─────────────────────────────┘
   │   ───────────────────────── │
   │   + storeForcedTransaction  │      ┌─────────────────────────────┐
-  │   + finalizeBlocks          │      │    Libraries (Mimc,         │
-  │   + getRequiredFields       │◄────►│    FinalizedStateHashing)   │
+  │   + finalizeBlocks          │      │    Library:                 │
+  │   + getRequiredFields       │◄────►│    FinalizedStateHashing    │
   └──────────────┬──────────────┘      └─────────────────────────────┘
                  │
                  │ emits ForcedTransactionAdded
@@ -198,10 +198,10 @@ The main rollup contract that stores forced transactions and enforces processing
 
 | Storage | Description |
 |---------|-------------|
-| `currentFinalizedState` | Hash of the last finalized state components |
+| `currentFinalizedTimestamp`, `currentFinalizedL1RollingHashMessageNumber`, `currentFinalizedForcedTransactionNumber` | Last finalized state: three consecutive `uint64` public variables, auto-packed by the compiler into the single slot that formerly held the `currentFinalizedState` hash (bits 0-63, 64-127, 128-191). Rolling hashes are not stored here. Until the first finalization after an in-place upgrade the slot still holds the legacy hash and the three getters return meaningless fragments of it |
 | `nextForcedTransactionNumber` | Counter for forced transactions (starts at 1) |
 | `forcedTransactionL2BlockNumbers` | Maps tx number → L2 block deadline (must be processed BY this block) |
-| `forcedTransactionRollingHashes` | Maps tx number → MiMC rolling hash |
+| `forcedTransactionRollingHashes` | Maps tx number → keccak256 rolling hash |
 | `forcedTransactionFeeInWei` | Required fee to submit a forced tx |
 | `addressFilter` | Address filter contract instance |
 
@@ -256,25 +256,25 @@ PHASE 1: DATA GATHERING
 ─────────────────────────────────────────────────────────────────────────────
 User queries L1 for:
   • FinalizedStateUpdated events → timestamp, messageNumber, forcedTxNumber
-  • rollingHashes[messageNumber] → messageRollingHash
-  • forcedTransactionRollingHashes[forcedTxNumber] → forcedTxRollingHash
 
 PHASE 2: TRANSACTION PREPARATION
 ─────────────────────────────────────────────────────────────────────────────
 User constructs:
-  • LastFinalizedState struct with the 5 components above
+  • LastFinalizedState struct with the 3 components above (timestamp, messageNumber, forcedTransactionNumber)
   • Signs an EIP-1559 transaction destined for L2
 
 PHASE 3: VALIDATION (in Gateway)
 ─────────────────────────────────────────────────────────────────────────────
-  ┌─ Gas limit checks (21000 <= gasLimit <= MAX_GAS_LIMIT)
+  ┌─ Gas limit checks (MIN_GAS_LIMIT <= gasLimit <= MAX_GAS_LIMIT)
   ├─ Calldata length check (input.length <= MAX_INPUT_LENGTH_LIMIT)
   ├─ Fee parameter checks (maxFeePerGas, maxPriorityFeePerGas > 0)
   ├─ Fee ordering check (maxPriorityFeePerGas <= maxFeePerGas)
   ├─ Signature parity check (yParity <= 1)
   ├─ One-tx-per-block check (block.number > lastSubmissionBlock)
+  ├─ LastFinalizedState matches the rollup's finalized state (checked inside the rollup's
+  │  getRequiredForcedTransactionFields view call, reverts FinalizationStateIncorrect; the gateway
+  │  has no state check of its own; temporary legacy-hash branch, see below)
   ├─ msg.value == forcedTransactionFeeInWei
-  ├─ LastFinalizedState hash matches currentFinalizedState
   ├─ Signature recovery (ECDSA.recover) succeeds
   └─ Address filter checks pass for both sender and recipient (if enabled)
 
@@ -295,8 +295,9 @@ PHASE 4: STORAGE & CHAINING
 
      This ensures deadlines are monotonically increasing across forced transactions.
 
-  2. Compute new rolling hash via MiMC:
-     newRollingHash = MiMC(prevRollingHash, txHashMSB, txHashLSB, deadline, signer)
+  2. Compute new rolling hash via keccak256 (rollup spec §6.3):
+     newRollingHash = keccak256(prevRollingHash ‖ txHash ‖ deadline ‖ signer)
+     where txHash = keccak256(signedTxRlp), the standard EIP-2718 transaction hash
 
   3. Store in LinethRollup:
      forcedTransactionRollingHashes[nextNumber] = newRollingHash
@@ -312,7 +313,7 @@ PHASE 4: STORAGE & CHAINING
 
 ## Rolling Hash: Proving Integrity
 
-The forced transaction system uses a **MiMC-based rolling hash** to create a cryptographic chain. This is critical for proving that the exact set of forced transactions was processed - **no exclusions and no unauthorized additions**.
+The forced transaction system uses a **keccak256-based rolling hash** to create a cryptographic chain. This is critical for proving that the exact set of forced transactions was processed - **no exclusions and no unauthorized additions**.
 
 ### Purpose of the Rolling Hash
 
@@ -342,36 +343,30 @@ The rolling hash provides **tamper-proof integrity**:
                           ▲                    ▲                    ▲
                           │                    │                    │
                     ┌─────┴─────┐        ┌─────┴─────┐        ┌─────┴─────┐
-                    │ MiMC of:  │        │ MiMC of:  │        │ MiMC of:  │
+                    │ keccak of:│        │ keccak of:│        │ keccak of:│
                     │ - prevHash│        │ - prevHash│        │ - prevHash│
-                    │ - txMSB   │        │ - txMSB   │        │ - txMSB   │
-                    │ - txLSB   │        │ - txLSB   │        │ - txLSB   │
+                    │ - txHash  │        │ - txHash  │        │ - txHash  │
                     │ - deadline│        │ - deadline│        │ - deadline│
                     │ - signer  │        │ - signer  │        │ - signer  │
                     └───────────┘        └───────────┘        └───────────┘
 ```
 
-### How MiMC Hashing Works
+### How the Rolling Hash Is Computed
 
 ```solidity
-// 1. Hash the unsigned EIP-1559 transaction fields
-bytes32 hashedPayload = keccak256(abi.encodePacked(hex"02", rlpEncode(txFields)));
+// 1. Build the signed EIP-1559 (type 02) transaction envelope
+bytes memory rlpEncodedSignedTransaction = abi.encodePacked(hex"02", rlpEncode(txFields ++ [yParity, r, s]));
 
-// 2. Split into MSB and LSB (MiMC operates on smaller field elements)
-bytes32 hashedPayloadMsb = hashedPayload >> 128;
-bytes32 hashedPayloadLsb = hashedPayload & 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
-
-// 3. Compute rolling hash using SNARK-friendly MiMC
-bytes32 newRollingHash = Mimc.hash(abi.encode(
+// 2. Compute the rolling hash with keccak256 over the packed fields (32 + 32 + 32 + 20 bytes)
+bytes32 newRollingHash = keccak256(abi.encodePacked(
     previousForcedTransactionRollingHash,
-    hashedPayloadMsb,
-    hashedPayloadLsb,
+    keccak256(rlpEncodedSignedTransaction), // standard EIP-2718 transaction hash
     blockNumberDeadline,
     signer
 ));
 ```
 
-The MiMC hash function is specifically chosen because it is **SNARK-friendly**, meaning it can be efficiently verified inside the ZK proof.
+keccak256 replaces the earlier MiMC construction so the formula matches the guest program and the rollup spec exactly, with no field-size splitting of the transaction hash.
 
 ---
 
@@ -482,6 +477,7 @@ The sequencer will typically process forced transactions **well before** the dea
 Before the censorship check, finalization verifies that the rolling hash exists for the claimed final forced transaction:
 
 ```solidity
+// Looked up by number (zero is not a marker here: entry 0 is never written and yields EMPTY_HASH)
 bytes32 finalForcedTransactionRollingHash = forcedTransactionRollingHashes[
     _finalizationData.finalForcedTransactionNumber
 ];
@@ -495,6 +491,20 @@ if (
         _finalizationData.finalForcedTransactionNumber
     );
 }
+```
+
+### Forced Transaction Number Monotonicity (from LinethRollup)
+
+The final forced transaction number may stay equal to the last finalized one (no forced transaction processed in the range) or advance, but it may never go backwards. The guest program enforces the same; the on-chain check is an explicit safeguard for finalization paths that do not rely on a zk proof.
+
+```solidity
+require(
+    _finalizationData.finalForcedTransactionNumber >= _finalizationData.lastFinalizedForcedTransactionNumber,
+    ForcedTransactionNumberDecreasing(
+        _finalizationData.finalForcedTransactionNumber,
+        _finalizationData.lastFinalizedForcedTransactionNumber
+    )
+);
 ```
 
 ### The Censorship Resistance Check (from LinethRollup)
@@ -597,7 +607,7 @@ The forced transaction system guarantees that the sequencer will **attempt to ex
 
 ## Sourcing the Last Finalized State
 
-Users must provide the `LastFinalizedState` struct when submitting forced transactions. Here's how to obtain each component:
+Users must provide the `LastFinalizedState` struct (timestamp, message number, forced transaction number) when submitting forced transactions. All three come from the latest `FinalizedStateUpdated` event; no rolling hashes are needed.
 
 ### Data Source Map
 
@@ -610,12 +620,6 @@ Users must provide the `LastFinalizedState` struct when submitting forced transa
     timestamp ──────────────────────┐
     messageNumber ──────────────────┼──> From FinalizedStateUpdated event
     forcedTransactionNumber ────────┘
-    
-    messageRollingHash ─────────────────> linethRollup.rollingHashes(messageNumber)
-    
-    forcedTransactionRollingHash ───────> linethRollup.forcedTransactionRollingHashes(
-                                              forcedTransactionNumber
-                                          )
   }
 ```
 
@@ -636,37 +640,27 @@ const {
     forcedTransactionNumber   // Last finalized forced tx number
 } = latestEvent.args;
 
-// 3. Query rolling hashes from contract state
-const messageRollingHash = await linethRollup.rollingHashes(messageNumber);
-const forcedTransactionRollingHash = await linethRollup
-    .forcedTransactionRollingHashes(forcedTransactionNumber);
-
-// 4. Construct the LastFinalizedState
+// 3. Construct the LastFinalizedState
 const lastFinalizedState = {
     timestamp,
     messageNumber,
-    messageRollingHash,
-    forcedTransactionNumber,
-    forcedTransactionRollingHash
+    forcedTransactionNumber
 };
 
-// 5. OPTIONAL: Verify it matches the contract's stored hash
-const expectedHash = keccak256(abi.encode(
-    messageNumber,
-    messageRollingHash,
-    forcedTransactionNumber,
-    forcedTransactionRollingHash,
-    timestamp
-));
-const storedHash = await linethRollup.currentFinalizedState();
-assert(expectedHash === storedHash, "State mismatch - data may be stale");
+// 4. OPTIONAL: Verify it matches the contract's stored state. Equivalently, call
+//    getRequiredForcedTransactionFields(timestamp, messageNumber, forcedTransactionNumber), which reverts with
+//    FinalizationStateIncorrect if the tuple is not current.
+assert(await linethRollup.currentFinalizedTimestamp() === timestamp, "State mismatch - data may be stale");
+assert(await linethRollup.currentFinalizedL1RollingHashMessageNumber() === messageNumber, "State mismatch");
+assert(await linethRollup.currentFinalizedForcedTransactionNumber() === forcedTransactionNumber, "State mismatch");
 ```
+
+On a current-version rollup the three getters can be read directly instead of the event. Until the first finalization after an in-place upgrade the slot still holds the legacy hash, so the getters are meaningless (and the step 4 getter check does not apply); use the `FinalizedStateUpdated` event values, which the rollup accepts against the legacy hash through a temporary migration branch (rebuilt from its stored rolling hashes). That branch is removed once all networks have finalized once on this version.
 
 ### Using an Indexer
 
 For production applications, consider using an indexer service that:
 - Continuously indexes `FinalizedStateUpdated` events
-- Pre-fetches the rolling hashes
 - Provides an API endpoint returning the complete `LastFinalizedState`
 
 ---
@@ -695,7 +689,7 @@ The system maintains a list of filtered addresses that cannot participate in for
 
 | Check | Error | Purpose |
 |-------|-------|---------|
-| `gasLimit < 21000` | `GasLimitTooLow` | Minimum viable gas |
+| `gasLimit < MIN_GAS_LIMIT` | `GasLimitTooLow` | Flat floor set at deployment to cover the worst-case intrinsic gas of an accepted transaction, since a gas limit below a transaction's intrinsic gas makes it un-includable on L2. With `L = MAX_INPUT_LENGTH_LIMIT`: `max(21000 + 32000 + 16 * L + 2 * ceil(L / 32), 21000 + 40 * L)` (contract creation vs the EIP-7623 calldata floor); 70,000 on the local stack for `L = 1000`. See `contracts/docs/deployment/l1/forced-transaction-gateway.md` |
 | `gasLimit > MAX_GAS_LIMIT` | `MaxGasLimitExceeded` | Prevent DoS |
 | `input.length > MAX_INPUT_LENGTH_LIMIT` | `CalldataInputLengthLimitExceeded` | Prevent DoS |
 | `maxPriorityFeePerGas == 0` | `GasFeeParametersContainZero` | Valid EIP-1559 |
@@ -704,7 +698,7 @@ The system maintains a list of filtered addresses that cannot participate in for
 | `yParity > 1` | `YParityGreaterThanOne` | Valid signature |
 | Duplicate tx in same L1 block | `ForcedTransactionAlreadySubmittedInBlock` | Rate limiting |
 | `msg.value != forcedTransactionFee` | `ForcedTransactionFeeNotMet` | Correct fee |
-| State hash mismatch | `FinalizationStateIncorrect` | Fresh state |
+| Supplied state is not the rollup's current finalized state | `FinalizationStateIncorrect(timestamp, messageNumber, forcedTransactionNumber)` (raised by the rollup, with the supplied values; checked before the fee) | Fresh state |
 | Invalid signature recovery | `ECDSAInvalidSignature` (OpenZeppelin) | Valid signature |
 | Sender or recipient filtered | `AddressIsFiltered` | Address filtering |
 
@@ -732,11 +726,9 @@ The system maintains a list of filtered addresses that cannot participate in for
 
 ```solidity
 struct LastFinalizedState {
-    uint256 timestamp;                    // Last finalized L2 block timestamp
-    uint256 messageNumber;                // L1→L2 message number at finalization
-    bytes32 messageRollingHash;           // Rolling hash of L1→L2 messages
-    uint256 forcedTransactionNumber;      // Last finalized forced tx number
-    bytes32 forcedTransactionRollingHash; // Rolling hash of forced transactions
+    uint64 timestamp;                // Last finalized L2 block timestamp
+    uint64 messageNumber;            // L1→L2 message number at finalization
+    uint64 forcedTransactionNumber;  // Last finalized forced tx number
 }
 ```
 
@@ -751,33 +743,40 @@ struct Eip1559Transaction {
     address to;
     uint256 value;
     bytes input;
-    AccessList[] accessList;
     uint8 yParity;
     uint256 r;
     uint256 s;
 }
 ```
 
-### Finalized State Hash Computation
+Access lists are not supported. The gateway always RLP encodes the transaction with an empty access list, so the transaction must be signed over an empty access list; a signature over a non-empty one recovers a different signer.
+
+### Finalized State Storage
 
 ```solidity
-// From FinalizedStateHashing library
-function _computeLastFinalizedState(
-    uint256 _messageNumber,
-    bytes32 _messageRollingHash,
-    uint256 _forcedTransactionNumber,
-    bytes32 _forcedTransactionRollingHash,
-    uint256 _timestamp
-) internal pure returns (bytes32) {
-    return keccak256(abi.encode(
-        _messageNumber,
-        _messageRollingHash,
-        _forcedTransactionNumber,
-        _forcedTransactionRollingHash,
-        _timestamp
-    ));
-}
+// LinethRollupBase: three consecutive uint64 public variables, auto-packed into ONE storage slot
+// (the slot that formerly held the `currentFinalizedState` hash).
+uint64 public currentFinalizedTimestamp;                    // bits 0-63
+uint64 public currentFinalizedL1RollingHashMessageNumber;   // bits 64-127
+uint64 public currentFinalizedForcedTransactionNumber;      // bits 128-191
+
+// Rollup-side authentication, shared by finalizeBlocks, setLivenessRecoveryOperator and
+// getRequiredForcedTransactionFields. Reverts FinalizationStateIncorrect with the SUPPLIED values.
+function _validateLastFinalizedState(uint64 _timestamp, uint64 _messageNumber, uint64 _forcedTransactionNumber) internal view;
+
+function getRequiredForcedTransactionFields(
+    uint64 _lastFinalizedTimestamp,
+    uint64 _lastFinalizedL1RollingHashMessageNumber,
+    uint64 _lastFinalizedForcedTransactionNumber
+) external view returns (
+    bytes32 previousForcedTransactionRollingHash,
+    uint256 previousForcedTransactionBlockDeadline,
+    uint256 currentFinalizedL2BlockNumber,
+    uint256 forcedTransactionFeeAmount
+);
 ```
+
+If the slot's upper 64 bits are zero, the supplied values must equal the three variables. Otherwise the slot still holds the legacy 5-field keccak (before the first finalization after an in-place upgrade) and the legacy hash rebuilt from `rollingHashes[messageNumber]` and `forcedTransactionRollingHashes[forcedTransactionNumber]` must equal the raw slot. The upper-bits test exists so that fragments of a legacy hash, read through the three getters, cannot be replayed as a valid state. Storing the finalized state also zeroes the slot's upper 64 bits (held by a private throwaway variable), so the first finalization after the upgrade ends the legacy branch for good. This legacy branch and `FinalizedStateHashing._computeLastFinalizedState` are throwaway migration code, deleted once all networks have finalized once on this version.
 
 ---
 

@@ -6,6 +6,7 @@ import (
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/poseidon2"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/profile"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursion"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursion/verifier/verifiertest"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursionguests/node"
@@ -61,15 +62,20 @@ type tree struct {
 	leaf, internal, root *node.Program
 }
 
-func newTree(t *testing.T, l node.Layout) tree {
+func newTreeWithArities(t *testing.T, l node.Layout, arities profile.Arities) tree {
 	t.Helper()
-	leaf, err := node.NewLeaf(l, stubSystem(l, shardKey), verifiertest.NewMock, testOpts...)
+	leaf, err := node.NewLeaf(arities.Leaf, l, stubSystem(l, shardKey), verifiertest.NewMock, testOpts...)
 	require.NoError(t, err)
-	internal, err := node.NewInternal(l, leaf, verifiertest.NewMock, testOpts...)
+	internal, err := node.NewInternal(arities.Internal, l, leaf, verifiertest.NewMock, testOpts...)
 	require.NoError(t, err)
-	root, err := node.NewRoot(l, leaf, internal, verifiertest.NewMock, testOpts...)
+	root, err := node.NewRoot(arities.Root, l, leaf, internal, verifiertest.NewMock, testOpts...)
 	require.NoError(t, err)
 	return tree{leaf, internal, root}
+}
+
+func newTree(t *testing.T, l node.Layout) tree {
+	t.Helper()
+	return newTreeWithArities(t, l, profile.Test().Arities)
 }
 
 // randExt returns a random E6 value.
@@ -149,7 +155,7 @@ func pubs(children []node.Child) []wiop.PublicInput {
 
 // TestNew_Aggregates checks that a node proof exposes the node layout, with
 // the products multiplied, the contributions added, the shared values
-// propagated and the key box set, for 1 to LeafArity children of a leaf, then of
+// propagated and the key box set, for 1 to the leaf arity of children, then of
 // an internal node over leaf and internal nodes.
 func TestNew_Aggregates(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))
@@ -159,7 +165,7 @@ func TestNew_Aggregates(t *testing.T) {
 	require.NotEqual(t, tr.leaf.Key(), tr.internal.Key(), "the programs should have different keys")
 	require.NotEqual(t, tr.internal.Key(), tr.root.Key(), "the programs should have different keys")
 
-	counts := []int{1, 2, node.LeafArity}
+	counts := []int{1, 2, tr.leaf.Arity}
 	leaves := make([]node.Child, 0, len(counts))
 	for _, n := range counts {
 		children := shards(r, l, n)
@@ -286,7 +292,7 @@ func TestNew_Rejects(t *testing.T) {
 func TestNewInternal_OtherChips(t *testing.T) {
 	l := testLayout(0, false)
 	leaf := &node.Program{Program: &recursion.Program{Sys: stubSystem(l.WithKey(), shardKey)}, Kind: node.Leaf}
-	_, err := node.NewInternal(l, leaf, verifiertest.NewMock, testOpts...)
+	_, err := node.NewInternal(profile.Test().Arities.Internal, l, leaf, verifiertest.NewMock, testOpts...)
 	require.ErrorContains(t, err, "programs of 0 and")
 }
 
@@ -401,29 +407,30 @@ func TestNew_BindsChildren(t *testing.T) {
 func TestNew_InvalidArguments(t *testing.T) {
 	r := rand.New(rand.NewPCG(5, 6))
 	l := testLayout(1, false)
+	arities := profile.Test().Arities
 	tr := newTree(t, l)
 	sys := stubSystem(l, shardKey)
 
-	_, err := node.NewLeaf(nil, sys, verifiertest.NewMock, testOpts...)
+	_, err := node.NewLeaf(arities.Leaf, nil, sys, verifiertest.NewMock, testOpts...)
 	require.ErrorContains(t, err, "empty layout")
-	_, err = node.NewLeaf(l, nil, verifiertest.NewMock, testOpts...)
+	_, err = node.NewLeaf(arities.Leaf, l, nil, verifiertest.NewMock, testOpts...)
 	require.ErrorContains(t, err, "no shard system")
-	_, err = node.NewInternal(l, tr.internal, verifiertest.NewMock, testOpts...)
+	_, err = node.NewInternal(arities.Internal, l, tr.internal, verifiertest.NewMock, testOpts...)
 	require.ErrorContains(t, err, "no leaf program")
-	_, err = node.NewRoot(l, tr.leaf, tr.leaf, verifiertest.NewMock, testOpts...)
+	_, err = node.NewRoot(arities.Root, l, tr.leaf, tr.leaf, verifiertest.NewMock, testOpts...)
 	require.ErrorContains(t, err, "no internal program")
-	_, err = node.NewLeaf(l.WithKey(), sys, verifiertest.NewMock, testOpts...)
+	_, err = node.NewLeaf(arities.Leaf, l.WithKey(), sys, verifiertest.NewMock, testOpts...)
 	require.ErrorContains(t, err, "has a key box")
 	_, err = node.KeyBoxOf(childPub(r, l)[:3])
 	require.ErrorContains(t, err, "no key box")
 	shortSeed := append(testLayout(1, false), node.Role{Tag: "Seed", Index: 0, Op: node.OpSeed})
-	_, err = node.NewLeaf(shortSeed, sys, verifiertest.NewMock, testOpts...)
+	_, err = node.NewLeaf(arities.Leaf, shortSeed, sys, verifiertest.NewMock, testOpts...)
 	require.ErrorContains(t, err, "1 seed limbs, want 8")
 	noContribution := testLayout(1, false)
 	for i := range node.NumKey {
 		noContribution = append(noContribution, node.Role{Tag: "Seed", Index: i, Op: node.OpSeed})
 	}
-	_, err = node.NewLeaf(noContribution, sys, verifiertest.NewMock, testOpts...)
+	_, err = node.NewLeaf(arities.Leaf, noContribution, sys, verifiertest.NewMock, testOpts...)
 	require.ErrorContains(t, err, "no contribution")
 
 	short := childPub(r, l)[:3]
@@ -434,9 +441,9 @@ func TestNew_InvalidArguments(t *testing.T) {
 		wantErr  string
 	}{
 		{name: "no child", program: tr.leaf, children: nil, wantErr: "0 children, want 1 to 3"},
-		{name: "too many shards", program: tr.leaf, children: shards(r, l, node.LeafArity+1), wantErr: "4 children, want 1 to 3"},
-		{name: "too many nodes", program: tr.internal, children: make([]node.Child, node.Arity+1), wantErr: "7 children, want 1 to 6"},
-		{name: "too many root children", program: tr.root, children: make([]node.Child, node.RootArity+1), wantErr: "2 children, want 1 to 1"},
+		{name: "too many shards", program: tr.leaf, children: shards(r, l, tr.leaf.Arity+1), wantErr: "4 children, want 1 to 3"},
+		{name: "too many nodes", program: tr.internal, children: make([]node.Child, tr.internal.Arity+1), wantErr: "7 children, want 1 to 6"},
+		{name: "too many root children", program: tr.root, children: make([]node.Child, tr.root.Arity+1), wantErr: "2 children, want 1 to 1"},
 		{name: "wrong length", program: tr.leaf, children: []node.Child{{Pub: short}}, wantErr: "3 public inputs, want 7"},
 		{name: "shard as a node child", program: tr.internal, children: shards(r, l, 1), wantErr: "7 public inputs, want 15"},
 	}
@@ -469,4 +476,43 @@ func TestLayoutOf(t *testing.T) {
 
 	_, err = node.LayoutOf(sys, map[wiop.PublicInputTag]node.Op{"A": node.OpMul})
 	require.ErrorContains(t, err, "public input 0 (B_0) has no role")
+}
+
+// TestNew_CustomArities checks that non-default arities (including Root > 1)
+// compile, prove, and enforce their child bounds, and that arity < 1 is rejected.
+func TestNew_CustomArities(t *testing.T) {
+	l := testLayout(1, false)
+	_, err := node.NewLeaf(0, l, stubSystem(l, shardKey), verifiertest.NewMock, testOpts...)
+	require.ErrorContains(t, err, "arity 0 must be at least 1")
+
+	arities := profile.Arities{Leaf: 2, Internal: 3, Root: 2}
+	tr := newTreeWithArities(t, l, arities)
+	require.Equal(t, 2, tr.leaf.Arity)
+	require.Equal(t, 3, tr.internal.Arity)
+	require.Equal(t, 2, tr.root.Arity)
+
+	r := rand.New(rand.NewPCG(7, 8))
+	a, b := shards(r, l, 2)[0], shards(r, l, 1)[0]
+	bus := a.Pub[6].AsExt()
+	var inv field.Ext
+	inv.Inverse(&bus)
+	b.Pub[6] = field.ElemFromExt(inv)
+
+	proofA, pubA, err := tr.leaf.ProveChildren(field.Octuplet{}, a)
+	require.NoError(t, err)
+	proofB, pubB, err := tr.leaf.ProveChildren(field.Octuplet{}, b)
+	require.NoError(t, err)
+
+	// Root accepts 2 children directly when Root == 2.
+	proof, pub, err := tr.root.ProveChildren(tr.internal.Key(),
+		node.Child{Proof: proofA, Pub: pubA, Leaf: true},
+		node.Child{Proof: proofB, Pub: pubB, Leaf: true},
+	)
+	require.NoError(t, err)
+	require.NoError(t, tr.root.Verify(proof, pub))
+
+	_, err = tr.leaf.Inputs(field.Octuplet{}, shards(r, l, 3)...)
+	require.ErrorContains(t, err, "3 children, want 1 to 2")
+	_, err = tr.root.Inputs(tr.internal.Key(), make([]node.Child, 3)...)
+	require.ErrorContains(t, err, "3 children, want 1 to 2")
 }
