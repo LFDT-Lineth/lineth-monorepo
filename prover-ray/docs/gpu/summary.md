@@ -117,22 +117,25 @@ The dev-partial benchmark (`TestDevPartial_Benchmark`, from `prover-ray/dev-part
 branch) on a real block: `block_amsterdam_52861_2M.ssz`, 171 shards of 500k instructions, real EVM guest, PCS on, every
 shard proved and verified, mock merger (no recursion or final wrap).
 
-- **CPU:** build of this branch at `e8c19f585`, r7i.8xlarge (32 vCPU, 247 GiB).
+- **CPU:** build of this branch at `e8c19f585`, on r7i.8xlarge (32 vCPU, 247 GiB) and, on Dec 16, r7i.12xlarge (48 vCPU,
+  371 GiB, the same Xeon 8488C).
 - **GPU:** `PROVER_ACCEL=gpu`, g6e.2xlarge (1× L40S, 8 vCPU, 62 GB), Dec 15, with the two GPU fixes of `5c36f17c5` and
   `30ee25bb2`. Each worker still traces a shard and then proves it, but `Core.proveShard` lets one prove onto the GPU
   at a time while the others wait.
 
-| | CPU, 6 workers | CPU, 10 workers | GPU, 6 workers | GPU, 10 workers |
-|---|---|---|---|---|
-| Fast pass (once per block, 1 thread) | 107 s | 107 s | 123 s | 123 s |
-| Shards: trace, then prove and verify, workers in parallel | 1,028 s | 932 s | 597 s | 559 s |
-| Merges | 0 s | 0 s | 0 s | 0 s |
-| **Block** | **1,138 s (19.0 min)** | **1,041 s (17.4 min)** | **723 s (12.0 min)** | **684 s (11.4 min)** |
-| Cost per block, on-demand (~$2.12/h CPU, ~$2.24/h GPU) | $0.67 | $0.61 | **$0.45** | **$0.43** |
-| Mean trace per shard | 12.8 s (shard 0: 40.6 s) | 20.5 s (shard 0: 63.1 s) | 17.9 s (shard 0: 34.4 s) | 27.2 s (shard 0: 47.0 s) |
-| Mean prove and verify per shard (GPU: including the wait for the GPU) | 22.9 s | 33.0 s | 2.8 s (min 2.0 s) | 5.0 s (min 1.9 s) |
-| Throughput | 0.166 shards/s | 0.183 shards/s | 0.287 shards/s | 0.306 shards/s |
-| Peak host memory | 198 GB | 222 GB, with `GOMEMLIMIT=225GiB` | 26.7 GB | 32.2 GB |
+| | CPU r7i.8xlarge, 6 workers | CPU r7i.8xlarge, 10 workers | CPU r7i.12xlarge, 10 workers | GPU, 6 workers | GPU, 10 workers |
+|---|---|---|---|---|---|
+| Fast pass (once per block, 1 thread) | 107 s | 107 s | 105 s | 123 s | 123 s |
+| Shards: trace, then prove and verify, workers in parallel | 1,028 s | 932 s | 695 s | 597 s | 559 s |
+| Merges | 0 s | 0 s | 0 s | 0 s | 0 s |
+| **Block** | **1,138 s (19.0 min)** | **1,041 s (17.4 min)** | **819 s (13.7 min)** | **723 s (12.0 min)** | **684 s (11.4 min)** |
+| On-demand price | ~$2.12/h | ~$2.12/h | ~$3.18/h | ~$2.24/h | ~$2.24/h |
+| Cost per block | $0.67 | $0.61 | $0.72 | **$0.45** | **$0.43** |
+| Cost per shard (block ÷ 171) | $0.0039 | $0.0036 | $0.0042 | **$0.0026** | **$0.0025** |
+| Mean trace per shard | 12.8 s (shard 0: 40.6 s) | 20.5 s (shard 0: 63.1 s) | 12.8 s (shard 0: 46.2 s) | 17.9 s (shard 0: 34.4 s) | 27.2 s (shard 0: 47.0 s) |
+| Mean prove and verify per shard (GPU: including the wait for the GPU) | 22.9 s | 33.0 s | 27.3 s | 2.8 s (min 2.0 s) | 5.0 s (min 1.9 s) |
+| Throughput | 0.166 shards/s | 0.183 shards/s | 0.246 shards/s | 0.287 shards/s | 0.306 shards/s |
+| Peak host memory | 198 GB | 222 GB, with `GOMEMLIMIT=225GiB` | 300 GB, with `GOMEMLIMIT=340GiB` | 26.7 GB | 32.2 GB |
 
 - **The GPU box does the block 1.5× faster (684 s against 1,041 s) for 30% less money.** It is limited by tracing,
   not by the GPU:
@@ -159,6 +162,11 @@ shard proved and verified, mock merger (no recursion or final wrap).
   about a third of a shard's cost on a box with enough cores. Enough cores per GPU removes the cost of the idle L40S;
   only faster tracing (parallel column expansion, a faster zkc interpreter, about 61% of a trace) lowers the cost of
   tracing itself.
+- **The r7i.12xlarge is 21% faster than the r7i.8xlarge but 17% dearer per shard** ($0.0042 against $0.0036). With
+  24 physical cores instead of 16, its 10 tracers no longer slow each other (12.8 s per trace against 20.5 s), but
+  the box costs 50% more per hour. The GPU box is still 1.2× faster per block and about 40% cheaper per shard.
+  Its `execute` step took 16.7 s against 1.2 s on the r7i.8xlarge, probably a cold start on the new instance; it is
+  inside the 819 s.
 - **More workers barely help on either box.**
   - CPU: shards take about shards × (trace + prove) ÷ workers: 171 × 35.7 s ÷ 6 = 1,017 s and 171 × 53.5 s ÷ 10 =
     915 s. Going from 6 to 10 workers slows each shard by 1.5× (they share 32 vCPU), so the block is only 9% faster.
