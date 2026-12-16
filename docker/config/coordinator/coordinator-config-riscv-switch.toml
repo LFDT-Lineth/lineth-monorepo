@@ -1,8 +1,8 @@
-# Layered on the zkEVM coordinator-config.toml by compose-riscv-switch.yml: switches a running zkEVM stack to RISC-V
-# at the cutover timestamp, as in production. Blocks before it stay on the zkEVM provers, which finalize them on the
-# V8 contract; the RISC-V L1 submission starts once L1 finalizes the last of them and the contract is upgraded.
-# switch-env-to-riscv sets the cutover timestamp and the RISC-V Program IDs through Compose, in place of the values
-# below; the cutover and the prover switch timestamps must be equal.
+# Layered on the zkEVM coordinator-config.toml by compose-riscv-switch.yml: switches the zkEVM stack to RISC-V at the
+# cutover timestamp, as in production. Blocks before it stay on the zkEVM provers, which finalize them on the V8
+# contract; the RISC-V L1 submission starts once L1 finalizes the last of them and the contract is upgraded.
+# start-env-with-riscv-switch sets the cutover timestamp and the RISC-V Program IDs through Compose, in place of the
+# values below; the cutover and the prover switch timestamps must be equal.
 
 [conflation]
 riscv-starting-block-timestamp-inclusive = 2000000000

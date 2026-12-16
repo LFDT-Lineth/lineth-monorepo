@@ -1,6 +1,6 @@
-# Switches a running zkEVM stack (compose-tracing-v2.yml) to RISC-V at R5_CUTOVER_TIMESTAMP, as in production: the
-# chain and the L1 contract carry on, and the zkEVM services stay up to prove and finalize the blocks before the
-# cutover. switch-env-to-riscv recreates the services below with it.
+# The zkEVM stack (compose-tracing-v2.yml) set from the start to switch to RISC-V at R5_CUTOVER_TIMESTAMP, as in
+# production: the chain and the L1 contract carry on, and the sequencer and the coordinator do not restart at the
+# cutover. start-env-with-riscv-switch starts it; switch-env-to-riscv completes the switch.
 
 services:
   prover-ray:
@@ -8,8 +8,8 @@ services:
       file: compose-riscv.yml
       service: prover-ray
 
-  # The RISC-V path reads past-block witnesses from a Bonsai sequencer; the replaced container syncs the chain from
-  # its peers. Tracing and the module line limits still apply to the blocks before the cutover.
+  # The RISC-V path reads past-block witnesses from a Bonsai sequencer. Tracing and the module line limits apply to
+  # the blocks before the cutover.
   sequencer:
     command:
       - --config-file=/var/lib/besu/sequencer.config.toml
@@ -19,16 +19,18 @@ services:
       - --data-storage-format=BONSAI
       # Coordinator reads past-block witnesses; must stay below --bonsai-trie-logs-pruning-window-size (5000).
       - --bonsai-historical-block-limit=4096
-      - --plugin-linea-tracing-end-timestamp=${R5_CUTOVER_TIMESTAMP:?set by switch-env-to-riscv}
+      - --plugin-linea-tracing-end-timestamp=${R5_CUTOVER_TIMESTAMP:?set by start-env-with-riscv-switch}
 
   coordinator:
+    # Started by start-env-with-riscv-switch once the L1 contract is deployed and the guests are staged.
+    profiles: !override ["riscv"]
     environment:
       COORDINATOR_CONFIG_FILES: config/coordinator-config.toml config/coordinator-config-riscv-switch.toml
       # The cutover as an ISO-8601 Instant, the only form these decode from an environment variable.
-      config__override__conflation__riscv_starting_block_timestamp_inclusive: ${R5_CUTOVER_INSTANT:?set by switch-env-to-riscv}
-      config__override__prover__new__switch_block_timestamp: ${R5_CUTOVER_INSTANT:?set by switch-env-to-riscv}
+      config__override__conflation__riscv_starting_block_timestamp_inclusive: ${R5_CUTOVER_INSTANT:?set by start-env-with-riscv-switch}
+      config__override__prover__new__switch_block_timestamp: ${R5_CUTOVER_INSTANT:?set by start-env-with-riscv-switch}
       # A hard fork at the cutover makes the zkEVM path seal its last batch and aggregation before it.
-      config__override__conflation__proof_aggregation__timestamp_based_hard_forks: ${R5_CUTOVER_INSTANT:?set by switch-env-to-riscv}
+      config__override__conflation__proof_aggregation__timestamp_based_hard_forks: ${R5_CUTOVER_INSTANT:?set by start-env-with-riscv-switch}
       config__override__prover__new__l2_execution__program_id: ${R5_L2_EXECUTION_PROGRAM_ID:-0x17d2e0660946012c80c5fe6bbecc2076a6f6f5aa58606efe66a14426d2ffe46f}
       config__override__prover__new__rollup__program_id: ${R5_ROLLUP_PROGRAM_ID:-0x0000000000000000000000000000000000000000000000000000000000000000}
       config__override__prover__new__rollup_aggregation__program_id: ${R5_ROLLUP_AGGREGATION_PROGRAM_ID:-0x0000000000000000000000000000000000000000000000000000000000000000}
