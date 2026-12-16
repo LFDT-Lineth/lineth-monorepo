@@ -129,12 +129,12 @@ shard proved and verified, mock merger (no recursion or final wrap).
 | Fast pass (once per block, 1 thread) | 107 s | 105 s | 123 s | 122 s |
 | Shards: trace, then prove and verify, workers in parallel | 932 s | 695 s | 559 s | 324 s |
 | Merges | 0 s | 0 s | 0 s | 0 s |
-| **Block** | **1,041 s (17.4 min)** | **819 s (13.7 min)** | **684 s (11.4 min)** | **449 s (7.5 min)** |
+| **Block** | 1,041 s (17.4 min) | 819 s (13.7 min) | 684 s (11.4 min) | **449 s (7.5 min)** |
 | On-demand price | ~$2.12/h | ~$3.18/h | ~$2.24/h | ~$3.00/h |
 | Cost per block | $0.61 | $0.72 | $0.43 | **$0.37** |
 | Cost per shard (block ÷ 171) | $0.0036 | $0.0042 | $0.0025 | **$0.0022** |
 | Mean trace per shard | 20.5 s (shard 0: 63.1 s) | 12.8 s (shard 0: 46.2 s) | 27.2 s (shard 0: 47.0 s) | 16.1 s (shard 0: 31.3 s) |
-| Mean prove and verify per shard (GPU: including the wait for the GPU) | 33.0 s | 27.3 s | 5.0 s (min 1.9 s) | 2.5 s (min 1.4 s) |
+| **Mean prove and verify per shard (GPU: including the wait for the GPU)** | 33.0 s | 27.3 s | 5.0 s (min 1.9 s) | **2.5 s** (min 1.4 s) |
 | Throughput | 0.183 shards/s | 0.246 shards/s | 0.306 shards/s | 0.527 shards/s |
 | Peak host memory | 222 GB, with `GOMEMLIMIT=225GiB` | 300 GB, with `GOMEMLIMIT=340GiB` | 32.2 GB | 31.2 GB |
 
