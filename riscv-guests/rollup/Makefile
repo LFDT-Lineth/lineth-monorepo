@@ -26,6 +26,10 @@ ZIG_FIXTURES_FLAGS ?= -Dzkevm-fixtures="$(ZKEVM_FIXTURES_DIR)"
 # it must NOT be passed to build/test targets. Pre-fetching is the dedicated `fetch` target; a build
 # fetches the lazy dependencies of the steps it runs on demand.
 ZIG_FETCH_FLAGS ?=
+VERIFIER_SYSTEM ?=
+VERIFIER_SYSTEM_FLAGS := $(if $(VERIFIER_SYSTEM),-Dverifier-system="$(abspath $(VERIFIER_SYSTEM))")
+DEVMODE_SYSTEM_DEP := $(if $(VERIFIER_SYSTEM),,devmode-system)
+RELEASE_ZIG_FLAGS += $(VERIFIER_SYSTEM_FLAGS)
 
 NAME := rollup_guest
 BIN  := $(MAKEFILE_DIR)zig-out/bin/$(NAME)
@@ -58,15 +62,15 @@ OBJDUMP ?= false
 devmode-system:
 	$(MAKE) -C $(MAKEFILE_DIR)../lineth_recursion devmode-system ZIG="$(ZIG)"
 
-release-asset: devmode-system
+release-asset: $(DEVMODE_SYSTEM_DEP)
 
-fetch: devmode-system
-	$(ZIG) build $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) --fetch=all
+fetch: $(DEVMODE_SYSTEM_DEP)
+	$(ZIG) build $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) $(VERIFIER_SYSTEM_FLAGS) --fetch=all
 
 # The unit suites and, over the curated blocks of the EF zkevm corpus and the Linea mainnet window,
 # the test/reference suites.
-test: devmode-system fetch-zkevm-fixtures
-	$(ZIG) build test $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) $(ZIG_FIXTURES_FLAGS) $(ZIG_FETCH_FLAGS)
+test: $(DEVMODE_SYSTEM_DEP) fetch-zkevm-fixtures
+	$(ZIG) build test $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) $(VERIFIER_SYSTEM_FLAGS) $(ZIG_FIXTURES_FLAGS) $(ZIG_FETCH_FLAGS)
 
 # The Linea mainnet window in test/testdata and the endpoint it is fetched from.
 LINEA_RPC_URL ?= https://rpc.linea.build
@@ -75,15 +79,15 @@ LINEA_WINDOW_LAST ?= 27434718
 LINEA_WINDOW := $(MAKEFILE_DIR)test/testdata/linea_mainnet_$(LINEA_WINDOW_FIRST)_$(LINEA_WINDOW_LAST).json.gz
 
 # Rebuilds the Linea mainnet window from the public RPC.
-fetch-linea-blocks: devmode-system
-	$(ZIG) build fetch-blocks $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) $(ZIG_FETCH_FLAGS) -- --rpc-url "$(LINEA_RPC_URL)" --first $(LINEA_WINDOW_FIRST) --last $(LINEA_WINDOW_LAST) --output "$(LINEA_WINDOW)"
+fetch-linea-blocks: $(DEVMODE_SYSTEM_DEP)
+	$(ZIG) build fetch-blocks $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) $(VERIFIER_SYSTEM_FLAGS) $(ZIG_FETCH_FLAGS) -- --rpc-url "$(LINEA_RPC_URL)" --first $(LINEA_WINDOW_FIRST) --last $(LINEA_WINDOW_LAST) --output "$(LINEA_WINDOW)"
 
 clean:
 	rm -rf $(MAKEFILE_DIR)zig-out/
 	rm -rf $(BUILD_CACHE_DIR)
 
-compile: devmode-system
-	$(ZIG) build $(ZIG_BUILD_FLAGS) $(ZIG_FETCH_FLAGS) $(if $(KECCAK_ACCEL),-Dkeccak-accel=$(KECCAK_ACCEL)) $(if $(SECP256K1_BACKEND),-Dsecp256k1-backend=$(SECP256K1_BACKEND))
+compile: $(DEVMODE_SYSTEM_DEP)
+	$(ZIG) build $(ZIG_BUILD_FLAGS) $(VERIFIER_SYSTEM_FLAGS) $(ZIG_FETCH_FLAGS) $(if $(KECCAK_ACCEL),-Dkeccak-accel=$(KECCAK_ACCEL)) $(if $(SECP256K1_BACKEND),-Dsecp256k1-backend=$(SECP256K1_BACKEND))
 	@if command -v riscv64-unknown-elf-objdump >/dev/null 2>&1; then \
 		if [ "$(OBJDUMP)" = "true" ]; then \
 			echo "\nDisassembling $(BIN)"; \
@@ -96,10 +100,10 @@ compile: devmode-system
 # Regenerates the default INPUT and its expected output via `zig build gen-fixture` (a no-op for a
 # user-supplied INPUT= override), then fails early on a still-missing/empty INPUT instead of
 # building then erroring in the converter.
-require-input: devmode-system
+require-input: $(DEVMODE_SYSTEM_DEP)
 	@if [ "$(INPUT)" = "$(GENERATED_INPUT)" ]; then \
 		mkdir -p $(dir $(GENERATED_INPUT)); \
-		$(ZIG) build gen-fixture $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) -- $(GENERATED_INPUT) $(GENERATED_OUTPUT); \
+		$(ZIG) build gen-fixture $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) $(VERIFIER_SYSTEM_FLAGS) -- $(GENERATED_INPUT) $(GENERATED_OUTPUT); \
 	fi
 	@[ -n "$(INPUT)" ] && [ -s "$(INPUT)" ] || { echo "INPUT missing or empty: '$(INPUT)' (set INPUT=path/to/input.ssz)"; exit 1; }
 
@@ -114,10 +118,10 @@ zkc-smoke-exec: require-input compile
 	$(MAKE) zkc-smoke-external ELF="$(BIN)" INPUT="$(INPUT)" ZKC_EXEC_FLAGS="$(ZKC_EXEC_FLAGS)"
 
 # The same for a prebuilt ELF: the guest output printed by zkc has to equal EXPECTED_OUTPUT byte for byte.
-zkc-smoke-external: devmode-system
+zkc-smoke-external: $(DEVMODE_SYSTEM_DEP)
 	@[ -s "$(ELF)" ] || { echo "ELF missing or empty: '$(ELF)' (set ELF=path/to/rollup_guest)"; exit 1; }
 	@[ -s "$(INPUT)" ] && [ -s "$(EXPECTED_OUTPUT)" ] || { echo "INPUT or EXPECTED_OUTPUT missing or empty: '$(INPUT)', '$(EXPECTED_OUTPUT)'"; exit 1; }
-	$(ZIG) build zkc-smoke $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) $(ZIG_FETCH_FLAGS) -- \
+	$(ZIG) build zkc-smoke $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) $(VERIFIER_SYSTEM_FLAGS) $(ZIG_FETCH_FLAGS) -- \
 		--elf "$(abspath $(ELF))" \
 		--input "$(abspath $(INPUT))" \
 		--expected "$(abspath $(EXPECTED_OUTPUT))" \
