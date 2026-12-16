@@ -138,54 +138,49 @@ shard proved and verified, mock merger (no recursion or final wrap).
 | Throughput | 0.183 shards/s | 0.246 shards/s | 0.306 shards/s | 0.527 shards/s |
 | Peak host memory | 222 GB, with `GOMEMLIMIT=225GiB` | 300 GB, with `GOMEMLIMIT=340GiB` | 32.2 GB | 31.2 GB |
 
-- **The g6e.2xlarge does the block 1.5× faster than the r7i.8xlarge (684 s against 1,041 s) for 30% less money.** It is limited by tracing,
-  not by the GPU:
-  - its 8 vCPU trace one shard every 3.3 s;
-  - a GPU prove and its verification take about 2 s.
-- **The g6e.4xlarge is the cheapest box measured: $0.0022 per shard, 12% below the g6e.2xlarge and 39% below the
-  r7i.8xlarge.** It costs 34% more per hour than the g6e.2xlarge but does the block 1.52× faster (449 s against 684 s):
-  - with 16 vCPU, a trace takes 16.1 s instead of 27.2 s, so a traced shard is ready about every 1.9 s instead of 3.3 s;
-  - the GPU now waits much less: prove and verify average 2.5 s including the wait, against 5.0 s;
-  - the first ~19 shards are slower (4–16 s) because they all finish tracing at once and queue for the GPU;
-  - shard 0 and the fast pass take the same time as on the g6e.2xlarge, and peak host memory is the same.
-
-  The fast pass is now 27% of the block (122 s of 449 s), about $0.10, with 15 of the 16 vCPU and the GPU idle.
-- **About half of the g6e.2xlarge block's $0.43 pays for an L40S waiting on tracing.** Estimated, as the run did not record GPU
-  busy time:
+- **The g6e.4xlarge does the block 1.8× faster than the r7i.12xlarge (449 s against 819 s) for 48% less money**
+  ($0.37 against $0.72 per block, $0.0022 against $0.0042 per shard). The two boxes cost about the same per hour
+  ($3.00 against $3.18); the difference is all speed. Without the r7i.12xlarge's 16.7 s cold-start `execute` (below),
+  it is still 1.8× (802 s).
+  - **Shards:** 324 s against 695 s, 2.1× faster. Prove and verify take 2.5 s per shard on the GPU, including the
+    wait for it, against 27.3 s on the CPU.
+  - **Tracing is now the larger part of a GPU shard:** 16.1 s per trace on the g6e.4xlarge's 16 vCPU against 12.8 s on
+    the r7i.12xlarge's 48 vCPU, both with 10 in flight.
+  - **The fast pass does not speed up:** 122 s against 105 s, on one thread before any shard starts. It is 27% of the
+    g6e.4xlarge block.
+  - **Host memory:** 31.2 GB peak against 300 GB.
+- **The g6e.4xlarge is still mostly limited by tracing, but much less than the g6e.2xlarge:**
+  - its 10 workers deliver a traced shard about every 1.9 s: 171 × (16.1 s + 2.5 s) ÷ 10 = 318 s, against 324 s
+    measured;
+  - a GPU prove takes about 1.3–1.5 s, so the L40S proves about 70–80% of the shard phase and idles the rest;
+  - the first ~19 shards wait longest (4–16 s) because they all finish tracing at once and queue for the GPU.
+- **Where the g6e.4xlarge block's $0.37 goes.** Estimated, as the run did not record GPU busy time:
 
   | What the box is doing | Cost | Share |
   |---|---|---|
-  | L40S proving (171 × about 1.1–1.5 s, shard 0 about 9 s) | $0.12–0.16 | 30–37% |
-  | L40S idle, waiting for traced shards | $0.18–0.22 | 45–50% |
-  | L40S idle during execute and the fast pass (124 s) | $0.08 | 18% |
+  | L40S proving (171 × about 1.1–1.5 s, shard 0 about 9 s) | $0.16–0.22 | 44–59% |
+  | L40S idle, waiting for traced shards | $0.05–0.11 | 13–28% |
+  | L40S idle during execute and the fast pass (124 s) | $0.10 | 28% |
 
-  The cause is throughput, not the order of the steps. A shard must be traced before it is proved, but with 10
-  workers that alone would not idle the GPU: while one worker proves, the other nine trace. The GPU waits because
-  the box cannot trace fast enough:
-  - the 4 physical cores deliver a traced shard about every 3.3 s (10 workers at 27.2 s each, sharing the cores with
-    verification);
-  - the L40S needs about 1.3 s per shard, so it proves for about 1.3 s, then idles for about 2 s;
-  - more workers do not help, as they share the same 4 cores (below).
-
-  Tracing stays a real cost even with the GPU busy: it runs only on the CPU, at about 10–12 core-seconds per shard,
-  about a third of a shard's cost on a box with enough cores. Enough cores per GPU removes the cost of the idle L40S;
-  only faster tracing (parallel column expansion, a faster zkc interpreter, about 61% of a trace) lowers the cost of
-  tracing itself.
-- **The r7i.12xlarge is 21% faster than the r7i.8xlarge but 17% dearer per shard** ($0.0042 against $0.0036). With
-  24 physical cores instead of 16, its 10 tracers no longer slow each other (12.8 s per trace against 20.5 s), but
-  the box costs 50% more per hour. The g6e.2xlarge is still 1.2× faster per block and about 40% cheaper per shard.
-  Its `execute` step took 16.7 s against 1.2 s on the r7i.8xlarge, probably a cold start on the new instance; it is
-  inside the 819 s.
+  With the GPU always busy, the block would take about 171 × 1.4 s + 124 s ≈ 6.1 min; the rest is the fast pass.
+  Tracing stays a real cost even with the GPU busy: it runs only on the CPU, at about 10–12 core-seconds per shard.
+  Enough cores per GPU removes the cost of the idle L40S; only faster tracing (parallel column expansion, a faster zkc
+  interpreter, about 61% of a trace) lowers the cost of tracing itself.
+- **Against the smaller boxes:**
+  - the g6e.4xlarge costs 34% more per hour than the g6e.2xlarge but is 1.52× faster (449 s against 684 s), so 12%
+    cheaper per shard. With 8 vCPU (4 physical cores), the g6e.2xlarge traces a shard only every 3.3 s (10 workers at
+    27.2 s each) while its L40S needs about 1.3 s, so about half of its $0.43 paid for an idle GPU. Shard 0, the fast
+    pass and peak memory are the same on both;
+  - the r7i.12xlarge is 21% faster than the r7i.8xlarge but 17% dearer per shard ($0.0042 against $0.0036). With 24
+    physical cores instead of 16, its 10 tracers no longer slow each other (12.8 s per trace against 20.5 s), but the
+    box costs 50% more per hour. Its `execute` step took 16.7 s against 1.2 s on the r7i.8xlarge, probably a cold start
+    on the new instance; it is inside the 819 s.
 - **On the CPU, shards take about shards × (trace + prove) ÷ workers:** 171 × 53.5 s ÷ 10 = 915 s on the r7i.8xlarge
   and 171 × 40.1 s ÷ 10 = 686 s on the r7i.12xlarge, against 932 s and 695 s measured.
-- **The fast pass is sequential, before any shard starts:** 105–107 s on the r7i, 123 s on the g6e (slower cores), 18% of
-  the GPU block.
-- **The real EVM shards are heavier than `mixed-shard0`:** their trace takes 12.8 s with 10 in flight on the r7i.12xlarge, against
-  7.85 s for `mixed-shard0` alone.
+- **The real EVM shards are heavier than `mixed-shard0`:** their trace takes 12.8 s with 10 in flight on the
+  r7i.12xlarge, against 7.85 s for `mixed-shard0` alone.
 - **Shard 0 is the heaviest shard** (618M cells, `ram` at 4,194,304 rows): 8–10 s to prove on the GPU, against about
   1.4 s for the others.
-- **With enough tracing cores** (about 14 of the g6e.2xlarge's, or a separate CPU fleet), the GPU's 2 s per shard and the fast
-  pass would give about 171 × 2 s + 123 s ≈ 7.7 min. The g6e.4xlarge, with twice the cores, measured 7.5 min.
 - Ten CPU workers ran with `GOMEMLIMIT=225GiB` to stay inside 247 GiB; its extra GC is part of their times. Ten workers
   without it were not run.
 - Prices are from memory, except the g6e.4xlarge's $3.0042/h (us-east-1, checked Dec 16): check before quoting.
