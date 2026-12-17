@@ -457,9 +457,10 @@ abstract contract LinethRollupBase is
 
   /**
    * @notice Internal function to finalize compressed blocks.
-   * @dev An EMPTY_HASH `blockHashes[_lastFinalizedBlock]` means the parent was finalized under the legacy
-   *   state-root model: this one-time migration round must pass an EMPTY_HASH `parentBlockHash`, and the guest
-   *   program binds the legacy parent state root instead. Every finalization anchors a non-zero final block hash.
+   * @dev Until the first finalization after an in-place upgrade (legacy finalized state hash still stored), the
+   *   parent was finalized under the legacy state-root model and has no stored block hash: this one-time migration
+   *   round skips the continuity check and takes `parentBlockHash` from calldata. Every finalization anchors a
+   *   non-zero final block hash.
    * @dev Calldata-only checks run before the last finalized state is authenticated, and storage reads after it.
    * @param _finalizationData The full finalization data.
    * @param _lastFinalizedBlock The last finalized block number.
@@ -502,12 +503,10 @@ abstract contract LinethRollupBase is
       );
     }
 
-    // EMPTY_HASH: one-time migration round, the parent was finalized under the legacy state-root model.
     bytes32 parentBlockHash = blockHashes[_lastFinalizedBlock];
 
-    if (parentBlockHash == EMPTY_HASH) {
-      require(_finalizationData.parentBlockHash == EMPTY_HASH, StartingBlockHashDoesNotMatch());
-    } else {
+    // Non-zero legacy bits: one-time migration round, the calldata parent block hash does not exist yet on chain, but is valid for proving.
+    if (_legacyFinalizedStateHashUpperBits == 0) {
       require(parentBlockHash == _finalizationData.parentBlockHash, StartingBlockHashDoesNotMatch());
     }
 

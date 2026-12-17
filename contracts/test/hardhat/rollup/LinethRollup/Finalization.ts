@@ -1055,6 +1055,31 @@ describe("Lineth Rollup contract: Finalization", () => {
         await finalizeTwiceAndExpectPackedState(finalizationData, 0n, 0n);
       });
 
+      it("Should accept any calldata parentBlockHash on the migration finalization only", async () => {
+        await linethRollup.setLegacyLastFinalizedState(0n, HASH_ZERO, 0n, HASH_ZERO, DEFAULT_LAST_FINALIZED_TIMESTAMP);
+
+        // No stored block hash for the legacy parent: the continuity check is skipped.
+        const migrationFinalizationData = await buildFinalizationData({
+          l1RollingHashMessageNumber: 0n,
+          parentBlockHash: generateRandomBytes(32),
+        });
+        await expect(finalize(migrationFinalizationData)).to.not.be.reverted;
+
+        // Packed state from now on: a mismatching parentBlockHash reverts again.
+        const nextFinalizationData = await buildFinalizationData({
+          endBlockNumber: migrationFinalizationData.endBlockNumber + 100n,
+          lastFinalizedTimestamp: migrationFinalizationData.finalTimestamp,
+          finalTimestamp: BigInt(await networkTime.latest()),
+          l1RollingHashMessageNumber: 0n,
+          parentBlockHash: generateRandomBytes(32),
+        });
+        await expectRevertWithCustomError(
+          linethRollup,
+          finalize(nextFinalizationData),
+          "StartingBlockHashDoesNotMatch",
+        );
+      });
+
       it("Should keep working end to end after the migration finalization: exact packed slot, second finalization, liveness recovery and gateway submit", async () => {
         const messageRollingHash = generateRandomBytes(32);
         const forcedTransactionRollingHash = generateRandomBytes(32);

@@ -85,6 +85,10 @@ class LinethRollupState:
     slot (the pre-upgrade contract's live finalized shnarf). It is consumed exactly once by
     `reinitialize_linea_rollup_v10` (the legacy-shnarf migration) and wiped to `ZERO_HASH32`
     there; `finalize_rollup` never reads or writes it.
+
+    `legacy_finalized_state_hash_pending` models a non-zero `_legacyFinalizedStateHashUpperBits`:
+    an in-place upgraded proxy still holds the legacy finalized state hash until its first
+    finalization, which clears it. Fresh networks start with it `False`.
     """
     current_data_rolling_hash: Hash32
     current_data_tail_bytes: int
@@ -96,6 +100,7 @@ class LinethRollupState:
     current_finalized_processed_ftx_number: U64
     verifiers: Dict[Hash32, PlonkVerifier] = field(default_factory=dict)
     current_finalized_shnarf_deprecated: Hash32 = ZERO_HASH32
+    legacy_finalized_state_hash_pending: bool = False
     block_hashes: Dict[U64, Hash32] = field(default_factory=dict)
     l1_l2_rolling_hashes: Dict[U64, Hash32] = field(default_factory=dict)
     ftx_rolling_hashes: Dict[U64, Hash32] = field(default_factory=dict)
@@ -380,17 +385,13 @@ def finalize_rollup(
 
     # Execution rooting, with the one-time migration path (§5.4):
     # `blockHashes[lastFinalizedBlock]` is the authoritative anchor on the new path.
-    # EMPTY_HASH (absent) signals the migration path — the parent was committed under the
+    # While the legacy finalized state hash is still stored, the parent was committed under the
     # old state-root-hash model, so there is no parent block hash to soft-check against and
-    # the caller supplies `parentBlockHash == EMPTY_HASH`. Every round after relies on the
-    # block hash anchored below.
+    # the calldata `parentBlockHash` is taken unchecked (the proof binds it). Every round after
+    # relies on the block hash anchored below.
     parent_block_hash = state.block_hashes.get(state.current_l2_block_number, ZERO_HASH32)
-    if parent_block_hash == ZERO_HASH32:
-        if pi.parent_block_hash != ZERO_HASH32:
-            raise Exception("parentBlockHash must be EMPTY_HASH on the migration path")
-    else:
-        if pi.parent_block_hash != parent_block_hash:
-            raise Exception("parentBlockHash does not match the current block hash")
+    if not state.legacy_finalized_state_hash_pending and pi.parent_block_hash != parent_block_hash:
+        raise Exception("parentBlockHash does not match the current block hash")
 
     if pi.end_block_hash == ZERO_HASH32:
         raise Exception("finalBlockHash cannot be the zero hash")
@@ -449,6 +450,7 @@ def finalize_rollup(
         state.current_finalized_l1_l2_bridge_rolling_hash_message_number = rolling_hash_number
     state.current_finalized_ftx_rolling_hash = pi.end_ftx_rolling_hash
     state.current_finalized_processed_ftx_number = pi.end_processed_ftx_number
+    state.legacy_finalized_state_hash_pending = False
 
     return b"".join(offset.to_bytes(2, "big") for offset in pi.l2_messaging_blocks_offsets)
 
