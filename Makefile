@@ -63,14 +63,14 @@ start-env-with-riscv:
 			vk=$$(prover-ray/scripts/dev-program-vk.sh $$id) || exit 1; \
 			LINETH_ROLLUP_PROGRAM_KEYS=$${LINETH_ROLLUP_PROGRAM_KEYS:+$$LINETH_ROLLUP_PROGRAM_KEYS,}$$vk; \
 		done; \
-		export R5_L2_EXECUTION_PROGRAM_ID R5_ROLLUP_PROGRAM_ID R5_ROLLUP_AGGREGATION_PROGRAM_ID LINETH_ROLLUP_PROGRAM_KEYS; \
+		export R5_L2_EXECUTION_PROGRAM_ID R5_ROLLUP_PROGRAM_ID R5_ROLLUP_AGGREGATION_PROGRAM_ID; \
 	fi; \
 	INITIAL_L2_BLOCK_HASH=$$(curl -sf -X POST -H 'Content-Type: application/json' \
 		--data '{"jsonrpc":"2.0","id":1,"method":"eth_getBlockByNumber","params":["0x0",false]}' http://localhost:8545 | \
 		sed -n 's/.*"hash":"\(0x[0-9a-f]\{64\}\)".*/\1/p'); \
 	[ -n "$$INITIAL_L2_BLOCK_HASH" ] || { echo "Could not read the L2 genesis block hash from the sequencer"; exit 1; }; \
-	export INITIAL_L2_BLOCK_HASH; \
-	$(call deploy_contracts_with_timeout,L1_CONTRACT_VERSION=9 LINETH_L1_CONTRACT_DEPLOYMENT_TARGET=deploy-lineth-rollup-v9); \
+	$(call deploy_contracts_with_timeout,L1_CONTRACT_VERSION=9 LINETH_L1_CONTRACT_DEPLOYMENT_TARGET=deploy-lineth-rollup-v9 \
+		INITIAL_L2_BLOCK_HASH=$$INITIAL_L2_BLOCK_HASH LINETH_ROLLUP_PROGRAM_KEYS=$$LINETH_ROLLUP_PROGRAM_KEYS); \
 	COMPOSE_PROFILES=l1,l2,riscv docker compose -f $(LINETH_RISCV_COMPOSE_FILE) up -d --no-deps --wait --wait-timeout 600 prover-ray coordinator
 
 ##
