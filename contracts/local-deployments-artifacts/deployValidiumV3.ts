@@ -1,7 +1,8 @@
 import * as dotenv from "dotenv";
 import { ethers } from "ethers";
+import path from "path";
 
-import { abi as ValidiumV3StubAbi, bytecode as ValidiumV3StubBytecode } from "./dynamic-artifacts/ValidiumV3Stub.json";
+import { abi as ValidiumV3Abi, bytecode as ValidiumV3Bytecode } from "./dynamic-artifacts/ValidiumV3.json";
 import {
   contractName as AddressFilterContractName,
   abi as AddressFilterAbi,
@@ -11,11 +12,6 @@ import {
   abi as ForcedTransactionGatewayAbi,
   bytecode as ForcedTransactionGatewayBytecode,
 } from "./static-artifacts/ForcedTransactionGateway.json";
-import {
-  contractName as MimcAddressContractName,
-  abi as MimcAddressAbi,
-  bytecode as MimcAddressFilterBytecode,
-} from "./static-artifacts/Mimc.json";
 import {
   contractName as ProxyAdminContractName,
   abi as ProxyAdminAbi,
@@ -32,11 +28,15 @@ import {
   OPERATOR_ROLE,
   YIELD_PROVIDER_STAKING_ROLE,
   ADDRESS_ZERO,
-  DEAD_ADDRESS,
   PRECOMPILES_ADDRESSES,
   FORCED_TRANSACTION_SENDER_ROLE,
 } from "../common/constants";
-import { deployContractFromArtifacts, getDeployNonceFromEnv, getInitializerData } from "../common/helpers/deployments";
+import {
+  deployContractFromArtifacts,
+  getDeployNonceFromEnv,
+  getInitializerData,
+  loadArtifactFromDirectory,
+} from "../common/helpers/deployments";
 import { getBooleanEnvVarOrDefault, getEnvVarOrDefault, getRequiredEnvVar } from "../common/helpers/environment";
 import { resolveOneModelFeeOverrides } from "../common/helpers/feeOverrides";
 import {
@@ -50,6 +50,7 @@ dotenv.config();
 
 async function main() {
   const networkName = getDeploymentNetworkName();
+  const verifierName = getRequiredEnvVar("VERIFIER_CONTRACT_NAME");
   const validiumInitialBlockHash = getRequiredEnvVar("INITIAL_L2_BLOCK_HASH");
   const validiumInitialL2BlockNumber = getRequiredEnvVar("INITIAL_L2_BLOCK_NUMBER");
   const validiumSecurityCouncil = requireAddressFromRegistryOrEnv(
@@ -65,8 +66,8 @@ async function main() {
   // The default true preserves existing local deploy behavior; the quickstart opts into false to skip the gateway.
   const deployForcedTransactionGateway = getBooleanEnvVarOrDefault("DEPLOY_FORCED_TRANSACTION_GATEWAY", true);
 
-  const validiumName = "ValidiumV3Stub";
-  const validiumImplementationName = "ValidiumV3StubImplementation";
+  const validiumName = "ValidiumV3";
+  const validiumImplementationName = "ValidiumV3Implementation";
   const forcedTransactionGatewayName = "ForcedTransactionGateway";
 
   const pauseTypeRoles = getEnvVarOrDefault("VALIDIUM_PAUSE_TYPES_ROLES", VALIDIUM_PAUSE_TYPES_ROLES);
@@ -82,10 +83,11 @@ async function main() {
   ];
   const roleAddresses = getEnvVarOrDefault("VALIDIUM_ROLE_ADDRESSES", defaultRoleAddresses);
 
-  // No real RISC-V guest-program verifier keys exist yet. acceptDataRollingHash/finalizeBlocks are
-  // no-op stubs on this contract, so a key is never actually checked against a proof - a randomly
-  // generated placeholder is enough to satisfy initialization.
-  const verifierKeys = [ethers.hexlify(ethers.randomBytes(32))];
+  // No real RISC-V guest-program keys exist yet and no local stack finalizes against this deployment, so a
+  // randomly generated placeholder is enough to satisfy initialization.
+  const programKeys = [ethers.hexlify(ethers.randomBytes(32))];
+
+  const verifierArtifacts = loadArtifactFromDirectory(path.join(__dirname, "./dynamic-artifacts"), verifierName);
 
   const provider = new ethers.JsonRpcProvider(process.env.RPC_URL);
 
@@ -98,13 +100,17 @@ async function main() {
 
   const walletNonce = await getDeployNonceFromEnv(wallet, "L1_NONCE");
 
-  const [validiumImplementation, proxyAdmin, addressFilter] = await Promise.all([
-    deployContractFromArtifacts(validiumImplementationName, ValidiumV3StubAbi, ValidiumV3StubBytecode, wallet, {
+  const [verifier, validiumImplementation, proxyAdmin, addressFilter] = await Promise.all([
+    deployContractFromArtifacts(verifierName, verifierArtifacts.abi, verifierArtifacts.bytecode, wallet, {
       nonce: walletNonce,
       ...feeOverrides,
     }),
-    deployContractFromArtifacts(ProxyAdminContractName, ProxyAdminAbi, ProxyAdminBytecode, wallet, {
+    deployContractFromArtifacts(validiumImplementationName, ValidiumV3Abi, ValidiumV3Bytecode, wallet, {
       nonce: walletNonce + 1,
+      ...feeOverrides,
+    }),
+    deployContractFromArtifacts(ProxyAdminContractName, ProxyAdminAbi, ProxyAdminBytecode, wallet, {
+      nonce: walletNonce + 2,
       ...feeOverrides,
     }),
     deployContractFromArtifacts(
@@ -115,32 +121,31 @@ async function main() {
       validiumSecurityCouncil,
       PRECOMPILES_ADDRESSES,
       {
-        nonce: walletNonce + 2,
+        nonce: walletNonce + 3,
         ...feeOverrides,
       },
     ),
   ]);
 
-  const [proxyAdminAddress, validiumImplementationAddress, addressFilterAddress] = await Promise.all([
+  const [proxyAdminAddress, verifierAddress, validiumImplementationAddress, addressFilterAddress] = await Promise.all([
     proxyAdmin.getAddress(),
+    verifier.getAddress(),
     validiumImplementation.getAddress(),
     addressFilter.getAddress(),
   ]);
 
-  const initializer = getInitializerData(ValidiumV3StubAbi, "initialize", [
+  const initializer = getInitializerData(ValidiumV3Abi, "initialize", [
     {
       initialBlockHash: validiumInitialBlockHash,
       initialL2BlockNumber: validiumInitialL2BlockNumber,
       genesisTimestamp: validiumGenesisTimestamp,
-      // finalizeBlocks is a no-op stub here, so the verifier is never invoked - DEAD_ADDRESS is a
-      // non-zero placeholder that satisfies the zero-address check without deploying a real verifier.
-      defaultVerifier: DEAD_ADDRESS,
+      defaultVerifier: verifierAddress,
       rateLimitPeriodInSeconds: validiumRateLimitPeriodInSeconds,
       rateLimitAmountInWei: validiumRateLimitAmountInWei,
       roleAddresses,
       pauseTypeRoles,
       unpauseTypeRoles,
-      verifierKeys,
+      programKeys,
       defaultAdmin: validiumSecurityCouncil,
       dataRollingHashProvider: ADDRESS_ZERO,
       addressFilter: addressFilterAddress,
@@ -156,7 +161,7 @@ async function main() {
     proxyAdminAddress,
     initializer,
     {
-      nonce: walletNonce + 3,
+      nonce: walletNonce + 4,
       ...feeOverrides,
     },
   );
@@ -166,28 +171,18 @@ async function main() {
   if (deployForcedTransactionGateway) {
     const destinationChainId = getRequiredEnvVar("FORCED_TRANSACTION_GATEWAY_L2_CHAIN_ID");
     const l2BlockBuffer = getRequiredEnvVar("FORCED_TRANSACTION_GATEWAY_L2_BLOCK_BUFFER");
+    const minGasLimit = getRequiredEnvVar("FORCED_TRANSACTION_GATEWAY_MIN_GAS_LIMIT");
     const maxGasLimit = getRequiredEnvVar("FORCED_TRANSACTION_GATEWAY_MAX_GAS_LIMIT");
     const maxInputLengthBuffer = getRequiredEnvVar("FORCED_TRANSACTION_GATEWAY_MAX_INPUT_LENGTH_BUFFER");
     const l2BlockDurationSeconds = getRequiredEnvVar("FORCED_TRANSACTION_L2_BLOCK_DURATION_SECONDS");
     const blockNumberDeadlineBuffer = getRequiredEnvVar("FORCED_TRANSACTION_BLOCK_NUMBER_DEADLINE_BUFFER");
     const securityCouncilPrivateKey = getRequiredEnvVar("SECURITY_COUNCIL_PRIVATE_KEY");
 
-    const mimc = await deployContractFromArtifacts(
-      MimcAddressContractName,
-      MimcAddressAbi,
-      MimcAddressFilterBytecode,
-      wallet,
-      {
-        nonce: walletNonce + 4,
-        ...feeOverrides,
-      },
-    );
-    const mimcAddress = await mimc.getAddress();
-
     const args = [
       validiumAddress,
       destinationChainId,
       l2BlockBuffer,
+      minGasLimit,
       maxGasLimit,
       maxInputLengthBuffer,
       validiumSecurityCouncil,
@@ -201,7 +196,6 @@ async function main() {
       ForcedTransactionGatewayAbi,
       ForcedTransactionGatewayBytecode,
       wallet,
-      { libraries: { "src/libraries/Mimc.sol:Mimc": mimcAddress } },
       ...args,
       {
         nonce: walletNonce + 5,
@@ -211,7 +205,7 @@ async function main() {
 
     const forcedTransactionGatewayAddress = await forcedTransactionGateway.getAddress();
     const securityCouncilWallet = new ethers.Wallet(securityCouncilPrivateKey, provider);
-    const validium = new ethers.Contract(validiumAddress, ValidiumV3StubAbi, securityCouncilWallet);
+    const validium = new ethers.Contract(validiumAddress, ValidiumV3Abi, securityCouncilWallet);
 
     console.log(
       `Granting FORCED_TRANSACTION_SENDER_ROLE to ForcedTransactionGateway at ${forcedTransactionGatewayAddress}...`,
@@ -225,7 +219,7 @@ async function main() {
     console.log(`FORCED_TRANSACTION_SENDER_ROLE granted to ForcedTransactionGateway`);
   } else {
     console.log(
-      "DEPLOY_FORCED_TRANSACTION_GATEWAY=false; skipping Mimc and ForcedTransactionGateway deploy. " +
+      "DEPLOY_FORCED_TRANSACTION_GATEWAY=false; skipping ForcedTransactionGateway deploy. " +
         "The next L1 deploy starts after the Validium proxy nonce.",
     );
   }

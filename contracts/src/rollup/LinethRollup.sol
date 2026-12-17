@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0
-pragma solidity 0.8.33;
+pragma solidity 0.8.39;
 
 import { LinethRollupBase } from "./LinethRollupBase.sol";
 import { Eip4844BlobAcceptor } from "./dataAvailability/Eip4844BlobAcceptor.sol";
 import { ClaimMessageV1 } from "../messaging/l1/v1/ClaimMessageV1.sol";
 import { AccessControlUpgradeable } from "@openzeppelin/contracts-upgradeable/access/AccessControlUpgradeable.sol";
 import { LivenessRecovery } from "./LivenessRecovery.sol";
-import { IGenericErrors } from "../interfaces/IGenericErrors.sol";
-import { IAddressFilter } from "./forcedTransactions/interfaces/IAddressFilter.sol";
 import { LinethRollupYieldExtension } from "./LinethRollupYieldExtension.sol";
 import { InitializationVersionCheck } from "../common/InitializationVersionCheck.sol";
+import { ErrorUtils } from "../libraries/ErrorUtils.sol";
 
 /**
  * @title Contract to manage cross-chain messaging on L1, L2 data submission, and rollup proof verification.
@@ -42,18 +41,8 @@ contract LinethRollup is
     BaseInitializationData calldata _initializationData,
     address _livenessRecoveryOperator,
     address _yieldManager
-  ) external onlyInitializedVersion(0) reinitializer(9) {
-    bytes32 genesisShnarf = _computeShnarf(
-      EMPTY_HASH,
-      EMPTY_HASH,
-      _initializationData.initialStateRootHash,
-      EMPTY_HASH,
-      EMPTY_HASH
-    );
-
-    _blobShnarfExists[genesisShnarf] = SHNARF_EXISTS_DEFAULT_VALUE;
-
-    __LinethRollup_init(_initializationData, genesisShnarf);
+  ) external onlyInitializedVersion(0) reinitializer(10) {
+    __LinethRollup_init(_initializationData);
     __LivenessRecovery_init(_livenessRecoveryOperator);
     __LinethRollupYieldExtension_init(_yieldManager);
   }
@@ -72,26 +61,24 @@ contract LinethRollup is
   }
 
   /**
-   * @notice Sets forced transaction gateway and reinitializes the last finalized state including forced tx data.
-   * @dev This function is a reinitializer and can only be called once per version. Should be called using an upgradeAndCall transaction to the ProxyAdmin.
-   * @param _forcedTransactionFeeInWei The forced transaction fee in wei.
-   * @param _addressFilter The address of the address filter.
+   * @notice Reinitializer for contract version 9.0: migrates the legacy shnarf into the blob-spanning
+   *   dataRollingHash model.
+   * @dev Call via upgradeAndCall on the ProxyAdmin. `reinitializer(10)` is also consumed by `initialize`, so this
+   *   runs at most once and never on a freshly initialized proxy.
+   * @dev Sets and anchors the legacy finalized shnarf (a proven value) as `currentDataRollingHash`, then wipes the
+   *   deprecated slot. `currentDataTailBytes` stays 0, as legacy finalizations ended on chunk boundaries.
+   * @dev The zero check prevents anchoring EMPTY_HASH as a valid parent; legacy shnarfs are never zero.
    */
-  function reinitializeLineaRollupV9(
-    uint256 _forcedTransactionFeeInWei,
-    address _addressFilter
-  ) external reinitializer(9) nonReentrant {
-    require(_forcedTransactionFeeInWei > 0, IGenericErrors.ZeroValueNotAllowed());
-    require(_addressFilter != address(0), IGenericErrors.ZeroAddressNotAllowed());
+  function reinitializeLineaRollupV10() external reinitializer(10) {
+    bytes32 migratedDataRollingHash = currentFinalizedShnarf_DEPRECATED;
+    ErrorUtils.revertIfZeroHash(migratedDataRollingHash);
 
-    forcedTransactionFeeInWei = _forcedTransactionFeeInWei;
-    addressFilter = IAddressFilter(_addressFilter);
+    currentDataRollingHash = migratedDataRollingHash;
+    _dataRollingHashExists[migratedDataRollingHash] = DATA_ROLLING_HASH_EXISTS_DEFAULT_VALUE;
+    currentFinalizedShnarf_DEPRECATED = EMPTY_HASH;
 
-    emit ForcedTransactionFeeSet(_forcedTransactionFeeInWei);
-    emit AddressFilterChanged(address(0), _addressFilter);
+    emit LegacyShnarfMigrated(migratedDataRollingHash);
 
-    nextForcedTransactionNumber = 1;
-
-    emit LineaRollupVersionChanged(bytes8("7.1"), bytes8("8.0"));
+    emit LineaRollupVersionChanged(bytes8("8.0"), bytes8(bytes(CONTRACT_VERSION())));
   }
 }
