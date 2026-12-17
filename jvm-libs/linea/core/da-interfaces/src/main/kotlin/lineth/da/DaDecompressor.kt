@@ -3,7 +3,7 @@ package lineth.da
 /**
  * Reads the RISC-V DA stream back, with one codec version.
  *
- * Not thread-safe: [decompress] must be confined to one thread.
+ * [decompress] and [close] may be called from any thread; calls on one decompressor run one at a time.
  */
 interface DaDecompressor : AutoCloseable {
   val version: DaCodecVersion
@@ -14,9 +14,15 @@ interface DaDecompressor : AutoCloseable {
    * bytes of the first blob and end [finalSharedBlobCarryOverTailBytes] before the end of the last blob's payload, the
    * [SegmentEnd.unusedTailBytes] of the ends of the range, and tile that range exactly.
    *
-   * @return the blocks of every conflation, in order, one element per block: the RLP
-   *   `[timestamp, blockHash, prevRandao, [transaction…], [from…]]`, where a transaction is as the compressor kept it,
-   *   without signature and chain ID, and `from` is its sender.
+   * Any input yields blocks or a [DaDecompressorException]. A result guarantees the format: canonical blob packing,
+   * segments that tile the range, frames in the DA form, and every payload one RLP list of one or more RLP lists. The
+   * fields and transactions of each block are bytes as the payload holds them, passed on unchecked. The caller checks
+   * the blobs against their KZG commitments or versioned hashes and takes both tails from a finalized rollup, whose
+   * proof attests that the blocks are the chain's.
+   *
+   * @return one element per block, in order, each an RLP list as the payload holds it. For a stream a [DaStream]
+   *   sealed it is `[timestamp, blockHash, prevRandao, [transaction…], [from…]]`, where a transaction is as the
+   *   compressor kept it, without signature and chain ID, and `from` is its sender.
    */
   fun decompress(
     blobs: List<ByteArray>,
@@ -37,6 +43,9 @@ enum class DaDecompressorErrorType {
   /** The blobs break the format of the DA stream over the given range: the packing, a segment, a frame or a payload. */
   INVALID_STREAM,
   OUT_OF_MEMORY,
+
+  /** A frame, or the frames of the range together, declare more content than the decompressor's limits. */
+  LIMIT_EXCEEDED,
 
   /** A failure of the binding itself: a library that fails to load, speaks another ABI, or returns an unknown status. */
   INTERNAL,

@@ -2,8 +2,19 @@
 //! a range of blobs carries, decompressed into the blocks of their conflations. A range starts at
 //! the last bytes of its first blob's payload when the previous range ended inside that blob, and
 //! ends before the last bytes of the stream when the next range starts inside the last blob; the
-//! segments tile it exactly. The decompressor checks the layout of the blobs and the frames; their
-//! KZG commitments and hashes are the caller's to check.
+//! segments tile it exactly.
+//!
+//! Trust:
+//! - Any input yields blocks or an error, and a call allocates the content of its frames within
+//!   the limits.
+//! - A result guarantees the format: each blob is the canonical packing of a payload, the chunk
+//!   layout holds, the segments tile the range, every frame is in the DA form for the dictionary,
+//!   and every payload is one RLP list of one or more RLP lists. The result is those items in
+//!   order.
+//! - The fields of each block, its transactions included, are bytes as the payload holds them,
+//!   passed on unchecked. The caller checks the blobs against their KZG commitments and versioned
+//!   hashes and takes both tails from a finalized rollup, whose proof attests that the blocks are
+//!   the chain's truncated blocks `[timestamp, blockHash, prevRandao, [transaction…], [from…]]`.
 //!
 //! One thread at a time may use a decompressor.
 
@@ -20,7 +31,21 @@ const Allocator = std.mem.Allocator;
 
 pub const blob_len = blob_payload.blob_len;
 
-pub const InitError = zstd_decoder.InitError;
+/// The largest value of a limit: sizes within it leave the allocator's arithmetic room.
+pub const max_limit: u64 = 1 << 48;
+
+/// What one `decompress` call may allocate for the content of frames, each from 1 to `max_limit`.
+pub const Limits = struct {
+    /// The content size one frame may declare.
+    max_frame_content_bytes: u64,
+    /// The content sizes the frames of one call may declare in all.
+    max_decompressed_bytes: u64,
+};
+
+pub const InitError = zstd_decoder.InitError || error{
+    /// A limit is zero or above `max_limit`.
+    InvalidLimits,
+};
 
 pub const Error = segment.Error || chunk_layout.Error || error{
     OutOfMemory,
@@ -32,17 +57,21 @@ pub const Error = segment.Error || chunk_layout.Error || error{
     /// range.
     InvalidFinalCarryOverTail,
     /// A segment's bytes are other than one frame that declares its content size, names the
-    /// dictionary and is within the decoder's limits.
+    /// dictionary and declares a window the decoder accepts.
     InvalidFrame,
-    /// A frame decompresses to bytes other than one RLP list of lists.
+    /// A segment's frame declares more content than `Limits.max_frame_content_bytes`.
+    FrameLimitExceeded,
+    /// The frames up to a segment declare more content in all than `Limits.max_decompressed_bytes`.
+    DecompressedLimitExceeded,
+    /// A frame decompresses to bytes other than one RLP list of one or more RLP lists.
     InvalidPayload,
 };
 
 /// Where `decompress` rejected the blobs.
 pub const Rejection = struct {
     /// The blob of `NonCanonicalBlob` and `PartialBlobBeforeBlob`, or the segment, counted from the
-    /// start of the range, of `MissingSegmentLength`, `InvalidSegmentLength`, `InvalidFrame` and
-    /// `InvalidPayload`.
+    /// start of the range, of `MissingSegmentLength`, `InvalidSegmentLength`, `InvalidFrame`,
+    /// `FrameLimitExceeded`, `DecompressedLimitExceeded` and `InvalidPayload`.
     index: usize,
     /// Why the decoder rejected the frame of `InvalidFrame`.
     frame_error: ?zstd_decoder.FrameError = null,
@@ -63,13 +92,17 @@ pub const Decompressor = struct {
     allocator: Allocator,
     dictionary: []u8,
     decoder: zstd_decoder.Decoder,
+    limits: Limits,
 
     /// Copies `dictionary`.
-    pub fn init(allocator: Allocator, dictionary: []const u8) InitError!Decompressor {
+    pub fn init(allocator: Allocator, dictionary: []const u8, limits: Limits) InitError!Decompressor {
+        for ([_]u64{ limits.max_frame_content_bytes, limits.max_decompressed_bytes }) |limit| {
+            if (limit == 0 or limit > max_limit) return error.InvalidLimits;
+        }
         const copy = try allocator.dupe(u8, dictionary);
         errdefer allocator.free(copy);
         const decoder = try zstd_decoder.Decoder.init(allocator, copy);
-        return .{ .allocator = allocator, .dictionary = copy, .decoder = decoder };
+        return .{ .allocator = allocator, .dictionary = copy, .decoder = decoder, .limits = limits };
     }
 
     pub fn deinit(self: Decompressor) void {
@@ -78,7 +111,7 @@ pub const Decompressor = struct {
     }
 
     /// The blocks of the conflations whose segments `blobs` carry, in order, each as the RLP list
-    /// `[timestamp, blockHash, prevRandao, [transaction…], [from…]]`, allocated from the
+    /// the payload holds (a payload the compressor made holds `[timestamp, …]`), allocated from the
     /// decompressor's allocator, which the caller owns.
     /// The range of segments starts at the last `parent_shared_blob_carry_over_tail_bytes` bytes of
     /// the first blob's payload, or at its first byte for zero, and ends
@@ -114,16 +147,21 @@ pub const Decompressor = struct {
         var block_rlps: std.ArrayList([]const u8) = .empty;
         var total_len: usize = 0;
         var segment_index: usize = 0;
+        var declared_bytes: u64 = 0;
         while (range.len > 0) : (segment_index += 1) {
             const frame = segment.next(&range) catch |err| return reject(rejection, err, segment_index, null);
 
-            const content_size = zstd_decoder.contentSize(frame) catch |err| return reject(rejection, error.InvalidFrame, segment_index, err);
-            const payload = try arena.alloc(u8, std.math.cast(usize, content_size) orelse return reject(rejection, error.InvalidFrame, segment_index, null));
-            self.decoder.decompress(frame, payload) catch |err| return reject(rejection, error.InvalidFrame, segment_index, err);
+            const checked = self.decoder.validate(frame) catch |err| return reject(rejection, error.InvalidFrame, segment_index, err);
+            if (checked.content_size > self.limits.max_frame_content_bytes) return reject(rejection, error.FrameLimitExceeded, segment_index, null);
+            declared_bytes += checked.content_size;
+            if (declared_bytes > self.limits.max_decompressed_bytes) return reject(rejection, error.DecompressedLimitExceeded, segment_index, null);
+            const payload = try arena.alloc(u8, @intCast(checked.content_size));
+            self.decoder.decompress(checked, payload) catch |err| return reject(rejection, error.InvalidFrame, segment_index, err);
             const payload_blocks = truncation.payloadBlocks(arena, payload) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.MalformedPayload => return reject(rejection, error.InvalidPayload, segment_index, null),
             };
+            if (payload_blocks.len == 0) return reject(rejection, error.InvalidPayload, segment_index, null);
             try block_rlps.appendSlice(arena, payload_blocks);
             for (payload_blocks) |block_rlp| total_len += block_rlp.len;
         }

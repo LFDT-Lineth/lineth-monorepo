@@ -6,13 +6,15 @@ package lineth.da
  */
 class ZigDaDecompressorFactory private constructor(
   private val bundle: DaCodecBundle<LinethDaDecompressorLibrary>,
+  private val limits: DecompressionLimits,
 ) : DaDecompressorFactory {
 
   override fun create(version: DaCodecVersion): DaDecompressor =
-    ZigDaDecompressor(version, bundle.library(version), bundle.dictionary(version))
+    ZigDaDecompressor(version, bundle.library(version), bundle.dictionary(version), limits)
 
   companion object {
-    /** The libraries bundled in this jar, each extracted and loaded once. */
-    val bundled = ZigDaDecompressorFactory(LinethDaDecompressorLibrary.bundle)
+    /** The libraries bundled in this jar, each extracted and loaded once, with decompressors bound by [limits]. */
+    fun bundled(limits: DecompressionLimits = DecompressionLimits()): ZigDaDecompressorFactory =
+      ZigDaDecompressorFactory(LinethDaDecompressorLibrary.bundle, limits)
   }
 }

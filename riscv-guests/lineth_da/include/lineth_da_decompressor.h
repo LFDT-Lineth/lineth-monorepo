@@ -15,6 +15,17 @@
  *   NUL-terminated message into `err`, cut to `err_cap` bytes; `err` may be NULL. A NULL pointer
  *   that the call needs, `out` included, is LINETH_DA_DECOMPRESSOR_ERR_INVALID_ARGUMENT.
  *
+ * Trust
+ *   Any input yields blocks or an error, and a call allocates the content of its frames within
+ *   the limits of the decompressor. A result guarantees the format: each blob is
+ *   the canonical packing of a payload, the chunk layout holds, the segments tile the range, every
+ *   frame is in the DA form for the dictionary, and every payload is one RLP list of one or more
+ *   RLP lists; the result is those items in order. The fields of each block, its transactions
+ *   included, are bytes as the payload holds them, passed on unchecked. The caller checks the
+ *   blobs against their KZG commitments and versioned hashes and takes both tails from a finalized
+ *   rollup, whose proof attests that the blocks are the chain's truncated blocks
+ *   [timestamp, blockHash, prevRandao, [transaction...], [from...]].
+ *
  * Threads
  *   A decompressor is used by one thread at a time. Decompressors are independent of each other.
  *
@@ -36,6 +47,8 @@ extern "C" {
 
 #define LINETH_DA_DECOMPRESSOR_ABI_VERSION 1
 #define LINETH_DA_DECOMPRESSOR_BLOB_BYTES  131072
+/* The largest value of a limit: 2^48. */
+#define LINETH_DA_DECOMPRESSOR_MAX_LIMIT   281474976710656ULL
 
 /* Statuses are appended, never reordered: callers map them by value. */
 typedef enum {
@@ -44,13 +57,13 @@ typedef enum {
   LINETH_DA_DECOMPRESSOR_ERR_INVALID_DICTIONARY,
   LINETH_DA_DECOMPRESSOR_ERR_INVALID_STREAM,
   LINETH_DA_DECOMPRESSOR_ERR_OUT_OF_MEMORY,
+  LINETH_DA_DECOMPRESSOR_ERR_LIMIT_EXCEEDED,
 } lineth_da_decompressor_status;
 
 typedef struct lineth_da_decompressor lineth_da_decompressor;
 
-/* The blocks of a decompress call, in order: block_count RLP encodings
- * [timestamp, blockHash, prevRandao, [transaction...], [from...]] back to back in block_rlps,
- * the block i taking block_rlp_lens[i] bytes. */
+/* The blocks of a decompress call, in order: block_count RLP lists, as the payloads hold them,
+ * back to back in block_rlps, the block i taking block_rlp_lens[i] bytes. */
 typedef struct {
   uint8_t *block_rlps;
   size_t block_rlps_len;
@@ -61,9 +74,13 @@ typedef struct {
 /* The LINETH_DA_DECOMPRESSOR_ABI_VERSION the library was built with. */
 uint32_t lineth_da_decompressor_abi_version(void);
 
-/* Creates a decompressor over a zstd dictionary that declares an ID.
- * INVALID_DICTIONARY when the bytes are not such a dictionary. */
+/* Creates a decompressor over a zstd dictionary that declares an ID. A decompress call allocates
+ * at most max_frame_content_bytes for the content of one frame and max_decompressed_bytes for the
+ * content of all its frames, each from 1 to LINETH_DA_DECOMPRESSOR_MAX_LIMIT, else
+ * INVALID_ARGUMENT. INVALID_DICTIONARY when the bytes are not such a dictionary. */
 lineth_da_decompressor_status lineth_da_decompressor_new(const uint8_t *dictionary, size_t dictionary_len,
+                                                         uint64_t max_frame_content_bytes,
+                                                         uint64_t max_decompressed_bytes,
                                                          lineth_da_decompressor **out, char *err, size_t err_cap);
 void                          lineth_da_decompressor_free(lineth_da_decompressor *decompressor);
 
@@ -76,8 +93,10 @@ void                          lineth_da_decompressor_free(lineth_da_decompressor
  * canonical packing of a payload, a blob followed by another that holds less than a full payload, a
  * final tail that is not shorter than the bytes the last blob contributes to the range, a range
  * that segments do not tile, a segment that is not a frame the decoder accepts, or a frame that
- * decompresses to bytes other than one RLP list of blocks. The message names the blob or segment,
- * and the decoder's reason for a frame it rejects. */
+ * decompresses to bytes other than one RLP list of one or more RLP lists, an empty conflation
+ * included. LIMIT_EXCEEDED for a frame that declares more content than max_frame_content_bytes, or
+ * frames that declare more in all than max_decompressed_bytes. The message names the blob or
+ * segment, and the decoder's reason for a frame it rejects. */
 lineth_da_decompressor_status lineth_da_decompress(lineth_da_decompressor *decompressor, const uint8_t *blobs,
                                                    size_t blob_count,
                                                    uint32_t parent_shared_blob_carry_over_tail_bytes,

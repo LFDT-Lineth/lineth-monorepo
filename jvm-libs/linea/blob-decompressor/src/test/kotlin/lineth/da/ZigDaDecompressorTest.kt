@@ -1,10 +1,14 @@
 package lineth.da
 
+import io.vertx.core.json.JsonObject
 import org.apache.tuweni.bytes.Bytes
 import org.assertj.core.api.Assertions.assertThat
+import org.hyperledger.besu.ethereum.rlp.BytesValueRLPOutput
 import org.hyperledger.besu.ethereum.rlp.RLP
+import org.hyperledger.besu.ethereum.rlp.RLPOutput
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import java.math.BigInteger
 
 /** The decompressor of the library over the blobs of the compressor and the stream, over Linea mainnet blocks. */
 class ZigDaDecompressorTest {
@@ -15,7 +19,7 @@ class ZigDaDecompressorTest {
     val timestamp: ULong,
     val blockHash: String,
     val prevRandao: String,
-    val transactionCount: Int,
+    val transactions: List<String>,
     val froms: List<String>,
   )
 
@@ -55,7 +59,7 @@ class ZigDaDecompressorTest {
     return sealWindow(repeats).also { assertThat(it.blobs).hasSizeGreaterThanOrEqualTo(minBlobs) }
   }
 
-  private fun decompressor(): DaDecompressor = ZigDaDecompressorFactory.bundled.create(DaCodecVersion.V1)
+  private fun decompressor(): DaDecompressor = ZigDaDecompressorFactory.bundled().create(DaCodecVersion.V1)
 
   private fun decode(blocks: List<ByteArray>): List<BlockView> =
     blocks.map { block ->
@@ -64,32 +68,83 @@ class ZigDaDecompressorTest {
       val timestamp = input.readLongScalar().toULong()
       val blockHash = input.readBytes().toHexString()
       val prevRandao = input.readBytes().toHexString()
-      var transactionCount = 0
+      val transactions = mutableListOf<String>()
       input.enterList()
-      while (!input.isEndOfCurrentList) {
-        input.skipNext()
-        transactionCount++
-      }
+      while (!input.isEndOfCurrentList) transactions.add(input.readBytes().toHexString())
       input.leaveList()
       val froms = mutableListOf<String>()
       input.enterList()
       while (!input.isEndOfCurrentList) froms.add(input.readBytes().toHexString())
       input.leaveList()
       input.leaveList()
-      BlockView(timestamp, blockHash, prevRandao, transactionCount, froms)
+      BlockView(timestamp, blockHash, prevRandao, transactions, froms)
     }
 
   private fun windowViews(conflations: List<IntRange>): List<BlockView> =
     conflations.flatMap { it.toList() }.map { index ->
-      val froms = MainnetWindow.senders(index)
       BlockView(
         MainnetWindow.timestamp(index),
         MainnetWindow.blockHash(index),
         MainnetWindow.prevRandao(index),
-        froms.size,
-        froms,
+        MainnetWindow.transactions(index).map { strippedTransaction(it).toHexString() },
+        MainnetWindow.senders(index),
       )
     }
+
+  /** The signature- and chain-ID-stripped encoding of a transaction, built from the fields the node reported. */
+  private fun strippedTransaction(json: JsonObject): Bytes {
+    fun bytes(hex: String): Bytes = Bytes.fromHexString(hex)
+
+    fun writeAccessList(out: RLPOutput) {
+      out.startList()
+      json.getJsonArray("accessList").map { it as JsonObject }.forEach { entry ->
+        out.startList()
+        out.writeBytes(bytes(entry.getString("address")))
+        out.startList()
+        entry.getJsonArray("storageKeys").map { it as String }.forEach { out.writeBytes(bytes(it)) }
+        out.endList()
+        out.endList()
+      }
+      out.endList()
+    }
+
+    fun encode(vararg fields: String): Bytes {
+      val out = BytesValueRLPOutput()
+      out.startList()
+      fields.forEach { field ->
+        when (field) {
+          "to" -> out.writeBytes(bytes(json.getString("to") ?: "0x"))
+          "data" -> out.writeBytes(bytes(json.getString("data")))
+          "accessList" -> writeAccessList(out)
+          else -> out.writeBigIntegerScalar(BigInteger(json.getString(field).removePrefix("0x"), 16))
+        }
+      }
+      out.endList()
+      return out.encoded()
+    }
+
+    return when (val type = (json.getString("type") ?: "0x00").removePrefix("0x").toInt(16)) {
+      0 -> encode("nonce", "gasPrice", "gasLimit", "to", "value", "data")
+      1 -> Bytes.concatenate(
+        Bytes.of(1),
+        encode("nonce", "gasPrice", "gasLimit", "to", "value", "data", "accessList"),
+      )
+      2 -> Bytes.concatenate(
+        Bytes.of(2),
+        encode(
+          "nonce",
+          "maxPriorityFeePerGas",
+          "maxFeePerGas",
+          "gasLimit",
+          "to",
+          "value",
+          "data",
+          "accessList",
+        ),
+      )
+      else -> throw AssertionError("transaction type $type is outside the types of the window")
+    }
+  }
 
   private fun assertRangeRoundTrips(sealed: SealedStream, firstConflation: Int, lastConflation: Int) {
     val ends = sealed.blobs.flatMapIndexed { blobIndex, blob -> blob.segmentEnds.map { blobIndex to it } }
@@ -140,6 +195,42 @@ class ZigDaDecompressorTest {
     val sealed = sealWindowOverBlobs(minBlobs = 3)
 
     assertRangeRoundTrips(sealed, firstConflation = 1, lastConflation = sealed.conflations.size - 2)
+  }
+
+  @Test
+  fun `a frame above the frame limit is LIMIT_EXCEEDED naming its segment`() {
+    val sealed = sealWindow(repeats = 1)
+    val factory = ZigDaDecompressorFactory.bundled(DecompressionLimits(maxFrameContentBytes = 1))
+    factory.create(DaCodecVersion.V1).use { decompressor ->
+      expectError(DaDecompressorErrorType.LIMIT_EXCEEDED, "segment 0") {
+        decompressor.decompress(sealed.blobs.map { it.blob })
+      }
+    }
+  }
+
+  @Test
+  fun `frames above the total limit are LIMIT_EXCEEDED naming the segment that crosses it`() {
+    val sealed = sealWindow(repeats = 1)
+    val factory = ZigDaDecompressorFactory.bundled(DecompressionLimits(maxDecompressedBytes = 1))
+    factory.create(DaCodecVersion.V1).use { decompressor ->
+      expectError(DaDecompressorErrorType.LIMIT_EXCEEDED, "segment 0") {
+        decompressor.decompress(sealed.blobs.map { it.blob })
+      }
+    }
+  }
+
+  @Test
+  fun `limits outside 1 to 2^48 are INVALID_ARGUMENT at creation`() {
+    listOf(
+      DecompressionLimits(maxFrameContentBytes = 0),
+      DecompressionLimits(maxFrameContentBytes = (1L shl 48) + 1),
+      DecompressionLimits(maxDecompressedBytes = 0),
+      DecompressionLimits(maxDecompressedBytes = (1L shl 48) + 1),
+    ).forEach { limits ->
+      expectError(DaDecompressorErrorType.INVALID_ARGUMENT) {
+        ZigDaDecompressorFactory.bundled(limits).create(DaCodecVersion.V1)
+      }
+    }
   }
 
   @Test

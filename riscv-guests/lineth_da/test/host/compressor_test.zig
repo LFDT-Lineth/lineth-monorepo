@@ -64,7 +64,7 @@ test "the frame compress makes equals the package encoder's and decodes to the p
         try std.testing.expectEqualSlices(u8, expected, frame);
 
         const decoded = try a.alloc(u8, payload.len);
-        try decoder.decompress(frame, decoded);
+        try decoder.decompress(try decoder.validate(frame), decoded);
         try std.testing.expectEqualSlices(u8, payload, decoded);
     }
 }

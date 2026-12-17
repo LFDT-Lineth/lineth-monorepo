@@ -73,3 +73,16 @@ pub fn header(frame: []const u8) error{MalformedFrame}!Header {
 pub fn patchWindowDescriptor(frame: []u8, descriptor: u8) void {
     frame[5] = descriptor;
 }
+
+/// A frame that declares `content_size` bytes of content and holds one empty last raw block, with
+/// the dictionary ID of `dictionary`, a 2^18-byte window and no checksum.
+pub fn declaringContentSize(allocator: Allocator, dictionary: []const u8, content_size: u64) ![]u8 {
+    const frame = try allocator.alloc(u8, 4 + 1 + 1 + 4 + 8 + 3);
+    @memcpy(frame[0..4], &[_]u8{ 0x28, 0xb5, 0x2f, 0xfd });
+    frame[4] = 0xc3;
+    frame[5] = 0x40;
+    @memcpy(frame[6..10], dictionary[4..8]);
+    std.mem.writeInt(u64, frame[10..18], content_size, .little);
+    @memcpy(frame[18..21], &[_]u8{ 0x01, 0x00, 0x00 });
+    return frame;
+}

@@ -16,6 +16,7 @@ pub const Status = enum(c_int) {
     invalid_dictionary,
     invalid_stream,
     out_of_memory,
+    limit_exceeded,
 };
 
 /// The version of the ABI that `include/lineth_da_decompressor.h` declares.
@@ -41,6 +42,8 @@ pub export fn lineth_da_decompressor_abi_version() u32 {
 pub export fn lineth_da_decompressor_new(
     dictionary: ?[*]const u8,
     dictionary_len: usize,
+    max_frame_content_bytes: u64,
+    max_decompressed_bytes: u64,
     out: ?*?*Decompressor,
     err: ?[*]u8,
     err_cap: usize,
@@ -51,11 +54,15 @@ pub export fn lineth_da_decompressor_new(
     const bytes = bytesOf(dictionary, dictionary_len) orelse return report.fail(.invalid_argument, "dictionary is NULL", .{});
 
     const state = allocator.create(decompressor.Decompressor) catch return report.fail(.out_of_memory, "out of memory", .{});
-    state.* = decompressor.Decompressor.init(allocator, bytes) catch |e| {
+    state.* = decompressor.Decompressor.init(allocator, bytes, .{
+        .max_frame_content_bytes = max_frame_content_bytes,
+        .max_decompressed_bytes = max_decompressed_bytes,
+    }) catch |e| {
         allocator.destroy(state);
         return switch (e) {
             error.OutOfMemory => report.fail(.out_of_memory, "out of memory", .{}),
             error.InvalidDictionary => report.fail(.invalid_dictionary, "not a zstd dictionary that declares an ID", .{}),
+            error.InvalidLimits => report.fail(.invalid_argument, "each limit has to be from 1 to {d}", .{decompressor.max_limit}),
         };
     };
     handle.* = @ptrCast(state);
@@ -101,7 +108,9 @@ pub export fn lineth_da_decompress(
             report.fail(.invalid_stream, "segment {d} is not a frame that the decoder accepts: {s}", .{ rejection.index, @errorName(reason) })
         else
             report.fail(.invalid_stream, "segment {d} is not a frame that the decoder accepts", .{rejection.index}),
-        error.InvalidPayload => report.fail(.invalid_stream, "segment {d} does not decompress to one RLP list of blocks", .{rejection.index}),
+        error.FrameLimitExceeded => report.fail(.limit_exceeded, "segment {d} declares more content than the frame limit of {d} bytes", .{ rejection.index, state.limits.max_frame_content_bytes }),
+        error.DecompressedLimitExceeded => report.fail(.limit_exceeded, "the frames up to segment {d} declare more content than the limit of {d} bytes", .{ rejection.index, state.limits.max_decompressed_bytes }),
+        error.InvalidPayload => report.fail(.invalid_stream, "segment {d} does not decompress to one RLP list of one or more blocks", .{rejection.index}),
     };
     result.* = .{
         .block_rlps = decompressed.rlps.ptr,

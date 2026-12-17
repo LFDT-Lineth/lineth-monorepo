@@ -47,6 +47,11 @@ object MainnetWindow {
     (0 until transactions.size()).map { transactions.getJsonObject(it).getString("sender").lowercase() }
   }
 
+  /** The transactions of the block at index [index] of the window, as the node reported them. */
+  fun transactions(index: Int): List<JsonObject> = block(index).getJsonArray("transactions").let { transactions ->
+    (0 until transactions.size()).map(transactions::getJsonObject)
+  }
+
   /** The first block that holds a legacy transaction signed under the chain ID of the file (EIP-155). */
   fun blockWithLegacyTransaction(): ByteArray = rlp((0 until size).first { holdsProtectedLegacyTransaction(block(it)) })
 

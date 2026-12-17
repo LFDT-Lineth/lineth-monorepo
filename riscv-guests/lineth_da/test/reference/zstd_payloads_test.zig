@@ -26,7 +26,7 @@ fn roundTrip(encoder: zstd_encoder.Encoder, decoder: zstd_decoder.Decoder, paylo
 
     const out = try gpa.alloc(u8, payload.len);
     defer gpa.free(out);
-    try decoder.decompress(frame, out);
+    try decoder.decompress(try decoder.validate(frame), out);
     try std.testing.expectEqualSlices(u8, payload, out);
 }
 

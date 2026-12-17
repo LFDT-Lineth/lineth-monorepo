@@ -16,23 +16,30 @@ private fun closed(cause: Throwable?) = DaDecompressorException(
 )
 
 /**
- * A `lineth_da_decompressor` behind a [NativeHandle]: closing the handle frees the native decompressor. A decompressor
- * is used by one thread at a time, so its methods are synchronized: a second thread waits instead of racing on native
- * memory.
+ * A `lineth_da_decompressor` behind a [NativeHandle]: closing the handle frees the native decompressor. Its methods are
+ * synchronized: calls from several threads run one at a time.
  */
 internal class ZigDaDecompressor(
   override val version: DaCodecVersion,
   private val library: LinethDaDecompressorLibrary,
   dictionary: ByteArray,
+  limits: DecompressionLimits,
 ) : DaDecompressor {
-  private val handle = NativeHandle({ create(dictionary) }, library::decompressorFree, ::closed)
+  private val handle = NativeHandle({ create(dictionary, limits) }, library::decompressorFree, ::closed)
 
-  private fun create(dictionary: ByteArray): MemorySegment =
+  private fun create(dictionary: ByteArray, limits: DecompressionLimits): MemorySegment =
     Arena.ofConfined().use { call ->
       val dictionaryCopy = call.allocate(dictionary.size.toLong())
       dictionaryCopy.putBytes(0, dictionary)
       val out = call.allocate(ADDRESS)
-      library.decompressorNew(call, dictionaryCopy, dictionary.size.toLong(), out)
+      library.decompressorNew(
+        call,
+        dictionaryCopy,
+        dictionary.size.toLong(),
+        limits.maxFrameContentBytes,
+        limits.maxDecompressedBytes,
+        out,
+      )
       out.get(ADDRESS, 0)
     }
 

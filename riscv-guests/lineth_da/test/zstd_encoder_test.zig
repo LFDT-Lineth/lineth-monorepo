@@ -48,7 +48,7 @@ test "a frame is in the DA form and decodes to its payload" {
 
         const out = try gpa.alloc(u8, len);
         defer gpa.free(out);
-        try decoder.decompress(frame, out);
+        try decoder.decompress(try decoder.validate(frame), out);
         try std.testing.expectEqualSlices(u8, payload, out);
     }
 }

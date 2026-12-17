@@ -280,6 +280,7 @@ fn addHostBuild(
     const host_tests_imports = b.allocator.dupe(Import, &.{
         .{ .name = "lineth_da", .module = host_package },
         .{ .name = "zstd_encoder", .module = encoder },
+        .{ .name = "zstd_frames", .module = zstd_frames },
         .{ .name = "support", .module = support },
         .{ .name = "da_chunks", .module = host_readers.da_chunks },
         .{ .name = "host", .module = host },

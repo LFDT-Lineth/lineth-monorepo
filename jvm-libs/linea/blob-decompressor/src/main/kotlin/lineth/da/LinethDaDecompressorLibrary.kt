@@ -27,6 +27,7 @@ private const val STATUS_INVALID_ARGUMENT = 1
 private const val STATUS_INVALID_DICTIONARY = 2
 private const val STATUS_INVALID_STREAM = 3
 private const val STATUS_OUT_OF_MEMORY = 4
+private const val STATUS_LIMIT_EXCEEDED = 5
 
 internal fun daDecompressorException(status: Int, message: String): DaDecompressorException {
   val type = when (status) {
@@ -34,6 +35,7 @@ internal fun daDecompressorException(status: Int, message: String): DaDecompress
     STATUS_INVALID_DICTIONARY -> DaDecompressorErrorType.INVALID_DICTIONARY
     STATUS_INVALID_STREAM -> DaDecompressorErrorType.INVALID_STREAM
     STATUS_OUT_OF_MEMORY -> DaDecompressorErrorType.OUT_OF_MEMORY
+    STATUS_LIMIT_EXCEEDED -> DaDecompressorErrorType.LIMIT_EXCEEDED
     else -> return DaDecompressorException(DaDecompressorErrorType.INTERNAL, "unknown status $status: $message")
   }
   return DaDecompressorException(type, message)
@@ -49,7 +51,17 @@ internal class LinethDaDecompressorLibrary private constructor(path: Path) {
   }
 
   private val decompressorNewHandle =
-    native.bind("lineth_da_decompressor_new", JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS, JAVA_LONG)
+    native.bind(
+      "lineth_da_decompressor_new",
+      JAVA_INT,
+      ADDRESS,
+      JAVA_LONG,
+      JAVA_LONG,
+      JAVA_LONG,
+      ADDRESS,
+      ADDRESS,
+      JAVA_LONG,
+    )
   private val decompressorFreeHandle = native.bind("lineth_da_decompressor_free", null, ADDRESS)
   private val decompressHandle = native.bind(
     "lineth_da_decompress",
@@ -67,10 +79,24 @@ internal class LinethDaDecompressorLibrary private constructor(path: Path) {
 
   private val status = StatusConvention(::daDecompressorException)
 
-  fun decompressorNew(call: Arena, dictionary: MemorySegment, dictionaryLen: Long, out: MemorySegment) =
-    status.call(call) { message ->
-      decompressorNewHandle.invoke(dictionary, dictionaryLen, out, message, message.byteSize()) as Int
-    }
+  fun decompressorNew(
+    call: Arena,
+    dictionary: MemorySegment,
+    dictionaryLen: Long,
+    maxFrameContentBytes: Long,
+    maxDecompressedBytes: Long,
+    out: MemorySegment,
+  ) = status.call(call) { message ->
+    decompressorNewHandle.invoke(
+      dictionary,
+      dictionaryLen,
+      maxFrameContentBytes,
+      maxDecompressedBytes,
+      out,
+      message,
+      message.byteSize(),
+    ) as Int
+  }
 
   fun decompressorFree(decompressor: MemorySegment) {
     decompressorFreeHandle.invoke(decompressor)

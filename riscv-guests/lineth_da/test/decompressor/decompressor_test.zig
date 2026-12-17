@@ -8,6 +8,7 @@ const host = @import("host");
 const host_streams = @import("host_streams");
 const lineth_da = @import("lineth_da");
 const support = @import("support");
+const zstd_frames = @import("zstd_frames");
 
 const decompressed = @import("decompressed.zig");
 const decompressor = decompressor_lib.decompressor;
@@ -20,8 +21,10 @@ const gpa = std.testing.allocator;
 const dictionary = lineth_da.dictionary_v2025_04_21;
 const blob_len = decompressor.blob_len;
 
+const generous: decompressor.Limits = .{ .max_frame_content_bytes = 1 << 32, .max_decompressed_bytes = 1 << 32 };
+
 fn newDecompressor() !Decompressor {
-    return Decompressor.init(gpa, dictionary);
+    return Decompressor.init(gpa, dictionary, generous);
 }
 
 fn expectBlocks(expected: []const []const u8, d: *Decompressor, blobs: []const [blob_len]u8, parent: u32, final: u32) !void {
@@ -296,14 +299,14 @@ test "decompress rejects a segment that is not a frame carrying one list" {
     const blob_of_bad_magic = try da_chunks.packedBlob(a, try da_stream.lengthPrefixed(a, bad_magic));
     try expectRejected(error.InvalidFrame, &d, &.{blob_of_bad_magic.*}, 0, 0, good, fixture.first_rlps);
 
-    // A payload is one list and nothing else.
+    // A payload is one list of one or more lists and nothing else.
     const not_lists = [_][]const u8{ "not a list", "", &.{ 0xc0, 0xc0 }, &.{ 0xc1, 0x01, 0x02 }, &.{ 0xc2, 0x01 } };
     for (not_lists) |payload| {
         const blob = try da_chunks.packedBlob(a, try da_chunks.segment(a, payload));
         try expectRejected(error.InvalidPayload, &d, &.{blob.*}, 0, 0, good, fixture.first_rlps);
     }
     const empty_list = try da_chunks.packedBlob(a, try da_chunks.segment(a, &.{0xc0}));
-    try expectBlocks(&.{}, &d, &.{empty_list.*}, 0, 0);
+    try expectRejected(error.InvalidPayload, &d, &.{empty_list.*}, 0, 0, good, fixture.first_rlps);
 
     const list_then_list = try da_chunks.segment(a, fixture.first_blocks);
     const mixed = try std.mem.concat(a, u8, &.{ list_then_list, try da_chunks.segment(a, "x") });
@@ -326,11 +329,79 @@ test "a range of segments decompresses to the blocks of its conflations" {
     try expectBlocks(fixture.first_rlps, &d, &.{blob.*}, 0, @intCast(fixture.second.len));
 }
 
+/// Rejects `blobs`, the segment at `index` with `expected`, and goes on to decompress `good`.
+fn expectRejectedAt(
+    expected: anyerror,
+    index: usize,
+    d: *Decompressor,
+    blobs: []const [blob_len]u8,
+    good: *const [blob_len]u8,
+    good_blocks: []const []const u8,
+) !void {
+    var rejection: decompressor.Rejection = undefined;
+    try std.testing.expectError(expected, d.decompress(blobs, 0, 0, &rejection));
+    try std.testing.expectEqual(index, rejection.index);
+    try expectBlocks(good_blocks, d, &.{good.*}, 0, 0);
+}
+
+test "a frame that declares more content than the frame limit is rejected without allocating it" {
+    var fixture = try Fixture.init();
+    defer fixture.deinit();
+    const a = fixture.arena.allocator();
+    const good = try da_chunks.packedBlob(a, fixture.first);
+    const limits: decompressor.Limits = .{ .max_frame_content_bytes = decompressor.max_limit, .max_decompressed_bytes = decompressor.max_limit };
+    var d = try Decompressor.init(gpa, dictionary, limits);
+    defer d.deinit();
+
+    // The largest declarable content size; the maximum itself means that none is declared.
+    const huge = try zstd_frames.declaringContentSize(a, dictionary, std.math.maxInt(u64) - 1);
+    const decoder = try lineth_da.zstd_decoder.Decoder.init(gpa, dictionary);
+    defer decoder.deinit();
+    try std.testing.expectEqual(std.math.maxInt(u64) - 1, (try decoder.validate(huge)).content_size);
+    const huge_second = try da_chunks.packedBlob(a, try std.mem.concat(a, u8, &.{ fixture.first, try da_stream.lengthPrefixed(a, huge) }));
+    try expectRejectedAt(error.FrameLimitExceeded, 1, &d, &.{huge_second.*}, good, fixture.first_rlps);
+
+    const frame_limit: u64 = 1000;
+    var limited = try Decompressor.init(gpa, dictionary, .{ .max_frame_content_bytes = frame_limit, .max_decompressed_bytes = decompressor.max_limit });
+    defer limited.deinit();
+    const over = try da_chunks.packedBlob(a, try da_stream.lengthPrefixed(a, try zstd_frames.declaringContentSize(a, dictionary, frame_limit + 1)));
+    try expectRejectedAt(error.FrameLimitExceeded, 0, &limited, &.{over.*}, good, fixture.first_rlps);
+}
+
+test "frames that declare more content in all than the limit are rejected at the segment that crosses it" {
+    var fixture = try Fixture.init();
+    defer fixture.deinit();
+    const a = fixture.arena.allocator();
+    const good = try da_chunks.packedBlob(a, fixture.first);
+    const both = try da_chunks.packedBlob(a, try std.mem.concat(a, u8, &.{ fixture.first, fixture.second }));
+    const first_payload = (try zstd_frames.header(fixture.first[4..])).content_size.?;
+    const second_payload = (try zstd_frames.header(fixture.second[4..])).content_size.?;
+    var d = try Decompressor.init(gpa, dictionary, .{
+        .max_frame_content_bytes = @max(first_payload, second_payload),
+        .max_decompressed_bytes = first_payload + second_payload - 1,
+    });
+    defer d.deinit();
+
+    try expectRejectedAt(error.DecompressedLimitExceeded, 1, &d, &.{both.*}, good, fixture.first_rlps);
+}
+
+test "a decompressor needs limits from 1 to the maximum" {
+    const rejected = [_]decompressor.Limits{
+        .{ .max_frame_content_bytes = 0, .max_decompressed_bytes = 1 },
+        .{ .max_frame_content_bytes = 1, .max_decompressed_bytes = 0 },
+        .{ .max_frame_content_bytes = decompressor.max_limit + 1, .max_decompressed_bytes = 1 },
+        .{ .max_frame_content_bytes = 1, .max_decompressed_bytes = decompressor.max_limit + 1 },
+    };
+    for (rejected) |limits| try std.testing.expectError(error.InvalidLimits, Decompressor.init(gpa, dictionary, limits));
+    const d = try Decompressor.init(gpa, dictionary, .{ .max_frame_content_bytes = decompressor.max_limit, .max_decompressed_bytes = 1 });
+    d.deinit();
+}
+
 test "creating a decompressor rejects bytes that are not a zstd dictionary" {
     var not_a_dictionary: [4096]u8 = undefined;
     @memset(&not_a_dictionary, 'x');
-    try std.testing.expectError(error.InvalidDictionary, Decompressor.init(gpa, &not_a_dictionary));
-    try std.testing.expectError(error.InvalidDictionary, Decompressor.init(gpa, &.{}));
+    try std.testing.expectError(error.InvalidDictionary, Decompressor.init(gpa, &not_a_dictionary, generous));
+    try std.testing.expectError(error.InvalidDictionary, Decompressor.init(gpa, &.{}, generous));
 }
 
 test "a decompressor keeps working after the caller frees its dictionary" {
@@ -339,7 +410,7 @@ test "a decompressor keeps working after the caller frees its dictionary" {
     const blob = try da_chunks.packedBlob(fixture.arena.allocator(), fixture.first);
 
     const copy = try gpa.dupe(u8, dictionary);
-    var d = try Decompressor.init(gpa, copy);
+    var d = try Decompressor.init(gpa, copy, generous);
     defer d.deinit();
     @memset(copy, 0);
     gpa.free(copy);
@@ -348,7 +419,7 @@ test "a decompressor keeps working after the caller frees its dictionary" {
 }
 
 fn decompressUnderFailures(allocator: std.mem.Allocator, blobs: []const [blob_len]u8) !void {
-    var d = try Decompressor.init(allocator, dictionary);
+    var d = try Decompressor.init(allocator, dictionary, generous);
     defer d.deinit();
     (try d.decompress(blobs, 0, 0, null)).deinit(allocator);
 }

@@ -26,12 +26,14 @@ test "the header and the exports declare their struct with one layout" {
 test "the header and the library agree on the constants and the statuses" {
     try std.testing.expectEqual(@as(u32, c.LINETH_DA_DECOMPRESSOR_ABI_VERSION), c_api.lineth_da_decompressor_abi_version());
     try std.testing.expectEqual(blob_len, c.LINETH_DA_DECOMPRESSOR_BLOB_BYTES);
+    try std.testing.expectEqual(decompressor_lib.decompressor.max_limit, c.LINETH_DA_DECOMPRESSOR_MAX_LIMIT);
     const statuses = .{
         .{ c.LINETH_DA_DECOMPRESSOR_OK, Status.ok },
         .{ c.LINETH_DA_DECOMPRESSOR_ERR_INVALID_ARGUMENT, Status.invalid_argument },
         .{ c.LINETH_DA_DECOMPRESSOR_ERR_INVALID_DICTIONARY, Status.invalid_dictionary },
         .{ c.LINETH_DA_DECOMPRESSOR_ERR_INVALID_STREAM, Status.invalid_stream },
         .{ c.LINETH_DA_DECOMPRESSOR_ERR_OUT_OF_MEMORY, Status.out_of_memory },
+        .{ c.LINETH_DA_DECOMPRESSOR_ERR_LIMIT_EXCEEDED, Status.limit_exceeded },
     };
     inline for (statuses) |pair| try std.testing.expectEqual(pair[0], @backingInt(pair[1]));
 }
@@ -48,10 +50,16 @@ fn expectMessage(expected: []const u8) !void {
     try std.testing.expectEqualStrings(expected, std.mem.sliceTo(&message, 0));
 }
 
-fn newDecompressor() !*c_api.Decompressor {
+const generous_limit: u64 = 1 << 32;
+
+fn newDecompressorWith(max_frame_content_bytes: u64, max_decompressed_bytes: u64) !*c_api.Decompressor {
     var handle: ?*c_api.Decompressor = null;
-    try std.testing.expectEqual(Status.ok, c_api.lineth_da_decompressor_new(dictionary.ptr, dictionary.len, &handle, &message, message.len));
+    try std.testing.expectEqual(Status.ok, c_api.lineth_da_decompressor_new(dictionary.ptr, dictionary.len, max_frame_content_bytes, max_decompressed_bytes, &handle, &message, message.len));
     return handle.?;
+}
+
+fn newDecompressor() !*c_api.Decompressor {
+    return newDecompressorWith(generous_limit, generous_limit);
 }
 
 fn decompress(handle: *c_api.Decompressor, blobs: []const [blob_len]u8, parent: u32, final: u32, out: *c_api.Decompressed) Status {
@@ -112,6 +120,7 @@ test "a failed decompress returns its status, writes its message and leaves its 
     const overlong = try da_chunks.packedBlob(a, &.{ 0, 0, 0, 9, 1 });
     const garbage = try da_chunks.packedBlob(a, &.{ 0, 0, 0, 3, 1, 2, 3 });
     const not_a_list = try da_chunks.packedBlob(a, try da_chunks.segment(a, "not a list"));
+    const empty_conflation = try da_chunks.packedBlob(a, try da_chunks.segment(a, &.{0xc0}));
     const short_prefix = try da_chunks.packedBlob(a, segment[0..3]);
     const segment_len: u32 = @intCast(segment.len);
 
@@ -132,7 +141,8 @@ test "a failed decompress returns its status, writes its message and leaves its 
         .{ .status = .invalid_stream, .message = "the length of segment 0 is zero or reaches past the end of the stream", .blobs = &.{zero_length.*} },
         .{ .status = .invalid_stream, .message = "the length of segment 0 is zero or reaches past the end of the stream", .blobs = &.{overlong.*} },
         .{ .status = .invalid_stream, .message = "segment 0 is not a frame that the decoder accepts: MalformedFrame", .blobs = &.{garbage.*} },
-        .{ .status = .invalid_stream, .message = "segment 0 does not decompress to one RLP list of blocks", .blobs = &.{not_a_list.*} },
+        .{ .status = .invalid_stream, .message = "segment 0 does not decompress to one RLP list of one or more blocks", .blobs = &.{not_a_list.*} },
+        .{ .status = .invalid_stream, .message = "segment 0 does not decompress to one RLP list of one or more blocks", .blobs = &.{empty_conflation.*} },
     };
     for (cases) |case| {
         var out: c_api.Decompressed = .{ .block_rlps = @ptrFromInt(8), .block_rlps_len = 99, .block_rlp_lens = @ptrFromInt(8), .block_count = 3 };
@@ -153,9 +163,49 @@ test "a failed decompress returns its status, writes its message and leaves its 
 test "a decompressor of bytes that are not a dictionary returns invalid dictionary" {
     const not_a_dictionary: [4096]u8 = @splat('x');
     var handle: ?*c_api.Decompressor = @ptrFromInt(8);
-    try std.testing.expectEqual(Status.invalid_dictionary, c_api.lineth_da_decompressor_new(&not_a_dictionary, not_a_dictionary.len, &handle, &message, message.len));
+    try std.testing.expectEqual(Status.invalid_dictionary, c_api.lineth_da_decompressor_new(&not_a_dictionary, not_a_dictionary.len, generous_limit, generous_limit, &handle, &message, message.len));
     try std.testing.expectEqual(null, handle);
     try expectMessage("not a zstd dictionary that declares an ID");
+}
+
+test "a decompress that exceeds a limit returns limit exceeded with its message, and the handle goes on" {
+    var arena_state = std.heap.ArenaAllocator.init(gpa);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    var prng = std.Random.DefaultPrng.init(0x5e6);
+    const made = try host_streams.blockConflations(a, prng.random(), &.{300});
+    const payload = made[0].payload.?;
+    const segment = try da_chunks.segment(a, payload);
+    const one = try da_chunks.packedBlob(a, segment);
+    const two = try da_chunks.packedBlob(a, try std.mem.concat(a, u8, &.{ segment, segment }));
+
+    const frame_limited = try newDecompressorWith(payload.len - 1, generous_limit);
+    defer c_api.lineth_da_decompressor_free(frame_limited);
+    var out: c_api.Decompressed = undefined;
+    try std.testing.expectEqual(Status.limit_exceeded, decompress(frame_limited, &.{one.*}, 0, 0, &out));
+    try std.testing.expectEqual(null, out.block_rlps);
+    try expectMessage(try std.fmt.allocPrint(a, "segment 0 declares more content than the frame limit of {d} bytes", .{payload.len - 1}));
+
+    const total_limited = try newDecompressorWith(generous_limit, payload.len);
+    defer c_api.lineth_da_decompressor_free(total_limited);
+    try std.testing.expectEqual(Status.limit_exceeded, decompress(total_limited, &.{two.*}, 0, 0, &out));
+    try expectMessage(try std.fmt.allocPrint(a, "the frames up to segment 1 declare more content than the limit of {d} bytes", .{payload.len}));
+    try std.testing.expectEqual(Status.ok, decompress(total_limited, &.{one.*}, 0, 0, &out));
+    c_api.lineth_da_decompressed_free(&out);
+}
+
+test "a decompressor with a limit outside 1 to the maximum is invalid argument" {
+    var handle: ?*c_api.Decompressor = @ptrFromInt(8);
+    const max = c.LINETH_DA_DECOMPRESSOR_MAX_LIMIT;
+    const rejected = [_][2]u64{ .{ 0, generous_limit }, .{ generous_limit, 0 }, .{ max + 1, generous_limit }, .{ generous_limit, max + 1 } };
+    for (rejected) |limits| {
+        try std.testing.expectEqual(Status.invalid_argument, c_api.lineth_da_decompressor_new(dictionary.ptr, dictionary.len, limits[0], limits[1], &handle, &message, message.len));
+        try std.testing.expectEqual(null, handle);
+        try expectMessage("each limit has to be from 1 to 281474976710656");
+        handle = @ptrFromInt(8);
+    }
+    try std.testing.expectEqual(Status.ok, c_api.lineth_da_decompressor_new(dictionary.ptr, dictionary.len, max, max, &handle, &message, message.len));
+    c_api.lineth_da_decompressor_free(handle);
 }
 
 test "a call that lacks a required pointer returns invalid argument" {
@@ -166,14 +216,14 @@ test "a call that lacks a required pointer returns invalid argument" {
     const blob: [blob_len]u8 = @splat(0);
 
     const statuses = [_]Status{
-        c_api.lineth_da_decompressor_new(null, 5, &unused, &message, message.len),
-        c_api.lineth_da_decompressor_new(dictionary.ptr, dictionary.len, null, &message, message.len),
+        c_api.lineth_da_decompressor_new(null, 5, generous_limit, generous_limit, &unused, &message, message.len),
+        c_api.lineth_da_decompressor_new(dictionary.ptr, dictionary.len, generous_limit, generous_limit, null, &message, message.len),
         c_api.lineth_da_decompress(null, &blob, 1, 0, 0, &out, &message, message.len),
         c_api.lineth_da_decompress(handle, &blob, 1, 0, 0, null, &message, message.len),
         c_api.lineth_da_decompress(handle, null, 1, 0, 0, &out, &message, message.len),
     };
     for (statuses) |status| try std.testing.expectEqual(Status.invalid_argument, status);
-    try std.testing.expectEqual(Status.invalid_dictionary, c_api.lineth_da_decompressor_new(null, 0, &unused, &message, message.len));
+    try std.testing.expectEqual(Status.invalid_dictionary, c_api.lineth_da_decompressor_new(null, 0, generous_limit, generous_limit, &unused, &message, message.len));
 }
 
 test "a decompressed free clears its result, and freeing nothing does nothing" {
