@@ -54,6 +54,13 @@ class RollupTriggerCalculatorByUncompressedDataLimit(
   override fun measure(conflation: CompressedBlocksConflation): ULong = conflation.blockRlpBytes
 }
 
+/** Ends the rollup before the next conflation if the rollup's block count would exceed [limit]. */
+class RollupTriggerCalculatorByBlocksLimit(
+  limit: ULong,
+) : RollupTriggerCalculatorBySum(limit, RollupTrigger.BLOCK_LIMIT) {
+  override fun measure(conflation: CompressedBlocksConflation): ULong = conflation.conflation.blocks.size.toULong()
+}
+
 /** Ends the rollup before the next conflation if the rollup's gas used would exceed [limit]. */
 class RollupTriggerCalculatorByGas(limit: ULong) : RollupTriggerCalculatorBySum(limit, RollupTrigger.GAS_LIMIT) {
   override fun measure(conflation: CompressedBlocksConflation): ULong =
