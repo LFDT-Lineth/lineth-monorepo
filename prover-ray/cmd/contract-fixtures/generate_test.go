@@ -16,9 +16,8 @@ import (
 // a scenario cannot produce a fixture whose finalization L1 refuses for a
 // reason the scenario did not intend.
 func TestEndPosition(t *testing.T) {
-	blob := anchor{step: 0, rollingHash: hash32{1}, lastPayloadLen: 100, lastIsBlob: true}
-	calldata := anchor{step: 1, rollingHash: hash32{2}, lastPayloadLen: 100, lastIsBlob: false}
-	at := func(step int) *int { return &step }
+	blob := anchor{rollingHash: hash32{1}, lastPayloadLen: 100, lastIsBlob: true}
+	calldata := anchor{rollingHash: hash32{2}, lastPayloadLen: 100, lastIsBlob: false}
 	tests := []struct {
 		name    string
 		anchors []anchor
@@ -39,8 +38,6 @@ func TestEndPosition(t *testing.T) {
 		{name: "same blob, tail does not shrink", anchors: []anchor{blob},
 			parent: state{anchor: 0, position: position{TailBytes: 50}}, f: Finalize{FinalCarryOverTailBytes: 50},
 			wantErr: true},
-		{name: "before the parent's transaction", anchors: []anchor{blob, calldata}, parent: state{anchor: 1},
-			f: Finalize{EndsAtStep: at(0)}, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

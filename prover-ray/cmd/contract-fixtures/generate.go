@@ -106,7 +106,6 @@ type position struct {
 // anchor is a submission transaction: the rolling hash after its last chunk,
 // the only one L1 stores, and that chunk's payload size and kind.
 type anchor struct {
-	step           int
 	rollingHash    hash32
 	lastPayloadLen int
 	lastIsBlob     bool
@@ -200,7 +199,7 @@ func (g *generator) submitBlobs(step int, s SubmitBlobs) (blobSubmission, error)
 		})
 	}
 	sub.StoredDataRollingHash = g.submitted
-	g.anchors = append(g.anchors, anchor{step, g.submitted, s.PayloadSizes[len(s.PayloadSizes)-1], true})
+	g.anchors = append(g.anchors, anchor{g.submitted, s.PayloadSizes[len(s.PayloadSizes)-1], true})
 	logrus.Infof("  step %d: %d blob(s), data rolling hash %s", step, len(s.PayloadSizes), hexOf(g.submitted[:]))
 	return sub, nil
 }
@@ -211,30 +210,25 @@ func (g *generator) submitCalldata(step int, s SubmitCalldata) calldataSubmissio
 	sub := calldataSubmission{CompressedData: data, ParentDataRollingHash: g.submitted, ChunkHash: calldataChunkHash(data)}
 	g.submitted = foldDataRollingHash(g.submitted, sub.ChunkHash)
 	sub.StoredDataRollingHash = g.submitted
-	g.anchors = append(g.anchors, anchor{step, g.submitted, s.PayloadSize, false})
+	g.anchors = append(g.anchors, anchor{g.submitted, s.PayloadSize, false})
 	logrus.Infof("  step %d: calldata, data rolling hash %s", step, hexOf(g.submitted[:]))
 	return sub
 }
 
 // endPosition returns where f ends and the index of its anchor, refusing an
-// end the contract would reject (L1 finalizeBlocks, PR #4446): one in a
-// transaction before the parent's, a tail on a calldata chunk or as long as
-// its blob's payload, or, at the parent's own transaction, a tail that does
-// not shrink (no new data).
+// end the contract would reject (L1 finalizeBlocks, PR #4446): a tail on a
+// calldata chunk or as long as its blob's payload, or, at the parent's own
+// transaction, a tail that does not shrink (no new data). It always ends in
+// the latest submission transaction.
 func (g *generator) endPosition(f Finalize) (position, int, error) {
 	if len(g.anchors) == 0 {
 		return position{}, 0, fmt.Errorf("%w: nothing submitted yet", errPosition)
 	}
 	idx := len(g.anchors) - 1
-	if f.EndsAtStep != nil {
-		idx = slices.IndexFunc(g.anchors, func(a anchor) bool { return a.step == *f.EndsAtStep })
-	}
 	a := g.anchors[idx]
 	end := position{a.rollingHash, f.FinalCarryOverTailBytes}
 	parent := g.finalized
 	switch {
-	case idx < parent.anchor:
-		return end, idx, fmt.Errorf("%w: ends in a transaction before its parent's", errPosition)
 	case end.TailBytes > 0 && !a.lastIsBlob:
 		return end, idx, fmt.Errorf("%w: a tail is left only in a blob", errPosition)
 	case end.TailBytes > 0 && end.TailBytes >= uint64(a.lastPayloadLen):

@@ -83,12 +83,9 @@ type SubmitCalldata struct {
 	PayloadSize int `json:"payloadSize"`
 }
 
-// Finalize finalizes the blocks of its rollups, ending in the last chunk of a
-// submission transaction: the latest one, or the one at EndsAtStep.
+// Finalize finalizes the blocks of its rollups, ending in the last chunk of
+// the latest submission transaction.
 type Finalize struct {
-	// EndsAtStep is the index of the submission step whose transaction the
-	// finalization ends in. Unset: the latest submission so far.
-	EndsAtStep *int `json:"endsAtStep,omitempty"`
 	// FinalCarryOverTailBytes are the payload bytes of that transaction's last
 	// chunk left for the next finalization: 0 unless that chunk is a shared
 	// blob.
@@ -141,7 +138,6 @@ var (
 	errMessagingBlocks = errors.New("messaging blocks must be strictly increasing within [1, blocks]")
 	errMessageCount    = errors.New("each messaging block sends at least one message, and messages need a messaging block")
 	errTailTooLarge    = fmt.Errorf("a carry-over tail must be in [0, %d]", maxCarryOverTail)
-	errEndsAtStep      = errors.New("endsAtStep must name an earlier submission step")
 	errFtxCount        = errors.New("a finalization processes at most one forced transaction per block")
 )
 
@@ -156,14 +152,14 @@ func (s Scenario) check() error {
 		return errStartBlockHash
 	}
 	for i, st := range s.Steps {
-		if err := st.check(s.Steps[:i]); err != nil {
+		if err := st.check(); err != nil {
 			return fmt.Errorf("step %d: %w", i, err)
 		}
 	}
 	return nil
 }
 
-func (st Step) check(before []Step) error {
+func (st Step) check() error {
 	if st.Why == "" {
 		return errNoDescription
 	}
@@ -195,19 +191,18 @@ func (st Step) check(before []Step) error {
 			return errPayloadSize
 		}
 	default:
-		return st.Finalize.check(before)
+		return st.Finalize.check()
 	}
 	return nil
 }
 
 // check refuses a finalization step that no rollup proof could cover, using
-// only the scenario file; before is the steps ahead of it. It needs at least
-// one rollup, each of at least one block; messaging blocks strictly
-// increasing within the rollup, and messages only in messaging blocks; a
-// carry-over tail within maxCarryOverTail; at most one forced transaction per
-// block; and an endsAtStep, if set, naming an earlier submission step. Whether
-// the tail fits the blob it ends in is checked while generating (endPosition).
-func (f Finalize) check(before []Step) error {
+// only the scenario file. It needs at least one rollup, each of at least one
+// block; messaging blocks strictly increasing within the rollup, and messages
+// only in messaging blocks; a carry-over tail within maxCarryOverTail; and at
+// most one forced transaction per block. Whether the tail fits the blob it
+// ends in is checked while generating (endPosition).
+func (f Finalize) check() error {
 	if len(f.Rollups) == 0 {
 		return errNoRollup
 	}
@@ -235,12 +230,6 @@ func (f Finalize) check(before []Step) error {
 	}
 	if f.ProcessedFtx > blocks {
 		return errFtxCount
-	}
-	if f.EndsAtStep != nil {
-		i := *f.EndsAtStep
-		if i < 0 || i >= len(before) || before[i].Finalize != nil {
-			return errEndsAtStep
-		}
 	}
 	return nil
 }

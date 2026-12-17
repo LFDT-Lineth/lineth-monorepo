@@ -26,7 +26,6 @@ func validScenario() Scenario {
 func TestScenarioCheck(t *testing.T) {
 	require.NoError(t, validScenario().check())
 
-	intp := func(i int) *int { return &i }
 	tests := []struct {
 		name   string
 		change func(*Scenario)
@@ -68,12 +67,6 @@ func TestScenarioCheck(t *testing.T) {
 		{"more forced transactions than blocks", func(s *Scenario) {
 			s.Steps[1].Finalize.ProcessedFtx = 2
 		}, errFtxCount},
-		{"ends at a later step",func(s *Scenario) { s.Steps[1].Finalize.EndsAtStep = intp(1) }, errEndsAtStep},
-		{"ends at a finalization", func(s *Scenario) {
-			s.Steps = append(s.Steps, Step{Why: "again", Finalize: &Finalize{
-				EndsAtStep: intp(1), Rollups: []Rollup{{Blocks: 1}},
-			}})
-		}, errEndsAtStep},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
