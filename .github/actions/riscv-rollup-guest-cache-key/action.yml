@@ -1,0 +1,38 @@
+name: 'RISC-V rollup guest cache key'
+description: >
+  Computes the cache key of the RISC-V rollup and rollup-aggregation guest builds. Both guests compile
+  verifier-ray's devmode system, generated from prover-ray, so the key covers riscv-guests/, verifier-ray/ and
+  the generated system: prover-ray changes that leave the system alone reuse main's build. Shared by the e2e
+  stack and contract CI, so both look up the same build.
+inputs:
+  working-directory:
+    description: 'Directory (relative to github.workspace) containing the checked-out monorepo'
+    required: false
+    default: '.'
+outputs:
+  key:
+    description: 'The key, without the per-guest prefix'
+    value: ${{ steps.key.outputs.key }}
+runs:
+  using: composite
+  steps:
+    - name: Setup Go for the devmode system generator
+      uses: ./.github/actions/setup-go
+      with:
+        go-version-file: verifier-ray/go.mod
+        cache-dependency-path: verifier-ray/go.sum
+
+    # The devmode system generator runs `zig fmt`, so the key needs Zig even when the guest is cached.
+    - name: Install Zig for the devmode system generator
+      uses: ./.github/actions/setup-zig
+      with:
+        dependency-hash-paths: ${{ inputs.working-directory }}/riscv-guests/*/build.zig.zon
+
+    - name: Compute the key
+      id: key
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        make -C verifier-ray devmode-system
+        system=$(sha256sum verifier-ray/testdata/generated/devmode_system.zig | cut -d' ' -f1)
+        echo "key=$(git rev-parse HEAD:riscv-guests)-$(git rev-parse HEAD:verifier-ray)-${system}" >> "$GITHUB_OUTPUT"
