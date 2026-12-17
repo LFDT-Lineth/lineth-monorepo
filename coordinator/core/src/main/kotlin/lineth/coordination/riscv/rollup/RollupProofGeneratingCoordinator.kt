@@ -63,7 +63,8 @@ fun interface L2BlocksFetcher {
  * 4. submits the pending rollups in order. A rollup is dropped from the queue only once its request succeeds.
  *
  * All DA stream and calculator calls run under this object's monitor, and ticks never overlap (fixed-delay timer).
- * An error from the DA stream or the calculators leaves them in an unknown state, so the rollup stage stops there.
+ * An error from the DA stream or the calculators leaves them in an unknown state, so the rollup stage stops there: the
+ * error is logged once, and the timer is stopped and the pipeline closed once the failing tick ends.
  */
 class RollupProofGeneratingCoordinator(
   private val rollupProverClient: RollupProverClientV1,
@@ -109,7 +110,7 @@ class RollupProofGeneratingCoordinator(
   private var pipeline: DaPipeline? = null
 
   @Volatile
-  private var failure: Throwable? = null
+  private var stopedAfterUnrecoverableFailure: Throwable? = null
 
   @Volatile
   private var lastFedBlockNumber: ULong = 0UL
@@ -121,7 +122,7 @@ class RollupProofGeneratingCoordinator(
 
   /** Caches the conflation's blocks until it is fed. A stage stopped by a DA pipeline error caches nothing. */
   override fun handleConflatedBatch(conflation: BlocksConflation): SafeFuture<*> {
-    if (failure == null && conflation.endBlockNumber > lastFedBlockNumber) {
+    if (stopedAfterUnrecoverableFailure == null && conflation.endBlockNumber > lastFedBlockNumber) {
       conflationCache[conflation.startBlockNumber to conflation.endBlockNumber] = conflation
     }
     return SafeFuture.completedFuture(Unit)
@@ -133,14 +134,14 @@ class RollupProofGeneratingCoordinator(
   }
 
   override fun action(): SafeFuture<*> {
-    // A stopped stage does nothing more: the DA pipeline error that stopped it was logged once, when it happened.
-    if (failure != null) return SafeFuture.completedFuture(Unit)
+    // The timer is stopped on a DA pipeline error; this only guards a tick started again afterwards.
+    if (stopedAfterUnrecoverableFailure != null) return SafeFuture.completedFuture(Unit)
     if (!ensureInitialized()) return SafeFuture.completedFuture(Unit)
     return loadNextProvenConflations()
       .thenApply { conflations -> feed(conflations) }
       .thenCompose { submitPendingRollups() }
       // The DA pipeline error that stopped the stage is already logged.
-      .exceptionally { error -> if (error.unwrapped() === failure) Unit else throw error }
+      .exceptionally { error -> if (error.unwrapped() === stopedAfterUnrecoverableFailure) Unit else throw error }
   }
 
   override fun stop(): SafeFuture<Unit> {
@@ -262,11 +263,14 @@ class RollupProofGeneratingCoordinator(
       pipeline.blobCalculator.checkDeadline(now)
       pipeline.rollupCalculator.checkDeadline(now)
     } catch (e: Exception) {
-      failure = e
+      stopedAfterUnrecoverableFailure = e
+      // Called from within action(): stop() returns the in-flight tick, this one, so awaiting it would deadlock. The
+      // pipeline is closed once this tick ends.
+      stop()
       log.error("DA pipeline failed, stopping the rollup stage: errorMessage={}", e.message, e)
       throw e
     } finally {
-      if (failure != null) {
+      if (stopedAfterUnrecoverableFailure != null) {
         // The stopped stage never feeds again.
         conflationCache.clear()
       } else {

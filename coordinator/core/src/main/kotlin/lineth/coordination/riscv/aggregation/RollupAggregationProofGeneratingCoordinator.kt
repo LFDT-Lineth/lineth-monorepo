@@ -192,13 +192,13 @@ class RollupAggregationProofGeneratingCoordinator(
   private fun stopOnCalculatorError(error: Throwable) {
     val cause = error.unwrapped()
     stopedAfterUnrecoverableFailure = cause
+    // Called from within action(): stop() returns the in-flight tick, this one, so awaiting it would deadlock.
+    stop()
     log.error(
       "aggregation calculator failed, stopping the rollup aggregation stage: errorMessage={}",
       cause.message,
       cause,
     )
-    // Called from within action(): stop() returns the in-flight tick, this one, so awaiting it would deadlock.
-    stop()
   }
 
   private fun submitPendingAggregations(): SafeFuture<Unit> {
