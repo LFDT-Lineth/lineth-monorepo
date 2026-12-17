@@ -40,7 +40,7 @@ data class RollupAggregationResumePoint(
  * Ticks never overlap (fixed-delay timer), but they and their future callbacks can run on different threads, so the
  * state is volatile and the queues are concurrent; no two threads touch it at the same time. A calculator error (e.g.
  * a rollup over a limit), whether raised while feeding, checking the deadline or building the calculators, stops the
- * stage.
+ * stage: it is logged once and the timer is stopped, as the calculator state can't be trusted any more.
  */
 class RollupAggregationProofGeneratingCoordinator(
   private val proverClient: RollupAggregationProverClientV1,
@@ -68,7 +68,7 @@ class RollupAggregationProofGeneratingCoordinator(
   private var calculators: RiscvAggregationCalculators? = null
 
   @Volatile
-  private var failure: Throwable? = null
+  private var stopedAfterUnrecoverableFailure: Throwable? = null
 
   @Volatile
   private var lastFedBlockNumber: ULong = 0UL
@@ -102,15 +102,15 @@ class RollupAggregationProofGeneratingCoordinator(
   }
 
   override fun action(): SafeFuture<*> {
-    // A stopped stage does nothing more: the calculator error that stopped it was logged once, when it happened.
-    if (failure != null) return SafeFuture.completedFuture(Unit)
+    // The timer is stopped on a calculator error; this only guards a tick started again afterwards.
+    if (stopedAfterUnrecoverableFailure != null) return SafeFuture.completedFuture(Unit)
     val calculators = ensureInitialized() ?: return SafeFuture.completedFuture(Unit)
     return loadNextRollups()
       .thenApply { rollups -> feed(calculators, rollups) }
       .thenCompose { checkDeadline(calculators) }
       .thenCompose { submitPendingAggregations() }
       // The calculator error that stopped the stage is already logged.
-      .exceptionally { error -> if (error.unwrapped() === failure) Unit else throw error }
+      .exceptionally { error -> if (error.unwrapped() === stopedAfterUnrecoverableFailure) Unit else throw error }
   }
 
   /**
@@ -191,12 +191,14 @@ class RollupAggregationProofGeneratingCoordinator(
 
   private fun stopOnCalculatorError(error: Throwable) {
     val cause = error.unwrapped()
-    failure = cause
+    stopedAfterUnrecoverableFailure = cause
     log.error(
       "aggregation calculator failed, stopping the rollup aggregation stage: errorMessage={}",
       cause.message,
       cause,
     )
+    // Called from within action(): stop() returns the in-flight tick, this one, so awaiting it would deadlock.
+    stop()
   }
 
   private fun submitPendingAggregations(): SafeFuture<Unit> {
