@@ -3,6 +3,8 @@
 # from the current prover-ray code (issue #4830). Run from prover-ray/.
 # Counterpart of the legacy
 # prover/cmd/dev-tools/testcase-gen/compression-aggregation/autoupdate.sh.
+# The outputs are not committed (see .gitignore): run this before the
+# contract tests that read them.
 #
 # The aggregation guest is built from this checkout, unless
 # LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS names a directory holding a
