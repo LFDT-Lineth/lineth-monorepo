@@ -16,8 +16,6 @@ const context = createTestContext();
 const l1AccountManager = context.getL1AccountManager();
 const l2AccountManager = context.getL2AccountManager();
 const bridgeAmount = parseEther("100");
-// L2 -> L1 bridging completes once its block is finalized, which the RISC-V stack does later than zkEVM.
-const l2ToL1TimeoutMs = context.finalizationTimeoutMs(180_000);
 
 describe("Bridge ERC20 Tokens L1 -> L2 and L2 -> L1", () => {
   it.concurrent(
@@ -314,7 +312,7 @@ describe("Bridge ERC20 Tokens L1 -> L2 and L2 -> L1", () => {
           fromBlock: l1BlockBeforeBridge,
           toBlock: "latest",
           strict: true,
-          timeoutMs: l2ToL1TimeoutMs,
+          timeoutMs: 180_000,
         }),
         waitForEvents(l1PublicClient, {
           abi: l1TokenBridge.abi,
@@ -329,12 +327,12 @@ describe("Bridge ERC20 Tokens L1 -> L2 and L2 -> L1", () => {
           criteria: async (events) => {
             return events.filter((event) => event.args.amount === bridgeAmount);
           },
-          timeoutMs: l2ToL1TimeoutMs,
+          timeoutMs: 180_000,
         }),
       ]);
 
       logger.debug(`Message claimed on L1. event=${serialize(claimedEvent)}`);
     },
-    l2ToL1TimeoutMs + 60_000,
+    240_000,
   );
 });

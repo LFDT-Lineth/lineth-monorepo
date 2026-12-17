@@ -7,7 +7,6 @@ import { createTestContext } from "./config/setup";
 
 const context = createTestContext();
 const { dataSubmitted, dataFinalized } = getLinethRollupDataEventNames(context);
-const finalizationTimeoutMs = context.finalizationTimeoutMs(2 * 60 * 1000);
 
 describe("Submission and finalization test suite", () => {
   describe("LinethRollup", () => {
@@ -27,7 +26,6 @@ describe("Submission and finalization test suite", () => {
           toBlock: "latest",
           pollingIntervalMs: 1_000,
           strict: true,
-          timeoutMs: finalizationTimeoutMs,
         });
 
         expect(dataSubmittedEvent).toBeDefined();
@@ -44,7 +42,6 @@ describe("Submission and finalization test suite", () => {
           },
           pollingIntervalMs: 1_000,
           strict: true,
-          timeoutMs: finalizationTimeoutMs,
         });
 
         expect(dataFinalizedEvent).toBeDefined();
@@ -72,7 +69,7 @@ describe("Submission and finalization test suite", () => {
         logger.debug(`Finalization with proof done. lastFinalizedBlockNumber=${lastBlockFinalized}`);
       },
       // A submission, then its finalization.
-      2 * finalizationTimeoutMs + 10_000,
+      250_000,
     );
 
     it.concurrent(

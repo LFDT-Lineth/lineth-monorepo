@@ -93,7 +93,3 @@ export const LINETH_ROLLUP_V8_UNPAUSE_TYPES_ROLES = [
   { pauseType: STATE_DATA_SUBMISSION_PAUSE_TYPE, role: UNPAUSE_STATE_DATA_SUBMISSION_ROLE },
   { pauseType: FINALIZATION_PAUSE_TYPE, role: UNPAUSE_FINALIZATION_ROLE },
 ];
-
-// The RISC-V stack proves blocks with dev-zkvm, so they reach L1 finalization later than on the zkEVM stack: about
-// 2.5 minutes locally.
-export const RISCV_FINALIZATION_TIMEOUT_MS = 6 * 60 * 1000;

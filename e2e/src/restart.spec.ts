@@ -79,12 +79,6 @@ const l1AccountManager = context.getL1AccountManager();
 
 const { dataSubmitted: DATA_SUBMITTED_EVENT, dataFinalized: DATA_FINALIZED_EVENT } =
   getLinethRollupDataEventNames(context);
-const finalizationTimeoutMs = context.finalizationTimeoutMs(2 * 60 * 1000);
-// The blob test waits for the last submission and finalization before the restart, then for a new submission and its
-// finalization after it. The anchoring test waits for the same restart at the barrier.
-const testTimeoutMs = context.isRiscv()
-  ? 3 * finalizationTimeoutMs + COORDINATOR_READINESS_TIMEOUT_MS + COORDINATOR_ANCHORING_WARMUP_MS
-  : 200_000;
 
 describe("Coordinator restart test suite", () => {
   it.concurrent(
@@ -108,7 +102,6 @@ describe("Coordinator restart test suite", () => {
           toBlock: "latest",
           pollingIntervalMs: 1_000,
           strict: true,
-          timeoutMs: finalizationTimeoutMs,
         }),
         waitForEvents(l1PublicClient, {
           abi: LINETH_ROLLUP_DATA_EVENTS_ABI,
@@ -118,7 +111,6 @@ describe("Coordinator restart test suite", () => {
           toBlock: "latest",
           pollingIntervalMs: 1_000,
           strict: true,
-          timeoutMs: finalizationTimeoutMs,
         }),
       ]);
 
@@ -180,7 +172,6 @@ describe("Coordinator restart test suite", () => {
         toBlock: "latest",
         pollingIntervalMs: 1_000,
         strict: true,
-        timeoutMs: finalizationTimeoutMs,
         criteria: async (events) => events.filter((e) => e.blockNumber > lastSubmittedBeforeResume.blockNumber),
       });
 
@@ -199,7 +190,6 @@ describe("Coordinator restart test suite", () => {
         toBlock: "latest",
         pollingIntervalMs: 1_000,
         strict: true,
-        timeoutMs: finalizationTimeoutMs,
         criteria: async (events) =>
           events.filter((e) => e.args.endBlockNumber > lastFinalizedBeforeResume.args.endBlockNumber),
       });
@@ -214,7 +204,7 @@ describe("Coordinator restart test suite", () => {
         lastFinalizedBeforeResume.args.endBlockNumber,
       );
     },
-    testTimeoutMs,
+    200_000,
   );
 
   it.concurrent(
@@ -310,6 +300,6 @@ describe("Coordinator restart test suite", () => {
       expect(lastNewMessageRollingHashAfterRestart).toEqual(rollingHashUpdatedEventAfterRestart.args.rollingHash);
       expect(lastAnchoredL1MessageNumberAfterRestart).toEqual(rollingHashUpdatedEventAfterRestart.args.messageNumber);
     },
-    testTimeoutMs,
+    200_000,
   );
 });

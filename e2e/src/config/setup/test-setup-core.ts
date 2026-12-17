@@ -1,4 +1,3 @@
-import { RISCV_FINALIZATION_TIMEOUT_MS } from "../../common/constants";
 import { AccountManager } from "../accounts/account-manager";
 import { PublicClientParams, WalletClientParams } from "../clients/client-factory";
 import { L1Client } from "../clients/l1-client";
@@ -93,10 +92,5 @@ export default class TestSetupCore {
   /** Whether the stack is the local RISC-V one: no Shomei, and LinethRollup V9 finalizes L2 block hashes. */
   isRiscv(): boolean {
     return this.isLocal() && process.env.E2E_STACK === "riscv";
-  }
-
-  /** How long to wait for an L2 block to be finalized on L1: the given zkEVM wait, or the longer RISC-V one. */
-  finalizationTimeoutMs(zkevmTimeoutMs: number): number {
-    return this.isRiscv() ? RISCV_FINALIZATION_TIMEOUT_MS : zkevmTimeoutMs;
   }
 }

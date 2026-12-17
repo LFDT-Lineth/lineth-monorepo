@@ -8,20 +8,21 @@ riscv-starting-block-timestamp-inclusive = 0
 blocks-limit = 2
 
 # RISC-V rollup stage with the native DA codec. The DA stream starts from the shnarf of the last pre-RISC-V block L1 finalized.
-# The deadlines count from block timestamps and must stay well above the execution proving time.
+# The deadlines count from block timestamps. They are short, as on the zkEVM stack, so that blocks reach L1 finalization
+# within the e2e waits: a batch proven after them goes into a blob and a rollup of its own.
 [conflation.rollup]
 da-codec = "v0.1.0"
-blob-deadline = "PT2M"
+blob-deadline = "PT20S"
 conflations-limit = 5
-deadline = "PT5M"
+deadline = "PT20S"
 # Large enough for multi-block batches and rollups, so that proving keeps up with the chain.
 uncompressed-data-limit = 100000
 
 # RISC-V rollup aggregation stage. It starts once L1 finalizes the last pre-RISC-V block. The deadline counts from block
-# timestamps and must stay well above the rollup proving time.
+# timestamps, and is the zkEVM stack's aggregation deadline: a rollup proven after it goes into an aggregation of its own.
 [conflation.rollup-aggregation]
 rollups-limit = 2
-deadline = "PT10M"
+deadline = "PT1M"
 
 # Execution program-id is set through Compose.
 [prover]
