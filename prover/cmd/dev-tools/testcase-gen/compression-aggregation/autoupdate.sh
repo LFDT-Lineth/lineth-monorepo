@@ -42,8 +42,13 @@ sed -i.bak 's/contract PlonkVerifier /contract PlonkVerifierForDataAggregation /
 
 cp ../contracts/test/hardhat/_testData/compressedData/Verifier1.sol ../contracts/src/_testing/unit/verifiers/TestPlonkVerifierForDataAggregation.sol
 sed -i.bak 's/contract PlonkVerifier /contract TestPlonkVerifierForDataAggregation /g' ../contracts/src/_testing/unit/verifiers/TestPlonkVerifierForDataAggregation.sol
-sed -i.bak 's|from "../libraries/Mimc.sol"|from "../../../libraries/Mimc.sol"|g' ../contracts/src/_testing/unit/verifiers/TestPlonkVerifierForDataAggregation.sol
 sed -i.bak 's|from "./interfaces/IPlonkVerifier.sol"|from "../../../verifiers/interfaces/IPlonkVerifier.sol"|g' ../contracts/src/_testing/unit/verifiers/TestPlonkVerifierForDataAggregation.sol
+
+# TODO: temporary workaround, remove once the contracts and the prover agree on the chain configuration hash.
+# Mimc.sol was removed from contracts, so swap the generated Mimc chain configuration hash for keccak256.
+for f in ../contracts/src/verifiers/PlonkVerifierForDataAggregation.sol ../contracts/src/_testing/unit/verifiers/TestPlonkVerifierForDataAggregation.sol; do
+  sed -i.bak -e '/import { Mimc } from/d' -e 's/mimcPayload/hashPayload/g' -e 's/Mimc\.hash(/keccak256(/g' "$f"
+done
 
 rm ../contracts/src/_testing/unit/verifiers/TestPlonkVerifierForDataAggregation.sol.bak
 rm ../contracts/src/verifiers/PlonkVerifierForDataAggregation.sol.bak

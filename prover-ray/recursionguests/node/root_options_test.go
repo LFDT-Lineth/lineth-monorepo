@@ -4,26 +4,14 @@ import (
 	"math/rand/v2"
 	"testing"
 
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/fri"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/profile"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursion/verifier/verifiertest"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursionguests/node"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/targets"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
 	"github.com/stretchr/testify/require"
-)
-
-// zigRootOpts and gnarkRootOpts are root compiler options in the shape of the
-// external target verifiers': column elision and a Merkle cap for the Zig
-// verifier, the BNPacked Merkle hash for a gnark BN254 verifier. Both exclude
-// size-obliviousness.
-var (
-	zigRootOpts = []compilers.Option{compilers.ConfigurePCS(
-		pcs.WithColumnElision(), pcs.WithOptimalMerkleCap(), pcs.WithFRINumQueries(2),
-	)}
-	gnarkRootOpts = []compilers.Option{compilers.ConfigurePCS(
-		pcs.WithMerkleHash(fri.MerkleHashBNPacked), pcs.WithFRINumQueries(2),
-	)}
 )
 
 // TestNewRoot_TargetOptions checks that the root program compiles with the
@@ -31,22 +19,20 @@ var (
 // over size-oblivious leaf and internal programs, and that it proves and
 // verifies a balanced root over a leaf node.
 func TestNewRoot_TargetOptions(t *testing.T) {
-	cases := []struct {
-		name string
-		opts []compilers.Option
-	}{
-		{name: "zig", opts: zigRootOpts},
-		{name: "gnark", opts: gnarkRootOpts},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
+	prof := profile.Test()
+	for _, target := range []targets.Target{targets.Zig, targets.Gnark} {
+		t.Run(string(target), func(t *testing.T) {
 			r := rand.New(rand.NewPCG(11, 12))
 			l := testLayout(1, false)
-			leaf, err := node.NewLeaf(l, stubSystem(l, shardKey), verifiertest.NewMock, testOpts...)
+			nodeOpts := compilers.ConfigurePCS(prof.Node...)
+			leaf, err := node.NewLeaf(prof.Arities.Leaf, l, stubSystem(l, shardKey), verifiertest.NewMock, nodeOpts)
 			require.NoError(t, err, "the leaf program should compile")
-			internal, err := node.NewInternal(l, leaf, verifiertest.NewMock, testOpts...)
+			internal, err := node.NewInternal(prof.Arities.Internal, l, leaf, verifiertest.NewMock, nodeOpts)
 			require.NoError(t, err, "the internal program should compile")
-			root, err := node.NewRoot(l, leaf, internal, verifiertest.NewMock, tc.opts...)
+			root, err := node.NewRoot(
+				prof.Arities.Root, l, leaf, internal, verifiertest.NewMock,
+				compilers.ConfigurePCS(prof.Roots[target]...),
+			)
 			require.NoError(t, err, "the root program should compile with the target options")
 
 			// Two shards whose bus products cancel, merged into a leaf node.
@@ -78,24 +64,25 @@ func TestNew_RejectsIncompatibleOptions(t *testing.T) {
 	const conflictElision = "WithModuleGroups conflicts with WithColumnElision"
 	const conflictCap = "WithModuleGroups conflicts with Merkle cap"
 
+	arities := profile.Test().Arities
 	cases := []struct {
 		name, wantErr string
 		build         func() error
 	}{
 		{name: "leaf with column elision", wantErr: conflictElision, build: func() error {
-			_, err := node.NewLeaf(l, sys, verifiertest.NewMock, elision)
+			_, err := node.NewLeaf(arities.Leaf, l, sys, verifiertest.NewMock, elision)
 			return err
 		}},
 		{name: "internal with column elision", wantErr: conflictElision, build: func() error {
-			_, err := node.NewInternal(l, tr.leaf, verifiertest.NewMock, elision)
+			_, err := node.NewInternal(arities.Internal, l, tr.leaf, verifiertest.NewMock, elision)
 			return err
 		}},
 		{name: "internal with a Merkle cap", wantErr: conflictCap, build: func() error {
-			_, err := node.NewInternal(l, tr.leaf, verifiertest.NewMock, capped)
+			_, err := node.NewInternal(arities.Internal, l, tr.leaf, verifiertest.NewMock, capped)
 			return err
 		}},
 		{name: "root size-oblivious with column elision", wantErr: conflictElision, build: func() error {
-			_, err := node.NewRoot(l, tr.leaf, tr.internal, verifiertest.NewMock,
+			_, err := node.NewRoot(arities.Root, l, tr.leaf, tr.internal, verifiertest.NewMock,
 				compilers.ConfigurePCS(pcs.WithSizeOblivious(), pcs.WithColumnElision()))
 			return err
 		}},

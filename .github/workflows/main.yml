@@ -98,7 +98,7 @@ jobs:
       # the PR title becomes the single commit message on main.
       - name: Lint PR title
         if: github.event_name == 'pull_request'
-        uses: amannn/action-semantic-pull-request@48f256284bd46cdaab1048c3721360e808335d50 # v6.1.1
+        uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
@@ -238,7 +238,7 @@ jobs:
     if: >
       !cancelled() &&
       needs.plan.result == 'success' &&
-      needs.plan.outputs.has-changes-requiring-e2e-testing == 'true' &&
+      (needs.plan.outputs.has-changes-requiring-e2e-testing == 'true' || needs.plan.outputs.has-changes-requiring-riscv-e2e-testing == 'true') &&
       (needs.prepare-linea-besu-maven.result == 'success' || needs.prepare-linea-besu-maven.result == 'skipped')
     environment: ${{ github.ref != 'refs/heads/main' && 'docker-build-and-e2e' || '' }}
     concurrency:
@@ -300,7 +300,8 @@ jobs:
       has-changes-requiring-e2e-testing: ${{ needs.plan.outputs.has-changes-requiring-e2e-testing }}
     secrets: inherit
 
-  # Not a required check. Runs dev-zkvm with prover-ray and the guest built from this commit.
+  # Not a required check. Runs dev-zkvm with prover-ray and the guests built from this commit. The coordinator is
+  # docker-build's image when the plan says it changed, otherwise the one pinned in docker/compose-riscv.yml.
   run-riscv-e2e-tests:
     permissions:
       contents: read
@@ -313,13 +314,11 @@ jobs:
       ]
     if: >
       !cancelled() &&
-      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      needs.plan.result == 'success' &&
-      needs.docker-build.result != 'failure' &&
-      needs.plan.outputs.has-changes-requiring-riscv-e2e-testing == 'true'
+      needs.plan.outputs.has-changes-requiring-riscv-e2e-testing == 'true' &&
+      needs.docker-build.result == 'success'
     concurrency:
       group: run-riscv-e2e-tests-${{ github.workflow }}-${{ github.ref }}
-      cancel-in-progress: false
+      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
     uses: ./.github/workflows/reusable-run-e2e-tests.yml
     with:
       image_tag: ${{ needs.plan.outputs.commit_tag }}

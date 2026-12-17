@@ -3,13 +3,15 @@
 
 classDiagram
     class LinethRollup {
-        +bytes32 currentFinalizedState
+        +uint64 currentFinalizedTimestamp
+        +uint64 currentFinalizedL1RollingHashMessageNumber
+        +uint64 currentFinalizedForcedTransactionNumber
         +uint256 nextForcedTransactionNumber
         +mapping forcedTransactionL2BlockNumbers
         +mapping forcedTransactionRollingHashes
         +uint256 forcedTransactionFeeInWei
         +IAddressFilter addressFilter
-        +getRequiredForcedTransactionFields()
+        +getRequiredForcedTransactionFields(timestamp, messageNumber, forcedTxNumber)
         +storeForcedTransaction()
         +setForcedTransactionFee()
         +setAddressFilter()
@@ -36,7 +38,7 @@ classDiagram
     
     class IAcceptForcedTransactions {
         <<interface>>
-        +getRequiredForcedTransactionFields()
+        +getRequiredForcedTransactionFields(timestamp, messageNumber, forcedTxNumber)
         +storeForcedTransaction()
         +setForcedTransactionFee()
         +setAddressFilter()
@@ -44,12 +46,7 @@ classDiagram
     
     class FinalizedStateHashing {
         <<library>>
-        +_computeLastFinalizedState()
-    }
-    
-    class Mimc {
-        <<library>>
-        +hash()
+        +_computeLastFinalizedState() legacy, migration only
     }
     
     class Coordinator {
@@ -74,7 +71,6 @@ classDiagram
     LinethRollup ..|> IAcceptForcedTransactions
     ForcedTransactionGateway --> IAcceptForcedTransactions : calls
     ForcedTransactionGateway --> AddressFilter : validates
-    ForcedTransactionGateway --> Mimc : uses
     ForcedTransactionGateway --> FinalizedStateHashing : uses
     LinethRollup --> FinalizedStateHashing : uses
     LinethRollup --> AddressFilter : references

@@ -51,4 +51,13 @@ interface AggregationsDao : AggregationsDaoG<ProofToFinalize> {
   fun findConsecutiveProvenBlobs(fromBlockNumber: Long): SafeFuture<List<BlobAndBatchCounters>>
 }
 
-interface AggregationsDaoV2 : AggregationsDaoG<RollupAggregationProofResponseV1>
+interface AggregationsDaoV2 : AggregationsDaoG<RollupAggregationProofResponseV1> {
+  /**
+   * Same aggregations as [getProofsToFinalize], with their records rather than only their proofs.
+   */
+  fun getAggregationsToFinalize(
+    fromBlockNumber: Long,
+    finalEndBlockCreatedBefore: Instant,
+    maximumNumberOfProofs: Int,
+  ): SafeFuture<List<AggregationG<RollupAggregationProofResponseV1>>>
+}

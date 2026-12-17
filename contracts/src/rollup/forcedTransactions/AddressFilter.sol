@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0
-pragma solidity 0.8.33;
-import { IGenericErrors } from "../../interfaces/IGenericErrors.sol";
+pragma solidity 0.8.39;
 import { IAddressFilter } from "./interfaces/IAddressFilter.sol";
+import { ErrorUtils } from "../../libraries/ErrorUtils.sol";
 import { AccessControl } from "@openzeppelin/contracts/access/AccessControl.sol";
 
 /**
@@ -13,7 +13,7 @@ contract AddressFilter is AccessControl, IAddressFilter {
   mapping(address ethereumAddress => bool isFiltered) internal filteredAddresses;
 
   constructor(address _defaultAdmin, address[] memory _initialfilteredAddresses) {
-    require(_defaultAdmin != address(0), IGenericErrors.ZeroAddressNotAllowed());
+    ErrorUtils.revertIfZeroAddress(_defaultAdmin);
 
     _grantRole(DEFAULT_ADMIN_ROLE, _defaultAdmin);
     _setFilteredStatus(_initialfilteredAddresses, true);

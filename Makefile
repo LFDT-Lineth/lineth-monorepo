@@ -52,7 +52,7 @@ start-env-with-riscv:
 	fi
 	$(MAKE) start-env COMPOSE_FILE="$(LINETH_RISCV_COMPOSE_FILE)" \
 		L1_CONTRACT_VERSION=9 LINETH_PROTOCOL_CONTRACTS_ONLY=true \
-		LINETH_L1_CONTRACT_DEPLOYMENT_TARGET=deploy-lineth-rollup-v9-stub \
+		LINETH_L1_CONTRACT_DEPLOYMENT_TARGET=deploy-lineth-rollup-v9 \
 		DEPLOY_FORCED_TRANSACTION_GATEWAY=false
 	# The coordinator needs the deployed L1 contract, so it starts last. dev-zkvm
 	# stages the guests and gives the coordinator their Program IDs.
@@ -87,6 +87,8 @@ E2E_TEST_TIMEOUT := 40m
 E2E_FALLBACK_IMAGE_TAG :=
 # CI always runs dev-zkvm with prover-ray and the guests built from this commit (see e2e-ci-build-images
 # and e2e-ci-build-%-guest), so the suite never runs against a stale prover-ray.
+# The coordinator is main.yml's docker-build image when the plan says it changed, otherwise the one pinned in
+# docker/compose-riscv.yml.
 export LINETH_RISCV_PROVER_MODE := dev-zkvm
 export LINETH_PROVER_RAY_TAG := $(E2E_IMAGE_TAG)
 e2e_guest_artifacts = tmp/e2e-$(1)-guest-artifacts

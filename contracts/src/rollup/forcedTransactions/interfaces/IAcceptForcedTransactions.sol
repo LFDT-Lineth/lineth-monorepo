@@ -25,7 +25,7 @@ interface IAcceptForcedTransactions {
    * @param forcedTransactionNumber The indexed forced transaction number.
    * @param from The recovered signer's from address.
    * @param blockNumberDeadline The maximum expected L2 block number processing will occur by.
-   * @param forcedTransactionRollingHash The computed rolling Mimc based hash.
+   * @param forcedTransactionRollingHash The computed rolling keccak256 based hash.
    * @param rlpEncodedSignedTransaction The RLP encoded type 02 transaction payload including signature.
    */
   event ForcedTransactionAdded(
@@ -48,16 +48,23 @@ interface IAcceptForcedTransactions {
 
   /**
    * @notice Provides state fields for forced transactions.
-   * @return finalizedState The last finalized state hash.
+   * @dev Reverts with `FinalizationStateIncorrect` if the supplied last finalized state is not the current one.
+   * @param _lastFinalizedTimestamp The last finalized L2 block timestamp.
+   * @param _lastFinalizedL1RollingHashMessageNumber The last finalized L1 rolling hash message number.
+   * @param _lastFinalizedForcedTransactionNumber The last finalized forced transaction number.
    * @return previousForcedTransactionRollingHash The previous forced transaction rolling hash.
    * @return previousForcedTransactionBlockDeadline The previous forced transaction block deadline.
    * @return currentFinalizedL2BlockNumber The current finalized L2 block number.
    * @return forcedTransactionFeeAmount The forced transaction fee amount.
    */
-  function getRequiredForcedTransactionFields()
+  function getRequiredForcedTransactionFields(
+    uint64 _lastFinalizedTimestamp,
+    uint64 _lastFinalizedL1RollingHashMessageNumber,
+    uint64 _lastFinalizedForcedTransactionNumber
+  )
     external
+    view
     returns (
-      bytes32 finalizedState,
       bytes32 previousForcedTransactionRollingHash,
       uint256 previousForcedTransactionBlockDeadline,
       uint256 currentFinalizedL2BlockNumber,

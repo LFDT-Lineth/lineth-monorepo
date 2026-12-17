@@ -1,10 +1,32 @@
-## [unreleased]
+## [1.5.0] - 2026-12-17
+
+### 🚀 Features
+
+- *(prover-ray)* Derive the program VK of the dev modes from the Program ID (#4840)
+- *(prover-ray)* Add compiled-in system profiles and remove shard_size from config (#4827)
+
+### 🚜 Refactor
+
+- *(prover-ray)* Move recursion arities into profile and parameterize node and conglomeration (#4828)
+## [1.4.0] - 2026-12-16
+
+### 🚀 Features
+
+- *(prover-ray)* Add setup, assets and proving for the root-proof gnark wrapper (#4732)
+## [1.3.0] - 2026-12-14
 
 ### 🚀 Features
 
 - *(prover-ray)* Remove the native runner check (#4730)
 - *(prover-ray)* The conglomeration root publishes the statement only and has its own arity (#4711)
 - *(prover-ray)* Shard proofs the leaf program verifies (#4729)
+- *(prover-ray)* Return the aggregation program VK in the response (#4753)
+
+### ⚡ Performance
+
+- *(prover-ray)* Reduce wrapper circuit using deep grouping and cubing opt (#4712)
+- *(prover-ray)* Reduce wrapper constraints with gkr-poseidon2 (#4737)
+- *(prover-ray)* Reduce wrapper constraints using bnpacked leaves (#4735)
 ## [1.2.0] - 2026-12-04
 
 ### 🚀 Features

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/profile"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -37,11 +38,11 @@ func TestRollup_Integration(t *testing.T) {
 
 	dir := t.TempDir()
 	id := writeGuest(t, dir, elf)
-	shardSize := uint64(500000)
+	var devPartialProfile profile.SystemProfile
 	if s := os.Getenv("DEV_PARTIAL_SHARD_SIZE"); s != "" {
-		var err error
-		shardSize, err = strconv.ParseUint(s, 10, 64)
+		shardSize, err := strconv.ParseUint(s, 10, 64)
 		require.NoError(t, err, "parsing DEV_PARTIAL_SHARD_SIZE")
+		devPartialProfile = profile.DevPartial().WithShardSize(shardSize)
 	}
 	modes := "dev-zkvm,dev-partial"
 	if m := os.Getenv("ROLLUP_MODES"); m != "" {
@@ -52,8 +53,9 @@ func TestRollup_Integration(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			cfg := Config{Mode: ProverMode(mode), GuestsDir: dir}
 			if cfg.Mode == ProverModeDevPartial {
-				cfg.ShardSize = shardSize
+				cfg.Profile = devPartialProfile
 			}
+
 			core, err := New(cfg)
 			require.NoError(t, err, "building the %s core", mode)
 
@@ -64,7 +66,7 @@ func TestRollup_Integration(t *testing.T) {
 			t.Logf("%s took %s", mode, time.Since(start))
 
 			assert.Equal(t, want, result.GuestOutput, "the guest output should equal the native one")
-			assert.Equal(t, devmodeImage(t, want[:guestOutputHashSize]), result.ProofBytes,
+			assert.Equal(t, devmodeImage(t, want[:guestOutputHashSize], id), result.ProofBytes,
 				"the proof should be a devmode proof of the output hash")
 		})
 	}

@@ -9,9 +9,18 @@ import {
   expectFailedCustomErrorFinalize,
   ensureKzgSetup,
   getAccountsFixture,
+  deployForcedTransactionGatewayForRollup,
   deployLinethRollupFixture,
   sendBlobTransaction,
   deployRevertingVerifier,
+  computeExpectedPublicInput,
+  computeExpectedPublicInputFromProofData,
+  deployPublicInputCapturingVerifier,
+  getCapturedPublicInput,
+  installCapturingVerifier,
+  expectFinalizedState,
+  getStateVariableSlot,
+  readFinalizedStateFragments,
 } from "./../helpers";
 import calldataAggregatedProof1To155 from "../../_testData/compressedData/aggregatedProof-1-155.json";
 import aggregatedProof1To81 from "../../_testData/compressedData/multipleProofs/aggregatedProof-1-81.json";
@@ -20,6 +29,7 @@ import blobAggregatedProof1To155 from "../../_testData/compressedDataEip4844/agg
 import blobMultipleAggregatedProof1To81 from "../../_testData/compressedDataEip4844/multipleProofs/aggregatedProof-1-81.json";
 import blobMultipleAggregatedProof82To153 from "../../_testData/compressedDataEip4844/multipleProofs/aggregatedProof-82-139.json";
 ensureKzgSetup();
+import l2SendMessageTransaction from "../../_testData/eip1559RlpEncoderTransactions/l2SendMessage.json";
 import {
   GENERAL_PAUSE_TYPE,
   HASH_ZERO,
@@ -31,24 +41,28 @@ import {
   HARDHAT_CHAIN_ID,
   MAX_GAS_LIMIT,
   FORCED_TRANSACTION_FEE,
+  MAX_UINT64,
+  FORCED_TRANSACTION_SENDER_ROLE,
+  SIX_MONTHS_IN_SECONDS,
 } from "../../common/constants";
 import {
-  calculateRollingHash,
   generateFinalizationData,
+  buildForcedTransaction,
+  packedFinalizedStateSlot,
   generateRandomBytes,
-  generateKeccak256,
   buildAccessErrorMessage,
   expectRevertWithCustomError,
   expectRevertWithReason,
-  generateParentShnarfData,
-  generateBlobParentShnarfData,
+  generateParentDataRollingHash,
+  generateBlobParentDataRollingHash,
   calculateLastFinalizedState,
-  calculateLastFinalizedStateV6,
   submitCalldataBeforeFinalization,
   proofDataToFinalizationParams,
+  getFinalizationStreamPosition,
   expectRevertWhenPaused,
+  expectEvent,
 } from "../../common/helpers";
-import { AggregatedProofData } from "../../common/types";
+import { AggregatedProofData, FinalizationData } from "../../common/types";
 
 describe("Lineth Rollup contract: Finalization", () => {
   let linethRollup: TestLinethRollup;
@@ -75,36 +89,14 @@ describe("Lineth Rollup contract: Finalization", () => {
     });
 
     describe("With and without submission data", () => {
-      it("Should revert if l1 message number == 0 and l1 rolling hash is not empty", async () => {
-        const finalizationData = await generateFinalizationData({
-          l1RollingHashMessageNumber: 0n,
-          l1RollingHash: generateRandomBytes(32),
-        });
-
-        const lastFinalizedBlockNumber = await linethRollup.currentL2BlockNumber();
-        const parentStateRootHash = await linethRollup.stateRootHashes(lastFinalizedBlockNumber);
-        finalizationData.parentStateRootHash = parentStateRootHash;
-
-        const proof = calldataAggregatedProof1To155.aggregatedProof;
-
-        const finalizeCall = linethRollup
-          .connect(operator)
-          .finalizeBlocks(proof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData);
-
-        await expectRevertWithCustomError(linethRollup, finalizeCall, "MissingMessageNumberForRollingHash", [
-          finalizationData.l1RollingHash,
-        ]);
-      });
-
-      it("Should revert if l1 message number != 0 and l1 rolling hash is empty", async () => {
+      it("Should revert if l1 message number != 0 and has no stored rolling hash (message number 1)", async () => {
         const finalizationData = await generateFinalizationData({
           l1RollingHashMessageNumber: 1n,
-          l1RollingHash: HASH_ZERO,
         });
 
         const lastFinalizedBlockNumber = await linethRollup.currentL2BlockNumber();
-        const parentStateRootHash = await linethRollup.stateRootHashes(lastFinalizedBlockNumber);
-        finalizationData.parentStateRootHash = parentStateRootHash;
+        const parentBlockHash = await linethRollup.blockHashes(lastFinalizedBlockNumber);
+        finalizationData.parentBlockHash = parentBlockHash;
 
         const proof = calldataAggregatedProof1To155.aggregatedProof;
 
@@ -117,15 +109,14 @@ describe("Lineth Rollup contract: Finalization", () => {
         ]);
       });
 
-      it("Should revert if l1RollingHash does not exist on L1", async () => {
+      it("Should revert if l1 message number != 0 and has no stored rolling hash (message number above the stored one)", async () => {
         const finalizationData = await generateFinalizationData({
-          l1RollingHashMessageNumber: 1n,
-          l1RollingHash: generateRandomBytes(32),
+          l1RollingHashMessageNumber: 11n,
         });
 
         const lastFinalizedBlockNumber = await linethRollup.currentL2BlockNumber();
-        const parentStateRootHash = await linethRollup.stateRootHashes(lastFinalizedBlockNumber);
-        finalizationData.parentStateRootHash = parentStateRootHash;
+        const parentBlockHash = await linethRollup.blockHashes(lastFinalizedBlockNumber);
+        finalizationData.parentBlockHash = parentBlockHash;
 
         const proof = calldataAggregatedProof1To155.aggregatedProof;
 
@@ -133,9 +124,47 @@ describe("Lineth Rollup contract: Finalization", () => {
           .connect(operator)
           .finalizeBlocks(proof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData);
 
-        await expectRevertWithCustomError(linethRollup, finalizeCall, "L1RollingHashDoesNotExistOnL1", [
+        await expectRevertWithCustomError(linethRollup, finalizeCall, "MissingRollingHashForMessageNumber", [
           finalizationData.l1RollingHashMessageNumber,
-          finalizationData.l1RollingHash,
+        ]);
+      });
+
+      it("Should revert if l1 message number is lower than the last finalized message number", async () => {
+        const finalizationData = await generateFinalizationData({
+          l1RollingHashMessageNumber: 10n,
+          lastFinalizedL1RollingHashMessageNumber: 11n,
+        });
+
+        const lastFinalizedBlockNumber = await linethRollup.currentL2BlockNumber();
+        const parentBlockHash = await linethRollup.blockHashes(lastFinalizedBlockNumber);
+        finalizationData.parentBlockHash = parentBlockHash;
+
+        const proof = calldataAggregatedProof1To155.aggregatedProof;
+
+        const finalizeCall = linethRollup
+          .connect(operator)
+          .finalizeBlocks(proof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData);
+
+        await expectRevertWithCustomError(linethRollup, finalizeCall, "L1RollingHashMessageNumberDecreasing", [
+          finalizationData.l1RollingHashMessageNumber,
+          finalizationData.lastFinalizedL1RollingHashMessageNumber,
+        ]);
+      });
+
+      it("Should revert if the final forced transaction number is lower than the last finalized one", async () => {
+        const finalizationData = await generateFinalizationData({
+          l1RollingHashMessageNumber: 0n,
+          lastFinalizedForcedTransactionNumber: 2n,
+          finalForcedTransactionNumber: 0n,
+        });
+
+        const finalizeCall = linethRollup
+          .connect(operator)
+          .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData);
+
+        await expectRevertWithCustomError(linethRollup, finalizeCall, "ForcedTransactionNumberDecreasing", [
+          finalizationData.finalForcedTransactionNumber,
+          finalizationData.lastFinalizedForcedTransactionNumber,
         ]);
       });
 
@@ -150,11 +179,10 @@ describe("Lineth Rollup contract: Finalization", () => {
         const finalizationData = await generateFinalizationData({
           ...proofDataToFinalizationParams({
             proofData,
-            shnarfDataGenerator: generateParentShnarfData,
+            shnarfDataGenerator: generateParentDataRollingHash,
             blobParentShnarfIndex: finalIndex,
             isMultiple: false,
           }),
-          l1RollingHash: calculateRollingHash(HASH_ZERO, messageHash),
           l1RollingHashMessageNumber: 10n,
           lastFinalizedTimestamp: DEFAULT_LAST_FINALIZED_TIMESTAMP,
         });
@@ -164,29 +192,23 @@ describe("Lineth Rollup contract: Finalization", () => {
           calldataAggregatedProof1To155.l1RollingHash,
         );
 
-        const expectedHashValue = calculateLastFinalizedState(
+        await expectFinalizedState(
+          linethRollup,
+          DEFAULT_LAST_FINALIZED_TIMESTAMP,
           finalizationData.lastFinalizedL1RollingHashMessageNumber,
-          finalizationData.lastFinalizedL1RollingHash,
           BigInt(calldataAggregatedProof1To155.parentAggregationFtxNumber),
-          calldataAggregatedProof1To155.parentAggregationFtxRollingHash,
-          finalizationData.lastFinalizedTimestamp,
         );
 
         finalizationData.lastFinalizedTimestamp = finalizationData.finalTimestamp + 1n;
-
-        const actualHashValue = calculateLastFinalizedStateV6(
-          finalizationData.lastFinalizedL1RollingHashMessageNumber,
-          finalizationData.lastFinalizedL1RollingHash,
-          finalizationData.lastFinalizedTimestamp,
-        );
 
         const finalizeCompressedCall = linethRollup
           .connect(operator)
           .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData);
 
         await expectRevertWithCustomError(linethRollup, finalizeCompressedCall, "FinalizationStateIncorrect", [
-          expectedHashValue,
-          actualHashValue,
+          finalizationData.lastFinalizedTimestamp,
+          finalizationData.lastFinalizedL1RollingHashMessageNumber,
+          BigInt(calldataAggregatedProof1To155.parentAggregationFtxNumber),
         ]);
       });
 
@@ -201,11 +223,10 @@ describe("Lineth Rollup contract: Finalization", () => {
         const finalizationData = await generateFinalizationData({
           ...proofDataToFinalizationParams({
             proofData,
-            shnarfDataGenerator: generateParentShnarfData,
+            shnarfDataGenerator: generateParentDataRollingHash,
             blobParentShnarfIndex: finalIndex,
             isMultiple: false,
           }),
-          l1RollingHash: calculateRollingHash(HASH_ZERO, messageHash),
           l1RollingHashMessageNumber: 10n,
           lastFinalizedTimestamp: DEFAULT_LAST_FINALIZED_TIMESTAMP,
         });
@@ -215,21 +236,15 @@ describe("Lineth Rollup contract: Finalization", () => {
           calldataAggregatedProof1To155.l1RollingHash,
         );
 
-        finalizationData.shnarfData.snarkHash = generateRandomBytes(32);
-
-        const { dataEvaluationClaim, dataEvaluationPoint, finalStateRootHash, parentShnarf, snarkHash } =
-          finalizationData.shnarfData;
-        const expectedMissingBlobShnarf = generateKeccak256(
-          ["bytes32", "bytes32", "bytes32", "bytes32", "bytes32"],
-          [parentShnarf, snarkHash, finalStateRootHash, dataEvaluationPoint, dataEvaluationClaim],
-        );
+        // Point the end stream position at a dataRollingHash that was never anchored by a submission.
+        finalizationData.endDataRollingHash = generateRandomBytes(32);
 
         const finalizeCompressedCall = linethRollup
           .connect(operator)
           .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData);
 
-        await expectRevertWithCustomError(linethRollup, finalizeCompressedCall, "FinalShnarfNotSubmitted", [
-          expectedMissingBlobShnarf,
+        await expectRevertWithCustomError(linethRollup, finalizeCompressedCall, "FinalDataRollingHashNotAnchored", [
+          finalizationData.endDataRollingHash,
         ]);
       });
 
@@ -244,11 +259,10 @@ describe("Lineth Rollup contract: Finalization", () => {
         const finalizationData = await generateFinalizationData({
           ...proofDataToFinalizationParams({
             proofData,
-            shnarfDataGenerator: generateParentShnarfData,
+            shnarfDataGenerator: generateParentDataRollingHash,
             blobParentShnarfIndex: finalIndex,
             isMultiple: false,
           }),
-          l1RollingHash: calculateRollingHash(HASH_ZERO, messageHash),
           l1RollingHashMessageNumber: 10n,
           lastFinalizedTimestamp: DEFAULT_LAST_FINALIZED_TIMESTAMP,
           finalTimestamp: BigInt(new Date(new Date().setHours(new Date().getHours() + 2)).getTime()), // Set to 2 hours in the future
@@ -271,7 +285,7 @@ describe("Lineth Rollup contract: Finalization", () => {
     });
 
     describe("Without submission data", () => {
-      it("Should revert if the final block state equals the zero hash", async () => {
+      it("Should revert if the final block hash equals the zero hash", async () => {
         const { finalIndex } = await submitCalldataBeforeFinalization(linethRollup.connect(operator), {
           startIndex: 0,
           finalIndex: 4,
@@ -282,11 +296,10 @@ describe("Lineth Rollup contract: Finalization", () => {
         const finalizationData = await generateFinalizationData({
           ...proofDataToFinalizationParams({
             proofData,
-            shnarfDataGenerator: generateParentShnarfData,
+            shnarfDataGenerator: generateParentDataRollingHash,
             blobParentShnarfIndex: finalIndex,
             isMultiple: false,
           }),
-          l1RollingHash: calculateRollingHash(HASH_ZERO, messageHash),
           l1RollingHashMessageNumber: 10n,
           lastFinalizedTimestamp: DEFAULT_LAST_FINALIZED_TIMESTAMP,
         });
@@ -296,14 +309,13 @@ describe("Lineth Rollup contract: Finalization", () => {
           calldataAggregatedProof1To155.l1RollingHash,
         );
 
-        // Set the final state root hash to zero
-        finalizationData.shnarfData.finalStateRootHash = HASH_ZERO;
+        finalizationData.finalBlockHash = HASH_ZERO;
 
         const finalizeCall = linethRollup
           .connect(operator)
           .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData);
 
-        await expectRevertWithCustomError(linethRollup, finalizeCall, "FinalBlockStateEqualsZeroHash");
+        await expectRevertWithCustomError(linethRollup, finalizeCall, "FinalizationBlockHashIsZeroHash");
       });
     });
   });
@@ -350,26 +362,38 @@ describe("Lineth Rollup contract: Finalization", () => {
       await expectRevertWithCustomError(linethRollup, finalizeCall, "ProofIsEmpty");
     });
 
-    it("Should revert when finalization parentStateRootHash is different than last finalized state root hash", async () => {
+    it("Should revert when finalization parentBlockHash does not match the stored block hash", async () => {
       // Submit 4 sets of compressed data setting the correct shnarf in storage
-      await submitCalldataBeforeFinalization(linethRollup.connect(operator), {
+      const { finalIndex } = await submitCalldataBeforeFinalization(linethRollup.connect(operator), {
         startIndex: 0,
         finalIndex: 4,
         maxGasLimit: MAX_GAS_LIMIT,
       });
 
+      const proofData = calldataAggregatedProof1To155 as AggregatedProofData;
       const finalizationData = await generateFinalizationData({
+        ...proofDataToFinalizationParams({
+          proofData,
+          shnarfDataGenerator: generateParentDataRollingHash,
+          blobParentShnarfIndex: finalIndex,
+          isMultiple: false,
+        }),
         lastFinalizedTimestamp: DEFAULT_LAST_FINALIZED_TIMESTAMP,
-        parentStateRootHash: generateRandomBytes(32),
+        parentBlockHash: generateRandomBytes(32),
         aggregatedProof: calldataAggregatedProof1To155.aggregatedProof,
       });
+
+      await linethRollup.setRollingHash(
+        calldataAggregatedProof1To155.l1RollingHashMessageNumber,
+        calldataAggregatedProof1To155.l1RollingHash,
+      );
 
       const finalizeCall = linethRollup
         .connect(operator)
         .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData, {
           gasLimit: MAX_GAS_LIMIT,
         });
-      await expectRevertWithCustomError(linethRollup, finalizeCall, "StartingRootHashDoesNotMatch");
+      await expectRevertWithCustomError(linethRollup, finalizeCall, "StartingBlockHashDoesNotMatch");
     });
 
     it("Should successfully finalize with only previously submitted data", async () => {
@@ -388,7 +412,7 @@ describe("Lineth Rollup contract: Finalization", () => {
         proofConfig: {
           proofData: calldataAggregatedProof1To155,
           blobParentShnarfIndex: finalIndex,
-          shnarfDataGenerator: generateParentShnarfData,
+          shnarfDataGenerator: generateParentDataRollingHash,
           isMultiple: false,
         },
       });
@@ -405,7 +429,7 @@ describe("Lineth Rollup contract: Finalization", () => {
       const finalizationData = await generateFinalizationData({
         ...proofDataToFinalizationParams({
           proofData,
-          shnarfDataGenerator: generateParentShnarfData,
+          shnarfDataGenerator: generateParentDataRollingHash,
           blobParentShnarfIndex: finalIndex,
           isMultiple: false,
         }),
@@ -433,7 +457,7 @@ describe("Lineth Rollup contract: Finalization", () => {
       const finalizationData = await generateFinalizationData({
         ...proofDataToFinalizationParams({
           proofData,
-          shnarfDataGenerator: generateParentShnarfData,
+          shnarfDataGenerator: generateParentDataRollingHash,
           blobParentShnarfIndex: finalIndex,
           isMultiple: false,
         }),
@@ -454,6 +478,10 @@ describe("Lineth Rollup contract: Finalization", () => {
     });
 
     it("Should fail when proof does not match", async () => {
+      // Until prover integration, use a reverting verifier to assert proof-failure handling.
+      const revertingVerifier = await deployRevertingVerifier(0n);
+      await linethRollup.connect(securityCouncil).setVerifierAddress(revertingVerifier, 0);
+
       const { finalIndex } = await submitCalldataBeforeFinalization(linethRollup.connect(operator), {
         startIndex: 0,
         finalIndex: 4,
@@ -464,7 +492,7 @@ describe("Lineth Rollup contract: Finalization", () => {
       const finalizationData = await generateFinalizationData({
         ...proofDataToFinalizationParams({
           proofData,
-          shnarfDataGenerator: generateParentShnarfData,
+          shnarfDataGenerator: generateParentDataRollingHash,
           blobParentShnarfIndex: finalIndex,
           isMultiple: false,
         }),
@@ -475,14 +503,15 @@ describe("Lineth Rollup contract: Finalization", () => {
         calldataAggregatedProof1To155.l1RollingHash,
       );
 
-      // aggregatedProof1To81.aggregatedProof, wrong proof on purpose
       const finalizeCall = linethRollup
         .connect(operator)
         .finalizeBlocks(aggregatedProof1To81.aggregatedProof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData);
-      await expectRevertWithCustomError(linethRollup, finalizeCall, "InvalidProof");
+      await expectRevertWithCustomError(linethRollup, finalizeCall, "InvalidProofOrProofVerificationRanOutOfGas", [
+        "Unknown",
+      ]);
     });
 
-    it("Should fail if shnarf does not exist when finalizing", async () => {
+    it("Should fail if end dataRollingHash is not anchored when finalizing", async () => {
       await submitCalldataBeforeFinalization(linethRollup.connect(operator), {
         startIndex: 0,
         finalIndex: 4,
@@ -493,10 +522,12 @@ describe("Lineth Rollup contract: Finalization", () => {
       const finalizationData = await generateFinalizationData({
         ...proofDataToFinalizationParams({
           proofData,
-          shnarfDataGenerator: generateParentShnarfData,
-          blobParentShnarfIndex: 1, // Wrong index to simulate missing shnarf
+          shnarfDataGenerator: generateParentDataRollingHash,
+          blobParentShnarfIndex: 4,
           isMultiple: false,
         }),
+        // Unanchored end stream position.
+        endDataRollingHash: generateRandomBytes(32),
       });
 
       await linethRollup.setRollingHash(
@@ -507,7 +538,9 @@ describe("Lineth Rollup contract: Finalization", () => {
       const finalizeCall = linethRollup
         .connect(operator)
         .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData);
-      await expectRevertWithCustomError(linethRollup, finalizeCall, "InvalidProof");
+      await expectRevertWithCustomError(linethRollup, finalizeCall, "FinalDataRollingHashNotAnchored", [
+        finalizationData.endDataRollingHash,
+      ]);
     });
 
     it("Should successfully finalize 1-81 and then 82-153 in two separate finalizations", async () => {
@@ -518,6 +551,8 @@ describe("Lineth Rollup contract: Finalization", () => {
         maxGasLimit: MAX_GAS_LIMIT,
       });
 
+      const firstStream = getFinalizationStreamPosition(2, { isMultiple: true });
+
       await expectSuccessfulFinalize({
         context: {
           linethRollup,
@@ -526,7 +561,7 @@ describe("Lineth Rollup contract: Finalization", () => {
         proofConfig: {
           proofData: aggregatedProof1To81,
           blobParentShnarfIndex: 2,
-          shnarfDataGenerator: generateParentShnarfData,
+          shnarfDataGenerator: generateParentDataRollingHash,
           isMultiple: true,
         },
       });
@@ -543,9 +578,133 @@ describe("Lineth Rollup contract: Finalization", () => {
         proofConfig: {
           proofData: aggregatedProof82To153,
           blobParentShnarfIndex: 4,
-          shnarfDataGenerator: generateParentShnarfData,
+          shnarfDataGenerator: generateParentDataRollingHash,
           isMultiple: true,
+          base: { dataRollingHash: firstStream!.endDataRollingHash, offset: 0n },
         },
+      });
+    });
+
+    describe("Tail-byte boundary and same-dataRollingHash progression checks", () => {
+      // Mirrors the on-chain `MAX_DATA_TAIL_BYTES` constant (130_046) in LinethRollupBase.sol.
+      const MAX_DATA_TAIL_BYTES = 130_046n;
+
+      // Directly wires up the live DA stream position (via the TestLinethRollup test-only setters)
+      // rather than going through a real submission + finalization, so these checks are independent
+      // of any particular proof/compressed-data fixture. `sameEndDataRollingHash` controls whether
+      // this finalization lands in the same-dataRollingHash branch (triggers InvalidDataTailProgression)
+      // or a normal continuity branch (only the range checks apply).
+      // These checks only exercise storage-level guards (continuity/range/progression) independent of
+      // the actual proof contents, so a verifier that always succeeds is used in place of the real
+      // PLONK verifier (which only accepts a proof matching the exact public input it was generated
+      // for) to avoid coupling these tests to any specific compressed-data/proof fixture.
+      const TRUE_VERIFIER_INDEX = 1;
+
+      async function setUpTailBytesFixture(
+        parentDataTailTakeBytes: bigint,
+        options: { sameEndDataRollingHash?: boolean } = {},
+      ) {
+        const { sameEndDataRollingHash = false } = options;
+
+        const trueVerifierFactory = await ethers.getContractFactory("IntegrationTestTrueVerifier");
+        const trueVerifier = await trueVerifierFactory.deploy();
+        await trueVerifier.waitForDeployment();
+        await linethRollup
+          .connect(securityCouncil)
+          .setVerifierAddress(await trueVerifier.getAddress(), TRUE_VERIFIER_INDEX);
+
+        const parentDataRollingHash = generateRandomBytes(32);
+        const endDataRollingHash = sameEndDataRollingHash ? parentDataRollingHash : generateRandomBytes(32);
+
+        await linethRollup.setCurrentDataPosition(parentDataRollingHash, parentDataTailTakeBytes);
+        await linethRollup.setupParentDataRollingHash(endDataRollingHash);
+
+        const parentBlockHash = await linethRollup.blockHashes(await linethRollup.currentL2BlockNumber());
+
+        const finalizationData = await generateFinalizationData({
+          parentBlockHash,
+          parentDataRollingHash,
+          endDataRollingHash,
+          parentDataTailTakeBytes,
+        });
+
+        await linethRollup.setRollingHash(finalizationData.l1RollingHashMessageNumber, generateRandomBytes(32));
+
+        await linethRollup.setLastFinalizedState(
+          finalizationData.lastFinalizedTimestamp,
+          finalizationData.lastFinalizedL1RollingHashMessageNumber,
+          finalizationData.lastFinalizedForcedTransactionNumber,
+        );
+
+        return finalizationData;
+      }
+
+      function finalize(finalizationData: Awaited<ReturnType<typeof setUpTailBytesFixture>>) {
+        return linethRollup
+          .connect(operator)
+          .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, TRUE_VERIFIER_INDEX, finalizationData);
+      }
+
+      it("Should accept parentDataTailTakeBytes at the MAX_DATA_TAIL_BYTES boundary", async () => {
+        const finalizationData = await setUpTailBytesFixture(MAX_DATA_TAIL_BYTES);
+        finalizationData.finalDataTailDiscardBytes = 0n;
+
+        await expect(finalize(finalizationData)).to.not.be.reverted;
+        expect(await linethRollup.currentDataTailBytes()).to.equal(0n);
+      });
+
+      it("Should revert with DataTailBytesOutOfRange when parentDataTailTakeBytes exceeds the MAX_DATA_TAIL_BYTES boundary", async () => {
+        const finalizationData = await setUpTailBytesFixture(MAX_DATA_TAIL_BYTES + 1n);
+        finalizationData.finalDataTailDiscardBytes = 0n;
+
+        await expectRevertWithCustomError(linethRollup, finalize(finalizationData), "DataTailBytesOutOfRange", [
+          MAX_DATA_TAIL_BYTES + 1n,
+        ]);
+      });
+
+      it("Should accept finalDataTailDiscardBytes at the MAX_DATA_TAIL_BYTES boundary", async () => {
+        const finalizationData = await setUpTailBytesFixture(0n);
+        finalizationData.finalDataTailDiscardBytes = MAX_DATA_TAIL_BYTES;
+
+        await expect(finalize(finalizationData)).to.not.be.reverted;
+        expect(await linethRollup.currentDataTailBytes()).to.equal(MAX_DATA_TAIL_BYTES);
+      });
+
+      it("Should revert with DataTailBytesOutOfRange when finalDataTailDiscardBytes exceeds the MAX_DATA_TAIL_BYTES boundary", async () => {
+        const finalizationData = await setUpTailBytesFixture(0n);
+        finalizationData.finalDataTailDiscardBytes = MAX_DATA_TAIL_BYTES + 1n;
+
+        await expectRevertWithCustomError(linethRollup, finalize(finalizationData), "DataTailBytesOutOfRange", [
+          MAX_DATA_TAIL_BYTES + 1n,
+        ]);
+      });
+
+      it("Should revert with InvalidDataTailProgression when parentDataTailTakeBytes does not exceed finalDataTailDiscardBytes on a same-dataRollingHash finalization", async () => {
+        const finalizationData = await setUpTailBytesFixture(50n, { sameEndDataRollingHash: true });
+        finalizationData.finalDataTailDiscardBytes = 50n;
+
+        await expectRevertWithCustomError(linethRollup, finalize(finalizationData), "InvalidDataTailProgression", [
+          50n,
+          50n,
+        ]);
+      });
+
+      it("Should revert with InvalidDataTailProgression when parentDataTailTakeBytes is less than finalDataTailDiscardBytes on a same-dataRollingHash finalization", async () => {
+        const finalizationData = await setUpTailBytesFixture(50n, { sameEndDataRollingHash: true });
+        finalizationData.finalDataTailDiscardBytes = 60n;
+
+        await expectRevertWithCustomError(linethRollup, finalize(finalizationData), "InvalidDataTailProgression", [
+          50n,
+          60n,
+        ]);
+      });
+
+      it("Should succeed and advance currentDataTailBytes when parentDataTailTakeBytes exceeds finalDataTailDiscardBytes on a same-dataRollingHash finalization", async () => {
+        const finalizationData = await setUpTailBytesFixture(50n, { sameEndDataRollingHash: true });
+        finalizationData.finalDataTailDiscardBytes = 10n;
+
+        await expect(finalize(finalizationData)).to.not.be.reverted;
+        expect(await linethRollup.currentDataTailBytes()).to.equal(10n);
       });
     });
 
@@ -561,6 +720,9 @@ describe("Lineth Rollup contract: Finalization", () => {
         aggregatedProof1To81.l1RollingHash,
       );
 
+      // The real verifier cannot accept the pre-generated proof against the current public input layout.
+      const capturingVerifier = await installCapturingVerifier(linethRollup);
+
       const linethRollupAddress = await linethRollup.getAddress();
 
       const { maxFeePerGas, maxPriorityFeePerGas } = await ethers.provider.getFeeData();
@@ -569,7 +731,7 @@ describe("Lineth Rollup contract: Finalization", () => {
       const finalizationData = await generateFinalizationData({
         ...proofDataToFinalizationParams({
           proofData,
-          shnarfDataGenerator: generateParentShnarfData,
+          shnarfDataGenerator: generateParentDataRollingHash,
           blobParentShnarfIndex: 2,
           isMultiple: true,
         }),
@@ -592,6 +754,10 @@ describe("Lineth Rollup contract: Finalization", () => {
       };
 
       await expect(operator.sendTransaction(transaction)).to.not.be.reverted;
+
+      expect(await getCapturedPublicInput(capturingVerifier)).to.equal(
+        computeExpectedPublicInputFromProofData(finalizationData, proofData),
+      );
     });
 
     // TODO: decide on removing - not really applicable anymore
@@ -629,6 +795,10 @@ describe("Lineth Rollup contract: Finalization", () => {
     });
 
     it("Should fail to finalize with extra merkle roots", async () => {
+      // Until prover integration, assert failure via a reverting verifier when public input diverges.
+      const revertingVerifier = await deployRevertingVerifier(0n);
+      await linethRollup.connect(securityCouncil).setVerifierAddress(revertingVerifier, 0);
+
       await submitCalldataBeforeFinalization(linethRollup.connect(operator), {
         startIndex: 0,
         finalIndex: 4,
@@ -642,12 +812,11 @@ describe("Lineth Rollup contract: Finalization", () => {
       const finalizationData = await generateFinalizationData({
         ...proofDataToFinalizationParams({
           proofData,
-          shnarfDataGenerator: generateParentShnarfData,
+          shnarfDataGenerator: generateParentDataRollingHash,
           blobParentShnarfIndex: 2,
           isMultiple: true,
         }),
         l2MerkleRoots: merkleRoots,
-        lastFinalizedL1RollingHash: HASH_ZERO,
         lastFinalizedL1RollingHashMessageNumber: 0n,
       });
 
@@ -660,7 +829,606 @@ describe("Lineth Rollup contract: Finalization", () => {
         .connect(operator)
         .finalizeBlocks(aggregatedProof1To81.aggregatedProof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData);
 
-      await expectRevertWithCustomError(linethRollup, finalizeCall, "InvalidProof");
+      await expectRevertWithCustomError(linethRollup, finalizeCall, "InvalidProofOrProofVerificationRanOutOfGas", [
+        "Unknown",
+      ]);
+    });
+  });
+
+  describe("Packed finalized state", () => {
+    // Uses an always-true verifier or the public input capturing verifier (the proof is irrelevant here) so these
+    // tests only exercise the finalized state handling and the public input computation.
+    const TRUE_VERIFIER_INDEX = 1;
+    const CAPTURING_VERIFIER_INDEX = 2;
+    const PROOF = calldataAggregatedProof1To155.aggregatedProof;
+
+    let capturingVerifier: string;
+
+    beforeEach(async () => {
+      const trueVerifier = await (await ethers.getContractFactory("IntegrationTestTrueVerifier")).deploy();
+      await trueVerifier.waitForDeployment();
+      await linethRollup
+        .connect(securityCouncil)
+        .setVerifierAddress(await trueVerifier.getAddress(), TRUE_VERIFIER_INDEX);
+
+      capturingVerifier = await deployPublicInputCapturingVerifier();
+      await linethRollup.connect(securityCouncil).setVerifierAddress(capturingVerifier, CAPTURING_VERIFIER_INDEX);
+    });
+
+    /**
+     * Builds finalization data that finalizes successfully on top of the current live state: continues the live
+     * data rolling hash, anchors a fresh end data rolling hash and uses the stored block hash as the parent.
+     */
+    async function buildFinalizationData(overrides: Partial<FinalizationData> = {}): Promise<FinalizationData> {
+      const parentDataRollingHash = await linethRollup.currentDataRollingHash();
+      const endDataRollingHash = generateRandomBytes(32);
+      await linethRollup.setupParentDataRollingHash(endDataRollingHash);
+
+      return generateFinalizationData({
+        parentBlockHash: await linethRollup.blockHashes(await linethRollup.currentL2BlockNumber()),
+        parentDataRollingHash,
+        endDataRollingHash,
+        parentDataTailTakeBytes: await linethRollup.currentDataTailBytes(),
+        lastFinalizedTimestamp: DEFAULT_LAST_FINALIZED_TIMESTAMP,
+        ...overrides,
+      });
+    }
+
+    const finalize = (finalizationData: FinalizationData, proofType = TRUE_VERIFIER_INDEX) =>
+      linethRollup.connect(operator).finalizeBlocks(PROOF, proofType, finalizationData);
+
+    it("Should store the packed state with each field in its position after finalization", async () => {
+      const forcedTransactionRollingHash = generateRandomBytes(32);
+      await linethRollup.setRollingHash(10n, generateRandomBytes(32));
+      await linethRollup.setForcedTransactionRollingHash(2n, forcedTransactionRollingHash);
+
+      const finalizationData = await buildFinalizationData({
+        l1RollingHashMessageNumber: 10n,
+        finalForcedTransactionNumber: 2n,
+      });
+
+      await expectEvent(linethRollup, finalize(finalizationData), "FinalizedStateUpdated", [
+        finalizationData.endBlockNumber,
+        finalizationData.finalTimestamp,
+        10n,
+        2n,
+      ]);
+
+      await expectFinalizedState(linethRollup, finalizationData.finalTimestamp, 10n, 2n);
+    });
+
+    it("Should carry forward the last finalized message number when l1RollingHashMessageNumber is 0", async () => {
+      await linethRollup.setLastFinalizedState(DEFAULT_LAST_FINALIZED_TIMESTAMP, 7n, 1n);
+      await linethRollup.setForcedTransactionRollingHash(1n, generateRandomBytes(32));
+
+      const finalizationData = await buildFinalizationData({
+        l1RollingHashMessageNumber: 0n,
+        lastFinalizedL1RollingHashMessageNumber: 7n,
+        lastFinalizedForcedTransactionNumber: 1n,
+        finalForcedTransactionNumber: 1n,
+      });
+
+      await expectEvent(linethRollup, finalize(finalizationData), "FinalizedStateUpdated", [
+        finalizationData.endBlockNumber,
+        finalizationData.finalTimestamp,
+        7n,
+        1n,
+      ]);
+
+      await expectFinalizedState(linethRollup, finalizationData.finalTimestamp, 7n, 1n);
+    });
+
+    describe("Censorship check at the uint64 maximum", () => {
+      const forcedTransactionL2BlockNumbersSlot = async () =>
+        getStateVariableSlot(
+          "src/_testing/unit/rollup/TestLinethRollup.sol:TestLinethRollup",
+          "forcedTransactionL2BlockNumbers",
+        );
+
+      const mappingEntrySlot = (key: bigint, slot: bigint) =>
+        BigInt(ethers.keccak256(ethers.AbiCoder.defaultAbiCoder().encode(["uint256", "uint256"], [key, slot])));
+
+      it("Should not wrap finalForcedTransactionNumber + 1 to slot 0 when it is the uint64 maximum", async () => {
+        const slot = await forcedTransactionL2BlockNumbersSlot();
+        await linethRollup.setForcedTransactionRollingHash(MAX_UINT64, generateRandomBytes(32));
+
+        const finalizationData = await buildFinalizationData({
+          l1RollingHashMessageNumber: 0n,
+          lastFinalizedForcedTransactionNumber: 0n,
+          finalForcedTransactionNumber: MAX_UINT64,
+        });
+
+        // A wrapped check would read forcedTransactionL2BlockNumbers[0] (<= endBlockNumber, non-zero) and revert.
+        await linethRollup.setSlotValue(mappingEntrySlot(0n, slot), 1n);
+        expect(await linethRollup.forcedTransactionL2BlockNumbers(0n)).to.equal(1n);
+        expect(finalizationData.endBlockNumber).to.be.greaterThan(1n);
+
+        await expect(finalize(finalizationData)).to.not.be.reverted;
+        await expectFinalizedState(linethRollup, finalizationData.finalTimestamp, 0n, MAX_UINT64);
+      });
+
+      it("Should check forcedTransactionL2BlockNumbers[2^64] (not [0]) when finalForcedTransactionNumber is the uint64 maximum", async () => {
+        const slot = await forcedTransactionL2BlockNumbersSlot();
+        await linethRollup.setForcedTransactionRollingHash(MAX_UINT64, generateRandomBytes(32));
+
+        const finalizationData = await buildFinalizationData({
+          l1RollingHashMessageNumber: 0n,
+          lastFinalizedForcedTransactionNumber: 0n,
+          finalForcedTransactionNumber: MAX_UINT64,
+        });
+
+        await linethRollup.setSlotValue(mappingEntrySlot(MAX_UINT64 + 1n, slot), 1n);
+
+        await expectRevertWithCustomError(
+          linethRollup,
+          finalize(finalizationData),
+          "FinalizationDataMissingForcedTransaction",
+          [MAX_UINT64 + 1n],
+        );
+      });
+    });
+
+    describe("Legacy hash migration fallback", () => {
+      const messageNumber = 7n;
+      const forcedTransactionNumber = 1n;
+
+      async function finalizeTwiceAndExpectPackedState(
+        firstFinalizationData: FinalizationData,
+        expectedMessageNumber: bigint,
+        expectedForcedTransactionNumber: bigint,
+      ) {
+        // Before the first finalization the raw slot still holds the 256-bit legacy hash (upper 64 bits set).
+        expect(BigInt(await linethRollup.getRawFinalizedStateSlot()) >> 192n).to.not.equal(0n);
+
+        await finalize(firstFinalizationData);
+
+        // The slot was rewritten in the packed format.
+        await expectFinalizedState(
+          linethRollup,
+          firstFinalizationData.finalTimestamp,
+          expectedMessageNumber,
+          expectedForcedTransactionNumber,
+        );
+
+        // A second finalization authenticates through the packed path (no legacy hash remains).
+        const secondFinalizationData = await buildFinalizationData({
+          endBlockNumber: firstFinalizationData.endBlockNumber + 100n,
+          lastFinalizedTimestamp: firstFinalizationData.finalTimestamp,
+          finalTimestamp: BigInt(await networkTime.latest()),
+          l1RollingHashMessageNumber: expectedMessageNumber,
+          lastFinalizedL1RollingHashMessageNumber: expectedMessageNumber,
+          lastFinalizedForcedTransactionNumber: expectedForcedTransactionNumber,
+          finalForcedTransactionNumber: expectedForcedTransactionNumber,
+        });
+
+        await expect(finalize(secondFinalizationData)).to.not.be.reverted;
+        await expectFinalizedState(
+          linethRollup,
+          secondFinalizationData.finalTimestamp,
+          expectedMessageNumber,
+          expectedForcedTransactionNumber,
+        );
+      }
+
+      it("Should finalize from a legacy hash state with non-zero numbers and rewrite the slot as packed", async () => {
+        const messageRollingHash = generateRandomBytes(32);
+        const forcedTransactionRollingHash = generateRandomBytes(32);
+        await linethRollup.setRollingHash(messageNumber, messageRollingHash);
+        await linethRollup.setForcedTransactionRollingHash(forcedTransactionNumber, forcedTransactionRollingHash);
+        await linethRollup.setLegacyLastFinalizedState(
+          messageNumber,
+          messageRollingHash,
+          forcedTransactionNumber,
+          forcedTransactionRollingHash,
+          DEFAULT_LAST_FINALIZED_TIMESTAMP,
+        );
+        expect(await linethRollup.getRawFinalizedStateSlot()).to.equal(
+          calculateLastFinalizedState(
+            messageNumber,
+            messageRollingHash,
+            forcedTransactionNumber,
+            forcedTransactionRollingHash,
+            DEFAULT_LAST_FINALIZED_TIMESTAMP,
+          ),
+        );
+
+        const finalizationData = await buildFinalizationData({
+          l1RollingHashMessageNumber: messageNumber,
+          lastFinalizedL1RollingHashMessageNumber: messageNumber,
+          lastFinalizedForcedTransactionNumber: forcedTransactionNumber,
+          finalForcedTransactionNumber: forcedTransactionNumber,
+        });
+
+        await finalizeTwiceAndExpectPackedState(finalizationData, messageNumber, forcedTransactionNumber);
+      });
+
+      it("Should finalize from a legacy hash state with zero numbers and rewrite the slot as packed", async () => {
+        await linethRollup.setLegacyLastFinalizedState(0n, HASH_ZERO, 0n, HASH_ZERO, DEFAULT_LAST_FINALIZED_TIMESTAMP);
+        expect(await linethRollup.getRawFinalizedStateSlot()).to.equal(
+          calculateLastFinalizedState(0n, HASH_ZERO, 0n, HASH_ZERO, DEFAULT_LAST_FINALIZED_TIMESTAMP),
+        );
+
+        // l1RollingHashMessageNumber 0: carries forward message number 0.
+        const finalizationData = await buildFinalizationData({ l1RollingHashMessageNumber: 0n });
+
+        await finalizeTwiceAndExpectPackedState(finalizationData, 0n, 0n);
+      });
+
+      it("Should keep working end to end after the migration finalization: exact packed slot, second finalization, liveness recovery and gateway submit", async () => {
+        const messageRollingHash = generateRandomBytes(32);
+        const forcedTransactionRollingHash = generateRandomBytes(32);
+        await linethRollup.setRollingHash(messageNumber, messageRollingHash);
+        await linethRollup.setForcedTransactionRollingHash(forcedTransactionNumber, forcedTransactionRollingHash);
+        await linethRollup.setLegacyLastFinalizedState(
+          messageNumber,
+          messageRollingHash,
+          forcedTransactionNumber,
+          forcedTransactionRollingHash,
+          DEFAULT_LAST_FINALIZED_TIMESTAMP,
+        );
+        // The legacy hash occupies all 256 bits, including the upper 64.
+        expect(BigInt(await linethRollup.getRawFinalizedStateSlot()) >> 192n).to.not.equal(0n);
+
+        const firstFinalizationData = await buildFinalizationData({
+          l1RollingHashMessageNumber: messageNumber,
+          lastFinalizedL1RollingHashMessageNumber: messageNumber,
+          lastFinalizedForcedTransactionNumber: forcedTransactionNumber,
+          finalForcedTransactionNumber: forcedTransactionNumber,
+        });
+        await finalize(firstFinalizationData);
+
+        // Exactly the packed word: the stale legacy upper bits are gone.
+        const packedWord = packedFinalizedStateSlot(
+          firstFinalizationData.finalTimestamp,
+          messageNumber,
+          forcedTransactionNumber,
+        );
+        expect(await linethRollup.getRawFinalizedStateSlot()).to.equal(packedWord);
+        expect(BigInt(await linethRollup.getRawFinalizedStateSlot()) >> 192n).to.equal(0n);
+
+        // A second finalization authenticates through the packed branch.
+        const secondFinalizationData = await buildFinalizationData({
+          endBlockNumber: firstFinalizationData.endBlockNumber + 100n,
+          lastFinalizedTimestamp: firstFinalizationData.finalTimestamp,
+          finalTimestamp: BigInt(await networkTime.latest()),
+          l1RollingHashMessageNumber: messageNumber,
+          lastFinalizedL1RollingHashMessageNumber: messageNumber,
+          lastFinalizedForcedTransactionNumber: forcedTransactionNumber,
+          finalForcedTransactionNumber: forcedTransactionNumber,
+        });
+        await expect(finalize(secondFinalizationData)).to.not.be.reverted;
+        const state = await readFinalizedStateFragments(linethRollup);
+        expect(state).to.deep.equal([secondFinalizationData.finalTimestamp, messageNumber, forcedTransactionNumber]);
+        expect(await linethRollup.getRawFinalizedStateSlot()).to.equal(
+          packedFinalizedStateSlot(secondFinalizationData.finalTimestamp, messageNumber, forcedTransactionNumber),
+        );
+
+        // The forced transaction gateway accepts the getter values.
+        const forcedTransactionGateway = await deployForcedTransactionGatewayForRollup(
+          linethRollup,
+          addressFilter,
+          securityCouncil.address,
+        );
+        await linethRollup
+          .connect(securityCouncil)
+          .grantRole(FORCED_TRANSACTION_SENDER_ROLE, await forcedTransactionGateway.getAddress());
+        await expect(
+          forcedTransactionGateway.submitForcedTransaction(
+            buildForcedTransaction(l2SendMessageTransaction.result),
+            { timestamp: state[0], messageNumber: state[1], forcedTransactionNumber: state[2] },
+            { value: await linethRollup.forcedTransactionFeeInWei() },
+          ),
+        ).to.not.be.reverted;
+
+        // Liveness recovery accepts the getter values once six months have passed.
+        await networkTime.increase(SIX_MONTHS_IN_SECONDS);
+        await expectEvent(
+          linethRollup,
+          linethRollup.setLivenessRecoveryOperator(state[0], state[1], state[2]),
+          "LivenessRecoveryOperatorRoleGranted",
+        );
+      });
+
+      it("Should revert if the legacy state's rolling hashes differ from the stored mappings", async () => {
+        await linethRollup.setRollingHash(messageNumber, generateRandomBytes(32));
+        await linethRollup.setForcedTransactionRollingHash(forcedTransactionNumber, generateRandomBytes(32));
+        await linethRollup.setLegacyLastFinalizedState(
+          messageNumber,
+          generateRandomBytes(32),
+          forcedTransactionNumber,
+          generateRandomBytes(32),
+          DEFAULT_LAST_FINALIZED_TIMESTAMP,
+        );
+        const storedRawSlot = await linethRollup.getRawFinalizedStateSlot();
+
+        const finalizationData = await buildFinalizationData({
+          l1RollingHashMessageNumber: messageNumber,
+          lastFinalizedL1RollingHashMessageNumber: messageNumber,
+          lastFinalizedForcedTransactionNumber: forcedTransactionNumber,
+          finalForcedTransactionNumber: forcedTransactionNumber,
+        });
+
+        await expectRevertWithCustomError(linethRollup, finalize(finalizationData), "FinalizationStateIncorrect", [
+          DEFAULT_LAST_FINALIZED_TIMESTAMP,
+          messageNumber,
+          forcedTransactionNumber,
+        ]);
+        expect(await linethRollup.getRawFinalizedStateSlot()).to.equal(storedRawSlot);
+      });
+
+      it("Should reject the three getter fragments of the legacy hash in finalizeBlocks", async () => {
+        const messageRollingHash = generateRandomBytes(32);
+        const forcedTransactionRollingHash = generateRandomBytes(32);
+        await linethRollup.setRollingHash(messageNumber, messageRollingHash);
+        await linethRollup.setForcedTransactionRollingHash(forcedTransactionNumber, forcedTransactionRollingHash);
+        await linethRollup.setLegacyLastFinalizedState(
+          messageNumber,
+          messageRollingHash,
+          forcedTransactionNumber,
+          forcedTransactionRollingHash,
+          DEFAULT_LAST_FINALIZED_TIMESTAMP,
+        );
+        const storedRawSlot = await linethRollup.getRawFinalizedStateSlot();
+        const [timestamp, fragmentMessageNumber, fragmentForcedTransactionNumber] =
+          await readFinalizedStateFragments(linethRollup);
+
+        // Make every other pre-check pass so only the state authentication can fail.
+        await linethRollup.setRollingHash(fragmentMessageNumber, generateRandomBytes(32));
+        await linethRollup.setForcedTransactionRollingHash(fragmentForcedTransactionNumber, generateRandomBytes(32));
+
+        const finalizationData = await buildFinalizationData({
+          lastFinalizedTimestamp: timestamp,
+          lastFinalizedL1RollingHashMessageNumber: fragmentMessageNumber,
+          l1RollingHashMessageNumber: fragmentMessageNumber,
+          lastFinalizedForcedTransactionNumber: fragmentForcedTransactionNumber,
+          finalForcedTransactionNumber: fragmentForcedTransactionNumber,
+        });
+
+        await expectRevertWithCustomError(linethRollup, finalize(finalizationData), "FinalizationStateIncorrect", [
+          timestamp,
+          fragmentMessageNumber,
+          fragmentForcedTransactionNumber,
+        ]);
+        expect(await linethRollup.getRawFinalizedStateSlot()).to.equal(storedRawSlot);
+      });
+
+      it("Should not fall back to the legacy hash once the state is packed", async () => {
+        const messageRollingHash = generateRandomBytes(32);
+        const forcedTransactionRollingHash = generateRandomBytes(32);
+        await linethRollup.setRollingHash(messageNumber, messageRollingHash);
+        await linethRollup.setForcedTransactionRollingHash(forcedTransactionNumber, forcedTransactionRollingHash);
+        await linethRollup.setLastFinalizedState(DEFAULT_LAST_FINALIZED_TIMESTAMP + 1n, 8n, 2n);
+        await linethRollup.setRollingHash(8n, generateRandomBytes(32));
+        await linethRollup.setForcedTransactionRollingHash(2n, generateRandomBytes(32));
+
+        // Values that are consistent with mappings for a legacy interpretation, but not with the packed state.
+        const finalizationData = await buildFinalizationData({
+          l1RollingHashMessageNumber: messageNumber,
+          lastFinalizedL1RollingHashMessageNumber: messageNumber,
+          lastFinalizedForcedTransactionNumber: forcedTransactionNumber,
+          finalForcedTransactionNumber: forcedTransactionNumber,
+        });
+
+        await expectRevertWithCustomError(linethRollup, finalize(finalizationData), "FinalizationStateIncorrect", [
+          DEFAULT_LAST_FINALIZED_TIMESTAMP,
+          messageNumber,
+          forcedTransactionNumber,
+        ]);
+        await expectFinalizedState(linethRollup, DEFAULT_LAST_FINALIZED_TIMESTAMP + 1n, 8n, 2n);
+      });
+    });
+
+    it("Should revert with the exact supplied values if the 3 last finalized fields are wrong", async () => {
+      await linethRollup.setLastFinalizedState(DEFAULT_LAST_FINALIZED_TIMESTAMP, 7n, 1n);
+      await linethRollup.setForcedTransactionRollingHash(1n, generateRandomBytes(32));
+      await linethRollup.setForcedTransactionRollingHash(2n, generateRandomBytes(32));
+
+      const base = {
+        l1RollingHashMessageNumber: 10n,
+        lastFinalizedTimestamp: DEFAULT_LAST_FINALIZED_TIMESTAMP,
+        lastFinalizedL1RollingHashMessageNumber: 7n,
+        lastFinalizedForcedTransactionNumber: 1n,
+        finalForcedTransactionNumber: 2n,
+      };
+      await linethRollup.setRollingHash(10n, generateRandomBytes(32));
+      await linethRollup.setRollingHash(8n, generateRandomBytes(32));
+
+      for (const wrong of [
+        { lastFinalizedTimestamp: DEFAULT_LAST_FINALIZED_TIMESTAMP + 1n },
+        { lastFinalizedL1RollingHashMessageNumber: 8n },
+        { lastFinalizedForcedTransactionNumber: 2n },
+      ]) {
+        const finalizationData = await buildFinalizationData({ ...base, ...wrong });
+
+        await expectRevertWithCustomError(linethRollup, finalize(finalizationData), "FinalizationStateIncorrect", [
+          finalizationData.lastFinalizedTimestamp,
+          finalizationData.lastFinalizedL1RollingHashMessageNumber,
+          finalizationData.lastFinalizedForcedTransactionNumber,
+        ]);
+      }
+    });
+
+    describe("Public input hashes are looked up from storage", () => {
+      it("Should use zero hashes when l1RollingHashMessageNumber and the forced transaction numbers are 0", async () => {
+        await linethRollup.setLastFinalizedState(DEFAULT_LAST_FINALIZED_TIMESTAMP, 7n, 0n);
+        // Message number 0 is the "no transition" marker: its entry must never be read.
+        // Forced transaction number 0 is not a marker and has no special case: its never-written entry is read as-is.
+        await linethRollup.setRollingHash(0n, generateRandomBytes(32));
+
+        const finalizationData = await buildFinalizationData({
+          l1RollingHashMessageNumber: 0n,
+          lastFinalizedL1RollingHashMessageNumber: 7n,
+          lastFinalizedForcedTransactionNumber: 0n,
+          finalForcedTransactionNumber: 0n,
+        });
+
+        await finalize(finalizationData, CAPTURING_VERIFIER_INDEX);
+
+        expect(await getCapturedPublicInput(capturingVerifier)).to.equal(
+          computeExpectedPublicInput(finalizationData, HASH_ZERO, HASH_ZERO, HASH_ZERO),
+        );
+      });
+
+      it("Should use the stored rolling hashes for the non-zero message and forced transaction numbers", async () => {
+        const l1RollingHash = generateRandomBytes(32);
+        const lastFinalizedForcedTransactionRollingHash = generateRandomBytes(32);
+        const finalForcedTransactionRollingHash = generateRandomBytes(32);
+        await linethRollup.setLastFinalizedState(DEFAULT_LAST_FINALIZED_TIMESTAMP, 7n, 1n);
+        await linethRollup.setRollingHash(10n, l1RollingHash);
+        await linethRollup.setForcedTransactionRollingHash(1n, lastFinalizedForcedTransactionRollingHash);
+        await linethRollup.setForcedTransactionRollingHash(2n, finalForcedTransactionRollingHash);
+
+        const finalizationData = await buildFinalizationData({
+          l1RollingHashMessageNumber: 10n,
+          lastFinalizedL1RollingHashMessageNumber: 7n,
+          lastFinalizedForcedTransactionNumber: 1n,
+          finalForcedTransactionNumber: 2n,
+        });
+
+        await finalize(finalizationData, CAPTURING_VERIFIER_INDEX);
+
+        expect(await getCapturedPublicInput(capturingVerifier)).to.equal(
+          computeExpectedPublicInput(
+            finalizationData,
+            l1RollingHash,
+            lastFinalizedForcedTransactionRollingHash,
+            finalForcedTransactionRollingHash,
+          ),
+        );
+      });
+
+      it("Should revert with MissingRollingHashForMessageNumber if the non-zero message number has no stored rolling hash", async () => {
+        const finalizationData = await buildFinalizationData({ l1RollingHashMessageNumber: 10n });
+
+        await expectRevertWithCustomError(
+          linethRollup,
+          finalize(finalizationData),
+          "MissingRollingHashForMessageNumber",
+          [10n],
+        );
+      });
+    });
+
+    describe("uint64 struct fields", () => {
+      // FinalizationDataV5 static word indexes of the uint64 fields.
+      const UINT64_FIELDS = [
+        { name: "lastFinalizedTimestamp", index: 2 },
+        { name: "finalTimestamp", index: 3 },
+        { name: "lastFinalizedL1RollingHashMessageNumber", index: 4 },
+        { name: "l1RollingHashMessageNumber", index: 5 },
+        { name: "lastFinalizedForcedTransactionNumber", index: 7 },
+        { name: "finalForcedTransactionNumber", index: 8 },
+      ];
+
+      for (const { name, index } of UINT64_FIELDS) {
+        it(`Should reject a ${name} larger than uint64 max in raw calldata`, async () => {
+          await linethRollup.setRollingHash(10n, generateRandomBytes(32));
+          // One second in the past so the simulated control call (which runs at the latest block time) is valid too.
+          const finalizationData = await buildFinalizationData({
+            l1RollingHashMessageNumber: 10n,
+            finalTimestamp: BigInt((await networkTime.latest()) - 1),
+          });
+
+          const encoded = linethRollup.interface.encodeFunctionData("finalizeBlocks", [
+            PROOF,
+            TRUE_VERIFIER_INDEX,
+            finalizationData,
+          ]);
+
+          // Control: the unmodified calldata is accepted (simulated, so the state is untouched for the real attempt).
+          await operator.call({ to: await linethRollup.getAddress(), data: encoded });
+
+          // Locate the struct (dynamic: its offset is the 3rd argument) and overwrite the field with 2^64.
+          const data = ethers.getBytes(encoded);
+          const structStart = 4 + Number(BigInt(ethers.hexlify(data.slice(4 + 64, 4 + 96))));
+          const fieldStart = structStart + index * 32;
+          data.set(ethers.getBytes(ethers.toBeHex(MAX_UINT64 + 1n, 32)), fieldStart);
+
+          await expect(
+            operator.sendTransaction({ to: await linethRollup.getAddress(), data: ethers.hexlify(data) }),
+          ).to.be.revertedWithoutReason();
+        });
+      }
+    });
+
+    it("Should finalize when the next forced transaction deadline is after the finalized range", async () => {
+      const finalizationData = await buildFinalizationData({ l1RollingHashMessageNumber: 0n });
+      // Stored as forced transaction 1, the one right after finalForcedTransactionNumber (0).
+      await linethRollup.setForcedTransactionBlockNumber(finalizationData.endBlockNumber + 1n);
+
+      await expect(finalize(finalizationData)).to.not.be.reverted;
+      await expectFinalizedState(linethRollup, finalizationData.finalTimestamp, 0n, 0n);
+    });
+
+    it("Should revert with ParentDataTailTakeBytesNotContinuous if parentDataTailTakeBytes differs from the stored tail bytes", async () => {
+      const finalizationData = await buildFinalizationData({
+        l1RollingHashMessageNumber: 0n,
+        parentDataTailTakeBytes: 1n,
+      });
+
+      await expectRevertWithCustomError(
+        linethRollup,
+        finalize(finalizationData),
+        "ParentDataTailTakeBytesNotContinuous",
+        [0n, 1n],
+      );
+    });
+
+    describe("Program keys used in the finalization", () => {
+      const allowedProgramKey = generateRandomBytes(32);
+
+      beforeEach(async () => {
+        await linethRollup.connect(securityCouncil).setProgramKeys([allowedProgramKey]);
+      });
+
+      it("Should finalize and bind the program keys in the public input when every key is allowed", async () => {
+        const finalizationData = await buildFinalizationData({
+          l1RollingHashMessageNumber: 0n,
+          programKeys: [allowedProgramKey],
+        });
+
+        await finalize(finalizationData, CAPTURING_VERIFIER_INDEX);
+
+        expect(await getCapturedPublicInput(capturingVerifier)).to.equal(
+          computeExpectedPublicInput(finalizationData, HASH_ZERO, HASH_ZERO, HASH_ZERO),
+        );
+      });
+
+      it("Should revert with ProgramKeyNotFound if a program key used is not allowed", async () => {
+        const unknownProgramKey = generateRandomBytes(32);
+        const finalizationData = await buildFinalizationData({
+          l1RollingHashMessageNumber: 0n,
+          programKeys: [allowedProgramKey, unknownProgramKey],
+        });
+
+        await expectRevertWithCustomError(linethRollup, finalize(finalizationData), "ProgramKeyNotFound", [
+          unknownProgramKey,
+        ]);
+      });
+    });
+
+    describe("Proof verification with the real PLONK verifier", () => {
+      it("Should revert with InvalidProof when the proof does not verify against the public input", async () => {
+        const finalizationData = await buildFinalizationData({ l1RollingHashMessageNumber: 0n });
+
+        await expectRevertWithCustomError(
+          linethRollup,
+          finalize(finalizationData, TEST_PUBLIC_VERIFIER_INDEX),
+          "InvalidProof",
+        );
+      });
+
+      it("Should revert with the verifier reason under InvalidProofOrProofVerificationRanOutOfGas when the verifier reverts with data", async () => {
+        const finalizationData = await buildFinalizationData({ l1RollingHashMessageNumber: 0n });
+
+        const finalizeCall = linethRollup
+          .connect(operator)
+          .finalizeBlocks("0x01", TEST_PUBLIC_VERIFIER_INDEX, finalizationData);
+
+        await expectRevertWithCustomError(linethRollup, finalizeCall, "InvalidProofOrProofVerificationRanOutOfGas", [
+          "wrong proof size",
+        ]);
+      });
     });
   });
 
@@ -692,7 +1460,7 @@ describe("Lineth Rollup contract: Finalization", () => {
         proofConfig: {
           proofData: blobAggregatedProof1To155,
           blobParentShnarfIndex: 4,
-          shnarfDataGenerator: generateBlobParentShnarfData,
+          shnarfDataGenerator: generateBlobParentDataRollingHash,
           isMultiple: false,
         },
       });
@@ -717,7 +1485,7 @@ describe("Lineth Rollup contract: Finalization", () => {
         proofConfig: {
           proofData: blobAggregatedProof1To155,
           blobParentShnarfIndex: 4,
-          shnarfDataGenerator: generateBlobParentShnarfData,
+          shnarfDataGenerator: generateBlobParentDataRollingHash,
           isMultiple: false,
         },
         overrides: {
@@ -740,11 +1508,10 @@ describe("Lineth Rollup contract: Finalization", () => {
       const finalizationData = await generateFinalizationData({
         ...proofDataToFinalizationParams({
           proofData,
-          shnarfDataGenerator: generateBlobParentShnarfData,
+          shnarfDataGenerator: generateBlobParentDataRollingHash,
           blobParentShnarfIndex: 4,
           isMultiple: false,
         }),
-        lastFinalizedL1RollingHash: HASH_ZERO,
         lastFinalizedL1RollingHashMessageNumber: 0n,
       });
 
@@ -761,6 +1528,9 @@ describe("Lineth Rollup contract: Finalization", () => {
     });
 
     it("Should fail to finalize with not enough gas to verify", async () => {
+      revertingVerifier = await deployRevertingVerifier(1n); // GAS_GUZZLE
+      await linethRollup.connect(securityCouncil).setVerifierAddress(revertingVerifier, 0);
+
       // Submit 2 blobs
       await sendBlobTransaction(linethRollup, 0, 2);
       // Submit another 2 blobs
@@ -770,11 +1540,10 @@ describe("Lineth Rollup contract: Finalization", () => {
       const finalizationData = await generateFinalizationData({
         ...proofDataToFinalizationParams({
           proofData,
-          shnarfDataGenerator: generateBlobParentShnarfData,
+          shnarfDataGenerator: generateBlobParentDataRollingHash,
           blobParentShnarfIndex: 4,
           isMultiple: false,
         }),
-        lastFinalizedL1RollingHash: HASH_ZERO,
         lastFinalizedL1RollingHashMessageNumber: 0n,
       });
 
@@ -790,7 +1559,7 @@ describe("Lineth Rollup contract: Finalization", () => {
         linethRollup,
         finalizeCompressedCall,
         "InvalidProofOrProofVerificationRanOutOfGas",
-        ["error pairing"],
+        ["Unknown"],
       );
     });
 
@@ -813,11 +1582,10 @@ describe("Lineth Rollup contract: Finalization", () => {
         const finalizationData = await generateFinalizationData({
           ...proofDataToFinalizationParams({
             proofData,
-            shnarfDataGenerator: generateBlobParentShnarfData,
+            shnarfDataGenerator: generateBlobParentDataRollingHash,
             blobParentShnarfIndex: 4,
             isMultiple: false,
           }),
-          lastFinalizedL1RollingHash: HASH_ZERO,
           lastFinalizedL1RollingHashMessageNumber: 0n,
         });
 
@@ -848,12 +1616,10 @@ describe("Lineth Rollup contract: Finalization", () => {
       const finalizationData = await generateFinalizationData({
         ...proofDataToFinalizationParams({
           proofData,
-          shnarfDataGenerator: generateBlobParentShnarfData,
+          shnarfDataGenerator: generateBlobParentDataRollingHash,
           blobParentShnarfIndex: 4,
           isMultiple: false,
         }),
-        parentStateRootHash: HASH_ZERO,
-        lastFinalizedL1RollingHash: HASH_ZERO,
         lastFinalizedL1RollingHashMessageNumber: 0n,
         finalForcedTransactionNumber: 1n,
       });
@@ -886,12 +1652,10 @@ describe("Lineth Rollup contract: Finalization", () => {
       const finalizationData = await generateFinalizationData({
         ...proofDataToFinalizationParams({
           proofData,
-          shnarfDataGenerator: generateBlobParentShnarfData,
+          shnarfDataGenerator: generateBlobParentDataRollingHash,
           blobParentShnarfIndex: 4,
           isMultiple: false,
         }),
-        parentStateRootHash: HASH_ZERO, // Manipulate for bypass
-        lastFinalizedL1RollingHash: HASH_ZERO,
         lastFinalizedL1RollingHashMessageNumber: 0n,
       });
 
@@ -928,6 +1692,8 @@ describe("Lineth Rollup contract: Finalization", () => {
         await addressFilter.connect(securityCouncil).setFilteredStatus([filteredAddress], true);
       }
 
+      const firstStream = getFinalizationStreamPosition(2, { isMultiple: true, isBlob: true });
+
       await expectSuccessfulFinalize({
         context: {
           linethRollup,
@@ -936,7 +1702,7 @@ describe("Lineth Rollup contract: Finalization", () => {
         proofConfig: {
           proofData: blobMultipleAggregatedProof1To81,
           blobParentShnarfIndex: 2,
-          shnarfDataGenerator: generateBlobParentShnarfData,
+          shnarfDataGenerator: generateBlobParentDataRollingHash,
           isMultiple: true,
         },
       });
@@ -954,15 +1720,16 @@ describe("Lineth Rollup contract: Finalization", () => {
         proofConfig: {
           proofData: blobMultipleAggregatedProof82To153,
           blobParentShnarfIndex: 4,
-          shnarfDataGenerator: generateBlobParentShnarfData,
+          shnarfDataGenerator: generateBlobParentDataRollingHash,
           isMultiple: true,
+          base: { dataRollingHash: firstStream!.endDataRollingHash, offset: 0n },
         },
       });
     });
 
-    it("Should successfully submit 2 blobs twice then finalize in two separate finalizations using 3 and then 6 finalizationState fields", async () => {
-      // Explicitly use the 3 fields to simulate an existing finalization
-      await linethRollup.setLastFinalizedStateV6(0, HASH_ZERO, DEFAULT_LAST_FINALIZED_TIMESTAMP);
+    it("Should successfully submit 2 blobs twice then finalize in two separate finalizations from an explicitly seeded packed finalized state", async () => {
+      // Seed the packed finalized state (timestamp, message number, forced tx number) explicitly.
+      await linethRollup.setLastFinalizedState(DEFAULT_LAST_FINALIZED_TIMESTAMP, 0, 0);
 
       // Submit 2 blobs
       await sendBlobTransaction(linethRollup, 0, 2, true);
@@ -978,6 +1745,8 @@ describe("Lineth Rollup contract: Finalization", () => {
         await addressFilter.connect(securityCouncil).setFilteredStatus([filteredAddress], true);
       }
 
+      const firstStream = getFinalizationStreamPosition(2, { isMultiple: true, isBlob: true });
+
       // Finalize first 2 blobs
       await expectSuccessfulFinalize({
         context: {
@@ -987,8 +1756,13 @@ describe("Lineth Rollup contract: Finalization", () => {
         proofConfig: {
           proofData: blobMultipleAggregatedProof1To81,
           blobParentShnarfIndex: 2,
-          shnarfDataGenerator: generateBlobParentShnarfData,
+          shnarfDataGenerator: generateBlobParentDataRollingHash,
           isMultiple: true,
+        },
+        overrides: {
+          lastFinalizedTimestamp: DEFAULT_LAST_FINALIZED_TIMESTAMP,
+          lastFinalizedL1RollingHashMessageNumber: 0n,
+          lastFinalizedForcedTransactionNumber: 0n,
         },
       });
 
@@ -1010,8 +1784,9 @@ describe("Lineth Rollup contract: Finalization", () => {
         proofConfig: {
           proofData: blobMultipleAggregatedProof82To153,
           blobParentShnarfIndex: 4,
-          shnarfDataGenerator: generateBlobParentShnarfData,
+          shnarfDataGenerator: generateBlobParentDataRollingHash,
           isMultiple: true,
+          base: { dataRollingHash: firstStream!.endDataRollingHash, offset: 0n },
         },
       });
     });
@@ -1032,14 +1807,15 @@ describe("Lineth Rollup contract: Finalization", () => {
         proofConfig: {
           proofData: blobAggregatedProof1To155,
           blobParentShnarfIndex: 4,
-          shnarfDataGenerator: generateBlobParentShnarfData,
+          shnarfDataGenerator: generateBlobParentDataRollingHash,
           isMultiple: false,
         },
         overrides: {
-          parentStateRootHash: HASH_ZERO,
+          // Non-zero parent against an unset block hash -> block-hash continuity soft-check fails.
+          parentBlockHash: generateRandomBytes(32),
         },
         expectedError: {
-          name: "InvalidProof",
+          name: "StartingBlockHashDoesNotMatch",
         },
       });
     });
