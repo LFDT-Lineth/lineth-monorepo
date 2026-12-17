@@ -597,14 +597,14 @@ describe("Lineth Rollup contract", () => {
         .setVerifierAddress(verifier, TEST_PUBLIC_VERIFIER_HASH);
       let expectedArgs = [verifier, TEST_PUBLIC_VERIFIER_HASH, securityCouncil.address, oldVerifierAddress];
 
-      await expectEvent(linethRollup, setVerifierCall, "VerifierAddressChanged", expectedArgs);
+      await expectEvent(linethRollup, setVerifierCall, "VerifierAddressChangedV2", expectedArgs);
 
       await linethRollup.connect(securityCouncil).unsetVerifierAddress(TEST_PUBLIC_VERIFIER_HASH);
 
       const unsetVerifierCall = linethRollup.connect(securityCouncil).unsetVerifierAddress(TEST_PUBLIC_VERIFIER_HASH);
       expectedArgs = [ADDRESS_ZERO, TEST_PUBLIC_VERIFIER_HASH, securityCouncil.address, ADDRESS_ZERO];
 
-      await expectEvent(linethRollup, unsetVerifierCall, "VerifierAddressChanged", expectedArgs);
+      await expectEvent(linethRollup, unsetVerifierCall, "VerifierAddressChangedV2", expectedArgs);
     });
   });
 

@@ -1136,12 +1136,7 @@ contract LinethRollupTest is Test {
     address newVerifier = address(new RecordingVerifier());
 
     vm.expectEmit(true, true, true, true);
-    emit ILinethRollupBase.VerifierAddressChanged(
-      newVerifier,
-      uint256(RECORDING_VERIFIER_HASH),
-      defaultAdmin,
-      address(0)
-    );
+    emit ILinethRollupBase.VerifierAddressChangedV2(newVerifier, RECORDING_VERIFIER_HASH, defaultAdmin, address(0));
     vm.prank(defaultAdmin);
     linethRollup.setVerifierAddress(newVerifier, RECORDING_VERIFIER_HASH);
 

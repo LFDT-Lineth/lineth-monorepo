@@ -279,7 +279,7 @@ If no finalization occurs for `SIX_MONTHS_IN_SECONDS` (182 days, due to Solidity
 |-------|-------------|
 | `DataSubmittedV4` | Blob/calldata accepted (`parentShnarf`, indexed `shnarf`, `finalBlockHash`) |
 | `DataFinalizedV4` | Blocks finalized (`start`/`end`, indexed `shnarf`, `parentBlockHash`, `finalBlockHash`) |
-| `VerifierAddressChanged` | Verifier contract updated |
+| `VerifierAddressChangedV2` | Verifier contract set or unset for a verifier hash |
 | `VerifierKeysSet` / `VerifierKeysUnset` | Guest-program verifier key allowlist changed |
 | `LineaRollupVersionChanged` | ABI string bump recorded on upgrade |
 

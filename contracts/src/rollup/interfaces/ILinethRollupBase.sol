@@ -110,15 +110,15 @@ interface ILinethRollupBase {
   /**
    * @notice Emitted when a verifier is set or unset for a verifier hash.
    * @param verifierAddress The indexed new verifier address being set, or the zero address when unset.
-   * @param verifierHash The indexed verifier hash, as uint256, that the verifier is mapped to.
+   * @param verifierHash The indexed verifier hash that the verifier is mapped to.
    * @param verifierSetBy The indexed address that set the verifier at the mapping.
    * @param oldVerifierAddress Indicates the previous address mapped to the verifier hash.
    * @dev The verifier will be set by an account with the VERIFIER_SETTER_ROLE. Typically the Safe.
    * @dev The oldVerifierAddress can be the zero address.
    */
-  event VerifierAddressChanged(
+  event VerifierAddressChangedV2(
     address indexed verifierAddress,
-    uint256 indexed verifierHash,
+    bytes32 indexed verifierHash,
     address indexed verifierSetBy,
     address oldVerifierAddress
   );
@@ -302,7 +302,7 @@ interface ILinethRollupBase {
   /**
    * @notice Adds or updates the verifier contract address for a verifier hash.
    * @dev VERIFIER_SETTER_ROLE is required to execute.
-   * @dev `_verifierHash` must equal the verifier's own `VERIFIER_HASH()`.
+   * @dev `_verifierHash` must equal the verifier's own `IPlonkVerifierRiscV.VERIFIER_HASH()`.
    * @param _newVerifierAddress The address for the verifier contract.
    * @param _verifierHash The verifier hash the verifier is mapped to.
    */

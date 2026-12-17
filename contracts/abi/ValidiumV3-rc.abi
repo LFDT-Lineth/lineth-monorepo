@@ -1383,9 +1383,9 @@
         },
         {
           "indexed": true,
-          "internalType": "uint256",
+          "internalType": "bytes32",
           "name": "verifierHash",
-          "type": "uint256"
+          "type": "bytes32"
         },
         {
           "indexed": true,
@@ -1400,7 +1400,7 @@
           "type": "address"
         }
       ],
-      "name": "VerifierAddressChanged",
+      "name": "VerifierAddressChangedV2",
       "type": "event"
     },
     {

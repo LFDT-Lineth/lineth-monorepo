@@ -468,14 +468,14 @@ describe("Validium contract", () => {
       const setVerifierCall = validium.connect(securityCouncil).setVerifierAddress(verifier, TEST_PUBLIC_VERIFIER_HASH);
       let expectedArgs = [verifier, TEST_PUBLIC_VERIFIER_HASH, securityCouncil.address, oldVerifierAddress];
 
-      await expectEvent(validium, setVerifierCall, "VerifierAddressChanged", expectedArgs);
+      await expectEvent(validium, setVerifierCall, "VerifierAddressChangedV2", expectedArgs);
 
       await validium.connect(securityCouncil).unsetVerifierAddress(TEST_PUBLIC_VERIFIER_HASH);
 
       const unsetVerifierCall = validium.connect(securityCouncil).unsetVerifierAddress(TEST_PUBLIC_VERIFIER_HASH);
       expectedArgs = [ADDRESS_ZERO, TEST_PUBLIC_VERIFIER_HASH, securityCouncil.address, ADDRESS_ZERO];
 
-      await expectEvent(validium, unsetVerifierCall, "VerifierAddressChanged", expectedArgs);
+      await expectEvent(validium, unsetVerifierCall, "VerifierAddressChangedV2", expectedArgs);
     });
   });
 

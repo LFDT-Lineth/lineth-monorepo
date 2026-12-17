@@ -323,7 +323,8 @@ abstract contract LinethRollupBase is
   /**
    * @notice Adds or updates the verifier contract address for a verifier hash.
    * @dev VERIFIER_SETTER_ROLE is required to execute.
-   * @dev `_verifierHash` must equal the verifier's own `VERIFIER_HASH()`, so a verifier is only reachable under its hash.
+   * @dev `_verifierHash` must equal the verifier's own `IPlonkVerifierRiscV.VERIFIER_HASH()`,
+   * so a verifier is only reachable under its hash.
    * @param _newVerifierAddress The address for the verifier contract.
    * @param _verifierHash The verifier hash the verifier is mapped to.
    */
@@ -333,12 +334,13 @@ abstract contract LinethRollupBase is
   ) external onlyRole(VERIFIER_SETTER_ROLE) {
     ErrorUtils.revertIfZeroAddress(_newVerifierAddress);
 
-    bytes32 actualVerifierHash = IPlonkVerifierRiscV(_newVerifierAddress).VERIFIER_HASH();
-    require(actualVerifierHash == _verifierHash, VerifierHashMismatch(_verifierHash, actualVerifierHash));
+    if (IPlonkVerifierRiscV(_newVerifierAddress).VERIFIER_HASH() != _verifierHash) {
+      revert VerifierHashMismatch(_verifierHash, IPlonkVerifierRiscV(_newVerifierAddress).VERIFIER_HASH());
+    }
 
     uint256 verifierKey = uint256(_verifierHash);
 
-    emit VerifierAddressChanged(_newVerifierAddress, verifierKey, msg.sender, verifiers[verifierKey]);
+    emit VerifierAddressChangedV2(_newVerifierAddress, _verifierHash, msg.sender, verifiers[verifierKey]);
 
     verifiers[verifierKey] = _newVerifierAddress;
   }
@@ -352,7 +354,7 @@ abstract contract LinethRollupBase is
   function unsetVerifierAddress(bytes32 _verifierHash) external onlyRole(VERIFIER_UNSETTER_ROLE) {
     uint256 verifierKey = uint256(_verifierHash);
 
-    emit VerifierAddressChanged(address(0), verifierKey, msg.sender, verifiers[verifierKey]);
+    emit VerifierAddressChangedV2(address(0), _verifierHash, msg.sender, verifiers[verifierKey]);
 
     delete verifiers[verifierKey];
   }
@@ -691,7 +693,7 @@ abstract contract LinethRollupBase is
 
   /**
    * @notice Internal function to validate that all program keys used in a finalization are in the allowed set.
-   * @dev Applies to the execution and compression program keys and to the aggregation program key.
+   * @dev Applies to the execution, compression, and aggregation program keys.
    * @param _programKeysUsed The program keys used in the finalization batch.
    * @param _aggregationProgramKey The program key of the aggregation guest that produced the proof.
    */
