@@ -10,6 +10,7 @@ import {
   deployCallForwardingProxy,
   deployForcedTransactionGatewayFixture,
   deployLinethRollupFixture,
+  deployPublicInputCapturingVerifier,
   deployTrueVerifier,
   expectFinalizedState,
   getStateVariableSlot,
@@ -547,6 +548,18 @@ describe("Lineth Rollup contract", () => {
         .connect(securityCouncil)
         .setVerifierAddress(ADDRESS_ZERO, TEST_PUBLIC_VERIFIER_HASH);
       await expectRevertWithCustomError(linethRollup, setVerifierCall, "ZeroAddressNotAllowed");
+    });
+
+    it("Should revert if the verifier hash being set is the zero hash", async () => {
+      await linethRollup.connect(securityCouncil).grantRole(VERIFIER_SETTER_ROLE, securityCouncil.address);
+      // The verifier reports the zero hash itself, so only the zero hash check can reject it.
+      const zeroHashVerifier = await deployPublicInputCapturingVerifier(HASH_ZERO);
+
+      await expectRevertWithCustomError(
+        linethRollup,
+        linethRollup.connect(securityCouncil).setVerifierAddress(zeroHashVerifier, HASH_ZERO),
+        "ZeroHashNotAllowed",
+      );
     });
 
     it("Should set the new verifier address", async () => {

@@ -333,30 +333,28 @@ abstract contract LinethRollupBase is
     bytes32 _verifierHash
   ) external onlyRole(VERIFIER_SETTER_ROLE) {
     ErrorUtils.revertIfZeroAddress(_newVerifierAddress);
+    ErrorUtils.revertIfZeroHash(_verifierHash);
 
-    if (IPlonkVerifierRiscV(_newVerifierAddress).VERIFIER_HASH() != _verifierHash) {
-      revert VerifierHashMismatch(_verifierHash, IPlonkVerifierRiscV(_newVerifierAddress).VERIFIER_HASH());
-    }
+    require(
+      IPlonkVerifierRiscV(_newVerifierAddress).VERIFIER_HASH() == _verifierHash,
+      VerifierHashMismatch(_verifierHash, IPlonkVerifierRiscV(_newVerifierAddress).VERIFIER_HASH())
+    );
 
-    uint256 verifierKey = uint256(_verifierHash);
+    emit VerifierAddressChangedV2(_newVerifierAddress, _verifierHash, msg.sender, verifiers[uint256(_verifierHash)]);
 
-    emit VerifierAddressChangedV2(_newVerifierAddress, _verifierHash, msg.sender, verifiers[verifierKey]);
-
-    verifiers[verifierKey] = _newVerifierAddress;
+    verifiers[uint256(_verifierHash)] = _newVerifierAddress;
   }
 
   /**
    * @notice Unsets the verifier contract address for a verifier hash.
    * @dev VERIFIER_UNSETTER_ROLE is required to execute.
-   * @dev Also removes legacy entries keyed by proof type, e.g. `bytes32(uint256(0))`.
+   * @dev Also removes legacy entries keyed by verifier hash, e.g. `bytes32(uint256(0))`.
    * @param _verifierHash The verifier hash being unset.
    */
   function unsetVerifierAddress(bytes32 _verifierHash) external onlyRole(VERIFIER_UNSETTER_ROLE) {
-    uint256 verifierKey = uint256(_verifierHash);
+    emit VerifierAddressChangedV2(address(0), _verifierHash, msg.sender, verifiers[uint256(_verifierHash)]);
 
-    emit VerifierAddressChangedV2(address(0), _verifierHash, msg.sender, verifiers[verifierKey]);
-
-    delete verifiers[verifierKey];
+    delete verifiers[uint256(_verifierHash)];
   }
 
   /**
@@ -787,9 +785,6 @@ abstract contract LinethRollupBase is
     bytes32 hashedProgramKeys = keccak256(abi.encodePacked(_finalizationData.programKeys));
     bytes32 hashedL2MessagingBlocksOffsets = keccak256(abi.encodePacked(_finalizationData.l2MessagingBlocksOffsets));
 
-    publicInputs = new uint256[](2);
-    uint256 publicInput0;
-
     assembly {
       let mPtr := mload(0x40)
 
@@ -842,11 +837,17 @@ abstract contract LinethRollupBase is
       mstore(add(mPtr, 0x240), hashedProgramKeys)
       mstore(add(mPtr, 0x260), hashedL2MessagingBlocksOffsets)
 
-      publicInput0 := mod(keccak256(mPtr, 0x280), MODULO_R)
-    }
+      let publicInput0 := mod(keccak256(mPtr, 0x280), MODULO_R)
+      // _finalizationData.aggregationProgramKey
+      let publicInput1 := mod(calldataload(add(_finalizationData, 0x1c0)), MODULO_R)
 
-    publicInputs[0] = publicInput0;
-    publicInputs[1] = uint256(_finalizationData.aggregationProgramKey) % MODULO_R;
+      // publicInputs = [publicInput0, publicInput1], built where the preimage was (it's no longer needed)
+      publicInputs := mPtr
+      mstore(mPtr, 2)
+      mstore(add(mPtr, 0x20), publicInput0)
+      mstore(add(mPtr, 0x40), publicInput1)
+      mstore(0x40, add(mPtr, 0x60))
+    }
   }
 
   /**

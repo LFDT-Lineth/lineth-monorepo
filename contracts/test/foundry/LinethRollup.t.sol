@@ -359,6 +359,20 @@ contract LinethRollupTest is Test {
     uint256 _finalFtxNumber,
     bytes32 _finalFtxHash
   ) internal pure returns (uint256) {
+    return
+      _expectedPublicInput(_d, _finalL1Number, _finalL1Hash, _lastFtxHash, _finalFtxNumber, _finalFtxHash, bytes32(0));
+  }
+
+  /// @dev As above, for a verifier whose chain configuration is `_chainConfiguration`.
+  function _expectedPublicInput(
+    ILinethRollupBase.FinalizationDataV5 memory _d,
+    uint256 _finalL1Number,
+    bytes32 _finalL1Hash,
+    bytes32 _lastFtxHash,
+    uint256 _finalFtxNumber,
+    bytes32 _finalFtxHash,
+    bytes32 _chainConfiguration
+  ) internal pure returns (uint256) {
     bytes memory part1 = abi.encodePacked(
       _d.parentBlockHash,
       _d.finalBlockHash,
@@ -380,14 +394,13 @@ contract LinethRollupTest is Test {
       _d.parentDataTailTakeBytes,
       _d.finalDataTailDiscardBytes
     );
-    // Empty arrays/bytes in all tests: each dynamic field hashes to keccak256("").
-    bytes32 emptyHash = keccak256("");
+    // Each dynamic field is bound as the hash of its packed elements; an empty one hashes to keccak256("").
     bytes memory part4 = abi.encodePacked(
-      emptyHash,
-      bytes32(0),
-      /* chain configuration */ emptyHash,
-      emptyHash,
-      emptyHash
+      keccak256(abi.encodePacked(_d.l2MerkleRoots)),
+      _chainConfiguration,
+      keccak256(abi.encodePacked(_d.filteredAddresses)),
+      keccak256(abi.encodePacked(_d.programKeys)),
+      keccak256(_d.l2MessagingBlocksOffsets)
     );
     return uint256(keccak256(abi.encodePacked(part1, part2, part3, part4))) % MODULO_R;
   }
@@ -519,6 +532,127 @@ contract LinethRollupTest is Test {
       uint256(AGGREGATION_PROGRAM_KEY) % MODULO_R,
       "Aggregation program key public input mismatch"
     );
+  }
+
+  /// @dev All 20 words of the first public input are non-zero and distinct, so a swapped, dropped or zeroed word
+  ///   changes the expected hash. The other tests leave the dynamic fields empty and the chain configuration zero.
+  function testFinalizeBlocksPublicInputBindsEveryWord() public {
+    RecordingVerifier recordingVerifier = _setupRecordingVerifier();
+    bytes32 chainConfiguration = keccak256("chain-configuration");
+    vm.mockCall(
+      address(recordingVerifier),
+      abi.encodeWithSelector(IPlonkVerifier.getChainConfiguration.selector),
+      abi.encode(chainConfiguration)
+    );
+
+    address addressFilter = makeAddr("address-filter");
+    vm.etch(addressFilter, hex"00");
+    vm.mockCall(addressFilter, abi.encodeWithSignature("addressIsFiltered(address)"), abi.encode(true));
+
+    bytes32[] memory innerProgramKeys = new bytes32[](2);
+    innerProgramKeys[0] = keccak256("l2-execution-program-key");
+    innerProgramKeys[1] = keccak256("rollup-program-key");
+
+    vm.startPrank(defaultAdmin);
+    linethRollup.grantRole(linethRollup.SET_ADDRESS_FILTER_ROLE(), defaultAdmin);
+    linethRollup.grantRole(linethRollup.SET_PROGRAM_KEY_ROLE(), defaultAdmin);
+    linethRollup.setAddressFilter(addressFilter);
+    linethRollup.setProgramKeys(innerProgramKeys);
+    vm.stopPrank();
+
+    // Round 1 leaves a non-zero last finalized L1 message number and forced transaction, for round 2 to start from.
+    ILinethRollupBase.FinalizationDataV5 memory d = _round2Data(_finalizeRound1Explicit());
+
+    bytes32 finalL1RollingHash = keccak256("l1-rolling-hash-2");
+    bytes32 finalFtxRollingHash = keccak256("ftx-rolling-hash-2");
+    linethRollup.setRollingHash(L1_MESSAGE_NUMBER + 1, finalL1RollingHash);
+    linethRollup.setForcedTransaction(FTX_NUMBER + 1, finalFtxRollingHash, 15);
+
+    d.finalTimestamp = 8;
+    d.l1RollingHashMessageNumber = L1_MESSAGE_NUMBER + 1;
+    d.finalForcedTransactionNumber = FTX_NUMBER + 1;
+    d.finalDataTailDiscardBytes = 50;
+    d.l2MerkleTreesDepth = 5;
+    d.l2MerkleRoots = new bytes32[](2);
+    d.l2MerkleRoots[0] = keccak256("l2-merkle-root-1");
+    d.l2MerkleRoots[1] = keccak256("l2-merkle-root-2");
+    d.filteredAddresses = new address[](2);
+    d.filteredAddresses[0] = makeAddr("filtered-1");
+    d.filteredAddresses[1] = makeAddr("filtered-2");
+    d.programKeys = innerProgramKeys;
+    d.l2MessagingBlocksOffsets = hex"00030007";
+
+    vm.prank(operator);
+    linethRollup.finalizeBlocks(hex"01", RECORDING_VERIFIER_HASH, d);
+
+    assertEq(
+      recordingVerifier.lastPublicInput(),
+      _expectedPublicInput(
+        d,
+        L1_MESSAGE_NUMBER + 1,
+        finalL1RollingHash,
+        FTX_ROLLING_HASH,
+        FTX_NUMBER + 1,
+        finalFtxRollingHash,
+        chainConfiguration
+      ),
+      "Public input layout mismatch"
+    );
+    assertEq(recordingVerifier.lastPublicInputsLength(), 2, "Expected two public inputs");
+    assertEq(
+      recordingVerifier.lastAggregationProgramKeyInput(),
+      uint256(AGGREGATION_PROGRAM_KEY) % MODULO_R,
+      "Aggregation program key public input mismatch"
+    );
+  }
+
+  /// @dev The second public input is the aggregation program key reduced modulo `MODULO_R`: unchanged just below
+  ///   the modulus, zero at it, one just above it.
+  function testAggregationProgramKeyPublicInputIsReducedAtTheModulus() public {
+    RecordingVerifier recordingVerifier = _setupRecordingVerifier();
+
+    bytes32[] memory keys = new bytes32[](3);
+    keys[0] = bytes32(MODULO_R - 1);
+    keys[1] = bytes32(MODULO_R);
+    keys[2] = bytes32(MODULO_R + 1);
+    uint256[3] memory expectedPublicInputs = [MODULO_R - 1, 0, 1];
+
+    vm.startPrank(defaultAdmin);
+    linethRollup.grantRole(linethRollup.SET_PROGRAM_KEY_ROLE(), defaultAdmin);
+    linethRollup.setProgramKeys(keys);
+    vm.stopPrank();
+
+    bytes32 endDataRollingHash = linethRollup.computeDataRollingHash(GENESIS_DATA_ROLLING_HASH, keccak256(CHUNK_1));
+    vm.prank(operator);
+    linethRollup.submitDataAsCalldata(CHUNK_1, GENESIS_DATA_ROLLING_HASH, endDataRollingHash);
+
+    ILinethRollupBase.FinalizationDataV5 memory d = _data(
+      INITIAL_BLOCK_HASH,
+      10,
+      1,
+      2,
+      ROUND_1_BLOCK_HASH,
+      GENESIS_DATA_ROLLING_HASH,
+      endDataRollingHash,
+      0,
+      100
+    );
+    vm.warp(10);
+
+    // Each key finalizes the same range from the same state.
+    uint256 snapshot = vm.snapshotState();
+    for (uint256 i; i < keys.length; i++) {
+      d.aggregationProgramKey = keys[i];
+      vm.prank(operator);
+      linethRollup.finalizeBlocks(hex"01", RECORDING_VERIFIER_HASH, d);
+
+      assertEq(
+        recordingVerifier.lastAggregationProgramKeyInput(),
+        expectedPublicInputs[i],
+        "Aggregation program key public input mismatch"
+      );
+      vm.revertToState(snapshot);
+    }
   }
 
   function testFinalizeBlocksRevertsWhenAggregationProgramKeyNotAllowed() public {
@@ -1164,6 +1298,19 @@ contract LinethRollupTest is Test {
     vm.prank(defaultAdmin);
     vm.expectRevert(IGenericErrors.ZeroAddressNotAllowed.selector);
     linethRollup.setVerifierAddress(address(0), RECORDING_VERIFIER_HASH);
+  }
+
+  function testSetVerifierAddressRevertsOnZeroHash() public {
+    vm.prank(defaultAdmin);
+    linethRollup.grantRole(VERIFIER_SETTER_ROLE, defaultAdmin);
+
+    // The verifier reports the zero hash itself, so only the zero hash check can reject it.
+    address newVerifier = address(new RecordingVerifier());
+    vm.mockCall(newVerifier, abi.encodeWithSignature("VERIFIER_HASH()"), abi.encode(bytes32(0)));
+
+    vm.prank(defaultAdmin);
+    vm.expectRevert(IGenericErrors.ZeroHashNotAllowed.selector);
+    linethRollup.setVerifierAddress(newVerifier, bytes32(0));
   }
 
   function testUnsetVerifierAddress() public {
