@@ -13,7 +13,7 @@ import (
 // contracts/src/_testing/unit/verifiers, where autoupdate.sh installs the
 // verifier, beside the legacy TestPlonkVerifierForDataAggregation.sol.
 const (
-	solidityPragmaVersion = "0.8.33"
+	solidityPragmaVersion = "0.8.39"
 
 	verifierImport = `import { IPlonkVerifier } from "../../../verifiers/interfaces/IPlonkVerifier.sol";`
 
