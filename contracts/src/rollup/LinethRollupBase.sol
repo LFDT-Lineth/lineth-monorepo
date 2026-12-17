@@ -841,7 +841,6 @@ abstract contract LinethRollupBase is
       // _finalizationData.aggregationProgramKey
       let publicInput1 := mod(calldataload(add(_finalizationData, 0x1c0)), MODULO_R)
 
-      // publicInputs = [publicInput0, publicInput1], built where the preimage was (it's no longer needed)
       publicInputs := mPtr
       mstore(mPtr, 2)
       mstore(add(mPtr, 0x20), publicInput0)
