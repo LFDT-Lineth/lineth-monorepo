@@ -1,4 +1,4 @@
-## [unreleased]
+## [0.1.0-rc3] - 2026-12-17
 
 ### 🚀 Features
 
@@ -11,7 +11,9 @@
 - *(riscv-guest)* Refactoring for the Aggregation guest program (#4630)
 - *(riscv-guest)* Zkvm accel refactoring (#4670)
 - *(riscv-guest)* Upgrade Zig to 0.17.1 (#4675)
+- *(riscv-guest)* Lineth_da_decompressor library
 - *(riscv-guest, e2e)* Make Osaka the default fork of the RISC-V stack (#4715)
+- *(riscv-guest, blob-libs)* Review feedback
 
 ### 🐛 Bug Fixes
 
@@ -24,6 +26,8 @@
 ### 🚜 Refactor
 
 - *(coordinator, prover-ray, riscv-guest)* Rename the DA carry-over fields to match DaStreamPosition (#4556)
+- *(riscv-guest)* Share the DA segment, chunk layout and C ABI conventions
+- *(jvm-libs, coordinator, riscv-guest)* Share the FFM plumbing of the lineth_da binding, share the DA segment, chunk layout and C ABI conventions (#4793)
 ## [0.1.0-rc1] - 2026-11-25
 
 ### 🚀 Features
