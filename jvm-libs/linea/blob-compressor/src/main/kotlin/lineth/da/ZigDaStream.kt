@@ -1,5 +1,9 @@
 package lineth.da
 
+import linea.jvm.NativeHandle
+import linea.jvm.getBytes
+import linea.jvm.offsetOf
+import linea.jvm.putBytes
 import java.lang.foreign.Arena
 import java.lang.foreign.MemorySegment
 import java.lang.foreign.ValueLayout.ADDRESS
@@ -7,7 +11,7 @@ import java.lang.foreign.ValueLayout.JAVA_INT
 import java.lang.foreign.ValueLayout.JAVA_LONG
 
 /**
- * A `lineth_da_stream` behind its arena, like [ZigDaCompressor]. A stream is used by one thread at a time, so its
+ * A `lineth_da_stream` behind a [NativeHandle], like [ZigDaCompressor]. A stream is used by one thread at a time, so its
  * methods are synchronized: a second thread waits instead of racing on native memory.
  */
 internal class ZigDaStream(
@@ -15,13 +19,7 @@ internal class ZigDaStream(
   private val library: LinethDaLibrary,
   position: DaStreamPosition,
 ) : DaStream {
-  private val arena = Arena.ofShared()
-  private val handle: MemorySegment = try {
-    open(position)
-  } catch (e: Throwable) {
-    arena.close()
-    throw e
-  }
+  private val handle = NativeHandle({ open(position) }, library::streamClose, ::closed)
 
   private fun open(position: DaStreamPosition): MemorySegment =
     Arena.ofConfined().use { call ->
@@ -40,41 +38,35 @@ internal class ZigDaStream(
         native.set(ADDRESS, layout.offsetOf("shared_blob"), copy)
       }
       val out = call.allocate(ADDRESS)
-      val err = call.allocate(ERROR_BUFFER_BYTES)
-      val status = library.streamOpen(native, out, err)
-      if (status != STATUS_OK) throw daStreamException(status, err.getString(0))
-      out.get(ADDRESS, 0).reinterpret(0, arena) { library.streamClose(it) }
+      library.streamOpen(call, native, out)
+      out.get(ADDRESS, 0)
     }
 
   @Synchronized
-  override fun append(frame: ByteArray, conflationEndBlock: ULong): List<SealedBlob> = handle.whileOpen {
+  override fun append(frame: ByteArray, conflationEndBlock: ULong): List<SealedBlob> = handle.whileOpen { stream ->
     Arena.ofConfined().use { call ->
       val copy = call.allocate(frame.size.toLong())
       copy.putBytes(0, frame)
-      sealing(call) { out, err ->
-        library.streamAppend(handle, copy, frame.size.toLong(), conflationEndBlock.toLong(), out, err)
+      sealing(call) { out ->
+        library.streamAppend(call, stream, copy, frame.size.toLong(), conflationEndBlock.toLong(), out)
       }
     }
   }
 
   @Synchronized
-  override fun flush(): SealedBlob? = handle.whileOpen {
+  override fun flush(): SealedBlob? = handle.whileOpen { stream ->
     Arena.ofConfined().use { call ->
-      sealing(call) { out, err -> library.streamFlush(handle, out, err) }.singleOrNull()
+      sealing(call) { out -> library.streamFlush(call, stream, out) }.singleOrNull()
     }
   }
 
   @Synchronized
-  override fun close() {
-    if (handle.scope().isAlive) arena.close()
-  }
+  override fun close() = handle.close()
 
-  private inline fun sealing(call: Arena, native: (out: MemorySegment, err: MemorySegment) -> Int): List<SealedBlob> {
+  private inline fun sealing(call: Arena, native: (out: MemorySegment) -> Unit): List<SealedBlob> {
     val out = call.allocate(NativeLayouts.sealedBlobs)
-    val err = call.allocate(ERROR_BUFFER_BYTES)
     try {
-      val status = native(out, err)
-      if (status != STATUS_OK) throw daStreamException(status, err.getString(0))
+      native(out)
       return readSealedBlobs(out)
     } finally {
       library.sealedBlobsFree(out)

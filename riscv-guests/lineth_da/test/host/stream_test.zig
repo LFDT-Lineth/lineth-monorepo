@@ -202,7 +202,7 @@ test "an empty frame and a frame too long for its length prefix are rejected, an
 
     try std.testing.expectError(error.EmptyFrame, s.append(&.{}, 1));
     // The length is checked before a byte is read.
-    const too_long = @as([*]const u8, @ptrFromInt(@alignOf(usize)))[0 .. stream.max_frame_len + 1];
+    const too_long = @as([*]const u8, @ptrFromInt(@alignOf(usize)))[0 .. lineth_da.encoding.segment.max_frame_len + 1];
     try std.testing.expectError(error.FrameTooLong, s.append(too_long, 1));
 
     const blobs = try s.flush();
