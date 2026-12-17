@@ -49,8 +49,9 @@ class PlonkVerifier:
     auditable on-chain (via the deploy event + the verifier's constructor
     args) but is not held in any contract's runtime storage.
 
-    `verifier_hash` is the verifier's `VERIFIER_HASH`: the keccak256 of its
-    ABI-encoded verifying-key constants. `set_verifier_address` maps a verifier
+    `verifier_hash` is the verifier's `VERIFIER_HASH`: the SHA-256 of its PLONK
+    verifying key in gnark's canonical v1 encoding (`VerifyingKey.Hash()`, see
+    Readme §5.6). `set_verifier_address` maps a verifier
     under this hash only, and a finalization selects its verifier by it.
     Initialization maps the default verifier under the hash it is given, without
     this check.
@@ -316,8 +317,9 @@ def finalize_rollup(
     """
     Apply a finalized rollup range after checking the stored DA boundary and block continuity.
 
-    `verifier_hash` selects the verifier the proof is checked with, supplied as calldata
-    (`_verifierHash`). A hash with no verifier mapped is rejected.
+    `verifier_hash` selects the verifier the proof is checked with, the `verifierHash` of the
+    aggregation response, supplied as calldata (`_verifierHash`). A hash with no verifier mapped is
+    rejected.
 
     `aggregation_program_vk` is the program VK of the aggregation guest that produced the proof, the
     `programVk` of the aggregation response, supplied as calldata (`aggregationProgramKey`). L1
