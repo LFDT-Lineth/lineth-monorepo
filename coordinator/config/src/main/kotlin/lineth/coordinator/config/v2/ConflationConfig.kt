@@ -69,6 +69,8 @@ data class ConflationConfig(
     val blobDeadline: Duration? = null,
     val blobTargetEndBlocks: Set<ULong> = emptySet(),
     val conflationsLimit: UInt? = null,
+    /** Maximum blocks a rollup spans, so every rollup fits in an aggregation. */
+    val blocksLimit: UInt? = null,
     val deadline: Duration? = null,
     val uncompressedDataLimit: ULong? = null,
     val gasLimit: ULong? = null,
@@ -77,6 +79,7 @@ data class ConflationConfig(
     init {
       require(maxConflationsToFeedPerTick > 0u) { "maxConflationsToFeedPerTick must be > 0" }
       require(conflationsLimit == null || conflationsLimit > 0u) { "conflationsLimit must be > 0" }
+      require(blocksLimit == null || blocksLimit > 0u) { "blocksLimit must be > 0" }
     }
   }
 
