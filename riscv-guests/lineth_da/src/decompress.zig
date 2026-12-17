@@ -13,7 +13,9 @@ const std = @import("std");
 const accelerators = @import("zkvm_calls");
 const blob_kzg = @import("encoding/blob_kzg.zig");
 const blob_payload = @import("encoding/blob_payload.zig");
+const chunk_layout = @import("encoding/chunk_layout.zig");
 const rolling_hash = @import("encoding/rolling_hash.zig");
+const segment = @import("encoding/segment.zig");
 const zstd_decoder = @import("zstd_decoder.zig");
 const ssz = @import("guest_common").ssz;
 
@@ -128,19 +130,13 @@ pub fn verifyDaChunks(
     for (chunks) |chunk| {
         capacity += if (chunk.is_calldata.value) chunk.calldata_bytes.bytes.len else blob_payload.payload_capacity;
     }
-    const joined = try allocator.alloc(u8, capacity);
-    defer allocator.free(joined);
-    const payload_lens = try allocator.alloc(usize, chunks.len);
-    defer allocator.free(payload_lens);
+    var joined = try chunk_layout.Joined.init(allocator, capacity, chunks.len);
+    defer joined.deinit(allocator);
     const unpacked = try allocator.create([blob_payload.stream_len]u8);
     defer allocator.destroy(unpacked);
 
-    var joined_len: usize = 0;
-    for (chunks, payload_lens) |chunk, *payload_len| {
-        const payload = try bindChunk(chunk, unpacked);
-        @memcpy(joined[joined_len..][0..payload.len], payload);
-        joined_len += payload.len;
-        payload_len.* = payload.len;
+    for (chunks) |chunk| {
+        joined.append(if (chunk.is_calldata.value) .calldata else .blob, try bindChunk(chunk, unpacked));
     }
 
     var blob_count: usize = 0;
@@ -165,28 +161,15 @@ pub fn verifyDaChunks(
         if (!blob_kzg.verifyBatch(blobs, commitments, proofs)) return error.BlobKzgMismatch;
     }
 
-    for (chunks[0 .. chunks.len - 1], chunks[1..], payload_lens[0 .. chunks.len - 1]) |chunk, following, payload_len| {
-        if (!chunk.is_calldata.value and !following.is_calldata.value and payload_len != blob_payload.payload_capacity) {
-            return error.PartialBlobBeforeBlob;
-        }
-    }
-
-    var stream: []const u8 = joined[0..joined_len];
-    var take: usize = 0;
-    if (parent_shared_blob_carry_over_tail_bytes > 0) {
-        if (chunks[0].is_calldata.value or parent_shared_blob_carry_over_tail_bytes >= payload_lens[0]) return error.InvalidParentCarryOverTail;
-        take = @intCast(parent_shared_blob_carry_over_tail_bytes);
-        stream = stream[payload_lens[0] - take ..];
-        payload_lens[0] = take;
-    }
+    const layout = try joined.range(parent_shared_blob_carry_over_tail_bytes, null);
 
     const segment_ends = try allocator.alloc(usize, canonical_payloads.len);
     defer allocator.free(segment_ends);
-    const consumed = try parseSegments(allocator, decoder, stream, canonical_payloads, segment_ends);
+    const consumed = try parseSegments(allocator, decoder, layout.bytes, canonical_payloads, segment_ends);
 
     var chunk_start: usize = 0;
-    for (chunks, payload_lens) |chunk, payload_len| {
-        const chunk_end = chunk_start + payload_len;
+    for (chunks, 0..) |chunk, index| {
+        const chunk_end = chunk_start + layout.chunkLen(index);
         if (chunk_start >= @min(chunk_end, consumed)) return error.ChunkOwnsNoBytes;
         if (chunk.is_calldata.value and std.mem.indexOfScalar(usize, segment_ends, chunk_end) == null) {
             return error.CalldataEndsMidSegment;
@@ -198,8 +181,8 @@ pub fn verifyDaChunks(
     defer allocator.free(chunk_hashes);
     for (chunks, chunk_hashes) |chunk, *chunk_hash| chunk_hash.* = chunk.chunk_hash;
     return .{
-        .end_data_rolling_hash = try rolling_hash.fold(parent_data_rolling_hash, chunk_hashes, take, parent_blob_data_rolling_hash),
-        .final_shared_blob_carry_over_tail_bytes = stream.len - consumed,
+        .end_data_rolling_hash = try rolling_hash.fold(parent_data_rolling_hash, chunk_hashes, layout.parent_tail, parent_blob_data_rolling_hash),
+        .final_shared_blob_carry_over_tail_bytes = layout.bytes.len - consumed,
     };
 }
 
@@ -237,16 +220,12 @@ fn parseSegments(
     const decompressed = try allocator.alloc(u8, longest);
     defer allocator.free(decompressed);
 
-    var cursor: usize = 0;
+    var rest: []const u8 = stream;
     for (canonical_payloads, segment_ends) |canonical, *segment_end| {
-        if (stream.len - cursor < 4) return error.MissingSegmentLength;
-        const length = std.mem.readInt(u32, stream[cursor..][0..4], .big);
-        if (length == 0 or length > stream.len - cursor - 4) return error.InvalidSegmentLength;
-        const frame = stream[cursor + 4 ..][0..length];
+        const frame = try segment.next(&rest);
         decoder.decompress(frame, decompressed[0..canonical.len]) catch return error.InvalidFrame;
         if (!std.mem.eql(u8, decompressed[0..canonical.len], canonical)) return error.PayloadMismatch;
-        cursor += 4 + length;
-        segment_end.* = cursor;
+        segment_end.* = stream.len - rest.len;
     }
-    return cursor;
+    return stream.len - rest.len;
 }

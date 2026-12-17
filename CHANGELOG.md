@@ -73,6 +73,7 @@
 - *(coordinator)* Count uncompressed block RLP bytes in the rollup data limit (#4795)
 - *(coordinator)* Add the conflation.l2-executions section for RISC-V batches (#4809)
 - *(coordinator)* Wire v2 submitters with L1RelayingAppOrchestrator (#4789)
+- *(coordinator)* Add uncompressed data, gas and tx count limits for RISC-V batches (#4810)
 
 ### 🐛 Bug Fixes
 
@@ -150,6 +151,7 @@
 - *(coordinator)* Review fixes for the riscv finalization coordinator (follow-up to #4768) (#4798)
 - *(coordinator)* End an aggregation before a hard fork when another trigger fires on the same unit (#4806)
 - *(misc)* Web3signer without TLS, signer timeouts (#4818)
+- *(coordinator)* Risc5 contract client update (#4822)
 
 ### 🚜 Refactor
 
@@ -168,6 +170,7 @@
 - *(coordinator)* Rename the per-blob prevDataRollingHash to parentDataRollingHash (#4602)
 - *(postman)* Pollers, shutdown, metrics, RPC load (#4751)
 - *(postman)* Single direction pipeline, status table (#4771)
+- *(jvm-libs, coordinator, riscv-guest)* Share the FFM plumbing of the lineth_da binding, share the DA segment, chunk layout and C ABI conventions (#4793)
 
 ### ⚡ Performance
 

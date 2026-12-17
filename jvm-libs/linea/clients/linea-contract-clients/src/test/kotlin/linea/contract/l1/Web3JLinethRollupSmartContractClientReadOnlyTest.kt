@@ -258,6 +258,37 @@ class Web3JLinethRollupSmartContractClientReadOnlyTest {
   }
 
   @Test
+  fun `V9 finalized state comes from the event of the last finalized block, not the storage, after an upgrade`() {
+    // Upgraded in place from V8: storage still holds the legacy finalized-state hash, whose fragments the storage
+    // getters return (here 1000s, 5 and 3), while the last FinalizedStateUpdated event, emitted by V8, holds the state.
+    l1Client.setLogs(
+      listOf(
+        FactoryFinalizedStateUpdatedEvent.createEthLog(
+          blockNumber = 50UL,
+          contractAddress = contractAddress,
+          l2FinalizedBlockNumber = 10UL,
+          timestamp = 777UL,
+          messageNumber = 4UL,
+          forcedTransactionNumber = 2UL,
+        ),
+      ),
+    )
+    l1Client.setLatestBlockTag(100UL)
+    val client = v9ClientWithStorage(latestL1Block = 100)
+
+    assertThat(client.getLatestFinalizedState(BlockParameter.Tag.LATEST).get()).isEqualTo(
+      LinethRollupFinalizedState(
+        blockNumber = 10UL,
+        blockTimestamp = Instant.fromEpochSeconds(777),
+        messageNumber = 4UL,
+        forcedTransactionNumber = 2UL,
+      ),
+    )
+    assertThat(client.getFinalizedStateData(BlockParameter.Tag.LATEST).get())
+      .isEqualTo(FinalizedStateDataProvider.FinalizedStateData(blockNumber = 10UL, forcedTransactionNumber = 2UL))
+  }
+
+  @Test
   fun `V9 getLatestFinalizedState reads at the given block number`() {
     val client = v9ClientWithStorage(latestL1Block = 101)
 

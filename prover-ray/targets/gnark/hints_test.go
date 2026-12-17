@@ -17,9 +17,10 @@ import (
 // wrapper circuit uses.
 func TestHints(t *testing.T) {
 	sys, err := devmode.NewSystem(compilers.ConfigurePCS(
-		pcs.WithFRINumQueries(devmode.FRINumQueries),
+		pcs.WithFRINumQueries(1),
 		pcs.WithOptimalMerkleCap(),
 	))
+
 	require.NoError(t, err)
 	ccs, err := Compile(sys)
 	require.NoError(t, err)

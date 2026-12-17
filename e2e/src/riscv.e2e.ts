@@ -52,6 +52,23 @@ type ExecutionRequest = {
   };
 };
 
+// The KoalaBear modulus, 2^31 - 2^24 + 1.
+const KOALABEAR_MODULUS = 0x7f000001;
+
+/**
+ * The program VK prover-ray reports for a guest: zero in dev-mock, which runs no guest; in dev-zkvm, the Program ID with
+ * each 4-byte big-endian limb reduced modulo KoalaBear, as no real VK is committed.
+ */
+function expectedProgramVk(guestProgramId: Hex): Hex {
+  if (proverMode === "dev-mock") return zeroHash;
+  const id = new DataView(hexToBytes(guestProgramId).buffer);
+  const vk = new DataView(new ArrayBuffer(32));
+  for (let i = 0; i < 8; i++) {
+    vk.setUint32(4 * i, id.getUint32(4 * i) % KOALABEAR_MODULUS);
+  }
+  return bytesToHex(new Uint8Array(vk.buffer));
+}
+
 type ProofResponse = {
   proverVersion: string;
   startBlockNumber: number;
@@ -198,6 +215,7 @@ async function expectProvenRollup(rollup: Rollup) {
   );
   if (!archivedName) throw new Error(`No proven rollup request for blocks ${prefix.slice(0, -1)}`);
 
+  const request: { guestProgramId: Hex } = JSON.parse(await readProverFile("rollup", "requests-done", archivedName));
   const response: ProofResponse = JSON.parse(
     await readProverFile("rollup", "responses", archivedName.replace(/\.success$/, "")),
   );
@@ -205,7 +223,7 @@ async function expectProvenRollup(rollup: Rollup) {
   expect(response).toMatchObject({
     proverVersion: `riscv-local-${proverMode}`,
     startBlockNumber: rollup.startBlockNumber,
-    programVk: zeroHash,
+    programVk: expectedProgramVk(request.guestProgramId),
     proof: proverMode === "dev-mock" ? stringToHex("dev-proof:dev-mock") : expect.stringMatching(/^0x[0-9a-f]+$/),
     // dev-mock runs no guest, so its guest output is empty.
     guestOutput: proverMode === "dev-mock" ? "0x" : expect.stringMatching(/^0x[0-9a-f]+$/),
@@ -250,7 +268,7 @@ async function expectProvenBatch(receipt: TransactionReceipt) {
   expect(response).toMatchObject({
     proverVersion: `riscv-local-${proverMode}`,
     startBlockNumber,
-    programVk: zeroHash,
+    programVk: expectedProgramVk(request.guestProgramId),
     // dev-mock sends a marker, dev-zkvm a devmode proof of the guest output hash.
     proof: proverMode === "dev-mock" ? stringToHex("dev-proof:dev-mock") : expect.stringMatching(/^0x[0-9a-f]+$/),
     // dev-mock runs no guest, so its guest output is empty.

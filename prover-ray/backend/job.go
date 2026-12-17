@@ -53,7 +53,7 @@ type Job struct {
 	Payload []byte
 
 	// ShardIndexes lists the trace shards this prover proves, in any order;
-	// empty proves them all. Without sharding ([Config.ShardSize] zero) only
+	// empty proves them all. Without sharding only
 	// shard 0 exists. The shard count depends on the guest input and is only
 	// known after the job's fast-mode pass, so an index past the end fails the
 	// job. A strict subset of the shards yields [ResultStatusNode], not a final
@@ -123,9 +123,10 @@ type Result struct {
 	GuestOutput []byte
 
 	// ProgramVK is the program VK in the statement of the proof, the response's
-	// programVk: 8 KoalaBear limbs, 4 big-endian canonical bytes each. It is
-	// zero in the dev modes: the devmode proofs of dev-zkvm and dev-partial
-	// commit nothing, and dev-mock has no proof. For an aggregation job these
+	// programVk: 8 KoalaBear limbs, 4 big-endian canonical bytes each. The
+	// devmode proofs of dev-zkvm and dev-partial commit nothing, so they carry
+	// a VK derived from the Program ID ([devProgramVK]); it is zero in dev-mock,
+	// which has no proof. For an aggregation job these
 	// bytes, read as one big-endian number mod r, are the second public input
 	// of the proof on L1 ([wiop.WrapperCircuit]).
 	ProgramVK [32]byte

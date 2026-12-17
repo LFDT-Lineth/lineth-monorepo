@@ -1,10 +1,8 @@
 import * as dotenv from "dotenv";
 import { ethers } from "ethers";
+import path from "path";
 
-import {
-  abi as LinethRollupV9StubAbi,
-  bytecode as LinethRollupV9StubBytecode,
-} from "./dynamic-artifacts/LinethRollupV9Stub.json";
+import { abi as LinethRollupV9Abi, bytecode as LinethRollupV9Bytecode } from "./dynamic-artifacts/LinethRollupV9.json";
 import {
   contractName as AddressFilterContractName,
   abi as AddressFilterAbi,
@@ -14,11 +12,6 @@ import {
   abi as ForcedTransactionGatewayAbi,
   bytecode as ForcedTransactionGatewayBytecode,
 } from "./static-artifacts/ForcedTransactionGateway.json";
-import {
-  contractName as MimcAddressContractName,
-  abi as MimcAddressAbi,
-  bytecode as MimcAddressFilterBytecode,
-} from "./static-artifacts/Mimc.json";
 import {
   contractName as ProxyAdminContractName,
   abi as ProxyAdminAbi,
@@ -35,11 +28,15 @@ import {
   OPERATOR_ROLE,
   YIELD_PROVIDER_STAKING_ROLE,
   ADDRESS_ZERO,
-  DEAD_ADDRESS,
   PRECOMPILES_ADDRESSES,
   FORCED_TRANSACTION_SENDER_ROLE,
 } from "../common/constants";
-import { deployContractFromArtifacts, getDeployNonceFromEnv, getInitializerData } from "../common/helpers/deployments";
+import {
+  deployContractFromArtifacts,
+  getDeployNonceFromEnv,
+  getInitializerData,
+  loadArtifactFromDirectory,
+} from "../common/helpers/deployments";
 import { getBooleanEnvVarOrDefault, getEnvVarOrDefault, getRequiredEnvVar } from "../common/helpers/environment";
 import { resolveOneModelFeeOverrides } from "../common/helpers/feeOverrides";
 import {
@@ -53,6 +50,7 @@ dotenv.config();
 
 async function main() {
   const networkName = getDeploymentNetworkName();
+  const verifierName = getRequiredEnvVar("VERIFIER_CONTRACT_NAME");
   const linethRollupInitialBlockHash = getRequiredEnvVar("INITIAL_L2_BLOCK_HASH");
   const linethRollupInitialL2BlockNumber = getRequiredEnvVar("INITIAL_L2_BLOCK_NUMBER");
   const linethRollupSecurityCouncil = requireAddressFromRegistryOrEnv(
@@ -73,8 +71,8 @@ async function main() {
   const deployForcedTransactionGateway = getBooleanEnvVarOrDefault("DEPLOY_FORCED_TRANSACTION_GATEWAY", true);
 
   const multiCallAddress = "0xcA11bde05977b3631167028862bE2a173976CA11";
-  const linethRollupName = "LinethRollupV9Stub";
-  const linethRollupImplementationName = "LinethRollupV9StubImplementation";
+  const linethRollupName = "LinethRollupV9";
+  const linethRollupImplementationName = "LinethRollupV9Implementation";
   const forcedTransactionGatewayName = "ForcedTransactionGateway";
 
   const pauseTypeRoles = getEnvVarOrDefault("LINETH_ROLLUP_PAUSE_TYPES_ROLES", LINETH_ROLLUP_V8_PAUSE_TYPES_ROLES);
@@ -93,10 +91,11 @@ async function main() {
   ];
   const roleAddresses = getEnvVarOrDefault("LINETH_ROLLUP_ROLE_ADDRESSES", defaultRoleAddresses);
 
-  // No real RISC-V guest-program verifier keys exist yet. submitBlobs/finalizeBlocks are no-op
-  // stubs on this contract, so a key is never actually checked against a proof - a randomly
-  // generated placeholder is enough to satisfy initialization.
-  const verifierKeys = [ethers.hexlify(ethers.randomBytes(32))];
+  // The local RISC-V stack disables L1 blob and aggregation submission, so no finalization checks a
+  // program key yet - a randomly generated placeholder is enough to satisfy initialization.
+  const programKeys = [ethers.hexlify(ethers.randomBytes(32))];
+
+  const verifierArtifacts = loadArtifactFromDirectory(path.join(__dirname, "./dynamic-artifacts"), verifierName);
 
   const provider = new ethers.JsonRpcProvider(process.env.RPC_URL);
 
@@ -109,19 +108,17 @@ async function main() {
 
   const walletNonce = await getDeployNonceFromEnv(wallet, "L1_NONCE");
 
-  const [linethRollupImplementation, proxyAdmin, addressFilter] = await Promise.all([
-    deployContractFromArtifacts(
-      linethRollupImplementationName,
-      LinethRollupV9StubAbi,
-      LinethRollupV9StubBytecode,
-      wallet,
-      {
-        nonce: walletNonce,
-        ...feeOverrides,
-      },
-    ),
-    deployContractFromArtifacts(ProxyAdminContractName, ProxyAdminAbi, ProxyAdminBytecode, wallet, {
+  const [verifier, linethRollupImplementation, proxyAdmin, addressFilter] = await Promise.all([
+    deployContractFromArtifacts(verifierName, verifierArtifacts.abi, verifierArtifacts.bytecode, wallet, {
+      nonce: walletNonce,
+      ...feeOverrides,
+    }),
+    deployContractFromArtifacts(linethRollupImplementationName, LinethRollupV9Abi, LinethRollupV9Bytecode, wallet, {
       nonce: walletNonce + 1,
+      ...feeOverrides,
+    }),
+    deployContractFromArtifacts(ProxyAdminContractName, ProxyAdminAbi, ProxyAdminBytecode, wallet, {
+      nonce: walletNonce + 2,
       ...feeOverrides,
     }),
     deployContractFromArtifacts(
@@ -132,32 +129,32 @@ async function main() {
       linethRollupSecurityCouncil,
       PRECOMPILES_ADDRESSES,
       {
-        nonce: walletNonce + 2,
+        nonce: walletNonce + 3,
         ...feeOverrides,
       },
     ),
   ]);
 
-  const [proxyAdminAddress, linethRollupImplementationAddress, addressFilterAddress] = await Promise.all([
-    proxyAdmin.getAddress(),
-    linethRollupImplementation.getAddress(),
-    addressFilter.getAddress(),
-  ]);
+  const [proxyAdminAddress, verifierAddress, linethRollupImplementationAddress, addressFilterAddress] =
+    await Promise.all([
+      proxyAdmin.getAddress(),
+      verifier.getAddress(),
+      linethRollupImplementation.getAddress(),
+      addressFilter.getAddress(),
+    ]);
 
-  const initializer = getInitializerData(LinethRollupV9StubAbi, "initialize", [
+  const initializer = getInitializerData(LinethRollupV9Abi, "initialize", [
     {
       initialBlockHash: linethRollupInitialBlockHash,
       initialL2BlockNumber: linethRollupInitialL2BlockNumber,
       genesisTimestamp: linethRollupGenesisTimestamp,
-      // finalizeBlocks is a no-op stub here, so the verifier is never invoked - DEAD_ADDRESS is a
-      // non-zero placeholder that satisfies the zero-address check without deploying a real verifier.
-      defaultVerifier: DEAD_ADDRESS,
+      defaultVerifier: verifierAddress,
       rateLimitPeriodInSeconds: linethRollupRateLimitPeriodInSeconds,
       rateLimitAmountInWei: linethRollupRateLimitAmountInWei,
       roleAddresses,
       pauseTypeRoles,
       unpauseTypeRoles,
-      verifierKeys,
+      programKeys,
       defaultAdmin: linethRollupSecurityCouncil,
       dataRollingHashProvider: ADDRESS_ZERO,
       addressFilter: addressFilterAddress,
@@ -177,7 +174,7 @@ async function main() {
     proxyAdminAddress,
     initializer,
     {
-      nonce: walletNonce + 3,
+      nonce: walletNonce + 4,
       ...feeOverrides,
     },
   );
@@ -187,28 +184,18 @@ async function main() {
   if (deployForcedTransactionGateway) {
     const destinationChainId = getRequiredEnvVar("FORCED_TRANSACTION_GATEWAY_L2_CHAIN_ID");
     const l2BlockBuffer = getRequiredEnvVar("FORCED_TRANSACTION_GATEWAY_L2_BLOCK_BUFFER");
+    const minGasLimit = getRequiredEnvVar("FORCED_TRANSACTION_GATEWAY_MIN_GAS_LIMIT");
     const maxGasLimit = getRequiredEnvVar("FORCED_TRANSACTION_GATEWAY_MAX_GAS_LIMIT");
     const maxInputLengthBuffer = getRequiredEnvVar("FORCED_TRANSACTION_GATEWAY_MAX_INPUT_LENGTH_BUFFER");
     const l2BlockDurationSeconds = getRequiredEnvVar("FORCED_TRANSACTION_L2_BLOCK_DURATION_SECONDS");
     const blockNumberDeadlineBuffer = getRequiredEnvVar("FORCED_TRANSACTION_BLOCK_NUMBER_DEADLINE_BUFFER");
     const securityCouncilPrivateKey = getRequiredEnvVar("SECURITY_COUNCIL_PRIVATE_KEY");
 
-    const mimc = await deployContractFromArtifacts(
-      MimcAddressContractName,
-      MimcAddressAbi,
-      MimcAddressFilterBytecode,
-      wallet,
-      {
-        nonce: walletNonce + 4,
-        ...feeOverrides,
-      },
-    );
-    const mimcAddress = await mimc.getAddress();
-
     const args = [
       linethRollupAddress,
       destinationChainId,
       l2BlockBuffer,
+      minGasLimit,
       maxGasLimit,
       maxInputLengthBuffer,
       linethRollupSecurityCouncil,
@@ -222,7 +209,6 @@ async function main() {
       ForcedTransactionGatewayAbi,
       ForcedTransactionGatewayBytecode,
       wallet,
-      { libraries: { "src/libraries/Mimc.sol:Mimc": mimcAddress } },
       ...args,
       {
         nonce: walletNonce + 5,
@@ -232,7 +218,7 @@ async function main() {
 
     const forcedTransactionGatewayAddress = await forcedTransactionGateway.getAddress();
     const securityCouncilWallet = new ethers.Wallet(securityCouncilPrivateKey, provider);
-    const linethRollup = new ethers.Contract(linethRollupAddress, LinethRollupV9StubAbi, securityCouncilWallet);
+    const linethRollup = new ethers.Contract(linethRollupAddress, LinethRollupV9Abi, securityCouncilWallet);
 
     console.log(
       `Granting FORCED_TRANSACTION_SENDER_ROLE to ForcedTransactionGateway at ${forcedTransactionGatewayAddress}...`,
@@ -246,7 +232,7 @@ async function main() {
     console.log(`FORCED_TRANSACTION_SENDER_ROLE granted to ForcedTransactionGateway`);
   } else {
     console.log(
-      "DEPLOY_FORCED_TRANSACTION_GATEWAY=false; skipping Mimc and ForcedTransactionGateway deploy. " +
+      "DEPLOY_FORCED_TRANSACTION_GATEWAY=false; skipping ForcedTransactionGateway deploy. " +
         "The next L1 deploy starts after the LinethRollup proxy nonce.",
     );
   }

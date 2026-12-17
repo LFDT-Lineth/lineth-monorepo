@@ -1,30 +1,111 @@
 // SPDX-License-Identifier: AGPL-3.0
-pragma solidity 0.8.33;
+pragma solidity 0.8.39;
 
 import "forge-std/Test.sol";
 
-import { EfficientLeftRightKeccak } from "src/libraries/EfficientLeftRightKeccak.sol";
 import { LinethRollup } from "src/rollup/LinethRollup.sol";
-import { ILinethRollup } from "src/rollup/interfaces/ILinethRollup.sol";
+import { ILinethRollupBase } from "src/rollup/interfaces/ILinethRollupBase.sol";
+import { CalldataBlobAcceptor } from "src/rollup/dataAvailability/CalldataBlobAcceptor.sol";
+import { EfficientLeftRightKeccak } from "src/libraries/EfficientLeftRightKeccak.sol";
+import { FinalizedStateHashing } from "src/libraries/FinalizedStateHashing.sol";
+import { IPlonkVerifier } from "src/verifiers/interfaces/IPlonkVerifier.sol";
 
 import { IPauseManager } from "src/security/pausing/interfaces/IPauseManager.sol";
 import { IPermissionsManager } from "src/security/access/interfaces/IPermissionsManager.sol";
-import { AccessControlUpgradeable } from "@openzeppelin/contracts-upgradeable/access/AccessControlUpgradeable.sol";
 import { ERC1967Proxy } from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import { IntegrationTestTrueVerifier } from "src/_testing/integration/IntegrationTestTrueVerifier.sol";
+import { AccessControlUpgradeable } from "@openzeppelin/contracts-upgradeable/access/AccessControlUpgradeable.sol";
 
-contract LinethRollupTestHelper is LinethRollup {
-  function calculateY(bytes calldata data, bytes32 dataEvaluationPoint) external pure returns (bytes32) {
-    return _calculateY(data, dataEvaluationPoint);
+/// @dev Verifier that records the last public input it was asked to verify.
+contract RecordingVerifier is IPlonkVerifier {
+  uint256 public lastPublicInput;
+
+  function getChainConfiguration() external pure returns (bytes32) {
+    return bytes32(0);
   }
 
-  function computeShnarf(
-    bytes32 _parentShnarf,
-    bytes32 _snarkHash,
-    bytes32 _finalStateRootHash,
-    bytes32 _dataEvaluationPoint,
-    bytes32 _dataEvaluationClaim
-  ) external pure returns (bytes32 shnarf) {
-    return _computeShnarf(_parentShnarf, _snarkHash, _finalStateRootHash, _dataEvaluationPoint, _dataEvaluationClaim);
+  function Verify(bytes calldata, uint256[] calldata _publicInput) external returns (bool) {
+    lastPublicInput = _publicInput[0];
+    return true;
+  }
+}
+
+/// @dev Mirrors TestLinethRollup: production LinethRollup plus calldata DA for unit tests.
+contract LinethRollupTestHelper is LinethRollup, CalldataBlobAcceptor {
+  function computeDataRollingHash(bytes32 _parentDataRollingHash, bytes32 _chunkHash) external pure returns (bytes32) {
+    return EfficientLeftRightKeccak._efficientKeccak(_parentDataRollingHash, _chunkHash);
+  }
+
+  function setSlotValue(uint256 _slot, uint256 _value) external {
+    assembly {
+      sstore(_slot, _value)
+    }
+  }
+
+  function setupParentDataRollingHash(bytes32 _dataRollingHash) external {
+    _dataRollingHashExists[_dataRollingHash] = DATA_ROLLING_HASH_EXISTS_DEFAULT_VALUE;
+  }
+
+  function setLegacyFinalizedShnarf(bytes32 _legacyShnarf) external {
+    currentFinalizedShnarf_DEPRECATED = _legacyShnarf;
+  }
+
+  function setRollingHash(uint256 _messageNumber, bytes32 _rollingHash) external {
+    rollingHashes[_messageNumber] = _rollingHash;
+  }
+
+  function setForcedTransaction(
+    uint256 _forcedTransactionNumber,
+    bytes32 _rollingHash,
+    uint256 _l2BlockNumber
+  ) external {
+    forcedTransactionRollingHashes[_forcedTransactionNumber] = _rollingHash;
+    forcedTransactionL2BlockNumbers[_forcedTransactionNumber] = _l2BlockNumber;
+  }
+
+  function setLastFinalizedState(uint64 _timestamp, uint64 _messageNumber, uint64 _forcedTransactionNumber) external {
+    currentFinalizedTimestamp = _timestamp;
+    currentFinalizedL1RollingHashMessageNumber = _messageNumber;
+    currentFinalizedForcedTransactionNumber = _forcedTransactionNumber;
+  }
+
+  /// @dev Writes an arbitrary word into the slot shared by the three `currentFinalized*` variables.
+  function setRawFinalizedStateSlot(bytes32 _word) external {
+    assembly {
+      sstore(currentFinalizedTimestamp.slot, _word)
+    }
+  }
+
+  function getRawFinalizedStateSlot() external view returns (bytes32 rawSlot) {
+    assembly {
+      rawSlot := sload(currentFinalizedTimestamp.slot)
+    }
+  }
+
+  function finalizedStateSlotIndex() external pure returns (uint256 slotIndex) {
+    assembly {
+      slotIndex := currentFinalizedTimestamp.slot
+    }
+  }
+
+  function validateLastFinalizedState(
+    uint64 _timestamp,
+    uint64 _messageNumber,
+    uint64 _forcedTransactionNumber
+  ) external view {
+    _validateLastFinalizedState(_timestamp, _messageNumber, _forcedTransactionNumber);
+  }
+
+  function setCurrentDataPosition(bytes32 _dataRollingHash, uint256 _dataTailBytes) external {
+    currentDataRollingHash = _dataRollingHash;
+    currentDataTailBytes = _dataTailBytes;
+  }
+
+  function renounceRole(
+    bytes32 _role,
+    address _account
+  ) public virtual override(LinethRollup, AccessControlUpgradeable) {
+    super.renounceRole(_role, _account);
   }
 }
 
@@ -35,30 +116,36 @@ contract LinethRollupTest is Test {
   address defaultAdmin;
   address verifier;
   address nonAuthorizedAccount;
-  address securityCouncil;
   address fallbackOperator;
+  address yieldManager;
 
   bytes32 VERIFIER_SETTER_ROLE;
   bytes32 VERIFIER_UNSETTER_ROLE;
   bytes32 OPERATOR_ROLE;
   bytes32 DEFAULT_ADMIN_ROLE;
 
+  bytes32 constant INITIAL_BLOCK_HASH = keccak256("initial-block-hash");
+  bytes32 constant GENESIS_DATA_ROLLING_HASH = bytes32(0);
+
   function setUp() public {
     operator = address(0x1);
     defaultAdmin = address(0x2);
-    verifier = address(0x3);
-    securityCouncil = defaultAdmin;
+    securityCouncilSetup();
     fallbackOperator = address(0x4);
     nonAuthorizedAccount = address(0x5);
+    yieldManager = address(0x6);
+
+    IntegrationTestTrueVerifier trueVerifier = new IntegrationTestTrueVerifier();
+    verifier = address(trueVerifier);
 
     implementation = new LinethRollupTestHelper();
 
-    ILinethRollup.InitializationData memory initData;
-    initData.initialStateRootHash = bytes32(0x0);
+    ILinethRollupBase.BaseInitializationData memory initData;
+    initData.initialBlockHash = INITIAL_BLOCK_HASH;
     initData.initialL2BlockNumber = 0;
-    initData.genesisTimestamp = block.timestamp;
+    initData.genesisTimestamp = 1;
     initData.defaultVerifier = verifier;
-    initData.rateLimitPeriodInSeconds = 86400; // 1 day
+    initData.rateLimitPeriodInSeconds = 86400;
     initData.rateLimitAmountInWei = 100 ether;
 
     initData.roleAddresses = new IPermissionsManager.RoleAddress[](1);
@@ -69,10 +156,17 @@ contract LinethRollupTest is Test {
 
     initData.pauseTypeRoles = new IPauseManager.PauseTypeRole[](0);
     initData.unpauseTypeRoles = new IPauseManager.PauseTypeRole[](0);
-    initData.fallbackOperator = fallbackOperator;
+    initData.programKeys = new bytes32[](0);
     initData.defaultAdmin = defaultAdmin;
+    initData.dataRollingHashProvider = address(0);
+    initData.addressFilter = defaultAdmin;
 
-    bytes memory initializer = abi.encodeWithSelector(LinethRollup.initialize.selector, initData);
+    bytes memory initializer = abi.encodeWithSelector(
+      LinethRollup.initialize.selector,
+      initData,
+      fallbackOperator,
+      yieldManager
+    );
 
     ERC1967Proxy proxy = new ERC1967Proxy(address(implementation), initializer);
 
@@ -87,38 +181,868 @@ contract LinethRollupTest is Test {
     assertEq(linethRollup.hasRole(OPERATOR_ROLE, operator), true, "Operator not set");
   }
 
+  function securityCouncilSetup() internal view {
+    // defaultAdmin doubles as security council in these unit tests.
+    assertTrue(defaultAdmin != address(0));
+  }
+
   function testSubmitDataAsCalldata() public {
-    ILinethRollup.CompressedCalldataSubmission memory submission;
-    submission.finalStateRootHash = keccak256(abi.encodePacked("finalStateRootHash"));
-    submission.snarkHash = keccak256(abi.encodePacked("snarkHash"));
+    bytes memory compressedData = hex"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
 
-    // Adjust compressedData to start with 0x00
-    submission.compressedData = hex"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+    // Genesis DA stream position: parent dataRollingHash is the genesis anchor.
+    bytes32 parentDataRollingHash = GENESIS_DATA_ROLLING_HASH;
+    bytes32 chunkHash = keccak256(compressedData);
+    bytes32 storedDataRollingHash = linethRollup.computeDataRollingHash(parentDataRollingHash, chunkHash);
 
-    bytes32 dataEvaluationPoint = EfficientLeftRightKeccak._efficientKeccak(
-      submission.snarkHash,
-      keccak256(submission.compressedData)
+    vm.prank(operator);
+    linethRollup.submitDataAsCalldata(compressedData, parentDataRollingHash, storedDataRollingHash);
+
+    uint256 exists = linethRollup.dataRollingHashExists(storedDataRollingHash);
+    assertEq(exists, 1, "Data rolling hash should be anchored after submission");
+  }
+
+  function testFinalizeBlocksHappyPath() public {
+    bytes memory compressedData = hex"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+    bytes32 finalBlockHash = keccak256("final-block-hash");
+
+    // Genesis position: parent dataRollingHash = genesis anchor, offset = 0.
+    bytes32 parentDataRollingHash = GENESIS_DATA_ROLLING_HASH;
+
+    bytes32 chunkHash = keccak256(compressedData);
+    bytes32 endDataRollingHash = linethRollup.computeDataRollingHash(parentDataRollingHash, chunkHash);
+
+    vm.prank(operator);
+    linethRollup.submitDataAsCalldata(compressedData, parentDataRollingHash, endDataRollingHash);
+
+    ILinethRollupBase.FinalizationDataV5 memory finalizationData;
+    finalizationData.parentBlockHash = INITIAL_BLOCK_HASH;
+    finalizationData.endBlockNumber = 10;
+    finalizationData.lastFinalizedTimestamp = 1;
+    finalizationData.finalTimestamp = 2;
+    finalizationData.finalBlockHash = finalBlockHash;
+    finalizationData.parentDataRollingHash = parentDataRollingHash;
+    finalizationData.endDataRollingHash = endDataRollingHash;
+    finalizationData.parentDataTailTakeBytes = 0;
+    finalizationData.finalDataTailDiscardBytes = 100;
+    finalizationData.l2MerkleRoots = new bytes32[](0);
+    finalizationData.filteredAddresses = new address[](0);
+    finalizationData.programKeys = new bytes32[](0);
+    finalizationData.l2MessagingBlocksOffsets = hex"";
+
+    vm.warp(10);
+    vm.prank(operator);
+    linethRollup.finalizeBlocks(hex"01", 0, finalizationData);
+
+    assertEq(linethRollup.blockHashes(10), finalBlockHash, "Final block hash not anchored");
+    assertEq(linethRollup.currentL2BlockNumber(), 10, "Current L2 block not updated");
+    assertEq(linethRollup.currentDataRollingHash(), endDataRollingHash, "currentDataRollingHash not updated");
+    assertEq(linethRollup.currentDataTailBytes(), 100, "currentDataTailBytes not updated");
+    assertEq(linethRollup.dataRollingHashExists(GENESIS_DATA_ROLLING_HASH), 1, "genesis dataRollingHash not anchored");
+  }
+
+  function testComputeDataRollingHash() public view {
+    bytes32 parent = keccak256("parent");
+    bytes32 chunk = keccak256("chunk");
+    bytes32 expected = keccak256(abi.encodePacked(parent, chunk));
+    assertEq(linethRollup.computeDataRollingHash(parent, chunk), expected, "2-input dataRollingHash mismatch");
+  }
+
+  function testSubmitDataAsCalldataRevertsOnUnanchoredParent() public {
+    bytes memory compressedData = hex"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+    bytes32 unanchoredParent = keccak256("not-anchored");
+    bytes32 endDataRollingHash = linethRollup.computeDataRollingHash(unanchoredParent, keccak256(compressedData));
+
+    vm.prank(operator);
+    vm.expectRevert(
+      abi.encodeWithSelector(bytes4(keccak256("ParentDataRollingHashNotAnchored(bytes32)")), unanchoredParent)
+    );
+    linethRollup.submitDataAsCalldata(compressedData, unanchoredParent, endDataRollingHash);
+  }
+
+  function testSubmitDataAsCalldataRevertsOnDataRollingHashMismatch() public {
+    bytes memory compressedData = hex"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+    bytes32 parentDataRollingHash = bytes32(0);
+    bytes32 wrongStored = keccak256("wrong");
+    // Precompute before the prank so the helper call is not intercepted by expectRevert.
+    bytes32 computedDataRollingHash = linethRollup.computeDataRollingHash(
+      parentDataRollingHash,
+      keccak256(compressedData)
     );
 
-    bytes32 dataEvaluationClaim = linethRollup.calculateY(submission.compressedData, dataEvaluationPoint);
+    vm.expectRevert(
+      abi.encodeWithSelector(
+        bytes4(keccak256("DataRollingHashMismatch(bytes32,bytes32)")),
+        wrongStored,
+        computedDataRollingHash
+      )
+    );
+    vm.prank(operator);
+    linethRollup.submitDataAsCalldata(compressedData, parentDataRollingHash, wrongStored);
+  }
 
-    bytes32 parentShnarf = linethRollup.computeShnarf(0x0, 0x0, 0x0, 0x0, 0x0);
+  // ---------------------------------------------------------------------------------------------------------
+  // Finalization defaults: a default final L1 rolling hash / message number signals "no transition": it is bound
+  // as-is into the public input, while storage keeps the previous values. Forced transaction values are always the
+  // actual values and are stored as passed in.
+  // ---------------------------------------------------------------------------------------------------------
 
-    bytes32 expectedShnarf = keccak256(
-      abi.encodePacked(
-        parentShnarf,
-        submission.snarkHash,
-        submission.finalStateRootHash,
-        dataEvaluationPoint,
-        dataEvaluationClaim
+  uint256 constant PROOF_TYPE_RECORDING = 7;
+  uint256 constant MODULO_R = 21888242871839275222246405745257275088548364400416034343698204186575808495617;
+
+  uint64 constant L1_MESSAGE_NUMBER = 5;
+  bytes32 constant L1_ROLLING_HASH = keccak256("l1-rolling-hash");
+  uint64 constant FTX_NUMBER = 2;
+  bytes32 constant FTX_ROLLING_HASH = keccak256("ftx-rolling-hash");
+  bytes32 constant ROUND_1_BLOCK_HASH = keccak256("round-1-block-hash");
+  bytes32 constant ROUND_2_BLOCK_HASH = keccak256("round-2-block-hash");
+  bytes constant CHUNK_1 = hex"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+  bytes constant CHUNK_2 = hex"ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100";
+
+  function _setupRecordingVerifier() internal returns (RecordingVerifier recordingVerifier) {
+    recordingVerifier = new RecordingVerifier();
+    vm.startPrank(defaultAdmin);
+    linethRollup.grantRole(VERIFIER_SETTER_ROLE, defaultAdmin);
+    linethRollup.setVerifierAddress(address(recordingVerifier), PROOF_TYPE_RECORDING);
+    vm.stopPrank();
+  }
+
+  function _data(
+    bytes32 _parentBlockHash,
+    uint256 _endBlockNumber,
+    uint64 _lastFinalizedTimestamp,
+    uint64 _finalTimestamp,
+    bytes32 _finalBlockHash,
+    bytes32 _parentDataRollingHash,
+    bytes32 _endDataRollingHash,
+    uint256 _parentTailTake,
+    uint256 _finalTailDiscard
+  ) internal pure returns (ILinethRollupBase.FinalizationDataV5 memory finalizationData) {
+    finalizationData.parentBlockHash = _parentBlockHash;
+    finalizationData.endBlockNumber = _endBlockNumber;
+    finalizationData.lastFinalizedTimestamp = _lastFinalizedTimestamp;
+    finalizationData.finalTimestamp = _finalTimestamp;
+    finalizationData.finalBlockHash = _finalBlockHash;
+    finalizationData.parentDataRollingHash = _parentDataRollingHash;
+    finalizationData.endDataRollingHash = _endDataRollingHash;
+    finalizationData.parentDataTailTakeBytes = _parentTailTake;
+    finalizationData.finalDataTailDiscardBytes = _finalTailDiscard;
+    finalizationData.l2MerkleRoots = new bytes32[](0);
+    finalizationData.filteredAddresses = new address[](0);
+    finalizationData.programKeys = new bytes32[](0);
+    finalizationData.l2MessagingBlocksOffsets = hex"";
+  }
+
+  /// @dev Independent re-implementation of the public input layout (20 words). The previous L1 to L2 messaging values
+  ///   are not part of it; the previous forced transaction number and rolling hash are.
+  function _expectedPublicInput(
+    ILinethRollupBase.FinalizationDataV5 memory _d,
+    uint256 _finalL1Number,
+    bytes32 _finalL1Hash,
+    bytes32 _lastFtxHash,
+    uint256 _finalFtxNumber,
+    bytes32 _finalFtxHash
+  ) internal pure returns (uint256) {
+    bytes memory part1 = abi.encodePacked(
+      _d.parentBlockHash,
+      _d.finalBlockHash,
+      uint256(_d.finalTimestamp),
+      _d.endBlockNumber,
+      _finalL1Hash,
+      _finalL1Number
+    );
+    bytes memory part2 = abi.encodePacked(
+      _lastFtxHash,
+      _finalFtxHash,
+      uint256(_d.lastFinalizedForcedTransactionNumber),
+      _finalFtxNumber,
+      _d.l2MerkleTreesDepth
+    );
+    bytes memory part3 = abi.encodePacked(
+      _d.parentDataRollingHash,
+      _d.endDataRollingHash,
+      _d.parentDataTailTakeBytes,
+      _d.finalDataTailDiscardBytes
+    );
+    // Empty arrays/bytes in all tests: each dynamic field hashes to keccak256("").
+    bytes32 emptyHash = keccak256("");
+    bytes memory part4 = abi.encodePacked(
+      emptyHash,
+      bytes32(0),
+      /* chain configuration */ emptyHash,
+      emptyHash,
+      emptyHash
+    );
+    return uint256(keccak256(abi.encodePacked(part1, part2, part3, part4))) % MODULO_R;
+  }
+
+  /// @dev Independent (shift based) expectation of the raw slot word holding the three auto-packed uint64 variables:
+  ///   timestamp at bits 0-63, message number at bits 64-127, forced transaction number at bits 128-191.
+  function _expectedRawSlot(
+    uint64 _timestamp,
+    uint64 _messageNumber,
+    uint64 _ftxNumber
+  ) internal pure returns (bytes32) {
+    return bytes32(uint256(_timestamp) | (uint256(_messageNumber) << 64) | (uint256(_ftxNumber) << 128));
+  }
+
+  /// @dev Asserts the three getters AND the raw storage word (read with `vm.load`, independent of the harness).
+  function _assertFinalizedState(
+    uint64 _timestamp,
+    uint64 _messageNumber,
+    uint64 _ftxNumber,
+    string memory _msg
+  ) internal view {
+    assertEq(linethRollup.currentFinalizedTimestamp(), _timestamp, string.concat(_msg, ": timestamp"));
+    assertEq(
+      linethRollup.currentFinalizedL1RollingHashMessageNumber(),
+      _messageNumber,
+      string.concat(_msg, ": message number")
+    );
+    assertEq(
+      linethRollup.currentFinalizedForcedTransactionNumber(),
+      _ftxNumber,
+      string.concat(_msg, ": forced transaction number")
+    );
+    assertEq(
+      vm.load(address(linethRollup), bytes32(linethRollup.finalizedStateSlotIndex())),
+      _expectedRawSlot(_timestamp, _messageNumber, _ftxNumber),
+      string.concat(_msg, ": raw slot")
+    );
+  }
+
+  /// @dev Seeds the slot with a legacy 5-field hash for the given state, using the stored rolling hashes.
+  function _legacyHash(
+    uint64 _timestamp,
+    uint64 _messageNumber,
+    uint64 _ftxNumber,
+    bytes32 _rollingHash,
+    bytes32 _ftxRollingHash
+  ) internal pure returns (bytes32) {
+    return
+      FinalizedStateHashing._computeLastFinalizedState(
+        _messageNumber,
+        _rollingHash,
+        _ftxNumber,
+        _ftxRollingHash,
+        _timestamp
+      );
+  }
+
+  function _incorrectStateError(uint64 _t, uint64 _m, uint64 _f) internal pure returns (bytes memory) {
+    return abi.encodeWithSelector(bytes4(keccak256("FinalizationStateIncorrect(uint256,uint256,uint256)")), _t, _m, _f);
+  }
+
+  /// @dev Round 1 explicitly sets the final L1 rolling hash/message number and the final forced transaction number.
+  function _finalizeRound1Explicit() internal returns (bytes32 endDataRollingHash1) {
+    linethRollup.setRollingHash(L1_MESSAGE_NUMBER, L1_ROLLING_HASH);
+    // Forced transaction 2 is processed (deadline block 5 <= end block 10); forced transaction 3 does not exist yet.
+    linethRollup.setForcedTransaction(FTX_NUMBER, FTX_ROLLING_HASH, 5);
+
+    endDataRollingHash1 = linethRollup.computeDataRollingHash(GENESIS_DATA_ROLLING_HASH, keccak256(CHUNK_1));
+    vm.prank(operator);
+    linethRollup.submitDataAsCalldata(CHUNK_1, GENESIS_DATA_ROLLING_HASH, endDataRollingHash1);
+
+    ILinethRollupBase.FinalizationDataV5 memory d = _data(
+      INITIAL_BLOCK_HASH,
+      10,
+      1,
+      2,
+      ROUND_1_BLOCK_HASH,
+      GENESIS_DATA_ROLLING_HASH,
+      endDataRollingHash1,
+      0,
+      100
+    );
+    d.l1RollingHashMessageNumber = L1_MESSAGE_NUMBER;
+    d.finalForcedTransactionNumber = FTX_NUMBER;
+
+    vm.warp(10);
+    vm.prank(operator);
+    linethRollup.finalizeBlocks(hex"01", PROOF_TYPE_RECORDING, d);
+  }
+
+  /// @dev Round 2 data with the final L1 rolling hash fields left at their defaults and the actual (unchanged) final
+  ///   forced transaction number.
+  function _round2Data(bytes32 _endDataRollingHash1) internal returns (ILinethRollupBase.FinalizationDataV5 memory d) {
+    bytes32 endDataRollingHash2 = linethRollup.computeDataRollingHash(_endDataRollingHash1, keccak256(CHUNK_2));
+    vm.prank(operator);
+    linethRollup.submitDataAsCalldata(CHUNK_2, _endDataRollingHash1, endDataRollingHash2);
+
+    d = _data(ROUND_1_BLOCK_HASH, 20, 2, 3, ROUND_2_BLOCK_HASH, _endDataRollingHash1, endDataRollingHash2, 100, 0);
+    d.lastFinalizedL1RollingHashMessageNumber = L1_MESSAGE_NUMBER;
+    d.lastFinalizedForcedTransactionNumber = FTX_NUMBER;
+    d.finalForcedTransactionNumber = FTX_NUMBER;
+  }
+
+  function testFinalizeBlocksWithExplicitFinalStateBindsPublicInput() public {
+    RecordingVerifier recordingVerifier = _setupRecordingVerifier();
+    _finalizeRound1Explicit();
+
+    ILinethRollupBase.FinalizationDataV5 memory d = _data(
+      INITIAL_BLOCK_HASH,
+      10,
+      1,
+      2,
+      ROUND_1_BLOCK_HASH,
+      GENESIS_DATA_ROLLING_HASH,
+      linethRollup.currentDataRollingHash(),
+      0,
+      100
+    );
+
+    _assertFinalizedState(2, uint64(L1_MESSAGE_NUMBER), uint64(FTX_NUMBER), "Explicit final state not stored");
+    assertEq(
+      recordingVerifier.lastPublicInput(),
+      _expectedPublicInput(d, L1_MESSAGE_NUMBER, L1_ROLLING_HASH, bytes32(0), FTX_NUMBER, FTX_ROLLING_HASH),
+      "Public input layout mismatch"
+    );
+  }
+
+  function testFinalizeBlocksDefaultsAtGenesisKeepGenesisState() public {
+    _setupRecordingVerifier();
+    bytes32 endDataRollingHash = linethRollup.computeDataRollingHash(GENESIS_DATA_ROLLING_HASH, keccak256(CHUNK_1));
+    vm.prank(operator);
+    linethRollup.submitDataAsCalldata(CHUNK_1, GENESIS_DATA_ROLLING_HASH, endDataRollingHash);
+
+    ILinethRollupBase.FinalizationDataV5 memory d = _data(
+      INITIAL_BLOCK_HASH,
+      10,
+      1,
+      2,
+      ROUND_1_BLOCK_HASH,
+      GENESIS_DATA_ROLLING_HASH,
+      endDataRollingHash,
+      0,
+      100
+    );
+
+    vm.warp(10);
+    vm.prank(operator);
+    linethRollup.finalizeBlocks(hex"01", PROOF_TYPE_RECORDING, d);
+
+    _assertFinalizedState(2, 0, 0, "Genesis defaults");
+  }
+
+  function testFinalizeBlocksL1DefaultsCarryForwardLastFinalizedState() public {
+    RecordingVerifier recordingVerifier = _setupRecordingVerifier();
+    bytes32 endDataRollingHash1 = _finalizeRound1Explicit();
+    ILinethRollupBase.FinalizationDataV5 memory d = _round2Data(endDataRollingHash1);
+
+    vm.expectEmit(true, false, false, true, address(linethRollup));
+    emit ILinethRollupBase.FinalizedStateUpdated(20, 3, L1_MESSAGE_NUMBER, FTX_NUMBER);
+    vm.prank(operator);
+    linethRollup.finalizeBlocks(hex"01", PROOF_TYPE_RECORDING, d);
+
+    _assertFinalizedState(
+      3,
+      uint64(L1_MESSAGE_NUMBER),
+      uint64(FTX_NUMBER),
+      "Defaults did not carry the last finalized state forward"
+    );
+    assertEq(linethRollup.currentL2BlockNumber(), 20, "Block number not advanced");
+    assertEq(linethRollup.blockHashes(20), ROUND_2_BLOCK_HASH, "Block hash not anchored");
+
+    assertEq(
+      recordingVerifier.lastPublicInput(),
+      _expectedPublicInput(d, 0, bytes32(0), FTX_ROLLING_HASH, FTX_NUMBER, FTX_ROLLING_HASH),
+      "Public input must bind the L1 defaults as passed in"
+    );
+  }
+
+  function testFinalizeBlocksExplicitL1PairCarryForwardMatchesDefaults() public {
+    RecordingVerifier recordingVerifier = _setupRecordingVerifier();
+    bytes32 endDataRollingHash1 = _finalizeRound1Explicit();
+    ILinethRollupBase.FinalizationDataV5 memory d = _round2Data(endDataRollingHash1);
+
+    // Re-supplying the already finalized pair explicitly (the prover carries it forward when no new L1 message
+    // was anchored) is accepted: equal is fine, only a lower message number reverts.
+    d.l1RollingHashMessageNumber = L1_MESSAGE_NUMBER;
+
+    vm.expectEmit(true, false, false, true, address(linethRollup));
+    emit ILinethRollupBase.FinalizedStateUpdated(20, 3, L1_MESSAGE_NUMBER, FTX_NUMBER);
+    vm.prank(operator);
+    linethRollup.finalizeBlocks(hex"01", PROOF_TYPE_RECORDING, d);
+
+    _assertFinalizedState(
+      3,
+      uint64(L1_MESSAGE_NUMBER),
+      uint64(FTX_NUMBER),
+      "Explicit carry-forward must leave the same finalized state as the defaults"
+    );
+    assertEq(
+      recordingVerifier.lastPublicInput(),
+      _expectedPublicInput(d, L1_MESSAGE_NUMBER, L1_ROLLING_HASH, FTX_ROLLING_HASH, FTX_NUMBER, FTX_ROLLING_HASH),
+      "Public input must bind the explicitly carried-forward L1 pair"
+    );
+  }
+
+  function testFinalizeBlocksDefaultL1KeepsStateWithForcedTransactionTransition() public {
+    RecordingVerifier recordingVerifier = _setupRecordingVerifier();
+    bytes32 endDataRollingHash1 = _finalizeRound1Explicit();
+    ILinethRollupBase.FinalizationDataV5 memory d = _round2Data(endDataRollingHash1);
+
+    // No L1 rolling hash transition (defaults), but forced transaction 3 is processed in this range.
+    bytes32 ftx3RollingHash = keccak256("ftx-3");
+    linethRollup.setForcedTransaction(FTX_NUMBER + 1, ftx3RollingHash, 15);
+    d.finalForcedTransactionNumber = FTX_NUMBER + 1;
+
+    vm.expectEmit(true, false, false, true, address(linethRollup));
+    emit ILinethRollupBase.FinalizedStateUpdated(20, 3, L1_MESSAGE_NUMBER, FTX_NUMBER + 1);
+    vm.prank(operator);
+    linethRollup.finalizeBlocks(hex"01", PROOF_TYPE_RECORDING, d);
+
+    _assertFinalizedState(
+      3,
+      uint64(L1_MESSAGE_NUMBER),
+      uint64(FTX_NUMBER + 1),
+      "L1 state not kept or forced transaction state not advanced"
+    );
+    assertEq(
+      recordingVerifier.lastPublicInput(),
+      _expectedPublicInput(d, 0, bytes32(0), FTX_ROLLING_HASH, FTX_NUMBER + 1, ftx3RollingHash),
+      "Public input must bind the L1 defaults as passed in and the new forced transaction state"
+    );
+  }
+
+  function testFinalizeBlocksL1DefaultsRevertOnIncorrectLastFinalizedState() public {
+    _setupRecordingVerifier();
+    bytes32 endDataRollingHash1 = _finalizeRound1Explicit();
+    ILinethRollupBase.FinalizationDataV5 memory d = _round2Data(endDataRollingHash1);
+
+    // A wrong carried-forward L1 rolling hash state must not be accepted via defaults.
+    d.lastFinalizedL1RollingHashMessageNumber = 0;
+
+    vm.prank(operator);
+    vm.expectRevert(_incorrectStateError(2, 0, uint64(FTX_NUMBER)));
+    linethRollup.finalizeBlocks(hex"01", PROOF_TYPE_RECORDING, d);
+  }
+
+  function testFinalizeBlocksRevertsOnMessageNumberWithoutStoredRollingHash() public {
+    _setupRecordingVerifier();
+    bytes32 endDataRollingHash1 = _finalizeRound1Explicit();
+    ILinethRollupBase.FinalizationDataV5 memory d = _round2Data(endDataRollingHash1);
+
+    // A non-zero message number whose rolling hash was never stored on L1 (the hash is no longer supplied).
+    d.l1RollingHashMessageNumber = L1_MESSAGE_NUMBER + 1;
+    vm.prank(operator);
+    vm.expectRevert(
+      abi.encodeWithSelector(bytes4(keccak256("MissingRollingHashForMessageNumber(uint256)")), L1_MESSAGE_NUMBER + 1)
+    );
+    linethRollup.finalizeBlocks(hex"01", PROOF_TYPE_RECORDING, d);
+  }
+
+  function testFinalizeBlocksRevertsOnDecreasingL1RollingHashMessageNumber() public {
+    _setupRecordingVerifier();
+    bytes32 endDataRollingHash1 = _finalizeRound1Explicit();
+    ILinethRollupBase.FinalizationDataV5 memory d = _round2Data(endDataRollingHash1);
+
+    // An older anchored pair (an authentic hash that exists on L1) must not be accepted.
+    bytes32 olderRollingHash = keccak256("older-l1-rolling-hash");
+    linethRollup.setRollingHash(L1_MESSAGE_NUMBER - 1, olderRollingHash);
+    d.l1RollingHashMessageNumber = L1_MESSAGE_NUMBER - 1;
+    vm.prank(operator);
+    vm.expectRevert(
+      abi.encodeWithSelector(
+        bytes4(keccak256("L1RollingHashMessageNumberDecreasing(uint256,uint256)")),
+        L1_MESSAGE_NUMBER - 1,
+        L1_MESSAGE_NUMBER
+      )
+    );
+    linethRollup.finalizeBlocks(hex"01", PROOF_TYPE_RECORDING, d);
+  }
+
+  // ---------------------------------------------------------------------------------------------------------
+  // Finalized state: three auto-packed uint64 variables sharing one slot
+  // (timestamp: bits 0-63, message number: bits 64-127, forced transaction number: bits 128-191).
+  // ---------------------------------------------------------------------------------------------------------
+
+  function testInitializeStoresGenesisFinalizedState() public view {
+    // genesisTimestamp = 1, message number 0, forced transaction number 0.
+    _assertFinalizedState(1, 0, 0, "Genesis state mismatch");
+    assertEq(linethRollup.getRawFinalizedStateSlot(), bytes32(uint256(1)), "Genesis raw slot mismatch");
+  }
+
+  function testFinalizedStateBitPositionsAfterFinalization() public {
+    _setupRecordingVerifier();
+    _finalizeRound1Explicit();
+
+    // timestamp 2, message number 5, forced transaction number 2.
+    uint256 raw = uint256(vm.load(address(linethRollup), bytes32(linethRollup.finalizedStateSlotIndex())));
+    assertEq(raw, uint256(2) | (uint256(5) << 64) | (uint256(2) << 128), "Raw slot bit layout mismatch");
+    assertEq(raw >> 192, 0, "Top 64 bits must be zero");
+    assertEq(uint64(raw), 2, "timestamp bits");
+    assertEq(uint64(raw >> 64), 5, "message number bits");
+    assertEq(uint64(raw >> 128), 2, "forced transaction number bits");
+  }
+
+  function testFuzzFinalizedStateLayoutAndValidation(
+    uint64 _timestamp,
+    uint64 _messageNumber,
+    uint64 _ftxNumber,
+    uint8 _field,
+    uint64 _delta
+  ) public {
+    linethRollup.setLastFinalizedState(_timestamp, _messageNumber, _ftxNumber);
+
+    _assertFinalizedState(_timestamp, _messageNumber, _ftxNumber, "layout");
+    assertEq(uint256(linethRollup.getRawFinalizedStateSlot()) >> 192, 0, "Top 64 bits must be zero");
+
+    // Exactly the stored tuple is accepted (by the internal check and by the public forced transaction view).
+    linethRollup.validateLastFinalizedState(_timestamp, _messageNumber, _ftxNumber);
+    linethRollup.getRequiredForcedTransactionFields(_timestamp, _messageNumber, _ftxNumber);
+
+    // Any single perturbed field is rejected, carrying the SUPPLIED values.
+    _delta = _delta == 0 ? 1 : _delta;
+    uint64 t = _timestamp;
+    uint64 m = _messageNumber;
+    uint64 f = _ftxNumber;
+    unchecked {
+      if (_field % 3 == 0) t += _delta;
+      else if (_field % 3 == 1) m += _delta;
+      else f += _delta;
+    }
+
+    vm.expectRevert(_incorrectStateError(t, m, f));
+    linethRollup.validateLastFinalizedState(t, m, f);
+
+    vm.expectRevert(_incorrectStateError(t, m, f));
+    linethRollup.getRequiredForcedTransactionFields(t, m, f);
+  }
+
+  function testFinalizeBlocksRevertsOnIncorrectLastFinalizedTimestamp() public {
+    _setupRecordingVerifier();
+    bytes32 endDataRollingHash1 = _finalizeRound1Explicit();
+    ILinethRollupBase.FinalizationDataV5 memory d = _round2Data(endDataRollingHash1);
+
+    d.lastFinalizedTimestamp = 99;
+    vm.prank(operator);
+    vm.expectRevert(_incorrectStateError(99, uint64(L1_MESSAGE_NUMBER), uint64(FTX_NUMBER)));
+    linethRollup.finalizeBlocks(hex"01", PROOF_TYPE_RECORDING, d);
+  }
+
+  function testFinalizeBlocksRevertsOnIncorrectLastFinalizedForcedTransactionNumber() public {
+    _setupRecordingVerifier();
+    bytes32 endDataRollingHash1 = _finalizeRound1Explicit();
+    ILinethRollupBase.FinalizationDataV5 memory d = _round2Data(endDataRollingHash1);
+
+    d.lastFinalizedForcedTransactionNumber = 1;
+    vm.prank(operator);
+    vm.expectRevert(_incorrectStateError(2, uint64(L1_MESSAGE_NUMBER), 1));
+    linethRollup.finalizeBlocks(hex"01", PROOF_TYPE_RECORDING, d);
+  }
+
+  /// @dev TEMPORARY migration fallback: the slot still holds the legacy 5-field keccak (rolling hashes are rebuilt
+  ///   from storage by number); the first finalization succeeds and overwrites the slot with the three packed
+  ///   uint64 variables. Delete with the fallback.
+  function testFinalizeBlocksLegacyHashFallbackSucceedsThenStoresPackedState() public {
+    RecordingVerifier recordingVerifier = _setupRecordingVerifier();
+    bytes32 endDataRollingHash1 = _finalizeRound1Explicit();
+    ILinethRollupBase.FinalizationDataV5 memory d = _round2Data(endDataRollingHash1);
+
+    bytes32 legacyState = FinalizedStateHashing._computeLastFinalizedState(
+      L1_MESSAGE_NUMBER,
+      L1_ROLLING_HASH,
+      FTX_NUMBER,
+      FTX_ROLLING_HASH,
+      2
+    );
+    linethRollup.setRawFinalizedStateSlot(legacyState);
+    assertEq(linethRollup.getRawFinalizedStateSlot(), legacyState, "Legacy state not set");
+    assertTrue(uint256(legacyState) >> 192 != 0, "Legacy hash must be told apart by its upper bits");
+
+    vm.prank(operator);
+    linethRollup.finalizeBlocks(hex"01", PROOF_TYPE_RECORDING, d);
+
+    assertEq(linethRollup.currentFinalizedTimestamp(), 3, "timestamp");
+    assertEq(linethRollup.currentFinalizedL1RollingHashMessageNumber(), L1_MESSAGE_NUMBER, "message number");
+    assertEq(linethRollup.currentFinalizedForcedTransactionNumber(), FTX_NUMBER, "forced transaction number");
+    assertEq(
+      recordingVerifier.lastPublicInput(),
+      _expectedPublicInput(d, 0, bytes32(0), FTX_ROLLING_HASH, FTX_NUMBER, FTX_ROLLING_HASH),
+      "Public input mismatch on migration round"
+    );
+
+    // A following round authenticates against the packed slot.
+    bytes32 endDataRollingHash3 = linethRollup.computeDataRollingHash(d.endDataRollingHash, keccak256(CHUNK_1));
+    vm.prank(operator);
+    linethRollup.submitDataAsCalldata(CHUNK_1, d.endDataRollingHash, endDataRollingHash3);
+    ILinethRollupBase.FinalizationDataV5 memory d3 = _data(
+      ROUND_2_BLOCK_HASH,
+      30,
+      3,
+      4,
+      keccak256("round-3-block-hash"),
+      d.endDataRollingHash,
+      endDataRollingHash3,
+      0,
+      0
+    );
+    d3.lastFinalizedL1RollingHashMessageNumber = L1_MESSAGE_NUMBER;
+    d3.lastFinalizedForcedTransactionNumber = FTX_NUMBER;
+    d3.finalForcedTransactionNumber = FTX_NUMBER;
+    vm.warp(10);
+    vm.prank(operator);
+    linethRollup.finalizeBlocks(hex"01", PROOF_TYPE_RECORDING, d3);
+    _assertFinalizedState(4, uint64(L1_MESSAGE_NUMBER), uint64(FTX_NUMBER), "Packed path broken");
+  }
+
+  /// @dev The legacy hash occupies all 256 bits; the three uint64 variables only write the low 192. The migration
+  ///   round must leave the upper 64 bits zero, otherwise the slot keeps being treated as a legacy hash.
+  function testFinalizeBlocksLegacyMigrationClearsUpperSlotBits() public {
+    _setupRecordingVerifier();
+    bytes32 endDataRollingHash1 = _finalizeRound1Explicit();
+    ILinethRollupBase.FinalizationDataV5 memory d = _round2Data(endDataRollingHash1);
+
+    linethRollup.setRawFinalizedStateSlot(
+      FinalizedStateHashing._computeLastFinalizedState(
+        L1_MESSAGE_NUMBER,
+        L1_ROLLING_HASH,
+        FTX_NUMBER,
+        FTX_ROLLING_HASH,
+        2
       )
     );
 
     vm.prank(operator);
-    linethRollup.submitDataAsCalldata(submission, parentShnarf, expectedShnarf);
+    linethRollup.finalizeBlocks(hex"01", PROOF_TYPE_RECORDING, d);
 
-    uint256 exists = linethRollup.blobShnarfExists(expectedShnarf);
-    assertEq(exists, 1, "Blob shnarf should exist after submission");
+    _assertFinalizedState(3, uint64(L1_MESSAGE_NUMBER), uint64(FTX_NUMBER), "Packed state after migration round");
+  }
+
+  function testFinalizeBlocksLegacyHashFallbackRevertsOnMismatch() public {
+    _setupRecordingVerifier();
+    bytes32 endDataRollingHash1 = _finalizeRound1Explicit();
+    ILinethRollupBase.FinalizationDataV5 memory d = _round2Data(endDataRollingHash1);
+
+    // Legacy hash built with a rolling hash that is not the one in storage for the message number.
+    bytes32 wrongLegacyState = FinalizedStateHashing._computeLastFinalizedState(
+      L1_MESSAGE_NUMBER,
+      keccak256("not-the-stored-rolling-hash"),
+      FTX_NUMBER,
+      FTX_ROLLING_HASH,
+      2
+    );
+    linethRollup.setRawFinalizedStateSlot(wrongLegacyState);
+
+    vm.prank(operator);
+    vm.expectRevert(_incorrectStateError(2, uint64(L1_MESSAGE_NUMBER), uint64(FTX_NUMBER)));
+    linethRollup.finalizeBlocks(hex"01", PROOF_TYPE_RECORDING, d);
+  }
+
+  function testSetLivenessRecoveryOperatorWithPackedState() public {
+    vm.warp(1 + 183 days);
+    // Recovery operator is configured at initialization to `fallbackOperator`.
+    assertEq(linethRollup.hasRole(OPERATOR_ROLE, fallbackOperator), false);
+    linethRollup.setLivenessRecoveryOperator(1, 0, 0);
+    assertEq(linethRollup.hasRole(OPERATOR_ROLE, fallbackOperator), true, "Liveness operator not granted");
+  }
+
+  function testSetLivenessRecoveryOperatorWithLegacyHashFallback() public {
+    linethRollup.setRawFinalizedStateSlot(
+      FinalizedStateHashing._computeLastFinalizedState(0, bytes32(0), 0, bytes32(0), 1)
+    );
+    vm.warp(1 + 183 days);
+    linethRollup.setLivenessRecoveryOperator(1, 0, 0);
+    assertEq(linethRollup.hasRole(OPERATOR_ROLE, fallbackOperator), true, "Liveness operator not granted");
+  }
+
+  function testSetLivenessRecoveryOperatorRevertsOnIncorrectState() public {
+    vm.warp(1 + 183 days);
+    vm.expectRevert(_incorrectStateError(1, 1, 0));
+    linethRollup.setLivenessRecoveryOperator(1, 1, 0);
+  }
+
+  function testSetLivenessRecoveryOperatorWithLegacyHashFallbackRevertsOnMismatch() public {
+    // Legacy hash of a different timestamp than the one supplied.
+    linethRollup.setRawFinalizedStateSlot(
+      FinalizedStateHashing._computeLastFinalizedState(0, bytes32(0), 0, bytes32(0), 2)
+    );
+    vm.warp(1 + 183 days);
+    vm.expectRevert(_incorrectStateError(1, 0, 0));
+    linethRollup.setLivenessRecoveryOperator(1, 0, 0);
+  }
+
+  // ---------------------------------------------------------------------------------------------------------
+  // Legacy hash fragments: before the first post-upgrade finalization the three getters expose slices of the
+  // legacy hash. Those slices must never be accepted as a finalized state.
+  // ---------------------------------------------------------------------------------------------------------
+
+  function _readStateGetters() internal view returns (uint64 t, uint64 m, uint64 f) {
+    t = linethRollup.currentFinalizedTimestamp();
+    m = linethRollup.currentFinalizedL1RollingHashMessageNumber();
+    f = linethRollup.currentFinalizedForcedTransactionNumber();
+  }
+
+  function _assertFragmentsRejected(bytes32 _legacyHash) internal {
+    linethRollup.setRawFinalizedStateSlot(_legacyHash);
+    (uint64 t, uint64 m, uint64 f) = _readStateGetters();
+
+    // The getters expose exactly the three low 64-bit words of the hash.
+    assertEq(t, uint64(uint256(_legacyHash)), "timestamp fragment");
+    assertEq(m, uint64(uint256(_legacyHash) >> 64), "message number fragment");
+    assertEq(f, uint64(uint256(_legacyHash) >> 128), "forced transaction number fragment");
+
+    vm.expectRevert(_incorrectStateError(t, m, f));
+    linethRollup.validateLastFinalizedState(t, m, f);
+
+    vm.expectRevert(_incorrectStateError(t, m, f));
+    linethRollup.getRequiredForcedTransactionFields(t, m, f);
+
+    // The liveness recovery path (time lapse satisfied for any uint64 timestamp) must reject them too.
+    vm.warp(uint256(type(uint64).max) + 183 days);
+    vm.expectRevert(_incorrectStateError(t, m, f));
+    linethRollup.setLivenessRecoveryOperator(t, m, f);
+    assertEq(linethRollup.hasRole(OPERATOR_ROLE, fallbackOperator), false, "Liveness operator must not be granted");
+
+    // The slot is untouched by the rejected calls.
+    assertEq(linethRollup.getRawFinalizedStateSlot(), _legacyHash, "slot must be unchanged");
+  }
+
+  function testLegacyHashFragmentsReadFromGettersAreRejected() public {
+    bytes32 legacyHash = FinalizedStateHashing._computeLastFinalizedState(
+      L1_MESSAGE_NUMBER,
+      L1_ROLLING_HASH,
+      FTX_NUMBER,
+      FTX_ROLLING_HASH,
+      2
+    );
+    assertTrue(uint256(legacyHash) >> 192 != 0, "fixture hash must have non-zero upper bits");
+    _assertFragmentsRejected(legacyHash);
+  }
+
+  function testLegacyHashFragmentsRejectedByFinalizeBlocks() public {
+    _setupRecordingVerifier();
+    bytes32 endDataRollingHash1 = _finalizeRound1Explicit();
+    ILinethRollupBase.FinalizationDataV5 memory d = _round2Data(endDataRollingHash1);
+
+    bytes32 legacyHash = FinalizedStateHashing._computeLastFinalizedState(
+      L1_MESSAGE_NUMBER,
+      L1_ROLLING_HASH,
+      FTX_NUMBER,
+      FTX_ROLLING_HASH,
+      2
+    );
+    linethRollup.setRawFinalizedStateSlot(legacyHash);
+    (uint64 t, uint64 m, uint64 f) = _readStateGetters();
+
+    d.lastFinalizedTimestamp = t;
+    d.lastFinalizedL1RollingHashMessageNumber = m;
+    d.lastFinalizedForcedTransactionNumber = f;
+    // Keep the (calldata-only) monotonicity check, which runs before the state check, satisfied.
+    d.finalForcedTransactionNumber = f;
+    // The final forced transaction number must have a stored rolling hash (looked up before the state check).
+    linethRollup.setForcedTransaction(f, keccak256("fragment-ftx"), 5);
+
+    vm.prank(operator);
+    vm.expectRevert(_incorrectStateError(t, m, f));
+    linethRollup.finalizeBlocks(hex"01", PROOF_TYPE_RECORDING, d);
+
+    assertEq(linethRollup.getRawFinalizedStateSlot(), legacyHash, "slot must be unchanged");
+  }
+
+  function testFuzzLegacyHashFragmentsAreRejected(bytes32 _legacyHash) public {
+    vm.assume(uint256(_legacyHash) >> 192 != 0);
+    _assertFragmentsRejected(_legacyHash);
+  }
+
+  function testFinalizeBlocksRevertsOnUnanchoredEndDataRollingHash() public {
+    bytes32 parentDataRollingHash = GENESIS_DATA_ROLLING_HASH;
+
+    ILinethRollupBase.FinalizationDataV5 memory finalizationData;
+    finalizationData.parentBlockHash = INITIAL_BLOCK_HASH;
+    finalizationData.endBlockNumber = 10;
+    finalizationData.lastFinalizedTimestamp = 1;
+    finalizationData.finalTimestamp = 2;
+    finalizationData.finalBlockHash = keccak256("final-block-hash");
+    finalizationData.parentDataRollingHash = parentDataRollingHash;
+    finalizationData.endDataRollingHash = keccak256("never-anchored");
+    finalizationData.parentDataTailTakeBytes = 0;
+    finalizationData.finalDataTailDiscardBytes = 100;
+    finalizationData.l2MerkleRoots = new bytes32[](0);
+    finalizationData.filteredAddresses = new address[](0);
+    finalizationData.programKeys = new bytes32[](0);
+    finalizationData.l2MessagingBlocksOffsets = hex"";
+
+    vm.warp(10);
+    vm.prank(operator);
+    vm.expectRevert(
+      abi.encodeWithSelector(bytes4(keccak256("FinalDataRollingHashNotAnchored(bytes32)")), keccak256("never-anchored"))
+    );
+    linethRollup.finalizeBlocks(hex"01", 0, finalizationData);
+  }
+
+  function testFinalizeBlocksRevertsOnDataRollingHashNotContinuous() public {
+    bytes memory compressedData = hex"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+    bytes32 endDataRollingHash = linethRollup.computeDataRollingHash(
+      GENESIS_DATA_ROLLING_HASH,
+      keccak256(compressedData)
+    );
+
+    vm.prank(operator);
+    linethRollup.submitDataAsCalldata(compressedData, GENESIS_DATA_ROLLING_HASH, endDataRollingHash);
+
+    ILinethRollupBase.FinalizationDataV5 memory finalizationData;
+    finalizationData.parentBlockHash = INITIAL_BLOCK_HASH;
+    finalizationData.endBlockNumber = 10;
+    finalizationData.lastFinalizedTimestamp = 1;
+    finalizationData.finalTimestamp = 2;
+    finalizationData.finalBlockHash = keccak256("final-block-hash");
+    // Wrong parent: does not match the live currentDataRollingHash (deliberately wrong value).
+    finalizationData.parentDataRollingHash = keccak256("wrong-prev");
+    finalizationData.endDataRollingHash = endDataRollingHash;
+    finalizationData.parentDataTailTakeBytes = 0;
+    finalizationData.finalDataTailDiscardBytes = 100;
+    finalizationData.l2MerkleRoots = new bytes32[](0);
+    finalizationData.filteredAddresses = new address[](0);
+    finalizationData.programKeys = new bytes32[](0);
+    finalizationData.l2MessagingBlocksOffsets = hex"";
+
+    vm.warp(10);
+    vm.prank(operator);
+    vm.expectRevert(
+      abi.encodeWithSelector(
+        bytes4(keccak256("DataRollingHashNotContinuous(bytes32,bytes32)")),
+        GENESIS_DATA_ROLLING_HASH,
+        keccak256("wrong-prev")
+      )
+    );
+    linethRollup.finalizeBlocks(hex"01", 0, finalizationData);
+  }
+
+  function testReinitializeLineaRollupV10AlreadyInitializedReverts() public {
+    // setUp() already ran `initialize`, which itself uses reinitializer(10); calling
+    // reinitializeLineaRollupV10 again must revert since version 10 was already consumed on this proxy.
+    vm.expectRevert(); // InvalidInitialization
+    linethRollup.reinitializeLineaRollupV10();
+  }
+
+  function testReinitializeLineaRollupV10MigratesLegacyShnarf() public {
+    // Simulate a pre-v10 upgrade: lower the initialized version so reinitializer(10) can run again.
+    linethRollup.setSlotValue(0, 9);
+
+    bytes32 legacyShnarf = keccak256("legacy-shnarf-to-migrate");
+    linethRollup.setLegacyFinalizedShnarf(legacyShnarf);
+
+    linethRollup.reinitializeLineaRollupV10();
+
+    assertEq(
+      linethRollup.currentFinalizedShnarf_DEPRECATED(),
+      bytes32(0),
+      "Legacy shnarf not wiped after reinitializer migration"
+    );
+    assertEq(linethRollup.currentDataRollingHash(), legacyShnarf, "currentDataRollingHash not migrated");
+    assertEq(linethRollup.dataRollingHashExists(legacyShnarf), 1, "migrated legacy shnarf not anchored");
+  }
+
+  function testReinitializeLineaRollupV10EmitsLegacyShnarfMigrated() public {
+    linethRollup.setSlotValue(0, 9);
+
+    bytes32 legacyShnarf = keccak256("legacy-shnarf-for-event");
+    linethRollup.setLegacyFinalizedShnarf(legacyShnarf);
+
+    vm.expectEmit(true, false, false, false);
+    emit ILinethRollupBase.LegacyShnarfMigrated(legacyShnarf);
+    linethRollup.reinitializeLineaRollupV10();
   }
 
   function testChangeVerifierNotAuthorized() public {
@@ -152,7 +1076,6 @@ contract LinethRollupTest is Test {
   function testUnsetVerifierAddress() public {
     vm.startPrank(defaultAdmin);
     linethRollup.grantRole(VERIFIER_UNSETTER_ROLE, defaultAdmin);
-
     linethRollup.grantRole(VERIFIER_SETTER_ROLE, defaultAdmin);
 
     address newVerifier = address(0x1234);
@@ -178,7 +1101,6 @@ contract LinethRollupTest is Test {
     linethRollup.unsetVerifierAddress(0);
   }
 
-  // Helper function to convert address to ascii string
   function _toAsciiString(address x) internal pure returns (string memory) {
     bytes memory s = new bytes(42);
     s[0] = "0";
@@ -193,7 +1115,6 @@ contract LinethRollupTest is Test {
     return string(s);
   }
 
-  // Helper function to convert byte to char
   function _char(uint8 b) internal pure returns (bytes1 c) {
     if (b < 10) {
       return bytes1(b + 0x30);
@@ -202,12 +1123,10 @@ contract LinethRollupTest is Test {
     }
   }
 
-  // Helper function to convert bytes32 to hex string
   function _toHexString(bytes32 data) internal pure returns (string memory) {
     return _toHexString(abi.encodePacked(data));
   }
 
-  // Helper function to convert bytes to hex string
   function _toHexString(bytes memory data) internal pure returns (string memory) {
     bytes memory hexString = new bytes(data.length * 2 + 2);
     hexString[0] = "0";

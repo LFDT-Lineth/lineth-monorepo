@@ -1,7 +1,7 @@
 // Package node builds, on the recursion machine, a node of the conglomeration
-// tree: a program that verifies the proofs of up to [Arity] children
-// ([LeafArity] shard proofs for a leaf program, [RootArity] nodes for a root
-// program) and combines their public inputs. It checks that the children agree on the
+// tree: a program that verifies the proofs of up to its configured arity of
+// children (shard proofs for a leaf program, node proofs for an internal or
+// root program) and combines their public inputs. It checks that the children agree on the
 // values every shard shares (the program VK, the guest output, the shared
 // randomness seed), multiplies their message-bus products, adds their shared
 // randomness contributions, and exposes the result as its own public inputs
@@ -102,34 +102,6 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
 )
-
-// Arity is the number of children of an internal program: the most node
-// proofs one node of the conglomeration tree merges.
-const Arity = 6
-
-// RootArity is the number of children of a root program: the most node
-// proofs the root merge takes. It is set apart from [Arity]: the root's size
-// is bounded by its target verifier, not by the tree. One child makes the
-// smallest root: the root checks over a single node proof.
-const RootArity = 1
-
-// LeafArity is the number of children of a leaf program: the most shard
-// proofs one leaf node merges. It is smaller than [Arity]: verifying a shard
-// proof in the machine costs several times verifying a node proof, and a
-// program's chips are capped at wiop.ColumnSizeMaxSupported rows (see issue
-// #4405).
-const LeafArity = 3
-
-// numSlots returns the number of children of a program of a kind.
-func numSlots(kind Kind) int {
-	switch kind {
-	case Leaf:
-		return LeafArity
-	case Root:
-		return RootArity
-	}
-	return Arity
-}
 
 // KeyPI is the tag of the key box of a node proof, its last [NumKey] base
 // public inputs KeyPI_0 … KeyPI_7: the digest of the program key and chip
@@ -285,6 +257,8 @@ const (
 type Program struct {
 	*recursion.Program
 	Kind Kind
+	// Arity is the maximum number of children this program accepts.
+	Arity int
 	// Layout is the layout of the program's public inputs: the node layout,
 	// or the statement for a root.
 	Layout Layout
@@ -349,30 +323,30 @@ func sameChips(a, b *wiop.System) error {
 }
 
 // NewLeaf builds and compiles the leaf program of the shard layout l, the
-// layout of shardSys, whose children are shard proofs: proofs of shardSys,
-// verified under its key, with the verifier newVerifier returns.
+// layout of shardSys, whose children are up to arity shard proofs: proofs of
+// shardSys, verified under its key, with the verifier newVerifier returns.
 func NewLeaf(
-	l Layout, shardSys *wiop.System, newVerifier verifier.Constructor, opts ...compilers.Option,
+	arity int, l Layout, shardSys *wiop.System, newVerifier verifier.Constructor, opts ...compilers.Option,
 ) (*Program, error) {
 	if shardSys == nil {
 		return nil, errors.New("node: no shard system")
 	}
-	return build(l, Leaf, newVerifier, shardSys, nil, opts...)
+	return build(arity, l, Leaf, newVerifier, shardSys, nil, opts...)
 }
 
 // NewInternal builds and compiles the internal program of the shard layout
-// l over the leaf program, whose children are node proofs: a leaf child is
-// verified under the leaf program's key and heights, a node child, a proof of
-// the internal program itself, under the key and heights the program takes as
-// inputs and names in its key box, with the verifier newVerifier returns. It
-// fails if the two programs do not have the same chips and columns.
+// l over the leaf program, whose children are up to arity node proofs: a leaf
+// child is verified under the leaf program's key and heights, a node child, a
+// proof of the internal program itself, under the key and heights the program
+// takes as inputs and names in its key box, with the verifier newVerifier
+// returns. It fails if the two programs do not have the same chips and columns.
 func NewInternal(
-	l Layout, leaf *Program, newVerifier verifier.Constructor, opts ...compilers.Option,
+	arity int, l Layout, leaf *Program, newVerifier verifier.Constructor, opts ...compilers.Option,
 ) (*Program, error) {
 	if leaf == nil || leaf.Kind != Leaf {
 		return nil, errors.New("node: no leaf program")
 	}
-	p, err := build(l, Internal, newVerifier, leaf.Sys, nil, opts...)
+	p, err := build(arity, l, Internal, newVerifier, leaf.Sys, nil, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -386,17 +360,18 @@ func NewInternal(
 }
 
 // NewRoot builds and compiles the root program of the shard layout l over
-// the leaf and internal programs: the internal program, with the internal
-// program's key and heights as constants, and checking every bus product is
-// one and, when l has a seed, that it is the digest of the contributions. It
-// verifies its children with the verifier newVerifier returns.
+// the leaf and internal programs, accepting up to arity node proofs: the
+// internal program, with the internal program's key and heights as constants,
+// and checking every bus product is one and, when l has a seed, that it is the
+// digest of the contributions. It verifies its children with the verifier
+// newVerifier returns.
 //
 // Unlike the leaf and internal programs, the root is compiled with opts
 // alone, not size-oblivious: its proof is verified by an external target
 // verifier, never by the in-machine one, so opts may select that target's
 // PCS configuration (see the package doc).
 func NewRoot(
-	l Layout, leaf, internal *Program, newVerifier verifier.Constructor, opts ...compilers.Option,
+	arity int, l Layout, leaf, internal *Program, newVerifier verifier.Constructor, opts ...compilers.Option,
 ) (*Program, error) {
 	if leaf == nil || leaf.Kind != Leaf {
 		return nil, errors.New("node: no leaf program")
@@ -404,7 +379,7 @@ func NewRoot(
 	if internal == nil || internal.Kind != Internal {
 		return nil, errors.New("node: no internal program")
 	}
-	p, err := build(l, Root, newVerifier, leaf.Sys, internal, opts...)
+	p, err := build(arity, l, Root, newVerifier, leaf.Sys, internal, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -412,17 +387,20 @@ func NewRoot(
 	return p, nil
 }
 
-// build builds the program of a kind over the verifier newVerifier returns
-// for childSys, the system of the children verified under the constant child
-// key, childSys's; internal is the internal program, for the root. Its
-// inputs are laid out as [Program.Inputs] describes; the first child is
-// always active, and an inactive child contributes the neutral value of every
-// role. The leaf and internal programs are compiled size-oblivious followed by
-// opts, the root with opts alone (see the package doc).
+// build builds the program of a kind with arity child slots over the verifier
+// newVerifier returns for childSys, the system of the children verified under
+// the constant child key, childSys's; internal is the internal program, for
+// the root. Its inputs are laid out as [Program.Inputs] describes; the first
+// child is always active, and an inactive child contributes the neutral value
+// of every role. The leaf and internal programs are compiled size-oblivious
+// followed by opts, the root with opts alone (see the package doc).
 func build(
-	l Layout, kind Kind, newVerifier verifier.Constructor,
+	arity int, l Layout, kind Kind, newVerifier verifier.Constructor,
 	childSys *wiop.System, internal *Program, opts ...compilers.Option,
 ) (*Program, error) {
+	if arity < 1 {
+		return nil, fmt.Errorf("node: arity %d must be at least 1", arity)
+	}
 	if len(l) == 0 {
 		return nil, errors.New("node: empty layout")
 	}
@@ -491,7 +469,6 @@ func build(
 	// the leaf program (or of the shard system, for a leaf) or, by the leaf
 	// flag, the node key and heights.
 	constKey := m.Const(recursion.Cell(childSys.PrecomputedCommitment))
-	arity := numSlots(kind)
 	active := make([]int, arity)
 	leaf := make([]int, arity)
 	values := make([][]int, arity)
@@ -610,7 +587,15 @@ func build(
 	if err != nil {
 		return nil, fmt.Errorf("node: %w", err)
 	}
-	p := &Program{Program: rp, Kind: kind, Layout: layout, verifier: v, childSys: childSys, numProofCells: numProofCells}
+	p := &Program{
+		Program:       rp,
+		Kind:          kind,
+		Arity:         arity,
+		Layout:        layout,
+		verifier:      v,
+		childSys:      childSys,
+		numProofCells: numProofCells,
+	}
 	return p, p.checkLayout()
 }
 
@@ -647,10 +632,10 @@ func (p *Program) checkLayout() error {
 // copies of the first child. It fails on a child whose proof the verifier
 // does not accept.
 func (p *Program) Inputs(key field.Octuplet, children ...Child) ([]recursion.Cell, error) {
-	arity := numSlots(p.Kind)
-	if len(children) < 1 || len(children) > arity {
-		return nil, fmt.Errorf("node: %d children, want 1 to %d", len(children), arity)
+	if len(children) < 1 || len(children) > p.Arity {
+		return nil, fmt.Errorf("node: %d children, want 1 to %d", len(children), p.Arity)
 	}
+
 	// slots[c] is the slot of child c after its active flag: the leaf flag
 	// (internal and root programs) and the proof cells.
 	slots := make([][]recursion.Cell, len(children))
@@ -676,7 +661,7 @@ func (p *Program) Inputs(key field.Octuplet, children ...Child) ([]recursion.Cel
 		slots[c] = append(slots[c], proof...)
 	}
 
-	cells := make([]recursion.Cell, 0, 1+arity*(1+len(slots[0])))
+	cells := make([]recursion.Cell, 0, 1+p.Arity*(1+len(slots[0])))
 	if p.Kind != Leaf {
 		cells = append(cells, recursion.Cell(key))
 	}
@@ -685,7 +670,8 @@ func (p *Program) Inputs(key field.Octuplet, children ...Child) ([]recursion.Cel
 			cells = append(cells, recursion.ScalarCell(field.NewElement(uint64(lg))))
 		}
 	}
-	for c := range arity {
+	for c := range p.Arity {
+
 		var active field.Element
 		slot := slots[0]
 		if c < len(children) {

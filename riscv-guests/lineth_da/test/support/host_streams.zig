@@ -5,6 +5,7 @@ const std = @import("std");
 
 const da_chunks = @import("da_chunks");
 const host = @import("host");
+const lineth_da = @import("lineth_da");
 const support = @import("support");
 
 const stream = host.stream;
@@ -35,7 +36,7 @@ pub const Location = struct {
 
 /// A frame whose segment, the frame behind its four-byte length prefix, is `segment_len` bytes.
 pub fn frameOfSegment(allocator: Allocator, segment_len: usize, seed: u8) ![]u8 {
-    const frame = try allocator.alloc(u8, segment_len - stream.length_prefix_len);
+    const frame = try allocator.alloc(u8, segment_len - lineth_da.encoding.segment.prefix_len);
     for (frame, 0..) |*byte, i| byte.* = @truncate(i *% 131 +% seed *% 17 +% (i >> 9));
     return frame;
 }
@@ -122,6 +123,12 @@ pub fn locate(blobs: []const SealedBlob, end_block: u64) Location {
         }
     }
     unreachable;
+}
+
+/// The first blob of a rollup after one that ended at `end`: the blob of `end` when its tail is
+/// positive, else the next.
+pub fn firstBlobAfter(end: Location) usize {
+    return if (end.tail > 0) end.blob else end.blob + 1;
 }
 
 /// The position after a rollup that ended at `end` in `blobs`: inside the blob when its tail is

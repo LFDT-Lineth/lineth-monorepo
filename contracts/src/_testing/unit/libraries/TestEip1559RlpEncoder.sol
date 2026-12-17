@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0
-pragma solidity 0.8.33;
+pragma solidity 0.8.39;
 
 import { Eip1559RlpEncoder } from "./Eip1559RlpEncoder.sol";
 

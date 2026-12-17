@@ -24,6 +24,7 @@
 ### 🚜 Refactor
 
 - *(coordinator, prover-ray, riscv-guest)* Rename the DA carry-over fields to match DaStreamPosition (#4556)
+- *(jvm-libs, coordinator, riscv-guest)* Share the FFM plumbing of the lineth_da binding, share the DA segment, chunk layout and C ABI conventions (#4793)
 ## [0.1.0-rc1] - 2026-11-25
 
 ### 🚀 Features

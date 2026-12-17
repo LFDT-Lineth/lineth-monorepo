@@ -6,6 +6,7 @@ import (
 
 	multisethashing "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/multiset_hashing"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/profile"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/messagebus"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/risc5"
@@ -21,18 +22,26 @@ import (
 // It verifies no proof either: the shard proofs it merges must have been
 // verified by whoever produced them, and a merged node has none to verify.
 type MockMerger struct {
-	sys *wiop.System
+	sys     *wiop.System
+	arities profile.Arities
 }
 
 // NewMockMerger returns the mock merger of the shard proofs over sys, a
-// compiled RISCV-ZKC system (see risc5.CheckPublicInputs).
-func NewMockMerger(sys *wiop.System) MockMerger {
-	return MockMerger{sys: sys}
+// compiled RISCV-ZKC system (see risc5.CheckPublicInputs), using arities as
+// its tree bounds.
+func NewMockMerger(sys *wiop.System, arities profile.Arities) (MockMerger, error) {
+	if err := arities.Validate(); err != nil {
+		return MockMerger{}, fmt.Errorf("conglomeration: invalid arities: %w", err)
+	}
+	return MockMerger{sys: sys, arities: arities}, nil
 }
+
+// Arities implements [Merger].
+func (m MockMerger) Arities() profile.Arities { return m.arities }
 
 // Merge implements [Merger].
 func (m MockMerger) Merge(children []Node) (Node, error) {
-	if err := checkChildren(children); err != nil {
+	if err := checkChildren(children, m.arities); err != nil {
 		return Node{}, err
 	}
 	return m.combine(children)
@@ -96,9 +105,10 @@ func (m MockMerger) combine(children []Node) (Node, error) {
 
 // Finalize implements [Finalizer].
 func (m MockMerger) Finalize(children []Node, numShards uint) (Node, error) {
-	if err := checkRoot(children); err != nil {
+	if err := checkRoot(children, m.arities.Root); err != nil {
 		return Node{}, err
 	}
+
 	root, err := m.combine(children)
 	if err != nil {
 		return Node{}, err
