@@ -220,17 +220,28 @@ class ZigDaDecompressorTest {
   }
 
   @Test
-  fun `limits outside 1 to 2^48 are INVALID_ARGUMENT at creation`() {
+  fun `limits outside 1 to the largest JVM array are INVALID_ARGUMENT`() {
+    val aboveArrays = Int.MAX_VALUE.toLong() + 1
     listOf(
-      DecompressionLimits(maxFrameContentBytes = 0),
-      DecompressionLimits(maxFrameContentBytes = (1L shl 48) + 1),
-      DecompressionLimits(maxDecompressedBytes = 0),
-      DecompressionLimits(maxDecompressedBytes = (1L shl 48) + 1),
+      { DecompressionLimits(maxFrameContentBytes = 0) },
+      { DecompressionLimits(maxFrameContentBytes = aboveArrays) },
+      { DecompressionLimits(maxDecompressedBytes = 0) },
+      { DecompressionLimits(maxDecompressedBytes = aboveArrays) },
     ).forEach { limits ->
-      expectError(DaDecompressorErrorType.INVALID_ARGUMENT) {
-        ZigDaDecompressorFactory.bundled(limits).create(DaCodecVersion.V1)
-      }
+      expectError(DaDecompressorErrorType.INVALID_ARGUMENT, "has to be from 1 to ${Int.MAX_VALUE}") { limits() }
     }
+  }
+
+  @Test
+  fun `limits of the largest JVM array decompress the window`() {
+    val sealed = sealWindow(repeats = 1)
+    val largest = DecompressionLimits(Int.MAX_VALUE.toLong(), Int.MAX_VALUE.toLong())
+
+    val blocks = ZigDaDecompressorFactory.bundled(largest).create(DaCodecVersion.V1).use {
+      it.decompress(sealed.blobs.map { blob -> blob.blob })
+    }
+
+    assertThat(decode(blocks)).isEqualTo(windowViews(sealed.conflations))
   }
 
   @Test

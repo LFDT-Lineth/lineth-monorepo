@@ -87,8 +87,8 @@ internal class ZigDaDecompressor(
     val lens = decompressed.get(ADDRESS, layout.offsetOf("block_rlp_lens"))
       .reinterpret(blockCount * JAVA_LONG.byteSize())
     var offset = 0L
-    return List(blockCount.toInt()) { index ->
-      val len = lens.getAtIndex(JAVA_LONG, index.toLong()).toInt()
+    return List(Math.toIntExact(blockCount)) { index ->
+      val len = Math.toIntExact(lens.getAtIndex(JAVA_LONG, index.toLong()))
       rlps.getBytes(offset, len).also { offset += len }
     }
   }
