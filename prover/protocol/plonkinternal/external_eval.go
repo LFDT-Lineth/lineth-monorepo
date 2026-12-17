@@ -34,15 +34,17 @@ import (
 //   - gnark calls [externalRangeChecker.EvalAtChallenge] with the limbs and
 //     the challenge, which is the circuit's commitment (the wizard coin HCP).
 //     The builder returns the claimed evaluation as the output of a hint.
-//   - When compiling, the builder appends one row per output coordinate and
-//     per limb at the end of the PLONK trace, with all selectors set to zero.
-//     These rows place the wires in the L column, in order; copy constraints
-//     bind them to their other occurrences.
+//   - When compiling, the builder appends rows at the end of the PLONK trace
+//     holding the output coordinates and the limbs, three per row (in L, R
+//     and O), with all selectors set to zero. Copy constraints bind these
+//     wires to their other occurrences.
 //   - The wizard draws a coin gamma after L, R and O are committed and checks,
 //     for every instance, sum_e gamma^e * r^(s_e) * (P_e(r) - out_e) = 0,
 //     where P_e is the limb polynomial of evaluation e, out_e its claimed
-//     value and r the HCP coin. This is done with a weight column W and a
-//     running-sum column ACC.
+//     value and r the HCP coin. This is done with weight columns W_L, W_R and
+//     W_O shared by all instances, and a running-sum column ACC per instance.
+//     The entries are read in the order L, R, O of each row, then the next
+//     row.
 //
 // Soundness: the limbs are committed (they are inputs of the commitment) before
 // r is drawn; the claimed evaluations are committed in L before gamma is drawn.
@@ -64,15 +66,16 @@ type ExternalChecks struct {
 	EvalRows    []EvalRow
 }
 
-// EvalRow describes a row appended to the PLONK trace for the delegated
-// evaluations. The wire of the row is in the L column.
+// EvalRow describes an entry appended to the PLONK trace for the delegated
+// evaluations: a wire at position Slot (0, 1, 2 for L, R, O) of row Row.
 type EvalRow struct {
-	Row int
-	// Start is set on the first row of an evaluation (its first output).
+	Row  int
+	Slot int
+	// Start is set on the first entry of an evaluation (its first output).
 	Start bool
-	// Out is the output coordinate (0..3) held by the row, or -1 for a limb.
+	// Out is the output coordinate (0..3) held by the entry, or -1 for a limb.
 	Out int
-	// LimbIndex is the index of the limb held by the row (for limbs only).
+	// LimbIndex is the index of the limb held by the entry (for limbs only).
 	LimbIndex int
 	// Coeff is c such that the limb equals c times the wire (limbs only).
 	Coeff field.Element
@@ -160,15 +163,15 @@ func (builder *externalRangeChecker) appendEvalRows() ([]EvalRow, error) {
 	if len(vars) == 0 {
 		return nil, nil
 	}
-	rows, coeffs, err := builder.Builder.AppendWireRows(vars)
+	rows, slots, coeffs, err := builder.Builder.AppendWireRows(vars)
 	if err != nil {
 		return nil, err
 	}
 	for i := range layout {
-		layout[i].Row = rows[i]
+		layout[i].Row, layout[i].Slot = rows[i], slots[i]
 		layout[i].Coeff.SetBigInt(coeffs[i])
-		if i > 0 && rows[i] != rows[i-1]+1 {
-			return nil, fmt.Errorf("evaluation rows are not contiguous")
+		if i > 0 && 3*rows[i]+slots[i] != 3*rows[i-1]+slots[i-1]+1 {
+			return nil, fmt.Errorf("evaluation entries are not contiguous")
 		}
 		if layout[i].Out >= 0 && !layout[i].Coeff.IsOne() {
 			return nil, fmt.Errorf("evaluation output with a coefficient")
@@ -214,19 +217,28 @@ func extBasis(k int) fext.Element {
 	return fext.NewFromUint(c[0], c[1], c[2], c[3])
 }
 
+// evalSlotCols are the precomputed columns describing the entries in one of
+// the L, R and O positions of the appended rows.
+type evalSlotCols struct {
+	Start ifaces.Column
+	// Step[m-1] marks the limbs (but the first) of the evaluations at the
+	// m-th power of R.
+	Step      []ifaces.Column
+	LimbCoeff ifaces.Column
+	OutSel    [fext.ExtensionDegree]ifaces.Column
+}
+
 // ExternalEvalProverAction assigns the weight and running-sum columns that
 // enforce the delegated evaluations.
 type ExternalEvalProverAction struct {
-	L        []ifaces.Column
-	W, Acc   []ifaces.Column
+	// LRO[s][i] is the L, R or O column (s = 0, 1, 2) of instance i.
+	LRO [3][]ifaces.Column
+	// W[s] is the weight of the entries in position s. It is shared by the
+	// instances.
+	W        [3]ifaces.Column
+	Acc      []ifaces.Column
 	R, Gamma coin.Info
-	Start    ifaces.Column
-	// Step[m-1] marks the limbs (but the first) of the evaluations at the
-	// m-th power of R.
-	Step       []ifaces.Column
-	LimbCoeff  ifaces.Column
-	OutSel     [fext.ExtensionDegree]ifaces.Column
-	Activators []ifaces.Column
+	Slots    [3]evalSlotCols
 }
 
 // addExternalEvalConstraint registers the wizard constraints enforcing the
@@ -241,92 +253,122 @@ func (ctx *CompilationCtx) addExternalEvalConstraint() {
 		panic("delegated evaluations require the circuit to have a commitment")
 	}
 
+	type slotVecs struct {
+		start, limbCoeff []field.Element
+		step             [][]field.Element
+		outSel           [fext.ExtensionDegree][]field.Element
+	}
+
 	var (
-		nbRow     = ctx.DomainSize()
-		start     = make([]field.Element, nbRow)
-		step      [][]field.Element
-		limbCoeff = make([]field.Element, nbRow)
-		outSel    [fext.ExtensionDegree][]field.Element
-		// The coefficients are assigned at Round+1 (after HCP); gamma must be
-		// drawn after they are committed.
+		nbRow    = ctx.DomainSize()
+		vecs     [3]slotVecs
+		maxPower = 0
+		// L, R and O are assigned at Round+1 (after HCP); gamma must be drawn
+		// after they are committed.
 		round = ctx.Round + 2
 	)
-	for k := range outSel {
-		outSel[k] = make([]field.Element, nbRow)
+	for _, er := range ctx.externalEvalRows {
+		maxPower = max(maxPower, er.Power)
+	}
+	for s := range vecs {
+		vecs[s].start = make([]field.Element, nbRow)
+		vecs[s].limbCoeff = make([]field.Element, nbRow)
+		vecs[s].step = make([][]field.Element, maxPower)
+		for m := range vecs[s].step {
+			vecs[s].step[m] = make([]field.Element, nbRow)
+		}
+		for k := range vecs[s].outSel {
+			vecs[s].outSel[k] = make([]field.Element, nbRow)
+		}
 	}
 	for _, er := range ctx.externalEvalRows {
 		if er.Row == 0 {
 			panic("delegated evaluation rows cannot start at row 0")
 		}
+		v := &vecs[er.Slot]
 		switch {
 		case er.Start:
-			start[er.Row].SetOne()
+			v.start[er.Row].SetOne()
 		case er.Out < 0 && er.LimbIndex > 0:
-			for len(step) < er.Power {
-				step = append(step, make([]field.Element, nbRow))
-			}
-			step[er.Power-1][er.Row].SetOne()
+			v.step[er.Power-1][er.Row].SetOne()
 		}
 		if er.Out >= 0 {
-			outSel[er.Out][er.Row].SetOne()
+			v.outSel[er.Out][er.Row].SetOne()
 		} else {
-			limbCoeff[er.Row] = er.Coeff
+			v.limbCoeff[er.Row] = er.Coeff
 		}
 	}
 
 	pa := &ExternalEvalProverAction{
-		L:          ctx.Columns.L,
-		R:          ctx.Columns.Hcp,
-		Gamma:      ctx.comp.InsertCoin(round, coin.Name(ctx.Sprintf("EXT_EVAL_GAMMA")), coin.FieldExt),
-		Start:      ctx.comp.InsertPrecomputed(ctx.colIDf("EXT_EVAL_START"), smartvectors.NewRegular(start)),
-		LimbCoeff:  ctx.comp.InsertPrecomputed(ctx.colIDf("EXT_EVAL_LIMB_COEFF"), smartvectors.NewRegular(limbCoeff)),
-		Activators: ctx.Columns.Activators,
-		W:          make([]ifaces.Column, len(ctx.Columns.L)),
-		Acc:        make([]ifaces.Column, len(ctx.Columns.L)),
-	}
-	for k := range outSel {
-		pa.OutSel[k] = ctx.comp.InsertPrecomputed(ctx.colIDf("EXT_EVAL_OUT_%v", k), smartvectors.NewRegular(outSel[k]))
-	}
-	pa.Step = make([]ifaces.Column, len(step))
-	for m := range step {
-		pa.Step[m] = ctx.comp.InsertPrecomputed(ctx.colIDf("EXT_EVAL_STEP_%v", m+1), smartvectors.NewRegular(step[m]))
+		LRO:   [3][]ifaces.Column{ctx.Columns.L, ctx.Columns.R, ctx.Columns.O},
+		R:     ctx.Columns.Hcp,
+		Gamma: ctx.comp.InsertCoin(round, coin.Name(ctx.Sprintf("EXT_EVAL_GAMMA")), coin.FieldExt),
+		Acc:   make([]ifaces.Column, len(ctx.Columns.L)),
 	}
 
-	// weight of the value in L at each row: the limb coefficient for limbs,
-	// minus the basis element for the outputs.
-	rowWeight := sym.NewVariable(pa.LimbCoeff)
-	for k := range pa.OutSel {
-		rowWeight = sym.Sub(rowWeight, sym.Mul(pa.OutSel[k], extBasis(k)))
-	}
-	// multiplier from the previous row of W: gamma at the start of an
-	// evaluation, r^m between two consecutive limbs of an evaluation at r^m
-	// and 1 otherwise.
 	var (
-		mult    = sym.Mul(pa.Start, pa.Gamma)
-		notStep = sym.Sub(1, pa.Start)
-		rPow    = sym.NewVariable(pa.R)
+		mult   [3]*sym.Expression
+		weight [3]*sym.Expression
 	)
-	for m := range pa.Step {
-		if m > 0 {
-			rPow = sym.Mul(rPow, pa.R)
+	for s := range pa.Slots {
+		sc := &pa.Slots[s]
+		sc.Start = ctx.comp.InsertPrecomputed(ctx.colIDf("EXT_EVAL_START_%v", s), smartvectors.NewRegular(vecs[s].start))
+		sc.LimbCoeff = ctx.comp.InsertPrecomputed(ctx.colIDf("EXT_EVAL_LIMB_COEFF_%v", s), smartvectors.NewRegular(vecs[s].limbCoeff))
+		for k := range sc.OutSel {
+			sc.OutSel[k] = ctx.comp.InsertPrecomputed(ctx.colIDf("EXT_EVAL_OUT_%v_%v", s, k), smartvectors.NewRegular(vecs[s].outSel[k]))
 		}
-		mult = sym.Add(mult, sym.Mul(pa.Step[m], rPow))
-		notStep = sym.Sub(notStep, pa.Step[m])
+		sc.Step = make([]ifaces.Column, maxPower)
+		for m := range sc.Step {
+			sc.Step[m] = ctx.comp.InsertPrecomputed(ctx.colIDf("EXT_EVAL_STEP_%v_%v", s, m+1), smartvectors.NewRegular(vecs[s].step[m]))
+		}
+
+		// weight of the entry: the limb coefficient for limbs, minus the
+		// basis element for the outputs.
+		weight[s] = sym.NewVariable(sc.LimbCoeff)
+		for k := range sc.OutSel {
+			weight[s] = sym.Sub(weight[s], sym.Mul(sc.OutSel[k], extBasis(k)))
+		}
+
+		// multiplier from the weight of the previous entry: gamma at the
+		// start of an evaluation, r^m between two consecutive limbs of an
+		// evaluation at r^m and 1 otherwise.
+		var (
+			notStep = sym.Sub(1, sc.Start)
+			rPow    = sym.NewVariable(pa.R)
+		)
+		mult[s] = sym.Mul(sc.Start, pa.Gamma)
+		for m := range sc.Step {
+			if m > 0 {
+				rPow = sym.Mul(rPow, pa.R)
+			}
+			mult[s] = sym.Add(mult[s], sym.Mul(sc.Step[m], rPow))
+			notStep = sym.Sub(notStep, sc.Step[m])
+		}
+		mult[s] = sym.Add(mult[s], notStep)
+
+		pa.W[s] = ctx.comp.InsertCommit(round, ctx.colIDf("EXT_EVAL_W_%v", s), nbRow, false)
 	}
-	mult = sym.Add(mult, notStep)
+
+	// W_L follows W_O of the previous row; W_R and W_O follow the previous
+	// position of the same row. Row 0 holds no entry, so its weights are 1.
+	ctx.comp.InsertLocal(round, ctx.queryIDf("EXT_EVAL_W_INIT"), sym.Sub(pa.W[0], 1))
+	ctx.comp.InsertGlobal(round, ctx.queryIDf("EXT_EVAL_W_0"),
+		sym.Sub(pa.W[0], sym.Mul(column.Shift(pa.W[2], -1), mult[0])))
+	for s := 1; s < 3; s++ {
+		ctx.comp.InsertGlobal(round, ctx.queryIDf("EXT_EVAL_W_%v", s),
+			sym.Sub(pa.W[s], sym.Mul(pa.W[s-1], mult[s])))
+	}
 
 	for i := range ctx.Columns.L {
-		pa.W[i] = ctx.comp.InsertCommit(round, ctx.colIDf("EXT_EVAL_W_%v", i), nbRow, false)
 		pa.Acc[i] = ctx.comp.InsertCommit(round, ctx.colIDf("EXT_EVAL_ACC_%v", i), nbRow, false)
 
 		var (
-			w, acc, l = pa.W[i], pa.Acc[i], ctx.Columns.L[i]
-			term      = sym.Mul(l, w, rowWeight)
+			acc  = pa.Acc[i]
+			term = sym.NewConstant(0)
 		)
-
-		ctx.comp.InsertLocal(round, ctx.queryIDf("EXT_EVAL_W_INIT_%v", i), sym.Sub(w, 1))
-		ctx.comp.InsertGlobal(round, ctx.queryIDf("EXT_EVAL_W_%v", i),
-			sym.Sub(w, sym.Mul(column.Shift(w, -1), mult)))
+		for s := range pa.LRO {
+			term = sym.Add(term, sym.Mul(pa.LRO[s][i], pa.W[s], weight[s]))
+		}
 
 		ctx.comp.InsertLocal(round, ctx.queryIDf("EXT_EVAL_ACC_INIT_%v", i), sym.Sub(acc, term))
 		ctx.comp.InsertGlobal(round, ctx.queryIDf("EXT_EVAL_ACC_%v", i),
@@ -341,22 +383,19 @@ func (ctx *CompilationCtx) addExternalEvalConstraint() {
 func (pa *ExternalEvalProverAction) Run(run *wizard.ProverRuntime) {
 
 	var (
-		r      = run.GetRandomCoinFieldExt(pa.R.Name)
-		gamma  = run.GetRandomCoinFieldExt(pa.Gamma.Name)
-		start  = pa.Start.GetColAssignment(run).IntoRegVecSaveAlloc()
-		step   = make([][]field.Element, len(pa.Step))
-		rPow   = make([]fext.Element, len(pa.Step))
-		lcoeff = pa.LimbCoeff.GetColAssignment(run).IntoRegVecSaveAlloc()
-		outSel [fext.ExtensionDegree][]field.Element
-		basis  [fext.ExtensionDegree]fext.Element
-		nbRow  = len(start)
+		r     = run.GetRandomCoinFieldExt(pa.R.Name)
+		gamma = run.GetRandomCoinFieldExt(pa.Gamma.Name)
+		rPow  = make([]fext.Element, len(pa.Slots[0].Step))
+		nbRow = pa.W[0].Size()
+		basis [fext.ExtensionDegree]fext.Element
+		// w[s] is the weight of position s; weight[s] also includes the limb
+		// coefficient or the basis element.
+		w, weight [3][]fext.Element
 	)
-	for k := range outSel {
-		outSel[k] = pa.OutSel[k].GetColAssignment(run).IntoRegVecSaveAlloc()
+	for k := range basis {
 		basis[k] = extBasis(k)
 	}
-	for m := range pa.Step {
-		step[m] = pa.Step[m].GetColAssignment(run).IntoRegVecSaveAlloc()
+	for m := range rPow {
 		if m == 0 {
 			rPow[m] = r
 		} else {
@@ -364,46 +403,77 @@ func (pa *ExternalEvalProverAction) Run(run *wizard.ProverRuntime) {
 		}
 	}
 
-	// The weights do not depend on the instance.
-	w := make([]fext.Element, nbRow)
-	weight := make([]fext.Element, nbRow)
-	for row := 0; row < nbRow; row++ {
-		switch {
-		case row == 0:
-			w[row].SetOne()
-		case start[row].IsOne():
-			w[row].Mul(&w[row-1], &gamma)
-		default:
-			w[row] = w[row-1]
-			for m := range step {
-				if step[m][row].IsOne() {
-					w[row].Mul(&w[row-1], &rPow[m])
-				}
-			}
+	type slotVals struct {
+		start, limbCoeff []field.Element
+		step             [][]field.Element
+		outSel           [fext.ExtensionDegree][]field.Element
+	}
+	var vals [3]slotVals
+	for s := range pa.Slots {
+		sc := &pa.Slots[s]
+		vals[s].start = sc.Start.GetColAssignment(run).IntoRegVecSaveAlloc()
+		vals[s].limbCoeff = sc.LimbCoeff.GetColAssignment(run).IntoRegVecSaveAlloc()
+		vals[s].step = make([][]field.Element, len(sc.Step))
+		for m := range sc.Step {
+			vals[s].step[m] = sc.Step[m].GetColAssignment(run).IntoRegVecSaveAlloc()
 		}
-		weight[row] = fext.Lift(lcoeff[row])
-		for k := range outSel {
-			if outSel[k][row].IsOne() {
-				weight[row].Sub(&weight[row], &basis[k])
-			}
+		for k := range sc.OutSel {
+			vals[s].outSel[k] = sc.OutSel[k].GetColAssignment(run).IntoRegVecSaveAlloc()
 		}
-		weight[row].Mul(&weight[row], &w[row])
+		w[s] = make([]fext.Element, nbRow)
+		weight[s] = make([]fext.Element, nbRow)
 	}
 
-	parallel.Execute(len(pa.L), func(startI, stopI int) {
-		for i := startI; i < stopI; i++ {
-			l := pa.L[i].GetColAssignment(run).IntoRegVecSaveAlloc()
-			acc := make([]fext.Element, nbRow)
-			for row := 0; row < nbRow; row++ {
-				var t fext.Element
-				t.MulByElement(&weight[row], &l[row])
-				if row > 0 {
-					acc[row].Add(&acc[row-1], &t)
-				} else {
-					acc[row] = t
+	// The weights do not depend on the instance.
+	var prev fext.Element
+	prev.SetOne()
+	for row := 0; row < nbRow; row++ {
+		for s := 0; s < 3; s++ {
+			v := &vals[s]
+			cur := prev
+			switch {
+			case v.start[row].IsOne():
+				cur.Mul(&prev, &gamma)
+			default:
+				for m := range v.step {
+					if v.step[m][row].IsOne() {
+						cur.Mul(&prev, &rPow[m])
+					}
 				}
 			}
-			run.AssignColumn(pa.W[i].GetColID(), smartvectors.NewRegularExt(w))
+			w[s][row] = cur
+			prev = cur
+
+			weight[s][row] = fext.Lift(v.limbCoeff[row])
+			for k := range v.outSel {
+				if v.outSel[k][row].IsOne() {
+					weight[s][row].Sub(&weight[s][row], &basis[k])
+				}
+			}
+			weight[s][row].Mul(&weight[s][row], &cur)
+		}
+	}
+	for s := range pa.W {
+		run.AssignColumn(pa.W[s].GetColID(), smartvectors.NewRegularExt(w[s]))
+	}
+
+	parallel.Execute(len(pa.Acc), func(startI, stopI int) {
+		for i := startI; i < stopI; i++ {
+			var lro [3][]field.Element
+			for s := range lro {
+				lro[s] = pa.LRO[s][i].GetColAssignment(run).IntoRegVecSaveAlloc()
+			}
+			acc := make([]fext.Element, nbRow)
+			for row := 0; row < nbRow; row++ {
+				if row > 0 {
+					acc[row] = acc[row-1]
+				}
+				for s := range lro {
+					var t fext.Element
+					t.MulByElement(&weight[s][row], &lro[s][row])
+					acc[row].Add(&acc[row], &t)
+				}
+			}
 			run.AssignColumn(pa.Acc[i].GetColID(), smartvectors.NewRegularExt(acc))
 		}
 	})
