@@ -151,6 +151,7 @@
 - *(coordinator)* Review fixes for the riscv finalization coordinator (follow-up to #4768) (#4798)
 - *(coordinator)* End an aggregation before a hard fork when another trigger fires on the same unit (#4806)
 - *(misc)* Web3signer without TLS, signer timeouts (#4818)
+- *(coordinator)* Risc5 contract client update (#4822)
 
 ### 🚜 Refactor
 
