@@ -21,6 +21,7 @@ fun createRollupAggregationProofResponseV1(
     startBlockNumber = startBlockNumber,
     endBlockNumber = endBlockNumber,
     programVk = Random.nextBytes(32),
+    verifierHash = Random.nextBytes(32),
     proof = Random.nextBytes(64),
     publicInputs = FinalizationPublicInputs(
       endBlockNumber = endBlockNumber,
