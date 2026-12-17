@@ -138,6 +138,16 @@ def rollup_public_inputs():
     # SSZ(RollupPublicInput), the rollup output after its schema id, for
     # values that use every field and every list kind. Written with the values
     # so the Go encoder (rollup_public_inputs.go) can rebuild and compare.
+    # The values are test-only, picked so an encoder bug changes the bytes:
+    # - every hash is a different repeated byte and every number differs, so
+    #   two swapped fields do not encode the same;
+    # - 130046 is the contract's MAX_DATA_TAIL_BYTES and needs 17 bits, so a
+    #   field encoded too narrow is caught;
+    # - offset 258 (0x0102) needs both of its 2 bytes, which differ, so a
+    #   1-byte offset or the wrong byte order is caught;
+    # - the filtered address is 20 bytes, an address, not a 32-byte word;
+    # - the message, VK and offset lists have two entries each, so more than
+    #   one element is encoded.
     h = lambda b: bytes([b]) * 32
     pi = rollup_ssz.RollupPublicInput(
         end_block_number=18,
