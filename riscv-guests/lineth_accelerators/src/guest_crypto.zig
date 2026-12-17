@@ -242,7 +242,7 @@ var kzg_lock: Lock = .{};
 
 /// Serializes the creation of the KZG context between threads. A freestanding guest has one thread
 /// and no pthreads.
-const Lock = if (builtin.os.tag == .freestanding) struct {
+const Lock = if (builtin.target.os.tag == .freestanding) struct {
     fn lock(_: *Lock) void {}
     fn unlock(_: *Lock) void {}
 } else struct {

@@ -287,7 +287,7 @@ function isNeutralPartial(markdown) {
 
 function resolveMonorepoRoot({ monorepoPath, monorepoRoot } = {}) {
   if (monorepoPath) return path.resolve(monorepoPath);
-  if (process.env.LINEA_MONOREPO_PATH) return path.resolve(process.env.LINEA_MONOREPO_PATH);
+  if (process.env.LINETH_MONOREPO_PATH) return path.resolve(process.env.LINETH_MONOREPO_PATH);
   if (monorepoRoot) return path.resolve(monorepoRoot);
   return path.resolve(__dirname, "..", "..");
 }

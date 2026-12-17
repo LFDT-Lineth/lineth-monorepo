@@ -5,17 +5,16 @@ import { AddressFilter, TestLinethRollup } from "contracts/typechain-types";
 import { BaseContract } from "ethers";
 import { ethers } from "hardhat";
 
-import firstCompressedDataContent from "../../_testData/compressedData/blocks-1-46.json";
-import { GENERAL_PAUSE_TYPE, HASH_ZERO, OPERATOR_ROLE, STATE_DATA_SUBMISSION_PAUSE_TYPE } from "../../common/constants";
+import { GENERAL_PAUSE_TYPE, OPERATOR_ROLE, STATE_DATA_SUBMISSION_PAUSE_TYPE } from "../../common/constants";
 import {
   generateRandomBytes,
-  generateKeccak256,
   buildAccessErrorMessage,
   expectRevertWithCustomError,
   expectRevertWithReason,
   generateBlobDataSubmission,
   expectEventDirectFromReceiptData,
   expectRevertWhenPaused,
+  computeDataRollingHash,
 } from "../../common/helpers";
 import {
   deployForcedTransactionGatewayFixture,
@@ -38,8 +37,6 @@ describe("Lineth Rollup contract: EIP-4844 Blob submission tests", () => {
   let addressFilterAddress: string;
   let addressFilter: AddressFilter;
 
-  const { prevShnarf } = firstCompressedDataContent;
-
   before(async () => {
     ({ securityCouncil, operator, nonAuthorizedAccount } = await loadFixture(getAccountsFixture));
   });
@@ -50,50 +47,38 @@ describe("Lineth Rollup contract: EIP-4844 Blob submission tests", () => {
     addressFilterAddress = await addressFilter.getAddress();
 
     await linethRollup.setLastFinalizedBlock(0);
-    await linethRollup.setupParentShnarf(prevShnarf);
     await linethRollup.connect(securityCouncil).setAddressFilter(addressFilterAddress);
   });
 
   it("Should successfully submit blobs", async () => {
-    const { blobDataSubmission, compressedBlobs, parentShnarf, finalShnarf } = generateBlobDataSubmission(0, 1);
+    const { blobDataSubmission, compressedBlobs, parentDataRollingHash, storedDataRollingHash } =
+      generateBlobDataSubmission(0, 1);
 
     const receipt = await submitBlobsAndGetReceipt({
       linethRollup,
       blobSubmission: blobDataSubmission,
       compressedBlobs,
-      parentShnarf,
-      finalShnarf,
+      parentDataRollingHash,
+      storedDataRollingHash,
     });
 
     expect(receipt).is.not.null;
 
-    const expectedEventArgs = [
-      parentShnarf,
-      finalShnarf,
-      blobDataSubmission[blobDataSubmission.length - 1].finalStateRootHash,
-    ];
+    const expectedEventArgs = [parentDataRollingHash, storedDataRollingHash];
 
-    expectEventDirectFromReceiptData(linethRollup as BaseContract, receipt!, "DataSubmittedV3", expectedEventArgs);
+    expectEventDirectFromReceiptData(linethRollup as BaseContract, receipt!, "DataSubmittedV4", expectedEventArgs);
 
-    const blobShnarfExists = await linethRollup.blobShnarfExists(finalShnarf);
-    expect(blobShnarfExists).to.equal(1n);
+    const dataRollingHashExists = await linethRollup.dataRollingHashExists(storedDataRollingHash);
+    expect(dataRollingHashExists).to.equal(1n);
   });
 
-  it("Fails the blob submission when the parent shnarf is missing", async () => {
+  it("Fails the blob submission when the parent dataRollingHash is not anchored", async () => {
     const linethRollupAddress = await linethRollup.getAddress();
     const { blobDataSubmission, compressedBlobs } = generateBlobDataSubmission(0, 1);
-    const nonExistingParentShnarf = generateRandomBytes(32);
+    const nonExistingParent = generateRandomBytes(32);
+    const wrongStored = computeDataRollingHash(nonExistingParent, blobDataSubmission[0].dataHash);
 
-    const wrongExpectedShnarf = generateKeccak256(
-      ["bytes32", "bytes32", "bytes32", "bytes32", "bytes32"],
-      [HASH_ZERO, HASH_ZERO, blobDataSubmission[0].finalStateRootHash, HASH_ZERO, HASH_ZERO],
-    );
-
-    const encodedCall = linethRollup.interface.encodeFunctionData("submitBlobs", [
-      blobDataSubmission,
-      nonExistingParentShnarf,
-      wrongExpectedShnarf,
-    ]);
+    const encodedCall = linethRollup.interface.encodeFunctionData("submitBlobs", [nonExistingParent, wrongStored]);
 
     const transaction = await buildBlobTransaction({
       linethRollupAddress,
@@ -106,42 +91,31 @@ describe("Lineth Rollup contract: EIP-4844 Blob submission tests", () => {
     await expectRevertWithCustomError(
       linethRollup,
       ethers.provider.broadcastTransaction(signedTx),
-      "ParentShnarfNotSubmitted",
-      [nonExistingParentShnarf],
+      "ParentDataRollingHashNotAnchored",
+      [nonExistingParent],
     );
   });
 
   it("Fails when the blob submission data is missing", async () => {
-    const linethRollupAddress = await linethRollup.getAddress();
-    const { compressedBlobs, parentShnarf, finalShnarf } = generateBlobDataSubmission(0, 1);
-
-    const encodedCall = linethRollup.interface.encodeFunctionData("submitBlobs", [[], parentShnarf, finalShnarf]);
-
-    const transaction = await buildBlobTransaction({
-      linethRollupAddress,
-      encodedCall,
-      compressedBlobs,
-    });
-
-    const signedTx = await getWalletForIndex(2).signTransaction(transaction);
+    // A plain (non-blob) call to submitBlobs finds blobhash(0) == EMPTY_HASH on-chain and reverts.
+    const { parentDataRollingHash, storedDataRollingHash } = generateBlobDataSubmission(0, 1);
 
     await expectRevertWithCustomError(
       linethRollup,
-      ethers.provider.broadcastTransaction(signedTx),
+      linethRollup.connect(operator).submitBlobs(parentDataRollingHash, storedDataRollingHash),
       "BlobSubmissionDataIsMissing",
     );
   });
 
   it("Should revert if the caller does not have the OPERATOR_ROLE", async () => {
-    const { blobDataSubmission, parentShnarf, finalShnarf } = generateBlobDataSubmission(0, 1);
+    const { parentDataRollingHash, storedDataRollingHash } = generateBlobDataSubmission(0, 1);
 
     await expectRevertWithReason(
-      linethRollup.connect(nonAuthorizedAccount).submitBlobs(blobDataSubmission, parentShnarf, finalShnarf),
+      linethRollup.connect(nonAuthorizedAccount).submitBlobs(parentDataRollingHash, storedDataRollingHash),
       buildAccessErrorMessage(nonAuthorizedAccount, OPERATOR_ROLE),
     );
   });
 
-  // Parameterized pause type tests for blob submission
   const blobSubmissionPauseTypes = [
     { pauseType: GENERAL_PAUSE_TYPE, name: "GENERAL_PAUSE_TYPE" },
     { pauseType: STATE_DATA_SUBMISSION_PAUSE_TYPE, name: "STATE_DATA_SUBMISSION_PAUSE_TYPE" },
@@ -149,29 +123,80 @@ describe("Lineth Rollup contract: EIP-4844 Blob submission tests", () => {
 
   blobSubmissionPauseTypes.forEach(({ pauseType, name }) => {
     it(`Should revert if ${name} is enabled`, async () => {
-      const { blobDataSubmission, parentShnarf, finalShnarf } = generateBlobDataSubmission(0, 1);
+      const { parentDataRollingHash, storedDataRollingHash } = generateBlobDataSubmission(0, 1);
 
       await linethRollup.connect(securityCouncil).pauseByType(pauseType);
 
       await expectRevertWhenPaused(
         linethRollup,
-        linethRollup.connect(operator).submitBlobs(blobDataSubmission, parentShnarf, finalShnarf),
+        linethRollup.connect(operator).submitBlobs(parentDataRollingHash, storedDataRollingHash),
         pauseType,
       );
     });
   });
 
-  it("Should revert if the blob data is empty at any index", async () => {
+  it("Should revert if the folded dataRollingHash does not match the declared stored value", async () => {
     const linethRollupAddress = await linethRollup.getAddress();
-    const { blobDataSubmission, compressedBlobs, parentShnarf, finalShnarf } = generateBlobDataSubmission(0, 2);
+    const { compressedBlobs, parentDataRollingHash, storedDataRollingHash } = generateBlobDataSubmission(0, 2);
+    // Declare a stored hash that does not match the on-chain fold of the 2 attached blobs.
+    const badStored = generateRandomBytes(32);
+
+    const encodedCall = linethRollup.interface.encodeFunctionData("submitBlobs", [parentDataRollingHash, badStored]);
+
+    const transaction = await buildBlobTransaction({
+      linethRollupAddress,
+      encodedCall,
+      compressedBlobs,
+    });
+
+    const signedTx = await getWalletForIndex(2).signTransaction(transaction);
+
+    await expectRevertWithCustomError(
+      linethRollup,
+      ethers.provider.broadcastTransaction(signedTx),
+      "DataRollingHashMismatch",
+      [badStored, storedDataRollingHash],
+    );
+  });
+
+  it("Should revert if the data has already been submitted", async () => {
+    await sendBlobTransaction(linethRollup, 0, 1);
+
+    const linethRollupAddress = await linethRollup.getAddress();
+    const { compressedBlobs, parentDataRollingHash, storedDataRollingHash } = generateBlobDataSubmission(0, 1);
 
     const encodedCall = linethRollup.interface.encodeFunctionData("submitBlobs", [
-      blobDataSubmission,
-      parentShnarf,
-      finalShnarf,
+      parentDataRollingHash,
+      storedDataRollingHash,
     ]);
 
-    // Pass only the first blob to simulate empty blob at index 1
+    const transaction = await buildBlobTransaction({
+      linethRollupAddress,
+      encodedCall,
+      compressedBlobs,
+    });
+
+    const signedTx = await getWalletForIndex(2).signTransaction(transaction);
+
+    await expectRevertWithCustomError(
+      linethRollup,
+      ethers.provider.broadcastTransaction(signedTx),
+      "DataRollingHashAlreadyAnchored",
+      [storedDataRollingHash],
+    );
+  });
+
+  it("Should revert when fewer blobs are attached than the declared stored value requires", async () => {
+    const linethRollupAddress = await linethRollup.getAddress();
+
+    // Build the 2-blob expectation but attach only 1 blob: the fold stops early and mismatches.
+    const { compressedBlobs, parentDataRollingHash, storedDataRollingHash } = generateBlobDataSubmission(0, 2, true);
+
+    const encodedCall = linethRollup.interface.encodeFunctionData("submitBlobs", [
+      parentDataRollingHash,
+      storedDataRollingHash,
+    ]);
+
     const transaction = await buildBlobTransaction({
       linethRollupAddress,
       encodedCall,
@@ -180,184 +205,11 @@ describe("Lineth Rollup contract: EIP-4844 Blob submission tests", () => {
 
     const signedTx = await getWalletForIndex(2).signTransaction(transaction);
 
+    // The single-blob fold produces a different accumulator than the declared 2-blob stored value.
     await expectRevertWithCustomError(
       linethRollup,
       ethers.provider.broadcastTransaction(signedTx),
-      "EmptyBlobDataAtIndex",
-      [1n],
-    );
-  });
-
-  it("Should fail if the final state root hash is empty", async () => {
-    const linethRollupAddress = await linethRollup.getAddress();
-    const { blobDataSubmission, compressedBlobs, parentShnarf, finalShnarf } = generateBlobDataSubmission(0, 1);
-
-    blobDataSubmission[0].finalStateRootHash = HASH_ZERO;
-
-    const encodedCall = linethRollup.interface.encodeFunctionData("submitBlobs", [
-      blobDataSubmission,
-      parentShnarf,
-      finalShnarf,
-    ]);
-
-    const transaction = await buildBlobTransaction({
-      linethRollupAddress,
-      encodedCall,
-      compressedBlobs,
-    });
-
-    const signedTx = await getWalletForIndex(2).signTransaction(transaction);
-
-    // TODO: Make the failure shnarf dynamic and computed
-    await expectRevertWithCustomError(
-      linethRollup,
-      ethers.provider.broadcastTransaction(signedTx),
-      "FinalShnarfWrong",
-      [finalShnarf, "0x4337f604948e810af24274096031ee2bbf4d6bc87919c72dd87ede2c091803e1"],
-    );
-  });
-
-  it("Should revert when snarkHash is zero hash", async () => {
-    const linethRollupAddress = await linethRollup.getAddress();
-    const { blobDataSubmission, compressedBlobs, parentShnarf, finalShnarf } = generateBlobDataSubmission(0, 1);
-
-    // Set the snarkHash to a random value for a specific index
-    blobDataSubmission[0].snarkHash = generateRandomBytes(32);
-
-    const encodedCall = linethRollup.interface.encodeFunctionData("submitBlobs", [
-      blobDataSubmission,
-      parentShnarf,
-      finalShnarf,
-    ]);
-
-    const transaction = await buildBlobTransaction({
-      linethRollupAddress,
-      encodedCall,
-      compressedBlobs,
-    });
-
-    const signedTx = await getWalletForIndex(2).signTransaction(transaction);
-
-    await expectRevertWithCustomError(
-      linethRollup,
-      ethers.provider.broadcastTransaction(signedTx),
-      "PointEvaluationFailed",
-    );
-  });
-
-  it("Should revert if the final shnarf is wrong", async () => {
-    const linethRollupAddress = await linethRollup.getAddress();
-    const { blobDataSubmission, compressedBlobs, parentShnarf, finalShnarf } = generateBlobDataSubmission(0, 2);
-    const badFinalShnarf = generateRandomBytes(32);
-
-    const encodedCall = linethRollup.interface.encodeFunctionData("submitBlobs", [
-      blobDataSubmission,
-      parentShnarf,
-      badFinalShnarf,
-    ]);
-
-    const transaction = await buildBlobTransaction({
-      linethRollupAddress,
-      encodedCall,
-      compressedBlobs,
-    });
-
-    const signedTx = await getWalletForIndex(2).signTransaction(transaction);
-
-    await expectRevertWithCustomError(
-      linethRollup,
-      ethers.provider.broadcastTransaction(signedTx),
-      "FinalShnarfWrong",
-      [badFinalShnarf, finalShnarf],
-    );
-  });
-
-  it("Should revert if the data has already been submitted", async () => {
-    await sendBlobTransaction(linethRollup, 0, 1);
-
-    const linethRollupAddress = await linethRollup.getAddress();
-    const { blobDataSubmission, compressedBlobs, parentShnarf, finalShnarf } = generateBlobDataSubmission(0, 1);
-
-    // Try to submit the same blob data again
-    const encodedCall = linethRollup.interface.encodeFunctionData("submitBlobs", [
-      blobDataSubmission,
-      parentShnarf,
-      finalShnarf,
-    ]);
-
-    const transaction = await buildBlobTransaction({
-      linethRollupAddress,
-      encodedCall,
-      compressedBlobs,
-    });
-
-    const signedTx = await getWalletForIndex(2).signTransaction(transaction);
-
-    await expectRevertWithCustomError(
-      linethRollup,
-      ethers.provider.broadcastTransaction(signedTx),
-      "ShnarfAlreadySubmitted",
-      [finalShnarf],
-    );
-  });
-
-  it("Should revert with PointEvaluationFailed when point evaluation fails", async () => {
-    const linethRollupAddress = await linethRollup.getAddress();
-    const { blobDataSubmission, compressedBlobs, parentShnarf, finalShnarf } = generateBlobDataSubmission(0, 1);
-
-    // Modify the kzgProof to an invalid value to trigger the PointEvaluationFailed revert
-    blobDataSubmission[0].kzgProof = HASH_ZERO;
-
-    const encodedCall = linethRollup.interface.encodeFunctionData("submitBlobs", [
-      blobDataSubmission,
-      parentShnarf,
-      finalShnarf,
-    ]);
-
-    const transaction = await buildBlobTransaction({
-      linethRollupAddress,
-      encodedCall,
-      compressedBlobs,
-    });
-
-    const signedTx = await getWalletForIndex(2).signTransaction(transaction);
-
-    await expectRevertWithCustomError(
-      linethRollup,
-      ethers.provider.broadcastTransaction(signedTx),
-      "PointEvaluationFailed",
-    );
-  });
-
-  it("Should revert if there is less data than blobs", async () => {
-    const linethRollupAddress = await linethRollup.getAddress();
-
-    const {
-      blobDataSubmission: blobSubmission,
-      compressedBlobs,
-      parentShnarf,
-      finalShnarf,
-    } = generateBlobDataSubmission(0, 2, true);
-
-    const encodedCall = linethRollup.interface.encodeFunctionData("submitBlobs", [
-      [blobSubmission[0]],
-      parentShnarf,
-      finalShnarf,
-    ]);
-
-    const transaction = await buildBlobTransaction({
-      linethRollupAddress,
-      encodedCall,
-      compressedBlobs,
-    });
-
-    const signedTx = await getWalletForIndex(2).signTransaction(transaction);
-
-    await expectRevertWithCustomError(
-      linethRollup,
-      ethers.provider.broadcastTransaction(signedTx),
-      "BlobSubmissionDataEmpty",
-      [1],
+      "DataRollingHashMismatch",
     );
   });
 });

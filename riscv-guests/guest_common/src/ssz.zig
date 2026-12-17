@@ -17,7 +17,7 @@ const Allocator = std.mem.Allocator;
 const ArrayList = std.ArrayList;
 
 comptime {
-    if (builtin.cpu.arch.endian() != .little) @compileError("aliasing integer lists needs a little-endian target");
+    if (builtin.target.cpu.arch.endian() != .little) @compileError("aliasing integer lists needs a little-endian target");
 }
 
 // ── Views ─────────────────────────────────────────────────────────────────────

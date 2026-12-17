@@ -35,17 +35,17 @@ Linea Mainnet contracts, and relevant dependencies.
 | Round | Component or change | Auditor | Report |
 | --- | --- | --- | --- |
 | Nineth | Yield Manager Revision August 20th 2026 | Consensys Diligence | [Report](https://diligence.security/audits/2025/12/linea-yield-manager/) |
-| Nineth | Yield Manager Revision August 20th 2026 | Cyfrin | [Report](https://github.com/Cyfrin/cyfrin-audit-reports/blob/9293d45a74271fa53213331ecaabda29bf966923/reports/2026-08-20-cyfrin-linea-yield-manager-v2.1.pdf) |
+| Nineth | Yield Manager Revision August 20th 2026 | Cyfrin | [Report](https://github.com/Cyfrin/cyfrin-audit-reports/blob/46f2ee2891c30b953d8d71e48a9734bc3f4f6948/reports/2026-08-20-cyfrin-linea-yield-manager-v2.1.pdf) |
 | Eighth | Forced transactions | Consensys Diligence | [Report](https://diligence.security/audits/2026/02/linea-forced-transactions/) |
-| Eighth | Forced transactions | Cyfrin | [Report](https://github.com/Cyfrin/cyfrin-audit-reports/blob/9397aab67a15854b08eb302722cdebf5ddb3ac3f/reports/2026-06-18-cyfrin-linea-forced-txns-v2.0.pdf) |
+| Eighth | Forced transactions | Cyfrin | [Report](https://github.com/Cyfrin/cyfrin-audit-reports/blob/46f2ee2891c30b953d8d71e48a9734bc3f4f6948/reports/2026-06-18-cyfrin-linea-forced-txns-v2.0.pdf) |
 | Seventh | Modularization, pause cooldown, and dynamic chain configuration | Consensys Diligence | [Report](https://diligence.security/audits/2026/02/linea-rollup-update/) |
-| Seventh | Modularization, pause cooldown, and dynamic chain configuration | Cyfrin | [Report](https://github.com/Cyfrin/cyfrin-audit-reports/blob/37c82603d92e097c60811ba63ebb6484574be56f/reports/2026-03-27-cyfrin-linea-mixed-upgrade-v2.0.pdf) |
+| Seventh | Modularization, pause cooldown, and dynamic chain configuration | Cyfrin | [Report](https://github.com/Cyfrin/cyfrin-audit-reports/blob/46f2ee2891c30b953d8d71e48a9734bc3f4f6948/reports/2026-03-27-cyfrin-linea-mixed-upgrade-v2.0.pdf) |
 | Sixth | Yield Manager | Consensys Diligence | [Report](https://diligence.security/audits/2025/12/linea-yield-manager/) |
 | Sixth | Yield Manager | OpenZeppelin | [Report](https://www.openzeppelin.com/news/linea-yield-manager-audit) |
 | Sixth | Yield Manager | Cyfrin | [Report](https://github.com/Cyfrin/cyfrin-audit-reports/blob/d0f4523388a964891a17cb04c6b3cc26da8c788a/reports/2026-02-12-cyfrin-linea-yield-manager-v2.0.pdf) |
 | Fifth | Granular role updates | Consensys Diligence | [Report](https://diligence.consensys.io/audits/2024/12/linea-rollup-update/) |
 | Fifth | Granular role updates | OpenZeppelin | [Report](https://blog.openzeppelin.com/linearollup-and-tokenbridge-role-upgrade) |
-| Fifth | Granular role updates | Cyfrin | [Report](https://github.com/Cyfrin/cyfrin-audit-reports/blob/642b409c207d0e31679467480c3d9b8797b98696/reports/2025-01-06-cyfrin-linea-v2.2.pdf) |
+| Fifth | Granular role updates | Cyfrin | [Report](https://github.com/Cyfrin/cyfrin-audit-reports/blob/46f2ee2891c30b953d8d71e48a9734bc3f4f6948/reports/2025-01-06-cyfrin-linea-v2.2.pdf) |
 | Fourth | Differential review since the second audit round | Consensys Diligence | [Report](https://consensys.io/diligence/audits/2024/07/linea-rollup-update/) |
 | Fourth | Gas optimizations | OpenZeppelin | [Report](https://blog.openzeppelin.com/linea-gas-optimizations-audit) |
 | Fourth | Full codebase, gas optimizations, and TokenBridge updates | Cyfrin | [Report](https://github.com/Cyfrin/cyfrin-audit-reports/blob/main/reports/2024-05-24-cyfrin-linea-v2.0.pdf) |
@@ -64,10 +64,10 @@ Linea Mainnet contracts, and relevant dependencies.
 | --- | --- | --- |
 | Burn mechanism | Consensys Diligence | [Report](https://diligence.consensys.io/audits/2025/10/linea-burn-mechanism/) |
 | Burn mechanism | OpenZeppelin | [Report](https://www.openzeppelin.com/news/linea-burn-mechanism-audit) |
-| Burn mechanism | Cyfrin | [Report](https://github.com/Cyfrin/cyfrin-audit-reports/blob/2e780ec0c4c8401ff97a7e0cd509ece52ab35cb3/reports/2025-11-03-cyfrin-linea-burn-v2.2.pdf) |
+| Burn mechanism | Cyfrin | [Report](https://github.com/Cyfrin/cyfrin-audit-reports/blob/46f2ee2891c30b953d8d71e48a9734bc3f4f6948/reports/2025-11-03-cyfrin-linea-burn-v2.2.pdf) |
 | Token and airdrop contracts | Consensys Diligence | [Report](https://diligence.consensys.io/audits/2025/07/linea-token-and-airdrop-contracts/) |
 | Token generation event | OpenZeppelin | [Report](https://blog.openzeppelin.com/linea-tge-audit) |
-| Linea token contracts | Cyfrin | [Report](https://github.com/Cyfrin/cyfrin-audit-reports/blob/b9aace5911e3ff84488cb5199cfd28e7fe24d6aa/reports/2025-09-10-cyfrin-linea-tokens-v2.5.pdf) |
+| Linea token contracts | Cyfrin | [Report](https://github.com/Cyfrin/cyfrin-audit-reports/blob/46f2ee2891c30b953d8d71e48a9734bc3f4f6948/reports/2025-09-10-cyfrin-linea-tokens-v2.5.pdf) |
 
 ## Third-party dependency audits
 

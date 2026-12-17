@@ -52,10 +52,10 @@ fn guestMain() callconv(.c) noreturn {
         // exposes logging that doesn't alias the output commitment).
         const name = @errorName(err);
         zkvm_log(0, name.ptr, name.len);
-        lineth_accel.zkvm_exit(@intFromEnum(guest_errors.exitCode(err)));
+        lineth_accel.zkvm_exit(@backingInt(guest_errors.exitCode(err)));
     };
     lineth_accel.write_output(out.ptr, out.len);
-    lineth_accel.zkvm_exit(@intFromEnum(guest_errors.ExitCode.success));
+    lineth_accel.zkvm_exit(@backingInt(guest_errors.ExitCode.success));
 }
 
 /// Decode -> execute -> encode, factored out of `guestMain` so the whole pipeline is one `catch`
@@ -75,7 +75,7 @@ extern fn zkvm_log(level: u8, msg_ptr: [*]const u8, msg_len: usize) void;
 comptime {
     // Only the freestanding RISC-V guest owns its entry point; every other target takes `main`
     // from std.start.
-    if (builtin.cpu.arch == .riscv64) {
+    if (builtin.target.cpu.arch == .riscv64) {
         @export(&guestMain, .{ .name = "main" });
         // Pull in the precompile providers for the freestanding guest.
         _ = @import("zkvm_provide");

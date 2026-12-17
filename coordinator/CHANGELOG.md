@@ -1,4 +1,57 @@
-## [unreleased]
+## [3.5.0] - 2026-12-17
+
+### 🚀 Features
+
+- *(coordinator)* Count uncompressed block RLP bytes in the rollup data limit (#4795)
+- *(coordinator)* Add the conflation.l2-executions section for RISC-V batches (#4809)
+- *(coordinator)* Wire v2 submitters with L1RelayingAppOrchestrator (#4789)
+- *(coordinator)* Add uncompressed data, gas and tx count limits for RISC-V batches (#4810)
+
+### 🐛 Bug Fixes
+
+- *(coordinator)* Seal the last pre-RISC-V batch at the RISC-V cutover without conflating the cutover block (#4770)
+- *(coordinator)* Review fixes for the riscv finalization coordinator (follow-up to #4768) (#4798)
+- *(coordinator)* End an aggregation before a hard fork when another trigger fires on the same unit (#4806)
+- *(coordinator)* Risc5 contract client update (#4822)
+## [3.4.0] - 2026-12-14
+
+### 🚀 Features
+
+- *(coordinator)* Generalize the aggregation calculator over its units (#4726)
+- *(coordinator)* Add the RISC-V rollup aggregation proof stage (#4733)
+- *(coordinator)* Wire the RISC-V rollup aggregation stage (#4764)
+- *(coordinator)* Read the aggregation program VK and the program VKs (#4767)
+- *(coordinator)* Add blob submission coordinator V2 and update risc… (#4759)
+- *(coordinator)* Finalization submission coordinator riscv (#4768)
+
+### 🐛 Bug Fixes
+
+- *(coordinator)* Stop RISC-V stages uniformly and log their errors once (#4776)
+
+### ⚙️ Miscellaneous Tasks
+
+- *(docker,misc)* Rename linea to lineth in local stack config names (#4784)
+## [3.3.0] - 2026-12-08
+
+### 🚀 Features
+
+- *(coordinator)* Add the RISC-V rollup aggregation config (#4727)
+
+### 🐛 Bug Fixes
+
+- *(coordinator)* Read the RISC-V start data rolling hash at the finalization tag, and switch test follow-ups (#4700)
+- *(coordinator)* End RISC-V rollups at hard forks (#4724)
+- *(coordinator)* Store the aggregation's first block timestamp (#4725)
+
+### ⚙️ Miscellaneous Tasks
+
+- *(misc)* Use the LINETH prefix for env vars (#4722)
+## [3.2.0] - 2026-12-03
+
+### 🚀 Features
+
+- *(rollup-spec, coordinator, prover-ray)* Replace publicInputs with guestOutput in the l2-execution and rollup proof API (#4624)
+## [3.1.0] - 2026-12-03
 
 ### 🚀 Features
 
@@ -6,6 +59,11 @@
 - *(coordinator)* Switch the RISC-V rollup coordinator to the DA stream (#4380)
 - *(coordinator)* JVM side of the compression lib (#4585)
 - *(coordinator)* Move startup DB cleanup to the conflation orchestrator, with a RISC-V path (#4449)
+- *(coordinator)* Wire the RISC-V rollup stage into ConflationAppV2 (#4530)
+
+### 🐛 Bug Fixes
+
+- *(coordinator)* RISC-V switch test through the orchestrator, and read the V9 data rolling hash (#4693)
 ## [3.0.0] - 2026-11-26
 
 ### 🚀 Features

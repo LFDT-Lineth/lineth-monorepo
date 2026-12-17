@@ -94,7 +94,7 @@ pub const BatchManifest = struct {
 pub fn Manifest(comptime system: System) type {
     return struct {
         const cap = @max(system.columns.len, 1);
-        codes: [cap]u32 = [_]u32{manifest_present} ** cap,
+        codes: [cap]u32 = @splat(manifest_present),
 
         pub fn slice(self: *const @This()) []const u32 {
             return self.codes[0..system.columns.len];
@@ -140,7 +140,7 @@ fn batchColumnCount(comptime system: System, comptime batch: usize) usize {
 fn batchFirstColumn(comptime system: System) [@max(system.num_batches, 1)]usize {
     comptime {
         @setEvalBranchQuota(20_000_000);
-        var first = [_]usize{system.columns.len} ** @max(system.num_batches, 1);
+        var first: [@max(system.num_batches, 1)]usize = @splat(system.columns.len);
         var c = system.columns.len;
         while (c > 0) {
             c -= 1;
@@ -395,7 +395,7 @@ pub fn InputRootRouting(comptime system: System) type {
         /// The batch behind each input tree: `batch_by_tree[t]` is the batch
         /// whose tree is `t`. Valid for `t < tree_count`.
         batch_by_tree: [batch_cap]usize = undefined,
-        index_by_batch: [batch_cap]usize = [_]usize{unrouted} ** batch_cap,
+        index_by_batch: [batch_cap]usize = @splat(unrouted),
 
         pub fn treeRoots(self: *const Self) []const poseidon2.Digest {
             return self.roots[0..self.tree_count];
@@ -411,10 +411,8 @@ fn InputCapInfo(comptime system: System) type {
         batch_idx: usize = 0,
         revealed: [@as(usize, system.max_size_log2) + 1]u8 = undefined,
         revealed_count: usize = 0,
-        cap_table_by_depth: [@as(usize, system.envelope_params.log_codeword_size) + 1]?usize =
-            [_]?usize{null} ** (@as(usize, system.envelope_params.log_codeword_size) + 1),
-        query_rows: [@as(usize, system.envelope_params.log_codeword_size) + 1]bool =
-            [_]bool{false} ** (@as(usize, system.envelope_params.log_codeword_size) + 1),
+        cap_table_by_depth: [@as(usize, system.envelope_params.log_codeword_size) + 1]?usize = @splat(null),
+        query_rows: [@as(usize, system.envelope_params.log_codeword_size) + 1]bool = @splat(false),
     };
 }
 
@@ -443,11 +441,11 @@ pub fn reconstructWithManifest(
     // fields of `Reconstructed`. `LayoutOverflow` cannot cover them: it guards
     // `entry_idx` against `max_entries`, which is itself the value that has to
     // fit. And a runtime check would not fire on the target that matters — the
-    // R5 build is ReleaseSmall, where `@intCast` safety checks are compiled
-    // out, so an oversized system would be silent UB rather than a loud
-    // failure. Neither bound is reachable by a malicious proof (dynamic module
-    // sizes change how columns group, never how many there are), so the risk
-    // is arithmetization growth, and the right place to catch it is the build.
+    // R5 build compiles `@intCast` safety checks out, so an oversized system
+    // would be silent UB rather than a loud failure. Neither bound is
+    // reachable by a malicious proof (dynamic module sizes change how columns
+    // group, never how many there are), so the risk is arithmetization growth,
+    // and the right place to catch it is the build.
     comptime {
         const u16_max = (1 << 16) - 1;
         if (system.columns.len > u16_max)
@@ -482,9 +480,8 @@ pub fn reconstructWithManifest(
     // rescan).
     var col_position: [@max(system.max_entries, 1)]usize = undefined;
     const num_batches_cap = @max(system.num_batches, 1);
-    var bucket_count: [num_batches_cap][system.max_size_log2 + 1][2]usize =
-        [_][system.max_size_log2 + 1][2]usize{[_][2]usize{[_]usize{ 0, 0 }} ** (system.max_size_log2 + 1)} ** num_batches_cap;
-    var batch_present: [num_batches_cap]bool = [_]bool{false} ** num_batches_cap;
+    var bucket_count: [num_batches_cap][system.max_size_log2 + 1][2]usize = @splat(@splat(.{ 0, 0 }));
+    var batch_present: [num_batches_cap]bool = @splat(false);
     const batch_first = comptime batchFirstColumn(system);
     var top_size: u8 = 0;
     var num_present: usize = 0;

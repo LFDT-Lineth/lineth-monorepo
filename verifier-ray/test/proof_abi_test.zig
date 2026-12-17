@@ -90,7 +90,7 @@ fn reportTagDrift(
 /// a byte that tracks the active tag across distinct variants is the tag, and
 /// `@sizeOf` (pinned in `proof_abi.zig`) fixes the rest of the layout around it.
 fn expectTagByte(comptime T: type, v: T, offset: usize) !void {
-    const want: u8 = @intFromEnum(std.meta.activeTag(v));
+    const want: u8 = @backingInt(std.meta.activeTag(v));
     const bytes = std.mem.asBytes(&v);
     const got = bytes[offset];
     if (got != want) {

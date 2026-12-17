@@ -73,8 +73,7 @@ func TestRunner_UnknownGuestIsInvalidInput(t *testing.T) {
 
 	t.Run("dev-zkvm", func(t *testing.T) {
 		runner, err := NewRunner(&mockProver{result: unknown}, testProverVersion,
-			WithMode(backend.ProverModeDevZkVM),
-			WithNativeRunnerBin(fakeNativeRunner(t, guestOutput)))
+			WithMode(backend.ProverModeDevZkVM))
 		require.NoError(t, err)
 
 		result := runner.Run(context.Background(),

@@ -1,8 +1,8 @@
 # Prover I/O Drafts — Type-1 RISC-V Rollup
 
-This directory documents the prover request/response I/O for the new RISC-V proving stack and holds example fixtures under `testdata/`. Schemas define the JSON contract; the execution PI carries `txFromsHash` without a sender list, the rollup PI carries `programVks`, and the final aggregation PI carries `programIds`.
+This directory documents the prover request/response I/O for the new RISC-V proving stack and holds example fixtures under `testdata/`. Schemas define the JSON contract; the execution PI carries `txFromsHash` without a sender list, and the rollup PI and the final aggregation PI each carry `programVks`.
 
-The JSON Schemas under `schemas/` are the versioned wire contract; `../proof_io_v1.py` is the codec that converts schema-valid JSON to/from the guest dataclasses (the logical model), and the `testdata/` fixtures are the language-neutral golden vectors that validate against those schemas (see `schemas/README.md`). **Guest output vs prover output:** a guest emits its public-input tuple; the `proof` bytes are attached by the zkVM/prover layer, not the guest, and are placeholders (`0x`) in the fixtures. The next proving step (or L1) consumes the prover output (guest output + `proof`).
+The JSON Schemas under `schemas/` are the versioned wire contract; `../proof_io_v1.py` is the codec that converts schema-valid JSON to/from the guest dataclasses (the logical model), and the `testdata/` fixtures are the language-neutral golden vectors that validate against those schemas (see `schemas/README.md`). **Guest output vs prover output:** a guest emits its public-input tuple; the `proof` bytes are attached by the zkVM/prover layer, not the guest, and are placeholders (`0x`) in the fixtures. The next proving step (or L1) consumes the prover output (guest output + `proof`). The l2-execution and rollup responses carry the guest output as `guestOutput` (`keccak256(frame) || frame`), and the proofs embedded in the next request carry it unchanged; the aggregation response carries its public inputs as JSON for L1.
 
 > **JSON ≠ on-wire format.** These files describe *what* the coordinator hands to the prover at each layer (which fields exist, what they mean, how they relate). For l2-execution, `payloads[].statelessInput` is a readable JSON object mirroring the SSZ `StatelessInput` (`newPayloadRequest` + `executionWitness` + `chainConfig`). The codec (`../proof_io_v1.py`, via `stateless_input.py::encode_stateless_input_ssz`) SSZ-encodes it into the length-delimited bytes the guest reads — the prover's encode step — and the guest decodes them back with `decode_stateless_input_ssz` (backed by `remerkleable`). The readable `chainConfig` carries `{chainId, forkName}` only (the encoder reconstructs the full SSZ fork config). Lineth rollup-extension metadata wraps the stateless input at the proof-range layer. See §3.3 of the spec README (`../../../README.md`) for the transport details.
 
@@ -12,7 +12,7 @@ The JSON Schemas under `schemas/` are the versioned wire contract; `../proof_io_
 l2-execution proofs -> rollup proof -> rollup-aggregation proof + emulation
 ```
 
-The rollup-aggregation response is the final SNARK-wrapped proof verified by L1; the verifier is configured on L1.
+The rollup-aggregation response is the final SNARK-wrapped proof verified by L1. The verifier takes two public inputs: the public-input hash, and the response's `programVk`, the program VK of the aggregation guest (spec §2.6).
 
 These files are scoped to prover/guest inputs. L1 continuity anchors from the
 currently finalized rollup state are checked by the contract-facing logic in
@@ -33,7 +33,8 @@ A single rollup proof can fold `T ≥ 1` mixed blob or calldata chunks. `chunks[
 
 ## Common conventions
 
-- `guestProgramId` — opaque 32-byte ELF-derived guest identifier in each request envelope. The host selects the guest using this field; nested proofs and proof responses retain proving-system-specific `programVk` values. The fixture guest IDs are synthetic placeholders; the guest-ID-to-VK correspondence remains WIP.
+- `guestProgramId` — the guest Program ID, `keccak256` of the guest ELF, in each request envelope. The host selects the guest ELF with this field.
+- `programVk` — the program VK, the 32-byte key the proving system derives from a guest ELF. A proof is verified against it, so it is the identity of a guest wherever a proof is checked: on every proof response (the VK of the guest that produced the proof), on nested proofs, in the `programVks` public-input sets, and on L1 (spec §2.6).
 - `provingSystem` — request-only non-empty string selecting the arithmetization/prover-ray combination.
 - `proverVersion` — same string the existing prover responds with (e.g. `"4.0.0-riscv"`); carried on each response and forwarded to L1.
 - `chainConfig` — the static chain configuration supplied at the l2-execution range layer. See the rollup spec §2.1 for the `dynamicChainConfigHash` preimage and which `systemContracts` it covers. `baseFee` is not a `chainConfig` field: it is read from the first `NewPayloadRequest.executionPayload.baseFeePerGas` and asserted equal across the range. The range-level `chainID` intentionally duplicates the chain id decoded from each vanilla `StatelessInput`; the guest rejects the proof if any inner value differs. Rollup and rollup-aggregation proofs do not carry `chainConfig` — they inherit the hash from inner-proof PIs.

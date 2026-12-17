@@ -145,7 +145,7 @@ pub const Corpus = struct {
     next_case: usize = 0,
 
     pub fn open(gpa: Allocator, io: std.Io, path: []const u8) !Corpus {
-        var dir = try std.Io.Dir.openDirAbsolute(io, path, .{ .iterate = true });
+        var dir = try std.Io.Dir.cwd().openDir(io, path, .{ .iterate = true });
         errdefer dir.close(io);
         return .{ .io = io, .dir = dir, .walker = try dir.walk(gpa), .arena = std.heap.ArenaAllocator.init(gpa) };
     }

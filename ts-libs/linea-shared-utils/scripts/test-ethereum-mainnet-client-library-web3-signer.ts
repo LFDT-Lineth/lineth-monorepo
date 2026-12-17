@@ -27,9 +27,9 @@ Terminal 3 - Run script
 RPC_URL=http://127.0.0.1:8545 \
 WEB3_SIGNER_URL=https://127.0.0.1:9000 \
 WEB3_SIGNER_PUBLIC_KEY=0x4a788ad6fa008beed58de6418369717d7492f37d173d70e2c26d9737e2c6eeae929452ef8602a19410844db3e200a0e73f5208fd76259a8766b73953fc3e7023 \
-WEB3_SIGNER_KEYSTORE_PATH="$(pwd)/docker/config/linea-besu-sequencer/tls-files/sequencer_client_keystore.p12" \
+WEB3_SIGNER_KEYSTORE_PATH="$(pwd)/docker/config/lineth-besu-sequencer/tls-files/sequencer_client_keystore.p12" \
 WEB3_SIGNER_KEYSTORE_PASSPHRASE=changeit \
-WEB3_SIGNER_TRUST_STORE_PATH="$(pwd)/docker/config/linea-besu-sequencer/tls-files/web3signer_truststore.p12" \
+WEB3_SIGNER_TRUST_STORE_PATH="$(pwd)/docker/config/lineth-besu-sequencer/tls-files/web3signer_truststore.p12" \
 WEB3_SIGNER_TRUST_STORE_PASSPHRASE=changeit \
 pnpm --filter @lfdt-lineth/shared-utils exec tsx scripts/test-ethereum-mainnet-client-library-web3-signer.ts
 
@@ -67,15 +67,12 @@ async function main() {
   const web3SignerTrustedStorePassphrase = process.env.WEB3_SIGNER_TRUST_STORE_PASSPHRASE as string;
 
   const logger = new WinstonLogger("Web3SignerClientAdapter.integration", { level: "debug" });
-  const signer = new Web3SignerClientAdapter(
-    logger,
-    web3SignerUrl,
-    web3SignerPublicKey,
-    web3SignerKeystorePath,
-    web3SignerKeystorePassphrase,
-    web3SignerTrustedStorePath,
-    web3SignerTrustedStorePassphrase,
-  );
+  const signer = new Web3SignerClientAdapter(logger, web3SignerUrl, web3SignerPublicKey, {
+    keyStorePath: web3SignerKeystorePath,
+    keyStorePassword: web3SignerKeystorePassphrase,
+    trustStorePath: web3SignerTrustedStorePath,
+    trustStorePassword: web3SignerTrustedStorePassphrase,
+  });
   const clientLibrary = new ViemBlockchainClientAdapter(
     new WinstonLogger("ViemBlockchainClientAdapter.integration", { level: "debug" }),
     signer,

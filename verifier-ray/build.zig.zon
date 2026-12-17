@@ -2,7 +2,7 @@
     .name = .verifier_ray,
     .fingerprint = 0xd1f807a3b6cefe12,
     .version = "0.1.0",
-    .minimum_zig_version = "0.16.0",
+    .minimum_zig_version = "0.17.1",
     .dependencies = .{
         // shared build utilities for Zig build to R5 target
         .build_common = .{ .path = "../riscv-guests/build_common" },

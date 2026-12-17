@@ -178,7 +178,7 @@ fn blockRlp(a: Allocator, spec: BlockSpec, envelope: []const u8) ![]u8 {
         try rlp_encode.encodeBytes(a, &zero_hash), // state root
         try rlp_encode.encodeBytes(a, &transactions_root),
         try rlp_encode.encodeBytes(a, &zero_hash), // receipts root
-        try rlp_encode.encodeBytes(a, &([_]u8{0} ** logs_bloom_len)),
+        try rlp_encode.encodeBytes(a, &@as([logs_bloom_len]u8, @splat(0))),
         try rlp_encode.encodeU64(a, 0), // difficulty
         try rlp_encode.encodeU64(a, spec.number),
         try rlp_encode.encodeU64(a, header_gas_limit),
@@ -186,7 +186,7 @@ fn blockRlp(a: Allocator, spec: BlockSpec, envelope: []const u8) ![]u8 {
         try rlp_encode.encodeU64(a, spec.timestamp),
         try rlp_encode.encodeBytes(a, &.{}), // extra data
         try rlp_encode.encodeBytes(a, &spec.prev_randao),
-        try rlp_encode.encodeBytes(a, &([_]u8{0} ** nonce_len)),
+        try rlp_encode.encodeBytes(a, &@as([nonce_len]u8, @splat(0))),
         try rlp_encode.encodeU64(a, base_fee_per_gas),
         try rlp_encode.encodeBytes(a, &zero_hash), // withdrawals root
         try rlp_encode.encodeU64(a, 0), // blob gas used

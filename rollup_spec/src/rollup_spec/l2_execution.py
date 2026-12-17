@@ -4,7 +4,9 @@ from typing import Iterable, List, Sequence, Tuple
 from ethereum.crypto.hash import Hash32, keccak256
 from .fork import (
     BEACON_ROOTS_ADDRESS,
+    DEFAULT_GUEST_FORK,
     HISTORY_STORAGE_ADDRESS,
+    ProtocolFork,
     BlobTransaction,
     FeeMarketTransaction,
     Log,
@@ -319,10 +321,16 @@ class VerifiableL2ExecutionProof:
     program_vk: Hash32
 
 
-def run_l2_execution_guest(execution_input: L2ExecutionProofPrivateInput) -> L2ExecutionProof:
+def run_l2_execution_guest(
+    execution_input: L2ExecutionProofPrivateInput,
+    guest_fork: ProtocolFork = DEFAULT_GUEST_FORK,
+) -> L2ExecutionProof:
     """
     l2-execution: emits the l2-execution PI (§2.1) for a contiguous
     block range.
+
+    `guest_fork` is the EVM fork the guest binary is built for (§2.6): every
+    payload must declare it, since the fork is never read from the input.
 
     The per-block state transition is delegated to the underlying engine
     (`execute_stateless_input`); this function adds only the Lineth logic on top —
@@ -361,7 +369,7 @@ def run_l2_execution_guest(execution_input: L2ExecutionProofPrivateInput) -> L2E
     l2_l1_message_hashes: List[Hash32] = []
     messaging_offsets: List[int] = []
     tx_froms: List[Address] = []
-    block_filtered_addresses: List[List[Address]] = []
+    filtered_addresses: List[Address] = []
     block_rolling_hash_pairs: List[Tuple[Hash32, U64]] = []
 
     for block_index, (lineth_payload, stateless_input) in enumerate(zip(execution_input.payloads, stateless_inputs)):
@@ -371,6 +379,8 @@ def run_l2_execution_guest(execution_input: L2ExecutionProofPrivateInput) -> L2E
         # block in isolation against its own witness parent) ──
         if stateless_input.chain_config.chain_id != execution_input.chain_config.chain_id:
             raise Exception("stateless input chain_id does not match proof-range chain configuration")
+        if stateless_input.chain_config.active_fork != guest_fork:
+            raise Exception("stateless input fork is not the guest fork")
         if payload.parent_hash != current_parent_hash:
             raise Exception("payload parentHash does not chain from the previous payload")
         if Uint(payload.base_fee_per_gas) != base_fee:
@@ -425,7 +435,7 @@ def run_l2_execution_guest(execution_input: L2ExecutionProofPrivateInput) -> L2E
                 lineth_payload.rollup_extension.forced_transactions,
             )
         )
-        block_filtered_addresses.append(refused_addresses)
+        filtered_addresses.extend(refused_addresses)
 
         # L2->L1 messages and the L1->L2 rolling hash from the block's logs (skipped entirely
         # when no L2MessageService is configured — see `bridge_suppressed`).
@@ -459,7 +469,7 @@ def run_l2_execution_guest(execution_input: L2ExecutionProofPrivateInput) -> L2E
         parent_ftx_number=execution_input.parent_last_processed_ftx_number,
         end_ftx_rolling_hash=current_ftx_rolling_hash,
         end_processed_ftx_number=current_last_processed_ftx_number,
-        filtered_addresses=merge_filtered_addresses(block_filtered_addresses),
+        filtered_addresses=filtered_addresses,
         tx_froms_hash=hash_address_list(tx_froms),
         block_count=len(stateless_inputs),
         l2_messaging_blocks_offsets=messaging_offsets,
@@ -480,6 +490,6 @@ def hash_address_list(values: Sequence[Address]) -> Hash32:
     return keccak256(b"".join(left_pad_zero_bytes(value, 32) for value in values))
 
 
-def merge_filtered_addresses(address_lists: Iterable[Iterable[Address]]) -> List[Address]:
-    """Distinct addresses from all lists, sorted ascending by byte value."""
-    return sorted({address for addresses in address_lists for address in addresses})
+def hash_bytes(value: bytes) -> Hash32:
+    """keccak256 of a raw bytes field — mirrors Solidity `keccak256(abi.encodePacked(_bytes))`."""
+    return keccak256(value)

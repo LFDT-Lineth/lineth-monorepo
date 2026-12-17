@@ -185,9 +185,9 @@ pub fn zesuErr(err: anyerror) (ZesuPassthrough || error{ EngineDecode, EngineRej
     // Reconstruct a matched member from its set by name: an anyerror value can't be cast into the
     // narrower inferred set directly, but @field yields a properly-typed member.
     const name = @errorName(err);
-    inline for (@typeInfo(ZesuPassthrough).error_set.?) |e|
-        if (std.mem.eql(u8, e.name, name)) return @field(ZesuPassthrough, e.name);
-    inline for (@typeInfo(ZesuDecode).error_set.?) |e|
-        if (std.mem.eql(u8, e.name, name)) return error.EngineDecode;
+    inline for (@typeInfo(ZesuPassthrough).error_set.error_names.?) |member|
+        if (std.mem.eql(u8, member, name)) return @field(ZesuPassthrough, member);
+    inline for (@typeInfo(ZesuDecode).error_set.error_names.?) |member|
+        if (std.mem.eql(u8, member, name)) return error.EngineDecode;
     return error.EngineReject;
 }

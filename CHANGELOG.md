@@ -61,6 +61,19 @@
 - *(coordinator)* JVM side of the compression lib (#4585)
 - *(coordinator)* Move startup DB cleanup to the conflation orchestrator, with a RISC-V path (#4449)
 - *(deps)* Upgrade teku lib version to 26.11.1 (#4649)
+- *(coordinator)* Wire the RISC-V rollup stage into ConflationAppV2 (#4530)
+- *(rollup-spec, coordinator, prover-ray)* Replace publicInputs with guestOutput in the l2-execution and rollup proof API (#4624)
+- *(coordinator)* Add the RISC-V rollup aggregation config (#4727)
+- *(coordinator)* Generalize the aggregation calculator over its units (#4726)
+- *(coordinator)* Add the RISC-V rollup aggregation proof stage (#4733)
+- *(coordinator)* Wire the RISC-V rollup aggregation stage (#4764)
+- *(coordinator)* Read the aggregation program VK and the program VKs (#4767)
+- *(coordinator)* Add blob submission coordinator V2 and update risc… (#4759)
+- *(coordinator)* Finalization submission coordinator riscv (#4768)
+- *(coordinator)* Count uncompressed block RLP bytes in the rollup data limit (#4795)
+- *(coordinator)* Add the conflation.l2-executions section for RISC-V batches (#4809)
+- *(coordinator)* Wire v2 submitters with L1RelayingAppOrchestrator (#4789)
+- *(coordinator)* Add uncompressed data, gas and tx count limits for RISC-V batches (#4810)
 
 ### 🐛 Bug Fixes
 
@@ -127,6 +140,18 @@
 - *(postman)* Optimize docker image (#4424)
 - *(coordinator)* Resolve L1 gas fees asynchronously to avoid blocking the event loop (#4423) (#4432)
 - *(coordinator)* Submit each RISC-V blob once when adjacent rollups share a blob (#4605)
+- *(coordinator)* RISC-V switch test through the orchestrator, and read the V9 data rolling hash (#4693)
+- *(coordinator)* Read the RISC-V start data rolling hash at the finalization tag, and switch test follow-ups (#4700)
+- *(coordinator)* End RISC-V rollups at hard forks (#4724)
+- *(coordinator)* Store the aggregation's first block timestamp (#4725)
+- *(postman)* Claim recovery, L1 fee cap, blocked claims (#4583)
+- *(postman)* Dead code, config defaults, linea estimate gas default (#4762)
+- *(coordinator)* Stop RISC-V stages uniformly and log their errors once (#4776)
+- *(coordinator)* Seal the last pre-RISC-V batch at the RISC-V cutover without conflating the cutover block (#4770)
+- *(coordinator)* Review fixes for the riscv finalization coordinator (follow-up to #4768) (#4798)
+- *(coordinator)* End an aggregation before a hard fork when another trigger fires on the same unit (#4806)
+- *(misc)* Web3signer without TLS, signer timeouts (#4818)
+- *(coordinator)* Risc5 contract client update (#4822)
 
 ### 🚜 Refactor
 
@@ -143,6 +168,8 @@
 - *(coordinator)* Remove TracingModuleV2 and TracingModuleV4 support (#4180)
 - *(coordinator, prover-ray, riscv-guest)* Rename the DA carry-over fields to match DaStreamPosition (#4556)
 - *(coordinator)* Rename the per-blob prevDataRollingHash to parentDataRollingHash (#4602)
+- *(postman)* Pollers, shutdown, metrics, RPC load (#4751)
+- *(postman)* Single direction pipeline, status table (#4771)
 
 ### ⚡ Performance
 
@@ -243,3 +270,6 @@
 - *(misc)* Apply a shared Vert.x options file to all test JVMs (#4604)
 - *(linea-besu)* Update docker base image version digest for cve fix (#4617)
 - *(misc)* Ci jvm test config fix (#4638)
+- *(misc)* Use the LINETH prefix for env vars (#4722)
+- *(sequencer)* Ask eth_estimateGas for a strict estimate (#4470)
+- *(docker,misc)* Rename linea to lineth in local stack config names (#4784)

@@ -197,7 +197,7 @@ func TestVerifierDynamic_RowLimit(t *testing.T) {
 	d = newDynamicSystem(t, 0)
 	r0 := d.sys.Rounds[0]
 	r0.VerifierActions = append(r0.VerifierActions, &grandproduct.RowLimitAction{Query: d.q, Limit: 1})
-	_, err = newVerifier(&Machine{}, d.sys, true)
+	_, err = newVerifier(&Machine{}, d.sys, true, nil)
 	require.ErrorContains(t, err, "at or above the limit 1", "a limit of 1 row")
 }
 

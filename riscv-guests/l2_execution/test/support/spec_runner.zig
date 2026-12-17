@@ -217,7 +217,7 @@ fn testInit() std.process.Init {
 }
 
 fn tempPath(alloc: std.mem.Allocator, temp: *std.testing.TmpDir, suffix: []const u8) ![]u8 {
-    return std.fmt.allocPrint(alloc, ".zig-cache/tmp/{s}/{s}", .{ temp.sub_path, suffix });
+    return alloc.print(".zig-cache/tmp/{s}/{s}", .{ temp.sub_path, suffix });
 }
 
 test "file and directory operands preserve operand order and lexical directory order" {

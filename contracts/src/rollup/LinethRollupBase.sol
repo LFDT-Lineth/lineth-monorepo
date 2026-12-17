@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0
 pragma solidity ^0.8.33;
 
+import { SafeCastUpgradeable } from "@openzeppelin/contracts-upgradeable/utils/math/SafeCastUpgradeable.sol";
 import { AccessControlUpgradeable } from "@openzeppelin/contracts-upgradeable/access/AccessControlUpgradeable.sol";
 import { L1MessageService } from "../messaging/l1/L1MessageService.sol";
 import { ZkEvmV2 } from "./ZkEvmV2.sol";
 import { ILinethRollupBase } from "./interfaces/ILinethRollupBase.sol";
-import { IProvideShnarf } from "./dataAvailability/interfaces/IProvideShnarf.sol";
+import { IProvideDataRollingHash } from "./dataAvailability/interfaces/IProvideDataRollingHash.sol";
 import { PermissionsManager } from "../security/access/PermissionsManager.sol";
 import { IPlonkVerifier } from "../verifiers/interfaces/IPlonkVerifier.sol";
 import { FinalizedStateHashing } from "../libraries/FinalizedStateHashing.sol";
 import { IAcceptForcedTransactions } from "./forcedTransactions/interfaces/IAcceptForcedTransactions.sol";
 import { IGenericErrors } from "../interfaces/IGenericErrors.sol";
 import { IAddressFilter } from "./forcedTransactions/interfaces/IAddressFilter.sol";
+import { ErrorUtils } from "../libraries/ErrorUtils.sol";
 
 /**
  * @title Contract to manage cross-chain messaging on L1, L2 data submission, and rollup proof verification.
@@ -25,9 +27,9 @@ abstract contract LinethRollupBase is
   PermissionsManager,
   IAcceptForcedTransactions,
   ILinethRollupBase,
-  IProvideShnarf
+  IProvideDataRollingHash
 {
-  /// @notice The role required to set/add  proof verifiers by type.
+  /// @notice The role required to set/add proof verifiers by type.
   bytes32 public constant VERIFIER_SETTER_ROLE = keccak256("VERIFIER_SETTER_ROLE");
 
   /// @notice The role required to unset proof verifiers by type.
@@ -42,64 +44,77 @@ abstract contract LinethRollupBase is
   /// @notice The role required to set the forced transaction fee.
   bytes32 public constant FORCED_TRANSACTION_FEE_SETTER_ROLE = keccak256("FORCED_TRANSACTION_FEE_SETTER_ROLE");
 
+  /// @notice The role required to add guest-program keys.
+  bytes32 public constant SET_PROGRAM_KEY_ROLE = keccak256("SET_PROGRAM_KEY_ROLE");
+
+  /// @notice The role required to remove guest-program keys.
+  bytes32 public constant UNSET_PROGRAM_KEY_ROLE = keccak256("UNSET_PROGRAM_KEY_ROLE");
+
   /// @notice The empty hash value.
   bytes32 internal constant EMPTY_HASH = 0x0;
 
-  /// @dev The BLS Curve modulus value used.
-  uint256 internal constant BLS_CURVE_MODULUS =
-    52435875175126190479447740508185965837690552500527637822603658699938581184513;
+  /// @notice Value indicating a dataRollingHash is anchored in `_dataRollingHashExists`.
+  uint256 internal constant DATA_ROLLING_HASH_EXISTS_DEFAULT_VALUE = 1;
 
-  /// @dev The well-known precompile address for point evaluation.
-  address internal constant POINT_EVALUATION_PRECOMPILE_ADDRESS = address(0x0a);
-
-  /// @dev The expected point evaluation return data length.
-  uint256 internal constant POINT_EVALUATION_RETURN_DATA_LENGTH = 64;
-
-  /// @dev The expected point evaluation field element length returned.
-  uint256 internal constant POINT_EVALUATION_FIELD_ELEMENTS_LENGTH = 4096;
+  /// @notice Maximum valid `parentDataTailTakeBytes`/`finalDataTailDiscardBytes` value: a blob's
+  ///   254-bit-packed usable payload length, minus one. Calldata submissions always use 0.
+  uint256 internal constant MAX_DATA_TAIL_BYTES = 130046;
 
   /// @notice This is the ABI version and not the reinitialize version.
-  string private constant _CONTRACT_VERSION = "8.0";
+  string private constant _CONTRACT_VERSION = "9.0";
 
-  /// @dev DEPRECATED in favor of the single _blobShnarfExists mapping.
+  /// @dev DEPRECATED in favor of the single _dataRollingHashExists mapping.
   mapping(bytes32 dataHash => bytes32 finalStateRootHash) private dataFinalStateRootHashes_DEPRECATED;
-  /// @dev DEPRECATED in favor of the single _blobShnarfExists mapping.
+  /// @dev DEPRECATED in favor of the single _dataRollingHashExists mapping.
   mapping(bytes32 dataHash => bytes32 parentHash) private dataParents_DEPRECATED;
-  /// @dev DEPRECATED in favor of the single _blobShnarfExists mapping.
+  /// @dev DEPRECATED in favor of the single _dataRollingHashExists mapping.
   mapping(bytes32 dataHash => bytes32 shnarfHash) private dataShnarfHashes_DEPRECATED;
-  /// @dev DEPRECATED in favor of the single _blobShnarfExists mapping.
+  /// @dev DEPRECATED in favor of the single _dataRollingHashExists mapping.
   mapping(bytes32 dataHash => uint256 startingBlock) private dataStartingBlock_DEPRECATED;
-  /// @dev DEPRECATED in favor of the single _blobShnarfExists mapping.
+  /// @dev DEPRECATED in favor of the single _dataRollingHashExists mapping.
   mapping(bytes32 dataHash => uint256 endingBlock) private dataEndingBlock_DEPRECATED;
 
-  /// @dev DEPRECATED in favor of currentFinalizedState hash.
+  /// @dev DEPRECATED in favor of currentFinalizedL1RollingHashMessageNumber.
   uint256 private currentL2StoredL1MessageNumber_DEPRECATED;
-  /// @dev DEPRECATED in favor of currentFinalizedState hash.
+  /// @dev DEPRECATED, the rolling hash is looked up from `rollingHashes` by message number.
   bytes32 private currentL2StoredL1RollingHash_DEPRECATED;
 
-  /// @notice Contains the most recent finalized shnarf.
-  bytes32 public currentFinalizedShnarf;
+  /**
+   * @notice DEPRECATED. Holds the legacy finalized shnarf until the one-time migration in the top-level
+   *   reinitializers, which then wipe it to EMPTY_HASH. Integrations must use `currentDataRollingHash` and
+   *   `currentDataTailBytes`; the getter may be removed in a future version.
+   */
+  bytes32 public currentFinalizedShnarf_DEPRECATED;
+
+  /// @dev Anchored dataRollingHashes (formerly shnarfs). Only the final hash of each submission is anchored.
+  mapping(bytes32 dataRollingHash => uint256 exists) internal _dataRollingHashExists;
 
   /**
-   * @dev NB: THIS IS THE ONLY MAPPING BEING USED FOR DATA SUBMISSION TRACKING.
-   * @dev NB: This was shnarfFinalBlockNumbers and is replaced to indicate only that a shnarf exists with a value of 1.
+   * @notice The L2 block timestamp of the last finalization.
+   * @dev The three `currentFinalized*` uint64s pack into the slot that held the legacy `currentFinalizedState` hash.
+   *   Until the first finalization after an in-place upgrade they read as fragments of that hash and are meaningless.
    */
-  mapping(bytes32 shnarf => uint256 exists) internal _blobShnarfExists;
+  uint64 public currentFinalizedTimestamp;
+
+  /// @notice The L2 computed L1 rolling hash message number of the last finalization. See `currentFinalizedTimestamp`.
+  uint64 public currentFinalizedL1RollingHashMessageNumber;
+
+  /// @notice The forced transaction number of the last finalization. See `currentFinalizedTimestamp`.
+  uint64 public currentFinalizedForcedTransactionNumber;
 
   /**
-   * @notice Hash of the L2 computed message number, its rolling hash,
-   * forced transaction number and its rolling hash,
-   * and the L2 block timestamp.
+   * @dev TEMPORARY MIGRATION CODE: upper 64 bits of the `currentFinalized*` slot. Non-zero only while the slot still
+   *   holds the legacy hash; zeroed on every finalization. Delete with the `_validateLastFinalizedState` fallback.
    */
-  bytes32 public currentFinalizedState;
+  uint64 private _legacyFinalizedStateHashUpperBits;
 
   /// @notice The address of the liveness recovery operator.
   /// @dev This address is granted the OPERATOR_ROLE after six months of finalization inactivity by the current operators.
   address public livenessRecoveryOperator;
 
-  /// @notice The address of the shnarf provider.
+  /// @notice The address of the dataRollingHash provider.
   /// @dev Default is address(this).
-  IProvideShnarf public shnarfProvider;
+  IProvideDataRollingHash public dataRollingHashProvider;
 
   /// @dev The unique forced transaction number.
   uint256 public nextForcedTransactionNumber;
@@ -116,10 +131,29 @@ abstract contract LinethRollupBase is
   /// @notice The address of the address filter.
   IAddressFilter public addressFilter;
 
-  /// @dev Keep 50 free storage slots for inheriting contracts.
-  uint256[50] private __gap_LinethRollup;
+  /// @notice Allowed guest-program keys, managed by SET_PROGRAM_KEY_ROLE / UNSET_PROGRAM_KEY_ROLE.
+  mapping(bytes32 programKey => bool exists) public programKeys;
 
-  /// @dev Total contract storage is 67 slots.
+  /**
+   * @notice The finalized L2 block hash per block number, set at initialization and on every finalization.
+   * @dev Replaces the DEPRECATED `stateRootHashes`. EMPTY_HASH for blocks finalized before this upgrade.
+   */
+  mapping(uint256 blockNumber => bytes32 blockHash) public blockHashes;
+
+  /**
+   * @notice The end dataRollingHash of the last finalization; the next finalization must start from it.
+   * @dev EMPTY_HASH on a fresh network, or on an upgraded one until the legacy shnarf is migrated.
+   */
+  bytes32 public currentDataRollingHash;
+
+  /**
+   * @notice The last finalization's `finalDataTailDiscardBytes`; the next `parentDataTailTakeBytes` must equal it.
+   * @dev Always 0 for calldata submissions.
+   */
+  uint256 public currentDataTailBytes;
+
+  /// @dev Reduced from 50 for `programKeys`, `blockHashes`, `currentDataRollingHash` and `currentDataTailBytes`.
+  uint256[46] private __gap_LinethRollup;
 
   /// @custom:oz-upgrades-unsafe-allow constructor
   constructor() {
@@ -128,28 +162,18 @@ abstract contract LinethRollupBase is
 
   /**
    * @notice Initializes LinethRollup and underlying service dependencies - used for new networks only.
+   * @dev `currentDataRollingHash` stays EMPTY_HASH, which is anchored so the first submission has a parent.
    * @param _initializationData The initial data used for contract initialization.
-   * @param _genesisShnarf The initial computed genesis shnarf.
    */
-  function __LinethRollup_init(
-    BaseInitializationData calldata _initializationData,
-    bytes32 _genesisShnarf
-  ) internal virtual onlyInitializing {
-    if (_initializationData.defaultVerifier == address(0)) {
-      revert ZeroAddressNotAllowed();
-    }
-
-    if (_initializationData.addressFilter == address(0)) {
-      revert ZeroAddressNotAllowed();
-    }
+  function __LinethRollup_init(BaseInitializationData calldata _initializationData) internal virtual onlyInitializing {
+    ErrorUtils.revertIfZeroAddress(_initializationData.defaultVerifier);
+    ErrorUtils.revertIfZeroAddress(_initializationData.addressFilter);
 
     __PauseManager_init(_initializationData.pauseTypeRoles, _initializationData.unpauseTypeRoles);
 
     __MessageService_init(_initializationData.rateLimitPeriodInSeconds, _initializationData.rateLimitAmountInWei);
 
-    if (_initializationData.defaultAdmin == address(0)) {
-      revert ZeroAddressNotAllowed();
-    }
+    ErrorUtils.revertIfZeroAddress(_initializationData.defaultAdmin);
 
     /**
      * @dev DEFAULT_ADMIN_ROLE is set for the security council explicitly,
@@ -161,31 +185,36 @@ abstract contract LinethRollupBase is
 
     verifiers[0] = _initializationData.defaultVerifier;
 
+    ErrorUtils.revertIfZeroHash(_initializationData.initialBlockHash);
     currentL2BlockNumber = _initializationData.initialL2BlockNumber;
-    stateRootHashes[_initializationData.initialL2BlockNumber] = _initializationData.initialStateRootHash;
+    blockHashes[_initializationData.initialL2BlockNumber] = _initializationData.initialBlockHash;
 
-    currentFinalizedShnarf = _genesisShnarf;
-    currentFinalizedState = FinalizedStateHashing._computeLastFinalizedState(
-      0,
-      EMPTY_HASH,
-      0,
-      EMPTY_HASH,
-      _initializationData.genesisTimestamp
-    );
+    // Seed the initial dataRollingHash with EMPTY_HASH.
+    _dataRollingHashExists[EMPTY_HASH] = DATA_ROLLING_HASH_EXISTS_DEFAULT_VALUE;
 
+    currentFinalizedTimestamp = SafeCastUpgradeable.toUint64(_initializationData.genesisTimestamp);
     nextForcedTransactionNumber = 1;
 
-    address shnarfProviderAddress = _initializationData.shnarfProvider;
+    address dataRollingHashProviderAddress = _initializationData.dataRollingHashProvider;
 
-    if (shnarfProviderAddress == address(0)) {
-      shnarfProviderAddress = address(this);
+    if (dataRollingHashProviderAddress == address(0)) {
+      dataRollingHashProviderAddress = address(this);
     }
 
-    shnarfProvider = IProvideShnarf(shnarfProviderAddress);
+    dataRollingHashProvider = IProvideDataRollingHash(dataRollingHashProviderAddress);
 
     addressFilter = IAddressFilter(_initializationData.addressFilter);
 
-    emit LineaRollupBaseInitialized(bytes8(bytes(CONTRACT_VERSION())), _initializationData, _genesisShnarf);
+    // Seed the initial allowed program keys.
+    for (uint256 i; i < _initializationData.programKeys.length; i++) {
+      ErrorUtils.revertIfZeroHash(_initializationData.programKeys[i]);
+      programKeys[_initializationData.programKeys[i]] = true;
+    }
+    if (_initializationData.programKeys.length > 0) {
+      emit ProgramKeysSet(_initializationData.programKeys);
+    }
+
+    emit LineaRollupBaseInitialized(bytes8(bytes(CONTRACT_VERSION())), _initializationData);
   }
 
   /**
@@ -198,26 +227,37 @@ abstract contract LinethRollupBase is
 
   /**
    * @notice Provides state fields for forced transactions.
-   * @return finalizedState The last finalized state hash.
+   * @dev Reverts with `FinalizationStateIncorrect` if the supplied last finalized state is not the current one.
+   * @param _lastFinalizedTimestamp The last finalized L2 block timestamp.
+   * @param _lastFinalizedL1RollingHashMessageNumber The last finalized L1 rolling hash message number.
+   * @param _lastFinalizedForcedTransactionNumber The last finalized forced transaction number.
    * @return previousForcedTransactionRollingHash The previous forced transaction rolling hash.
    * @return previousForcedTransactionBlockDeadline The previous forced transaction block deadline.
    * @return currentFinalizedL2BlockNumber The current finalized L2 block number.
    * @return forcedTransactionFeeAmount The forced transaction fee.
    */
-  function getRequiredForcedTransactionFields()
+  function getRequiredForcedTransactionFields(
+    uint64 _lastFinalizedTimestamp,
+    uint64 _lastFinalizedL1RollingHashMessageNumber,
+    uint64 _lastFinalizedForcedTransactionNumber
+  )
     external
     view
     returns (
-      bytes32 finalizedState,
       bytes32 previousForcedTransactionRollingHash,
       uint256 previousForcedTransactionBlockDeadline,
       uint256 currentFinalizedL2BlockNumber,
       uint256 forcedTransactionFeeAmount
     )
   {
+    _validateLastFinalizedState(
+      _lastFinalizedTimestamp,
+      _lastFinalizedL1RollingHashMessageNumber,
+      _lastFinalizedForcedTransactionNumber
+    );
+
     uint256 previousForcedTransactionNumber = nextForcedTransactionNumber - 1;
     unchecked {
-      finalizedState = currentFinalizedState;
       previousForcedTransactionRollingHash = forcedTransactionRollingHashes[previousForcedTransactionNumber];
       previousForcedTransactionBlockDeadline = forcedTransactionL2BlockNumbers[previousForcedTransactionNumber];
       currentFinalizedL2BlockNumber = currentL2BlockNumber;
@@ -256,8 +296,8 @@ abstract contract LinethRollupBase is
     unchecked {
       require(_rlpEncodedSignedTransaction.length > 0, IGenericErrors.ZeroLengthNotAllowed());
       require(_blockNumberDeadline > 0, IGenericErrors.ZeroValueNotAllowed());
-      require(_from != address(0), IGenericErrors.ZeroAddressNotAllowed());
-      require(_forcedTransactionRollingHash != EMPTY_HASH, IGenericErrors.ZeroHashNotAllowed());
+      ErrorUtils.revertIfZeroAddress(_from);
+      ErrorUtils.revertIfZeroHash(_forcedTransactionRollingHash);
 
       uint256 forcedTransactionNumber = nextForcedTransactionNumber++;
 
@@ -286,9 +326,7 @@ abstract contract LinethRollupBase is
    * @param _proofType The proof type being set/updated.
    */
   function setVerifierAddress(address _newVerifierAddress, uint256 _proofType) external onlyRole(VERIFIER_SETTER_ROLE) {
-    if (_newVerifierAddress == address(0)) {
-      revert ZeroAddressNotAllowed();
-    }
+    ErrorUtils.revertIfZeroAddress(_newVerifierAddress);
 
     emit VerifierAddressChanged(_newVerifierAddress, _proofType, msg.sender, verifiers[_proofType]);
 
@@ -307,45 +345,46 @@ abstract contract LinethRollupBase is
   }
 
   /**
+   * @notice Adds guest-program keys to the allowed set.
+   * @dev SET_PROGRAM_KEY_ROLE is required to execute.
+   * @param _programKeys The program keys to add.
+   */
+  function setProgramKeys(bytes32[] calldata _programKeys) external onlyRole(SET_PROGRAM_KEY_ROLE) {
+    require(_programKeys.length > 0, ProgramKeysEmpty());
+    for (uint256 i; i < _programKeys.length; i++) {
+      ErrorUtils.revertIfZeroHash(_programKeys[i]);
+      require(!programKeys[_programKeys[i]], ProgramKeyAlreadySet(_programKeys[i]));
+      programKeys[_programKeys[i]] = true;
+    }
+    emit ProgramKeysSet(_programKeys);
+  }
+
+  /**
+   * @notice Removes guest-program keys from the allowed set.
+   * @dev UNSET_PROGRAM_KEY_ROLE is required to execute.
+   * @param _programKeys The program keys to remove.
+   */
+  function unsetProgramKeys(bytes32[] calldata _programKeys) external onlyRole(UNSET_PROGRAM_KEY_ROLE) {
+    require(_programKeys.length > 0, ProgramKeysEmpty());
+    for (uint256 i; i < _programKeys.length; i++) {
+      require(programKeys[_programKeys[i]], ProgramKeyNotFound(_programKeys[i]));
+      delete programKeys[_programKeys[i]];
+    }
+    emit ProgramKeysUnset(_programKeys);
+  }
+
+  /**
    * @notice Sets the address filter.
    * @dev SET_ADDRESS_FILTER_ROLE is required to execute.
    * @param _addressFilter The address filter value.
    */
   function setAddressFilter(address _addressFilter) external onlyRole(SET_ADDRESS_FILTER_ROLE) {
-    require(_addressFilter != address(0), IGenericErrors.ZeroAddressNotAllowed());
+    ErrorUtils.revertIfZeroAddress(_addressFilter);
     address oldAddressFilter = address(addressFilter);
 
     if (_addressFilter != oldAddressFilter) {
       addressFilter = IAddressFilter(_addressFilter);
       emit AddressFilterChanged(oldAddressFilter, _addressFilter);
-    }
-  }
-
-  /**
-   * @notice Internal function to compute the shnarf more efficiently.
-   * @dev Using assembly this way is cheaper gas wise.
-   * @param _parentShnarf The shnarf of the parent data item.
-   * @param _snarkHash Is the computed hash for compressed data (using a SNARK-friendly hash function) that aggregates per data submission to be used in public input.
-   * @param _finalStateRootHash The final state root hash of the data being submitted.
-   * @param _dataEvaluationPoint The data evaluation point.
-   * @param _dataEvaluationClaim The data evaluation claim.
-   * @return shnarf The computed shnarf.
-   */
-  function _computeShnarf(
-    bytes32 _parentShnarf,
-    bytes32 _snarkHash,
-    bytes32 _finalStateRootHash,
-    bytes32 _dataEvaluationPoint,
-    bytes32 _dataEvaluationClaim
-  ) internal pure returns (bytes32 shnarf) {
-    assembly {
-      let mPtr := mload(0x40)
-      mstore(mPtr, _parentShnarf)
-      mstore(add(mPtr, 0x20), _snarkHash)
-      mstore(add(mPtr, 0x40), _finalStateRootHash)
-      mstore(add(mPtr, 0x60), _dataEvaluationPoint)
-      mstore(add(mPtr, 0x80), _dataEvaluationClaim)
-      shnarf := keccak256(mPtr, 0xA0)
     }
   }
 
@@ -359,20 +398,11 @@ abstract contract LinethRollupBase is
   function finalizeBlocks(
     bytes calldata _aggregatedProof,
     uint256 _proofType,
-    FinalizationDataV4 calldata _finalizationData
+    FinalizationDataV5 calldata _finalizationData
   ) external virtual whenTypeAndGeneralNotPaused(PauseType.FINALIZATION) onlyRole(OPERATOR_ROLE) {
     if (_aggregatedProof.length == 0) {
       revert ProofIsEmpty();
     }
-
-    uint256 lastFinalizedBlockNumber = currentL2BlockNumber;
-
-    if (stateRootHashes[lastFinalizedBlockNumber] != _finalizationData.parentStateRootHash) {
-      revert StartingRootHashDoesNotMatch();
-    }
-
-    /// @dev currentFinalizedShnarf is updated in _finalizeBlocks and lastFinalizedShnarf MUST be set beforehand for the transition.
-    bytes32 lastFinalizedShnarf = currentFinalizedShnarf;
 
     address verifier = verifiers[_proofType];
 
@@ -380,6 +410,12 @@ abstract contract LinethRollupBase is
       revert InvalidProofType();
     }
 
+    bytes32 l1RollingHash = _validateAndGetL1RollingHash(
+      _finalizationData.l1RollingHashMessageNumber,
+      _finalizationData.lastFinalizedL1RollingHashMessageNumber
+    );
+
+    /// @dev Number zero is not a "no change" marker here; it reads the never-written entry, yielding EMPTY_HASH.
     bytes32 finalForcedTransactionRollingHash = forcedTransactionRollingHashes[
       _finalizationData.finalForcedTransactionNumber
     ];
@@ -388,12 +424,16 @@ abstract contract LinethRollupBase is
       revert MissingRollingHashForForcedTransactionNumber(_finalizationData.finalForcedTransactionNumber);
     }
 
+    _validateProgramKeys(_finalizationData.programKeys);
+
+    _finalizeBlocks(_finalizationData, currentL2BlockNumber);
+
+    /// @dev `lastFinalizedForcedTransactionNumber` was authenticated in `_finalizeBlocks`.
     _verifyProof(
       _computePublicInput(
         _finalizationData,
-        lastFinalizedShnarf,
-        _finalizeBlocks(_finalizationData, lastFinalizedBlockNumber, finalForcedTransactionRollingHash),
-        lastFinalizedBlockNumber,
+        l1RollingHash,
+        forcedTransactionRollingHashes[_finalizationData.lastFinalizedForcedTransactionNumber],
         finalForcedTransactionRollingHash,
         IPlonkVerifier(verifier).getChainConfiguration()
       ),
@@ -404,119 +444,191 @@ abstract contract LinethRollupBase is
 
   /**
    * @notice Internal function to finalize compressed blocks.
+   * @dev An EMPTY_HASH `blockHashes[_lastFinalizedBlock]` means the parent was finalized under the legacy
+   *   state-root model: this one-time migration round must pass an EMPTY_HASH `parentBlockHash`, and the guest
+   *   program binds the legacy parent state root instead. Every finalization anchors a non-zero final block hash.
+   * @dev Calldata-only checks run before the last finalized state is authenticated, and storage reads after it.
    * @param _finalizationData The full finalization data.
-   * @param _lastFinalizedBlock The last finalized block.
-   * @param _finalForcedTransactionRollingHash The rolling hash for the final forced transaction.
-   * @return finalShnarf The final computed shnarf in finalizing.
+   * @param _lastFinalizedBlock The last finalized block number.
    */
-  function _finalizeBlocks(
-    FinalizationDataV4 calldata _finalizationData,
-    uint256 _lastFinalizedBlock,
-    bytes32 _finalForcedTransactionRollingHash
-  ) internal returns (bytes32 finalShnarf) {
-    _validateL2ComputedRollingHash(_finalizationData.l1RollingHashMessageNumber, _finalizationData.l1RollingHash);
+  function _finalizeBlocks(FinalizationDataV5 calldata _finalizationData, uint256 _lastFinalizedBlock) internal {
+    /// @dev Also enforced by the guest program; kept for finalization paths without a zk proof.
+    require(
+      _finalizationData.finalForcedTransactionNumber >= _finalizationData.lastFinalizedForcedTransactionNumber,
+      ForcedTransactionNumberDecreasing(
+        _finalizationData.finalForcedTransactionNumber,
+        _finalizationData.lastFinalizedForcedTransactionNumber
+      )
+    );
 
     _validateFilteredAddresses(_finalizationData.filteredAddresses);
 
-    bytes32 lastFinalizedState = currentFinalizedState;
+    _validateLastFinalizedState(
+      _finalizationData.lastFinalizedTimestamp,
+      _finalizationData.lastFinalizedL1RollingHashMessageNumber,
+      _finalizationData.lastFinalizedForcedTransactionNumber
+    );
 
-    /// @dev Post upgrade the most common case will be the 5 fields post first finalization.
-    if (
-      FinalizedStateHashing._computeLastFinalizedState(
-        _finalizationData.lastFinalizedL1RollingHashMessageNumber,
-        _finalizationData.lastFinalizedL1RollingHash,
-        _finalizationData.lastFinalizedForcedTransactionNumber,
-        _finalizationData.lastFinalizedForcedTransactionRollingHash,
-        _finalizationData.lastFinalizedTimestamp
-      ) != lastFinalizedState
-    ) {
-      /// @dev This is temporary and will be removed in the next upgrade and exists here for an initial zero-downtime migration.
-      /// @dev Note: if this clause fails after first finalization post upgrade, the 5 fields are actually what is expected in the lastFinalizedState.
-      if (
-        FinalizedStateHashing._computeLastFinalizedState(
-          _finalizationData.lastFinalizedL1RollingHashMessageNumber,
-          _finalizationData.lastFinalizedL1RollingHash,
-          _finalizationData.lastFinalizedTimestamp
-        ) != lastFinalizedState
-      ) {
-        revert FinalizationStateIncorrect(
-          lastFinalizedState,
-          FinalizedStateHashing._computeLastFinalizedState(
-            _finalizationData.lastFinalizedL1RollingHashMessageNumber,
-            _finalizationData.lastFinalizedL1RollingHash,
-            _finalizationData.lastFinalizedTimestamp
-          )
-        );
-      }
-    }
-
-    if (_finalizationData.finalTimestamp >= block.timestamp) {
-      revert FinalizationInTheFuture(_finalizationData.finalTimestamp, block.timestamp);
-    }
-
-    if (_finalizationData.shnarfData.finalStateRootHash == EMPTY_HASH) {
-      revert FinalBlockStateEqualsZeroHash();
-    }
+    require(
+      _finalizationData.finalTimestamp < block.timestamp,
+      FinalizationInTheFuture(_finalizationData.finalTimestamp, block.timestamp)
+    );
 
     /// @dev Check the next forced transaction is outside the scope of our finalization for censorship resistance checking.
     unchecked {
+      /// @dev Widened to uint256 before adding, as `finalForcedTransactionNumber` is a uint64 that would wrap at max.
+      uint256 nextForcedTransactionNumberToCheck = uint256(_finalizationData.finalForcedTransactionNumber) + 1;
       uint256 nextFinalizationStartingForcedTxNumber = forcedTransactionL2BlockNumbers[
-        _finalizationData.finalForcedTransactionNumber + 1
+        nextForcedTransactionNumberToCheck
       ];
 
-      if (
-        nextFinalizationStartingForcedTxNumber > 0 &&
-        nextFinalizationStartingForcedTxNumber <= _finalizationData.endBlockNumber
-      ) {
-        revert FinalizationDataMissingForcedTransaction(_finalizationData.finalForcedTransactionNumber + 1);
-      }
+      require(
+        nextFinalizationStartingForcedTxNumber == 0 ||
+          nextFinalizationStartingForcedTxNumber > _finalizationData.endBlockNumber,
+        FinalizationDataMissingForcedTransaction(nextForcedTransactionNumberToCheck)
+      );
     }
 
-    finalShnarf = _computeShnarf(
-      _finalizationData.shnarfData.parentShnarf,
-      _finalizationData.shnarfData.snarkHash,
-      _finalizationData.shnarfData.finalStateRootHash,
-      _finalizationData.shnarfData.dataEvaluationPoint,
-      _finalizationData.shnarfData.dataEvaluationClaim
+    // EMPTY_HASH: one-time migration round, the parent was finalized under the legacy state-root model.
+    bytes32 parentBlockHash = blockHashes[_lastFinalizedBlock];
+
+    if (parentBlockHash == EMPTY_HASH) {
+      require(_finalizationData.parentBlockHash == EMPTY_HASH, StartingBlockHashDoesNotMatch());
+    } else {
+      require(parentBlockHash == _finalizationData.parentBlockHash, StartingBlockHashDoesNotMatch());
+    }
+
+    require(_finalizationData.finalBlockHash != EMPTY_HASH, FinalizationBlockHashIsZeroHash());
+
+    // Checked as a pair: the same dataRollingHash can recur at different tail-byte counts.
+    require(
+      _finalizationData.parentDataRollingHash == currentDataRollingHash,
+      DataRollingHashNotContinuous(currentDataRollingHash, _finalizationData.parentDataRollingHash)
     );
 
-    if (shnarfProvider.blobShnarfExists(finalShnarf) == 0) {
-      revert FinalShnarfNotSubmitted(finalShnarf);
+    require(
+      _finalizationData.parentDataTailTakeBytes == currentDataTailBytes,
+      ParentDataTailTakeBytesNotContinuous(currentDataTailBytes, _finalizationData.parentDataTailTakeBytes)
+    );
+
+    // Tail-byte counts must fit in one blob's usable payload; calldata submissions always use 0.
+    require(
+      _finalizationData.parentDataTailTakeBytes <= MAX_DATA_TAIL_BYTES,
+      DataTailBytesOutOfRange(_finalizationData.parentDataTailTakeBytes)
+    );
+    require(
+      _finalizationData.finalDataTailDiscardBytes <= MAX_DATA_TAIL_BYTES,
+      DataTailBytesOutOfRange(_finalizationData.finalDataTailDiscardBytes)
+    );
+
+    // Same chunk on both ends: both counts measure from its tail, so progress requires take > discard.
+    if (_finalizationData.parentDataRollingHash == _finalizationData.endDataRollingHash) {
+      require(
+        _finalizationData.parentDataTailTakeBytes > _finalizationData.finalDataTailDiscardBytes,
+        InvalidDataTailProgression(
+          _finalizationData.parentDataTailTakeBytes,
+          _finalizationData.finalDataTailDiscardBytes
+        )
+      );
     }
+
+    require(
+      dataRollingHashProvider.dataRollingHashExists(_finalizationData.endDataRollingHash) != 0,
+      FinalDataRollingHashNotAnchored(_finalizationData.endDataRollingHash)
+    );
 
     _addL2MerkleRoots(_finalizationData.l2MerkleRoots, _finalizationData.l2MerkleTreesDepth);
     _anchorL2MessagingBlocks(_finalizationData.l2MessagingBlocksOffsets, _lastFinalizedBlock);
 
-    stateRootHashes[_finalizationData.endBlockNumber] = _finalizationData.shnarfData.finalStateRootHash;
+    blockHashes[_finalizationData.endBlockNumber] = _finalizationData.finalBlockHash;
 
     currentL2BlockNumber = _finalizationData.endBlockNumber;
+    currentDataRollingHash = _finalizationData.endDataRollingHash;
+    currentDataTailBytes = _finalizationData.finalDataTailDiscardBytes;
+    _updateFinalizedState(_finalizationData);
 
-    currentFinalizedShnarf = finalShnarf;
+    unchecked {
+      emit DataFinalizedV4(
+        ++_lastFinalizedBlock,
+        _finalizationData.endBlockNumber,
+        _finalizationData.endDataRollingHash,
+        _finalizationData.finalDataTailDiscardBytes,
+        parentBlockHash,
+        _finalizationData.finalBlockHash
+      );
+    }
+  }
 
-    currentFinalizedState = FinalizedStateHashing._computeLastFinalizedState(
-      _finalizationData.l1RollingHashMessageNumber,
-      _finalizationData.l1RollingHash,
-      _finalizationData.finalForcedTransactionNumber,
-      _finalForcedTransactionRollingHash,
-      _finalizationData.finalTimestamp
-    );
+  /**
+   * @notice Stores the new finalized state and emits FinalizedStateUpdated.
+   * @dev `l1RollingHashMessageNumber == 0` means no transition, so the last finalized message number is kept.
+   *   The event mirrors the stored state, as off-chain consumers rebuild the last finalized state from it.
+   * @param _finalizationData The full finalization data.
+   */
+  function _updateFinalizedState(FinalizationDataV5 calldata _finalizationData) internal {
+    uint64 messageNumber = _finalizationData.l1RollingHashMessageNumber;
+    if (messageNumber == 0) {
+      messageNumber = _finalizationData.lastFinalizedL1RollingHashMessageNumber;
+    }
+
+    currentFinalizedTimestamp = _finalizationData.finalTimestamp;
+    currentFinalizedL1RollingHashMessageNumber = messageNumber;
+    currentFinalizedForcedTransactionNumber = _finalizationData.finalForcedTransactionNumber;
+    _legacyFinalizedStateHashUpperBits = 0;
 
     emit FinalizedStateUpdated(
       _finalizationData.endBlockNumber,
       _finalizationData.finalTimestamp,
-      _finalizationData.l1RollingHashMessageNumber,
+      messageNumber,
       _finalizationData.finalForcedTransactionNumber
     );
+  }
 
-    unchecked {
-      emit DataFinalizedV3(
-        ++_lastFinalizedBlock,
-        _finalizationData.endBlockNumber,
-        finalShnarf,
-        _finalizationData.parentStateRootHash,
-        _finalizationData.shnarfData.finalStateRootHash
-      );
+  /**
+   * @notice Authenticates the caller-supplied last finalized state fields against the stored finalized state.
+   * @dev TEMPORARY MIGRATION CODE: until the first finalization after an in-place upgrade, the slot holds the legacy
+   *   finalized state hash, so the supplied fields are hashed (rolling hashes looked up by number) and compared with
+   *   the raw slot. Non-zero upper bits identify the legacy hash; without that check its fragments, read through the
+   *   three variables, could be supplied back as a valid state. Delete the fallback and `FinalizedStateHashing` once
+   *   every network has finalized on this version.
+   * @param _timestamp The last finalized L2 block timestamp.
+   * @param _messageNumber The last finalized L1 rolling hash message number.
+   * @param _forcedTransactionNumber The last finalized forced transaction number.
+   */
+  function _validateLastFinalizedState(
+    uint64 _timestamp,
+    uint64 _messageNumber,
+    uint64 _forcedTransactionNumber
+  ) internal view {
+    if (_legacyFinalizedStateHashUpperBits == 0) {
+      if (
+        _timestamp == currentFinalizedTimestamp &&
+        _messageNumber == currentFinalizedL1RollingHashMessageNumber &&
+        _forcedTransactionNumber == currentFinalizedForcedTransactionNumber
+      ) {
+        return;
+      }
+    } else {
+      // TODO(migration): delete this legacy branch once every network has finalized once on this version.
+      bytes32 rawCurrentFinalizedState;
+      assembly {
+        rawCurrentFinalizedState := sload(currentFinalizedTimestamp.slot)
+      }
+
+      if (
+        FinalizedStateHashing._computeLastFinalizedState(
+          _messageNumber,
+          rollingHashes[_messageNumber],
+          _forcedTransactionNumber,
+          forcedTransactionRollingHashes[_forcedTransactionNumber],
+          _timestamp
+        ) == rawCurrentFinalizedState
+      ) {
+        return;
+      }
     }
+
+    revert FinalizationStateIncorrect(_timestamp, _messageNumber, _forcedTransactionNumber);
   }
 
   /**
@@ -537,165 +649,176 @@ abstract contract LinethRollupBase is
   }
 
   /**
-   * @notice Internal function to validate l1 rolling hash.
+   * @notice Validates the L2 computed L1 rolling hash message number and returns the matching L1 rolling hash.
+   * @dev Zero means no transition and returns EMPTY_HASH. Otherwise the number must not decrease (also enforced by
+   *   the guest program) and must have a stored rolling hash.
+   * @dev `_lastFinalizedRollingHashMessageNumber` is only authenticated later, in `_finalizeBlocks`.
    * @param _rollingHashMessageNumber Message number associated with the rolling hash as computed on L2.
-   * @param _rollingHash L1 rolling hash as computed on L2.
+   * @param _lastFinalizedRollingHashMessageNumber The last finalized L1 rolling hash message number.
+   * @return l1RollingHash The L1 rolling hash for the message number, or EMPTY_HASH if the message number is zero.
    */
-  function _validateL2ComputedRollingHash(uint256 _rollingHashMessageNumber, bytes32 _rollingHash) internal view {
+  function _validateAndGetL1RollingHash(
+    uint64 _rollingHashMessageNumber,
+    uint64 _lastFinalizedRollingHashMessageNumber
+  ) internal view returns (bytes32 l1RollingHash) {
     if (_rollingHashMessageNumber == 0) {
-      if (_rollingHash != EMPTY_HASH) {
-        revert MissingMessageNumberForRollingHash(_rollingHash);
-      }
-    } else {
-      if (_rollingHash == EMPTY_HASH) {
-        revert MissingRollingHashForMessageNumber(_rollingHashMessageNumber);
-      }
-      if (rollingHashes[_rollingHashMessageNumber] != _rollingHash) {
-        revert L1RollingHashDoesNotExistOnL1(_rollingHashMessageNumber, _rollingHash);
-      }
+      return EMPTY_HASH;
+    }
+
+    if (_rollingHashMessageNumber < _lastFinalizedRollingHashMessageNumber) {
+      revert L1RollingHashMessageNumberDecreasing(_rollingHashMessageNumber, _lastFinalizedRollingHashMessageNumber);
+    }
+
+    l1RollingHash = rollingHashes[_rollingHashMessageNumber];
+
+    if (l1RollingHash == EMPTY_HASH) {
+      revert MissingRollingHashForMessageNumber(_rollingHashMessageNumber);
+    }
+  }
+
+  /**
+   * @notice Internal function to validate that all program keys used in a finalization are in the allowed set.
+   * @dev Applies to execution and compression proofs. The aggregation verifier manages its own key constraints.
+   * @param _programKeysUsed The program keys used in the finalization batch.
+   */
+  function _validateProgramKeys(bytes32[] calldata _programKeysUsed) internal view {
+    for (uint256 i; i < _programKeysUsed.length; i++) {
+      require(programKeys[_programKeysUsed[i]], ProgramKeyNotFound(_programKeysUsed[i]));
     }
   }
 
   /**
    * @notice Compute the public input.
-   * @dev Using assembly this way is cheaper gas wise.
-   * @dev NB: the dynamic sized fields are placed last in _finalizationData on purpose to optimise hashing ranges.
+   * @dev Assembly is cheaper gas wise; the dynamic-sized fields are placed last in `_finalizationData`
+   *   to optimise hashing ranges.
+   * @dev The layout MUST match the prover/circuit bit-for-bit (see
+   *   `docs/workflows/operations/blobSubmissionAndFinalization.md`).
+   * @dev The uint64 fields read here via `calldataload` are not range-checked by it; each is first read in Solidity
+   *   (which does validate) by `finalizeBlocks` or `_finalizeBlocks`.
    * @dev Computing the public input as the following:
    * keccak256(
    *  abi.encode(
-   *     _lastFinalizedShnarf,
-   *     _finalShnarf,
-   *     _finalizationData.lastFinalizedTimestamp,
+   *     _finalizationData.parentBlockHash,
+   *     _finalizationData.finalBlockHash,
    *     _finalizationData.finalTimestamp,
-   *     _lastFinalizedBlockNumber,
    *     _finalizationData.endBlockNumber,
-   *     _finalizationData.lastFinalizedL1RollingHash,
-   *     _finalizationData.l1RollingHash,
-   *     _finalizationData.lastFinalizedL1RollingHashMessageNumber,
+   *     _l1RollingHash,
    *     _finalizationData.l1RollingHashMessageNumber,
-   *     _finalizationData.lastFinalizedForcedTransactionRollingHash
+   *     _lastFinalizedForcedTransactionRollingHash,
    *     _finalForcedTransactionRollingHash,
-   *     _finalizationData.lastFinalizedForcedTransactionNumber
-   *     _finalizationData.finalForcedTransactionNumber
+   *     _finalizationData.lastFinalizedForcedTransactionNumber,
+   *     _finalizationData.finalForcedTransactionNumber,
    *     _finalizationData.l2MerkleTreesDepth,
-   *     keccak256(
-   *         abi.encodePacked(_finalizationData.l2MerkleRoots)
-   *     ),
+   *     _finalizationData.parentDataRollingHash,
+   *     _finalizationData.endDataRollingHash,
+   *     _finalizationData.parentDataTailTakeBytes,
+   *     _finalizationData.finalDataTailDiscardBytes,
+   *     keccak256(abi.encodePacked(_finalizationData.l2MerkleRoots)),
    *     _verifierChainConfiguration,
-   *     keccak256(abi.encodePacked(_finalizationData.filteredAddresses))
+   *     keccak256(abi.encodePacked(_finalizationData.filteredAddresses)),
+   *     keccak256(abi.encodePacked(_finalizationData.programKeys)),
+   *     keccak256(abi.encodePacked(_finalizationData.l2MessagingBlocksOffsets))
    *   )
-   * )
-   * Data is found at the following offsets:
-   * 0x00    parentStateRootHash
+   * ) mod MODULO_R
+   * Data is found at the following calldata offsets (relative to the start of `_finalizationData`):
+   * 0x00    parentBlockHash
    * 0x20    endBlockNumber
-   * 0x40    shnarfData.parentShnarf
-   * 0x60    shnarfData.snarkHash
-   * 0x80    shnarfData.finalStateRootHash
-   * 0xa0    shnarfData.dataEvaluationPoint
-   * 0xc0    shnarfData.dataEvaluationClaim
-   * 0xe0    lastFinalizedTimestamp
-   * 0x100   finalTimestamp
-   * 0x120   lastFinalizedL1RollingHash
-   * 0x140   l1RollingHash
-   * 0x160   lastFinalizedL1RollingHashMessageNumber
-   * 0x180   l1RollingHashMessageNumber
-   * 0x1a0   l2MerkleTreesDepth
-   * 0x1c0   lastFinalizedForcedTransactionNumber
-   * 0x1e0   finalForcedTransactionNumber
-   * 0x200   lastFinalizedForcedTransactionRollingHash
-   * 0x220   l2MerkleRootsLengthLocation
-   * 0x240   filteredAddressesLengthLocation
-   * 0x260   l2MessagingBlocksOffsetsLengthLocation
+   * 0x40    lastFinalizedTimestamp
+   * 0x60    finalTimestamp
+   * 0x80    lastFinalizedL1RollingHashMessageNumber
+   * 0xa0    l1RollingHashMessageNumber
+   * 0xc0    l2MerkleTreesDepth
+   * 0xe0    lastFinalizedForcedTransactionNumber
+   * 0x100   finalForcedTransactionNumber
+   * 0x120   finalBlockHash
+   * 0x140   parentDataRollingHash
+   * 0x160   endDataRollingHash
+   * 0x180   parentDataTailTakeBytes
+   * 0x1a0   finalDataTailDiscardBytes
+   * 0x1c0   l2MerkleRootsLengthLocation
+   * 0x1e0   filteredAddressesLengthLocation
+   * 0x200   programKeysLengthLocation
+   * 0x220   l2MessagingBlocksOffsetsLengthLocation
    * Dynamic l2MerkleRootsLength
    * Dynamic l2MerkleRoots
    * Dynamic filteredAddressesLength
    * Dynamic filteredAddresses
-   * Dynamic l2MessagingBlocksOffsetsLength (location depends on where l2MerkleRoots ends)
-   * Dynamic l2MessagingBlocksOffsets (location depends on where l2MerkleRoots ends)
+   * Dynamic programKeysLength
+   * Dynamic programKeys
+   * Dynamic l2MessagingBlocksOffsetsLength (location depends on where programKeys ends)
+   * Dynamic l2MessagingBlocksOffsets (location depends on where programKeys ends)
    * @param _finalizationData The full finalization data.
-   * @param _lastFinalizedShnarf The last finalized shnarf.
-   * @param _finalShnarf The final shnarf in the finalization.
-   * @param _lastFinalizedBlockNumber The last finalized block number.
+   * @param _l1RollingHash The L1 rolling hash looked up for `l1RollingHashMessageNumber` (EMPTY_HASH if it is zero).
+   * @param _lastFinalizedForcedTransactionRollingHash The last finalized forced transaction's rolling hash.
    * @param _finalForcedTransactionRollingHash The final processed forced transactions's rolling hash.
    * @param _verifierChainConfiguration The verifier chain configuration.
    * @return publicInput The computed public input.
    */
   function _computePublicInput(
-    FinalizationDataV4 calldata _finalizationData,
-    bytes32 _lastFinalizedShnarf,
-    bytes32 _finalShnarf,
-    uint256 _lastFinalizedBlockNumber,
+    FinalizationDataV5 calldata _finalizationData,
+    bytes32 _l1RollingHash,
+    bytes32 _lastFinalizedForcedTransactionRollingHash,
     bytes32 _finalForcedTransactionRollingHash,
     bytes32 _verifierChainConfiguration
   ) private pure returns (uint256 publicInput) {
+    bytes32 hashedL2MerkleRoots = keccak256(abi.encodePacked(_finalizationData.l2MerkleRoots));
     bytes32 hashedFilteredAddresses = keccak256(abi.encodePacked(_finalizationData.filteredAddresses));
+    bytes32 hashedProgramKeys = keccak256(abi.encodePacked(_finalizationData.programKeys));
+    bytes32 hashedL2MessagingBlocksOffsets = keccak256(abi.encodePacked(_finalizationData.l2MessagingBlocksOffsets));
 
     assembly {
       let mPtr := mload(0x40)
 
       /**
-       * _lastFinalizedShnarf
-       * _finalShnarf
+       * _finalizationData.parentBlockHash
+       * _finalizationData.finalBlockHash
        */
-      mstore(mPtr, _lastFinalizedShnarf)
+      mstore(mPtr, calldataload(_finalizationData))
+      mstore(add(mPtr, 0x20), calldataload(add(_finalizationData, 0x120)))
 
-      mstore(add(mPtr, 0x20), _finalShnarf)
       /**
-       * _finalizationData.lastFinalizedTimestamp
        * _finalizationData.finalTimestamp
+       * _finalizationData.endBlockNumber
        */
-      calldatacopy(add(mPtr, 0x40), add(_finalizationData, 0xe0), 0x40)
+      mstore(add(mPtr, 0x40), calldataload(add(_finalizationData, 0x60)))
+      mstore(add(mPtr, 0x60), calldataload(add(_finalizationData, 0x20)))
 
-      /**
-       * _lastFinalizedBlockNumber
-       */
-      mstore(add(mPtr, 0x80), _lastFinalizedBlockNumber)
+      // _l1RollingHash
+      mstore(add(mPtr, 0x80), _l1RollingHash)
 
-      // _finalizationData.endBlockNumber
-      calldatacopy(add(mPtr, 0xA0), add(_finalizationData, 0x20), 0x20)
+      // _finalizationData.l1RollingHashMessageNumber
+      mstore(add(mPtr, 0xa0), calldataload(add(_finalizationData, 0xa0)))
 
-      /**
-       * _finalizationData.lastFinalizedL1RollingHash
-       * _finalizationData.l1RollingHash
-       * _finalizationData.lastFinalizedL1RollingHashMessageNumber
-       * _finalizationData.l1RollingHashMessageNumber
-       */
-      calldatacopy(add(mPtr, 0xC0), add(_finalizationData, 0x120), 0x80)
+      // _lastFinalizedForcedTransactionRollingHash
+      mstore(add(mPtr, 0xc0), _lastFinalizedForcedTransactionRollingHash)
 
-      // lastFinalizedForcedTransactionRollingHash
-      calldatacopy(add(mPtr, 0x140), add(_finalizationData, 0x200), 0x20)
-
-      // finalForcedTransactionRollingHash
-      mstore(add(mPtr, 0x160), _finalForcedTransactionRollingHash)
+      // _finalForcedTransactionRollingHash
+      mstore(add(mPtr, 0xe0), _finalForcedTransactionRollingHash)
 
       /**
        * _finalizationData.lastFinalizedForcedTransactionNumber
        * _finalizationData.finalForcedTransactionNumber
        */
-      calldatacopy(add(mPtr, 0x180), add(_finalizationData, 0x1c0), 0x40)
+      calldatacopy(add(mPtr, 0x100), add(_finalizationData, 0xe0), 0x40)
+
+      // _finalizationData.l2MerkleTreesDepth
+      mstore(add(mPtr, 0x140), calldataload(add(_finalizationData, 0xc0)))
 
       /**
-       * _finalizationData.l2MerkleTreesDepth
+       * _finalizationData.parentDataRollingHash
+       * _finalizationData.endDataRollingHash
+       * _finalizationData.parentDataTailTakeBytes
+       * _finalizationData.finalDataTailDiscardBytes
        */
-      calldatacopy(add(mPtr, 0x1c0), add(_finalizationData, 0x1a0), 0x20)
+      calldatacopy(add(mPtr, 0x160), add(_finalizationData, 0x140), 0x80)
 
-      /**
-       * @dev Note the following in hashing the _finalizationData.l2MerkleRoots array:
-       * The second memory pointer and free pointer are offset by 0x20 to temporarily hash the array outside the scope of working memory,
-       * as we need the space left for the array hash to be stored at 0x1e0.
-       */
-
-      let mPtrMerkleRoot := add(mPtr, 0x200)
-      let merkleRootsLengthLocation := add(_finalizationData, calldataload(add(_finalizationData, 0x220)))
-      let merkleRootsLen := calldataload(merkleRootsLengthLocation)
-      calldatacopy(mPtrMerkleRoot, add(merkleRootsLengthLocation, 0x20), mul(merkleRootsLen, 0x20))
-      let l2MerkleRootsHash := keccak256(mPtrMerkleRoot, mul(merkleRootsLen, 0x20))
-
-      mstore(add(mPtr, 0x1e0), l2MerkleRootsHash)
+      mstore(add(mPtr, 0x1e0), hashedL2MerkleRoots)
       mstore(add(mPtr, 0x200), _verifierChainConfiguration)
       mstore(add(mPtr, 0x220), hashedFilteredAddresses)
+      mstore(add(mPtr, 0x240), hashedProgramKeys)
+      mstore(add(mPtr, 0x260), hashedL2MessagingBlocksOffsets)
 
-      publicInput := mod(keccak256(mPtr, 0x240), MODULO_R)
+      publicInput := mod(keccak256(mPtr, 0x280), MODULO_R)
     }
   }
 

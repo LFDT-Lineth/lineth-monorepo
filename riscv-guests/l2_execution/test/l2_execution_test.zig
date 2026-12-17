@@ -57,11 +57,11 @@ fn sampleChainConfig() l2_execution_ssz.ChainConfig {
 
 test "chainConfigHash commits to every system contract except beacon roots and history storage" {
     const baseline = api.chainConfigHashFn(sampleChainConfig(), 7);
-    inline for (std.meta.fields(l2_execution_ssz.SystemContracts)) |field| {
+    inline for (comptime std.meta.fieldNames(l2_execution_ssz.SystemContracts)) |field_name| {
         var tampered = sampleChainConfig();
-        @field(tampered.system_contracts, field.name) = repeat(20, 0x00);
+        @field(tampered.system_contracts, field_name) = repeat(20, 0x00);
         const got = api.chainConfigHashFn(tampered, 7);
-        const hashed = !std.mem.eql(u8, field.name, "beacon_roots") and !std.mem.eql(u8, field.name, "history_storage");
+        const hashed = !std.mem.eql(u8, field_name, "beacon_roots") and !std.mem.eql(u8, field_name, "history_storage");
         try testing.expectEqual(hashed, !std.mem.eql(u8, &baseline, &got));
     }
 }
@@ -257,7 +257,7 @@ fn decodeFixtureTx(alloc: std.mem.Allocator) !types.TxInput {
 fn recoverTxSender(alloc: std.mem.Allocator, signed_tx_rlp: []const u8) ![20]u8 {
     const decoded = try executor.executor_tx_decode.decodeTxs(alloc, &.{signed_tx_rlp});
     var tx = decoded[0];
-    return (try api.recoverSenderFn(alloc, &tx, CHAIN_ID, .amsterdam)).?;
+    return (try api.recoverSenderFn(alloc, &tx, CHAIN_ID, l2_execution.GUEST_SPEC)).?;
 }
 
 test "recoverSender recovers the known signer of the signed-tx fixture" {
@@ -266,7 +266,7 @@ test "recoverSender recovers the known signer of the signed-tx fixture" {
     const alloc = arena.allocator();
 
     var tx = try decodeFixtureTx(alloc);
-    const sender = (try api.recoverSenderFn(alloc, &tx, CHAIN_ID, .amsterdam)).?;
+    const sender = (try api.recoverSenderFn(alloc, &tx, CHAIN_ID, l2_execution.GUEST_SPEC)).?;
     try testing.expectEqualSlices(u8, &EXPECTED_SENDER, &sender);
 }
 

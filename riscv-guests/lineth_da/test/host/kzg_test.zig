@@ -10,7 +10,7 @@ const gpa = std.testing.allocator;
 const io = std.testing.io;
 
 fn hexOf(bytes: []const u8) ![]u8 {
-    return std.fmt.allocPrint(gpa, "0x{x}", .{bytes});
+    return gpa.print("0x{x}", .{bytes});
 }
 
 test "the prover commits to blobs as the reference vectors say and refuses invalid blobs" {

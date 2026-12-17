@@ -9,7 +9,7 @@ import (
 )
 
 func TestNew_DevMock_NeedsNoArtifacts(t *testing.T) {
-	// dev-mock must construct with neither a circuit bin nor a guest ELF.
+	// dev-mock must construct with neither a circuit nor a guest ELF.
 	c, err := New(Config{Mode: ProverModeDevMock})
 	require.NoError(t, err)
 	require.NotNil(t, c)
@@ -39,20 +39,7 @@ func TestProve_DevMock_ReturnsPlaceholder(t *testing.T) {
 	assert.Equal(t, "job-1", result.JobID)
 	require.NoError(t, result.Err)
 	assert.Equal(t, []byte("dev-proof:dev-mock"), result.ProofBytes)
-	assert.Equal(t, PublicInputs{EndBlockNumber: 14}, result.PublicInputs,
-		"only the batch end block is set; other public inputs stay zero")
-}
-
-// TestProve_DevMock_RollupEndBlock checks that dev-mock sets the end block of
-// a rollup job in the rollup public inputs, which a rollup response carries.
-func TestProve_DevMock_RollupEndBlock(t *testing.T) {
-	c, err := New(Config{Mode: ProverModeDevMock})
-	require.NoError(t, err)
-
-	result := c.Prove(context.Background(), Job{ID: "job-1", Type: ProofTypeRollup, StartBlock: 10, EndBlock: 14})
-	require.NoError(t, result.Err)
-	assert.Equal(t, RollupPublicInputs{EndBlockNumber: 14}, result.RollupPublicInputs,
-		"only the batch end block is set; other public inputs stay zero")
+	assert.Nil(t, result.GuestOutput, "dev-mock runs no guest")
 }
 
 // TestProve_DevMock_AggregationEndBlock checks that dev-mock sets the end block

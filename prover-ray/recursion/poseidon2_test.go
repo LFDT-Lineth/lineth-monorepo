@@ -46,10 +46,10 @@ func TestMatInternal(t *testing.T) {
 // state, another block, or no such compression).
 func TestRunDigest(t *testing.T) {
 	state, block := cell(1), cell(2)
-	r := &Run{}
-	out := r.compress(state, block)
-	require.Equal(t, compressCell(state, block), out, "compress computes the compression")
-	require.Len(t, r.comps, 1, "compress records it")
+	r := &Run{comps: make([]compression, 1)}
+	out := r.compressAt(0, state, block)
+	require.Equal(t, compressCell(state, block), out, "compressAt computes the compression")
+	require.Equal(t, compression{state, block, out}, r.comps[0], "compressAt records it")
 
 	// plant a sentinel digest: digest reuses the record, which it cannot
 	// tell from the true one

@@ -36,6 +36,7 @@ import net.consensys.linea.traces.TracesCountersV5
 import org.apache.logging.log4j.LogManager
 import org.apache.logging.log4j.Logger
 import tech.pegasys.teku.infrastructure.async.SafeFuture
+import java.util.concurrent.CompletionException
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -54,7 +55,9 @@ fun interface L2BlocksFetcher {
  * [l2BlocksFetcher] otherwise.
  *
  * Each tick of [action]:
- * 1. on the first tick, opens the [DaStream] and the calculators at the resume point;
+ * 1. until the resume point is known, only waits for it: the [resumePointSupplier] future may take long (e.g. until L1
+ *    finalizes the last pre-RISC-V block), so a tick never blocks on it. Then opens the [DaStream] and the calculators
+ *    at the resume point;
  * 2. feeds the next persisted batches to the [GlobalBlobCalculator], which emits rollups to [onRollup];
  * 3. checks the blob and rollup deadlines;
  * 4. submits the pending rollups in order. A rollup is dropped from the queue only once its request succeeds.
@@ -134,10 +137,12 @@ class RollupProofGeneratingCoordinator(
       log.error("rollup stage stopped after a DA pipeline error: errorMessage={}", it.message)
       return SafeFuture.completedFuture(Unit)
     }
-    return ensureInitialized()
-      .thenCompose { loadNextProvenConflations() }
+    if (!ensureInitialized()) return SafeFuture.completedFuture(Unit)
+    return loadNextProvenConflations()
       .thenApply { conflations -> feed(conflations) }
       .thenCompose { submitPendingRollups() }
+      // The DA pipeline error that stopped the stage is already logged.
+      .exceptionally { error -> if (error.unwrapped() === failure) Unit else throw error }
   }
 
   override fun stop(): SafeFuture<Unit> {
@@ -152,9 +157,25 @@ class RollupProofGeneratingCoordinator(
     }
   }
 
-  private fun ensureInitialized(): SafeFuture<Unit> {
-    if (synchronized(this) { pipeline != null }) return SafeFuture.completedFuture(Unit)
-    return resumePointSupplier().thenApply { resumePoint -> synchronized(this) { initPipeline(resumePoint) } }
+  private var pendingResumePoint: SafeFuture<RollupResumePoint>? = null
+
+  /**
+   * Whether the pipeline is open. Requests the resume point once and opens the pipeline when it is known; a failed
+   * request is logged and retried on the next tick, so the stage starts once the failure's cause is fixed.
+   */
+  @Synchronized
+  private fun ensureInitialized(): Boolean {
+    if (pipeline != null) return true
+    val resumePoint = pendingResumePoint ?: resumePointSupplier().also { pendingResumePoint = it }
+    if (!resumePoint.isDone) return false
+    pendingResumePoint = null
+    val known = runCatching { resumePoint.join() }.getOrElse { error ->
+      val cause = error.unwrapped()
+      log.error("rollup stage not started, resume point failed, retrying: errorMessage={}", cause.message)
+      return false
+    }
+    initPipeline(known)
+    return true
   }
 
   private fun initPipeline(resumePoint: RollupResumePoint) {
@@ -258,19 +279,21 @@ class RollupProofGeneratingCoordinator(
 
   private fun submitPendingRollups(): SafeFuture<Unit> {
     val next = synchronized(this) { pendingRollups.firstOrNull() } ?: return SafeFuture.completedFuture(Unit)
-    return submitRollup(next)
-      .whenException { th ->
+    return submitRollup(next).handleComposed { _, error ->
+      if (error != null) {
+        // Logged here and retried on the next tick, before the rollups after it.
         log.warn(
           "rollup proof request failed, will retry: rollup={}..{} errorMessage={}",
           next.startBlockNumber,
           next.endBlockNumber,
-          th.message,
+          error.message,
         )
-      }
-      .thenCompose {
+        SafeFuture.completedFuture(Unit)
+      } else {
         synchronized(this) { check(pendingRollups.removeFirst() === next) }
         submitPendingRollups()
       }
+    }
   }
 
   private fun submitRollup(rollup: Rollup): SafeFuture<Unit> {
@@ -370,3 +393,5 @@ class RollupProofGeneratingCoordinator(
  */
 private fun RollupDaWitness.midBlobStartParentBlobDataRollingHash(): ByteArray? =
   parentBlobDataRollingHash.takeIf { parentSharedBlobCarryOverTailBytes > 0u }
+
+private fun Throwable.unwrapped(): Throwable = (this as? CompletionException)?.cause ?: this

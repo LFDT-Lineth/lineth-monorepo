@@ -35,8 +35,8 @@ const CONFLATION_1_BLOCK_RLP_1 = [_]u8{ 0xf9, 0x02, 0x16, 0xbb };
 // commitment and proof, and a calldata submission.
 pub const BLOB_CHUNK_HASH = repeat32(0x1a);
 const BLOB_BYTE_PERIOD = 251;
-pub const BLOB_KZG_COMMITMENT = [_]u8{0xc1} ** rollup_ssz.BYTES_PER_COMMITMENT;
-pub const BLOB_KZG_PROOF = [_]u8{0xb2} ** rollup_ssz.BYTES_PER_PROOF;
+pub const BLOB_KZG_COMMITMENT: [rollup_ssz.BYTES_PER_COMMITMENT]u8 = @splat(0xc1);
+pub const BLOB_KZG_PROOF: [rollup_ssz.BYTES_PER_PROOF]u8 = @splat(0xb2);
 pub const CALLDATA_CHUNK_HASH = repeat32(0x2a);
 pub const CALLDATA_BYTES = [_]u8{ 0xca, 0x11, 0xda, 0x7a, 0x01 };
 

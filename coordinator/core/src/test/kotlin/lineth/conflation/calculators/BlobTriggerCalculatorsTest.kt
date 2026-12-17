@@ -34,7 +34,7 @@ class BlobTriggerCalculatorsTest {
   @Test
   fun `a hard fork triggers before the first conflation at or after the fork`() {
     val fork = baseTime + 100.seconds
-    val calculator = BlobTriggerCalculatorByHardForkTimestamp(listOf(fork), initialTimestamp = baseTime)
+    val calculator = BlobTriggerCalculatorByHardForkTimestamp(listOf(fork))
     val beforeFork = conflation(1UL, 3UL, firstTimestamp = baseTime + 10.seconds)
     val atFork = conflation(4UL, 5UL, firstTimestamp = fork)
     val afterFork = conflation(6UL, 7UL, firstTimestamp = fork + 20.seconds)
@@ -49,10 +49,22 @@ class BlobTriggerCalculatorsTest {
   }
 
   @Test
+  fun `a hard fork never triggers before the first conflation`() {
+    val fork = baseTime + 100.seconds
+    val calculator = BlobTriggerCalculatorByHardForkTimestamp(listOf(fork))
+    val atFork = conflation(4UL, 5UL, firstTimestamp = fork)
+    val afterFork = conflation(6UL, 7UL, firstTimestamp = fork + 20.seconds)
+
+    assertThat(calculator.checkOverflow(atFork)).isNull()
+    calculator.appendConflation(atFork)
+    assertThat(calculator.checkOverflow(afterFork)).`as`("the fork is already behind").isNull()
+  }
+
+  @Test
   fun `hard fork timestamps must be non-empty and sorted`() {
-    assertThatThrownBy { BlobTriggerCalculatorByHardForkTimestamp(emptyList(), baseTime) }
+    assertThatThrownBy { BlobTriggerCalculatorByHardForkTimestamp(emptyList()) }
       .isInstanceOf(IllegalArgumentException::class.java)
-    assertThatThrownBy { BlobTriggerCalculatorByHardForkTimestamp(listOf(baseTime + 2.seconds, baseTime), baseTime) }
+    assertThatThrownBy { BlobTriggerCalculatorByHardForkTimestamp(listOf(baseTime + 2.seconds, baseTime)) }
       .isInstanceOf(IllegalArgumentException::class.java)
   }
 }

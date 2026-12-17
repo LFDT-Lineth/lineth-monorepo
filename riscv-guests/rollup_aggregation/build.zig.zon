@@ -2,7 +2,7 @@
     .name = .rollup_aggregation_guest,
     .version = "0.0.0",
     .fingerprint = 0xd7964138b911a672,
-    .minimum_zig_version = "0.16.0",
+    .minimum_zig_version = "0.17.1",
     // The sibling packages are spelled through the repository root: the verifier package refers to
     // them that way, and a package is identified by the spelling of its path.
     .dependencies = .{

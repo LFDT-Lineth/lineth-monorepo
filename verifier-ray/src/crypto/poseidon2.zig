@@ -40,10 +40,10 @@ pub fn compressInPlace(state: *Digest, right: *const Digest) void {
     profiling.poseidon2Compress();
     // `align(8)` matches `zkvm_bytes_64`, letting `permutationAccel16` reinterpret
     // this buffer in place (see there). The array assignments lower to word stores,
-    // unlike `@memcpy` on byte buffers which `ReleaseSmall` turns into a byte loop.
+    // unlike `@memcpy` on byte buffers which `small` turns into a byte loop.
     var buf: [16]field.Element align(8) = undefined;
     // Element-wise copies lower to word loads/stores; `.* =` on the right half
-    // otherwise regresses to a byte-wise `memcpy` under `ReleaseSmall`.
+    // otherwise regresses to a byte-wise `memcpy` under `small`.
     inline for (0..block_size) |i| {
         buf[i] = state[i];
         buf[block_size + i] = right[i];

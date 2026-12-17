@@ -2,7 +2,7 @@ package lineth.contract.l1
 
 import linea.contract.LinethRollupV9
 import linea.contract.l1.BlobsSubmissionV9
-import linea.contract.l1.FinalizationDataV9
+import linea.contract.l1.FinalizationDataV5
 import linea.kotlin.encodeHex
 import linea.kotlin.toBigInteger
 import org.web3j.abi.TypeReference
@@ -39,7 +39,7 @@ internal object FunctionBuildersV9 {
    * )
    */
   fun buildFinalizeBlocksFunctionV9(
-    finalization: FinalizationDataV9,
+    finalization: FinalizationDataV5,
   ): Function {
     val finalizationData =
       LinethRollupV9.FinalizationDataV5(
@@ -51,10 +51,6 @@ internal object FunctionBuildersV9 {
         finalization.lastFinalizedTimestamp.epochSeconds.toBigInteger(),
         // finalTimestamp
         finalization.finalTimestamp.epochSeconds.toBigInteger(),
-        // lastFinalizedL1RollingHash
-        finalization.lastFinalizedL1RollingHash,
-        // l1RollingHash
-        finalization.l1RollingHash,
         // lastFinalizedL1RollingHashMessageNumber
         finalization.lastFinalizedL1RollingHashMessageNumber.toBigInteger(),
         // l1RollingHashMessageNumber
@@ -65,18 +61,16 @@ internal object FunctionBuildersV9 {
         finalization.lastFinalizedForcedTransactionNumber.toBigInteger(),
         // finalForcedTransactionNumber
         finalization.finalForcedTransactionNumber.toBigInteger(),
-        // lastFinalizedForcedTransactionRollingHash
-        finalization.lastFinalizedForcedTransactionRollingHash,
         // finalBlockHash
         finalization.finalBlockHash,
         // parentDataRollingHash
         finalization.parentDataRollingHash,
         // endDataRollingHash
         finalization.endDataRollingHash,
-        // startOffset
-        finalization.startOffset.toBigInteger(),
-        // endOffset
-        finalization.endOffset.toBigInteger(),
+        // parentDataTailTakeBytes
+        finalization.parentDataTailTakeBytes.toBigInteger(),
+        // finalDataTailDiscardBytes
+        finalization.finalDataTailDiscardBytes.toBigInteger(),
         // l2MerkleRoots
         finalization.l2MerkleRoots,
         // filteredAddresses
@@ -84,8 +78,8 @@ internal object FunctionBuildersV9 {
           require(address.size == 20) { "filteredAddresses[$i] must be 20 bytes (address), got ${address.size}" }
           address.encodeHex()
         },
-        // verifierKeys
-        finalization.verifierKeys,
+        // programKeys
+        finalization.programKeys,
         // l2MessagingBlocksOffsets
         finalization.l2MessagingBlocksOffsets,
       )

@@ -37,14 +37,17 @@ import lineth.persistence.DisabledForcedTransactionsDao
 import lineth.persistence.FeeHistoriesPostgresDao
 import lineth.persistence.RiscvRollupsDao
 import lineth.persistence.conflation.AggregationsRepositoryImpl
+import lineth.persistence.conflation.AggregationsRepositoryImplV2
 import lineth.persistence.conflation.BatchesPostgresDao
 import lineth.persistence.conflation.BlobsPostgresDao
 import lineth.persistence.conflation.BlobsRepositoryImpl
 import lineth.persistence.conflation.PostgresAggregationsDao
+import lineth.persistence.conflation.PostgresAggregationsDaoV2
 import lineth.persistence.conflation.PostgresBatchesRepository
 import lineth.persistence.conflation.RetryingBatchesPostgresDao
 import lineth.persistence.conflation.RetryingBlobsPostgresDao
 import lineth.persistence.conflation.RetryingPostgresAggregationsDao
+import lineth.persistence.conflation.RetryingPostgresAggregationsDaoV2
 import lineth.persistence.conflation.RetryingRiscvRollupsPostgresDao
 import lineth.persistence.conflation.RiscvRollupsPostgresDao
 import lineth.persistence.ftx.PostgresForcedTransactionsDao
@@ -180,6 +183,16 @@ class CoordinatorApp(
       ),
     )
 
+  // The same aggregations table, reading and writing the RISC-V proof format.
+  private val riscvAggregationsRepository =
+    AggregationsRepositoryImplV2(
+      aggregationsDao =
+      RetryingPostgresAggregationsDaoV2(
+        delegate = PostgresAggregationsDaoV2(connection = sqlClient),
+        persistenceRetryer = persistenceRetryer,
+      ),
+    )
+
   // Must agree with the forcedTransactionsApp wiring below; see ConflationAppHelper.forcedTransactionsEnabled.
   private val forcedTransactionsDao = run {
     if (!ConflationAppHelper.forcedTransactionsEnabled(
@@ -282,8 +295,10 @@ class CoordinatorApp(
     blobsRepository = blobsRepository,
     riscvRollupsDao = riscvRollupsDao,
     aggregationsRepository = aggregationsRepository,
+    riscvAggregationsRepository = riscvAggregationsRepository,
     forcedTransactionsDao = forcedTransactionsDao,
     lastFinalizedBlock = lastFinalizedBlock,
+    l1ContractClient = finalizationMonitorClient,
     configs = configs,
     metricsFacade = micrometerMetricsFacade,
     httpJsonRpcClientFactory = httpJsonRpcClientFactory,
@@ -314,20 +329,77 @@ class CoordinatorApp(
     signerFactory = signerFactory,
   )
 
-  private val l1RelayingAppV1 = run {
+  private val l1RelayingApp: LongRunningService = run {
     if (configs.l1Submission.isEnabled()) {
-      L1RelayingAppV1(
-        configs = configs,
+      val relayingMetrics = L1RelayingMetrics(micrometerMetricsFacade, lastFinalizedBlock)
+      val l1FeeHistoryCaching = L1FeeHistoryCaching.create(
         l1SubmissionConfig = configs.l1Submission,
-        vertx = vertx,
-        l1ChainId = l1ChainId,
-        lastFinalizedBlock = lastFinalizedBlock,
-        smartContractErrors = configs.smartContractErrors,
-        metricsFacade = micrometerMetricsFacade,
+        l1BlockTime = configs.protocol.l1.blockTime,
         feeHistoriesDao = feeHistoriesDao,
-        blobsRepository = blobsRepository,
-        aggregationsRepository = aggregationsRepository,
-        signerFactory = signerFactory,
+        vertx = vertx,
+      )
+      val riscvCutoverTimestamp = configs.conflation.riscvStartingBlockTimestampInclusive
+      L1RelayingAppOrchestrator(
+        riscvCutoverConfigured = riscvCutoverTimestamp != null,
+        riscvCutoverCrossed = conflationAppOrchestrator.riscvCutoverCrossed(),
+        awaitRiscvCutoverCrossed = {
+          ConflationAppHelper.awaitRiscvCutoverCrossed(
+            vertx = vertx,
+            pollingInterval = configs.l1FinalizationMonitor.l1PollingInterval,
+            riscvCutoverTimestamp = riscvCutoverTimestamp!!,
+            latestL1FinalizedBlock = conflationAppOrchestrator::latestL1FinalizedBlock,
+            l2EthClient = l2EthClientForConflation,
+          )
+        },
+        awaitL1ContractUpgradedForV2 = {
+          L1RelayingAppOrchestrator.awaitL1ContractUpgradedForRiscv(
+            vertx = vertx,
+            pollingInterval = configs.l1FinalizationMonitor.l1PollingInterval,
+            contractClient = finalizationMonitorClient,
+          )
+        },
+        l1FeeHistoryCachingService = l1FeeHistoryCaching.service,
+        l1RelayingAppV1Factory = {
+          L1RelayingAppV1(
+            configs = configs,
+            l1SubmissionConfig = configs.l1Submission,
+            vertx = vertx,
+            l1ChainId = l1ChainId,
+            lastFinalizedBlock = lastFinalizedBlock,
+            smartContractErrors = configs.smartContractErrors,
+            metricsFacade = micrometerMetricsFacade,
+            l1FeeHistoriesRepository = l1FeeHistoryCaching.repository,
+            blobsRepository = blobsRepository,
+            aggregationsRepository = aggregationsRepository,
+            relayingMetrics = relayingMetrics,
+            signerFactory = signerFactory,
+          )
+        },
+        l1RelayingAppV2Factory = {
+          if (riscvRollupsDao == null) {
+            // No rollup can exist on a schema without the rollup tables, so there is nothing to submit.
+            log.warn(
+              "L1 submission of RISC-V blobs and aggregations disabled: DB schemaVersion={} has no rollup tables",
+              configs.database.schemaVersion,
+            )
+            DisabledService("L1RelayingAppV2")
+          } else {
+            L1RelayingAppV2(
+              configs = configs,
+              l1SubmissionConfig = configs.l1Submission,
+              vertx = vertx,
+              l1ChainId = l1ChainId,
+              smartContractErrors = configs.smartContractErrors,
+              metricsFacade = micrometerMetricsFacade,
+              relayingMetrics = relayingMetrics,
+              l1FeeHistoriesRepository = l1FeeHistoryCaching.repository,
+              riscvRollupsDao = riscvRollupsDao,
+              aggregationsRepository = riscvAggregationsRepository,
+              signerFactory = signerFactory,
+              clock = clock,
+            )
+          }
+        },
       )
     } else {
       log.warn("L1 submission disabled for blobs and aggregations")
@@ -390,7 +462,7 @@ class CoordinatorApp(
     SafeFuture.completedFuture(Unit)
       .thenCompose { l1FinalizationMonitorApp.start() }
       .thenCompose { conflationAppOrchestrator.start() }
-      .thenCompose { l1RelayingAppV1.start() }
+      .thenCompose { l1RelayingApp.start() }
       .thenCompose { messageAnchoringApp.start() }
       .thenCompose { l2PricingApp.start() }
       .thenCompose { conflationBacktestingService.start() }
@@ -412,7 +484,7 @@ class CoordinatorApp(
             SafeFuture.allOf(*extensionServices.map { it.stop().toSafeFuture() }.toTypedArray()),
             l2PricingApp.stop(),
             messageAnchoringApp.stop(),
-            l1RelayingAppV1.stop(),
+            l1RelayingApp.stop(),
             api.stop(),
             conflationBacktestingService.stop(),
           )

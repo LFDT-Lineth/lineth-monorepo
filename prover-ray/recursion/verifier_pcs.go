@@ -46,7 +46,7 @@ import (
 // opening proof's shape against the inputs the check allocated, and returns
 // what their values are read from.
 type openingCheck interface {
-	prepare(proof wiop.Proof) (*pcsInput, error)
+	prepare(proof wiop.Proof, sys *wiop.System) (*pcsInput, error)
 }
 
 // pcsInput is what the PCS opening's inputs read their values from: the
@@ -244,6 +244,10 @@ func (pc *pcsCommon) inputFrom(kind int, value func(*pcsInput) Cell) int {
 func (pc *pcsCommon) transcript(
 	numRounds, numQueries int, batches []pcs.BatchRef, precomputedRoot field.Octuplet,
 ) []int {
+	root := pc.v.root
+	if root < 0 {
+		root = pc.v.m.Const(Cell(precomputedRoot))
+	}
 	t, m := pc.v.t, pc.v.m
 	for j := range numRounds {
 		pc.alphas = append(pc.alphas, m.Lanes(t.squeeze(), 0, KindE6))
@@ -265,12 +269,18 @@ func (pc *pcsCommon) transcript(
 		}
 		positions = append(positions, m.Lanes(d, k%CellWidth, KindScalar))
 	}
+	precomp := false
 	for _, b := range batches {
 		if b.IsPrecomp {
-			pc.treeRoots = append(pc.treeRoots, m.Const(Cell(precomputedRoot)))
+			precomp = true
+			pc.treeRoots = append(pc.treeRoots, root)
 		} else {
 			pc.treeRoots = append(pc.treeRoots, pc.v.commitments[b.Round.ID])
 		}
+	}
+	if !precomp && pc.v.root >= 0 {
+		// no precomputed batch: the key's root is the system's empty one
+		pc.v.assertEqDigest(pc.v.root, m.Const(Cell(precomputedRoot)))
 	}
 	return positions
 }
@@ -597,8 +607,9 @@ func (pv *pcsVerifier) levelValue(i int, rows []map[int][2]rowCells, side, x, ru
 	return res
 }
 
-// prepare checks the opening proof's shape (see checkOpeningShape).
-func (pv *pcsVerifier) prepare(proof wiop.Proof) (*pcsInput, error) {
+// prepare checks the opening proof's shape (see checkOpeningShape). sys has
+// the verifier's sizes (see Verifier.sameShape).
+func (pv *pcsVerifier) prepare(proof wiop.Proof, _ *wiop.System) (*pcsInput, error) {
 	if err := pv.checkOpeningShape(proof.PCSOpeningProof); err != nil {
 		return nil, err
 	}

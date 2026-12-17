@@ -107,7 +107,7 @@ fn runVerifier(input: *const verifier.VerifyInput) u8 {
 // Native smoke tests use the same binary input image as the R5 linked-memory path.
 // The file is mapped privately at an address chosen by the OS, then its absolute
 // guest pointers are rebased in the copy-on-write mapping. Avoiding std
-// file/argument handling keeps ReleaseSmall native binaries compact.
+// file/argument handling keeps `small`-mode native binaries compact.
 const o_rdonly: c_int = 0;
 const prot_read: c_int = 1;
 const prot_write: c_int = 2;

@@ -20,7 +20,7 @@ type dynSize struct {
 	mod     *wiop.Module
 	log, n  int // the cells of ℓ and n
 	minLog  int // the log of the module's MinRuntimeSize
-	inputID int // the index of ℓ's input in Verifier.inputs
+	inputID int // the index of ℓ's input in Verifier.inputs, -1 for a key's height
 }
 
 // allocSizes allocates the input of every dynamic module's size, in module
@@ -40,8 +40,20 @@ func (v *Verifier) allocSizes() {
 	}
 }
 
+// keySizes derives the size of every module, all sized, from its height cell
+// of the key, as allocSizes does a dynamic module's from its input: the
+// tables read at the height bound it to [MinRuntimeSize, the largest size].
+func (v *Verifier) keySizes(heights []int) {
+	for k, mod := range v.sys.Modules {
+		minLog := bits.TrailingZeros(uint(mod.MinRuntimeSize()))
+		d := &dynSize{mod: mod, log: heights[k], minLog: minLog, inputID: -1}
+		d.n = v.sizeConstFrom(d, minLog, "size", func(n int) field.Element { return field.NewElement(uint64(n)) })
+		v.keyed[mod] = d
+	}
+}
+
 // size returns the cell of a module's size: a constant for a sized module,
-// the size cell of a dynamic one.
+// the size cell of a dynamic one or of a sized one under the key's heights.
 func (v *Verifier) size(mod *wiop.Module) int {
 	if d := v.dyn(mod); d != nil {
 		return d.n
@@ -50,7 +62,8 @@ func (v *Verifier) size(mod *wiop.Module) int {
 }
 
 // logSize returns the cell of a module's log size ℓ, of its size padded to a
-// power of two: the input of a dynamic module, a constant for a sized one.
+// power of two: the input of a dynamic module, the key's height of a sized
+// one under it, a constant otherwise.
 func (v *Verifier) logSize(mod *wiop.Module) int {
 	if d := v.dyn(mod); d != nil {
 		return d.log
@@ -58,8 +71,12 @@ func (v *Verifier) logSize(mod *wiop.Module) int {
 	return v.scalarInt(bits.Len(uint(utils.NextPowerOfTwo(mod.Size()) - 1)))
 }
 
-// dyn returns the size of a dynamic module, nil for a sized one.
+// dyn returns the size of a dynamic module, or of a sized one under the key's
+// heights, nil for a sized one of constant size.
 func (v *Verifier) dyn(mod *wiop.Module) *dynSize {
+	if d, ok := v.keyed[mod]; ok {
+		return d
+	}
 	if !mod.IsDynamic() {
 		return nil
 	}
@@ -225,5 +242,56 @@ func (v *Verifier) checkRowLimit(what string, mods []*wiop.Module, limit uint64)
 	}
 	d := v.m.Sub(v.scalar(field.NewElement(rem)), sum)
 	v.assertEq(d, v.m.Bits(d, b).Shr[0])
+	return nil
+}
+
+// sameShape checks that sys has the verifier's shape, so that the verifier
+// checks its proofs: the rounds, their commitments, cells and coins, the
+// public inputs, and the modules, by name, kind and number of columns. A
+// sized module's size must be the verifier's system's unless the verifier
+// takes the heights from its key. What else the verifier builds from its
+// system (the constraints, the verifier actions) is not compared: the key's
+// cells bind it, as they hold the setup commitment of sys.
+func (v *Verifier) sameShape(sys *wiop.System) error {
+	own := v.sys
+	if len(sys.Rounds) != len(own.Rounds) {
+		return fmt.Errorf("%d rounds, want %d", len(sys.Rounds), len(own.Rounds))
+	}
+	for i, r := range sys.Rounds {
+		o := own.Rounds[i]
+		if r.HasCommitment != o.HasCommitment || len(r.Cells) != len(o.Cells) || len(r.Coins) != len(o.Coins) {
+			return fmt.Errorf("round %d differs (commitment, cells or coins)", i)
+		}
+		for k, c := range r.Cells {
+			if c.Context.ID != o.Cells[k].Context.ID || c.IsExtension() != o.Cells[k].IsExtension() {
+				return fmt.Errorf("round %d: cell %d differs", i, k)
+			}
+		}
+	}
+	if len(sys.PublicInputs) != len(own.PublicInputs) {
+		return fmt.Errorf("%d public inputs, want %d", len(sys.PublicInputs), len(own.PublicInputs))
+	}
+	for i, c := range sys.PublicInputs {
+		if c.Context.ID != own.PublicInputs[i].Context.ID {
+			return fmt.Errorf("public input %d is another cell", i)
+		}
+	}
+	if len(sys.Modules) != len(own.Modules) {
+		return fmt.Errorf("%d modules, want %d", len(sys.Modules), len(own.Modules))
+	}
+	for k, mod := range sys.Modules {
+		o := own.Modules[k]
+		if mod.Context.Path() != o.Context.Path() || mod.IsDynamic() != o.IsDynamic() ||
+			len(mod.Columns) != len(o.Columns) {
+			return fmt.Errorf("module %d is %q, want %q of as many columns", k, mod.Context.Path(), o.Context.Path())
+		}
+		if _, keyed := v.keyed[o]; !keyed && !mod.IsDynamic() && mod.Size() != o.Size() {
+			return fmt.Errorf("module %q of size %d, want %d (the heights are not the key's)",
+				mod.Context.Path(), mod.Size(), o.Size())
+		}
+	}
+	if sys.PCSMode() != own.PCSMode() {
+		return fmt.Errorf("another PCS mode")
+	}
 	return nil
 }

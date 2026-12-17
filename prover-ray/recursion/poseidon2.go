@@ -36,11 +36,11 @@ type compression struct {
 	state, block, out Cell
 }
 
-// compress returns the compression of state and block, and records it in
-// r.comps. Execution only: it appends to the run.
-func (r *Run) compress(state, block Cell) Cell {
+// compressAt returns the compression of state and block, and records it as
+// r.comps[k]. Execution only.
+func (r *Run) compressAt(k int, state, block Cell) Cell {
 	out := compressCell(state, block)
-	r.comps = append(r.comps, compression{state, block, out})
+	r.comps[k] = compression{state, block, out}
 	return out
 }
 
@@ -55,19 +55,6 @@ func (r *Run) digest(k int, state, block Cell) Cell {
 		}
 	}
 	return compressCell(state, block)
-}
-
-// firstComp returns the slice firsts, of n instances, with every entry -1
-// (not executed): the instances' first compressions, set as they execute.
-func firstComp(firsts []int, n int) []int {
-	if firsts != nil {
-		return firsts
-	}
-	firsts = make([]int, n)
-	for i := range firsts {
-		firsts[i] = -1
-	}
-	return firsts
 }
 
 // firstOf returns the first compression of instance i in firsts, -1 if it

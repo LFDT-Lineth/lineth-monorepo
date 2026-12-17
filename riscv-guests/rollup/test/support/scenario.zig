@@ -363,7 +363,7 @@ pub fn chainConflations(a: Allocator, counts: []const usize) ![]Conflation {
 /// One conflation for each of the incompressible blocks.
 pub fn incompressibleConflations(a: Allocator) ![]Conflation {
     const blocks = (try selection()).incompressible;
-    return splitConflations(a, incompressible_chain_id, blocks, &([_]usize{1} ** incompressible_blocks.block_count));
+    return splitConflations(a, incompressible_chain_id, blocks, &@as([incompressible_blocks.block_count]usize, @splat(1)));
 }
 
 /// Consecutive conflations of the Linea window's blocks.

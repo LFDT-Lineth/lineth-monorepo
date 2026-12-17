@@ -12,6 +12,8 @@ import {
 import { IL2ClaimTransactionSizeCalculator } from "../../core/services/processors/IL2ClaimTransactionSizeCalculator";
 
 export class L2ClaimMessageTransactionSizeProcessor implements IL2ClaimMessageTransactionSizeProcessor {
+  private readonly maxFetchMessagesFromDb: number;
+
   /**
    * Constructs a new instance of the `L2ClaimMessageTransactionSizeProcessor`.
    *
@@ -28,59 +30,69 @@ export class L2ClaimMessageTransactionSizeProcessor implements IL2ClaimMessageTr
     private readonly config: L2ClaimMessageTransactionSizeProcessorConfig,
     private readonly logger: ILogger,
     private readonly errorParser: IErrorParser,
-  ) {}
+  ) {
+    this.maxFetchMessagesFromDb = Math.max(config.maxFetchMessagesFromDb, 0);
+  }
 
   /**
-   * Processes the transaction size and gas limit for L2 claim messages.
-   * Fetches the first anchored message, calculates its transaction size and gas limit, updates the message status, and logs the information.
+   * Computes the transaction size and gas limit for a batch of anchored L2 claim messages.
+   * A failure on one message is handled on its own and does not stop the rest of the batch.
    *
    * @returns {Promise<void>} A promise that resolves when the processing is complete.
    */
   public async process(): Promise<void> {
-    let message: Message | null = null;
-
+    let messages: Message[];
     try {
-      const messages = await this.messageRepository.getNFirstMessagesByStatus(
+      messages = await this.messageRepository.getNFirstMessagesByStatus(
         MessageStatus.ANCHORED,
         this.config.direction,
-        1,
+        this.maxFetchMessagesFromDb,
         this.config.originContractAddress,
       );
-
-      if (messages.length === 0) {
-        this.logger.debug("No anchored messages found to compute transaction size.");
-        return;
-      }
-
-      message = messages[0];
-
-      this.logger.debug("Computing transaction size.", { messageHash: message.messageHash });
-
-      const { gasLimit, maxPriorityFeePerGas, maxFeePerGas } =
-        await this.l2MessageServiceClient.estimateClaimGasFees(message);
-
-      const transactionSize = await this.transactionSizeCalculator.calculateTransactionSize(message, {
-        maxPriorityFeePerGas,
-        maxFeePerGas,
-        gasLimit,
-      });
-
-      message.edit({
-        claimTxGasLimit: Number(gasLimit),
-        compressedTransactionSize: transactionSize,
-        status: MessageStatus.TRANSACTION_SIZE_COMPUTED,
-      });
-
-      await this.messageRepository.updateMessage(message);
-
-      this.logger.info("Message transaction size and gas limit have been computed.", {
-        messageHash: message.messageHash,
-        transactionSize,
-        gasLimit: gasLimit.toString(),
-      });
     } catch (e) {
-      await this.handleProcessingError(e, message);
+      await this.handleProcessingError(e, null);
+      return;
     }
+
+    if (messages.length === 0) {
+      this.logger.debug("No anchored messages found to compute transaction size.");
+      return;
+    }
+
+    for (const message of messages) {
+      try {
+        await this.computeTransactionSize(message);
+      } catch (e) {
+        await this.handleProcessingError(e, message);
+      }
+    }
+  }
+
+  private async computeTransactionSize(message: Message): Promise<void> {
+    this.logger.debug("Computing transaction size.", { messageHash: message.messageHash });
+
+    const { gasLimit, maxPriorityFeePerGas, maxFeePerGas } =
+      await this.l2MessageServiceClient.estimateClaimGasFees(message);
+
+    const transactionSize = await this.transactionSizeCalculator.calculateTransactionSize(message, {
+      maxPriorityFeePerGas,
+      maxFeePerGas,
+      gasLimit,
+    });
+
+    message.edit({
+      claimTxGasLimit: Number(gasLimit),
+      compressedTransactionSize: transactionSize,
+      status: MessageStatus.TRANSACTION_SIZE_COMPUTED,
+    });
+
+    await this.messageRepository.updateMessage(message);
+
+    this.logger.info("Message transaction size and gas limit have been computed.", {
+      messageHash: message.messageHash,
+      transactionSize,
+      gasLimit: gasLimit.toString(),
+    });
   }
 
   /**
@@ -95,16 +107,25 @@ export class L2ClaimMessageTransactionSizeProcessor implements IL2ClaimMessageTr
 
     if (!retryable && message) {
       message.edit({ status: MessageStatus.NON_EXECUTABLE });
-      await this.messageRepository.updateMessage(message);
       this.logger.error("Non-retryable error computing transaction size.", {
         messageHash: message.messageHash,
         retryable,
         error: e,
       });
+      try {
+        await this.messageRepository.updateMessage(message);
+      } catch (updateError) {
+        // Must not escape: the rest of the batch still has to be processed.
+        this.logger.error("Failed to mark message as non-executable.", {
+          messageHash: message.messageHash,
+          error: updateError,
+        });
+      }
       return;
     }
 
     this.logger.error("Error computing transaction size.", {
+      ...(message ? { messageHash: message.messageHash } : {}),
       retryable,
       error: e,
     });

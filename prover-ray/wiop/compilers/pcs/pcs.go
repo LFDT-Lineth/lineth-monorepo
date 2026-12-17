@@ -85,21 +85,6 @@ const maxMerkleCapHeight = int(field.MaxOrderRoot)
 // [config]. Only this package writes it.
 const configAnnotationKey = "compiler.pcs.config"
 
-type compileOptions struct {
-	friNumQueries  int
-	rsBlowup       int
-	merkleCap      merkleCapChoice
-	elisionEnabled bool
-	moduleGroups   bool
-	fixedFRIDomain bool
-	// merkleHash is the selected Merkle hash (see [WithMerkleHash]);
-	// [fri.MerkleHashKoalaBear] when unset.
-	merkleHash fri.MerkleHash
-	// merkleHashSet records an explicit [WithMerkleHash], so an explicit
-	// KoalaBear is told apart from the unset default.
-	merkleHashSet bool
-}
-
 // merkleCapMode tells how a System chose its Merkle cap height. The zero value
 // is unset; [Compile] resolves it to an explicit height of 0 (no cap).
 type merkleCapMode uint8
@@ -181,10 +166,10 @@ func WithFRINumQueries(n int) Option {
 		utils.Panic("FRI query count %d < 1", n)
 	}
 	return func(o *compileOptions) {
-		if o.friNumQueries != 0 {
-			utils.Panic("FRI number queries requested %d but already set to %d", n, o.friNumQueries)
+		if o.FRINumQueries != 0 {
+			utils.Panic("FRI number queries requested %d but already set to %d", n, o.FRINumQueries)
 		}
-		o.friNumQueries = n
+		o.FRINumQueries = n
 	}
 }
 
@@ -197,7 +182,7 @@ func WithFRINumQueries(n int) Option {
 // option), so the protocol shape does not depend on it; only the committed
 // rows do.
 func WithColumnElision() Option {
-	return func(o *compileOptions) { o.elisionEnabled = true }
+	return func(o *compileOptions) { o.ColumnElision = true }
 }
 
 // WithRSBlowup sets the Reed-Solomon blowup (codeword size / plaintext size) of
@@ -215,10 +200,10 @@ func WithRSBlowup(blowup int) Option {
 		utils.Panic("RS blowup %d must be a power of two in [2, %d]", blowup, maxRSBlowup)
 	}
 	return func(o *compileOptions) {
-		if o.rsBlowup != 0 {
-			utils.Panic("RS blowup requested %d but already set to %d", blowup, o.rsBlowup)
+		if o.RSBlowup != 0 {
+			utils.Panic("RS blowup requested %d but already set to %d", blowup, o.RSBlowup)
 		}
-		o.rsBlowup = blowup
+		o.RSBlowup = blowup
 	}
 }
 
@@ -275,7 +260,7 @@ func withMerkleCap(choice merkleCapChoice) Option {
 // input tree would reveal in full the tables above its cap, chosen by size).
 // Combining them is a configuration error.
 func WithModuleGroups() Option {
-	return func(o *compileOptions) { o.moduleGroups = true }
+	return func(o *compileOptions) { o.ModuleGroups = true }
 }
 
 // WithFixedFRIDomain runs FRI over the full domain of the largest committable
@@ -298,7 +283,7 @@ func WithModuleGroups() Option {
 // Off by default: proofs differ from the default ones, which fold only as
 // many rounds as their largest committed column needs.
 func WithFixedFRIDomain() Option {
-	return func(o *compileOptions) { o.fixedFRIDomain = true }
+	return func(o *compileOptions) { o.FixedFRIDomain = true }
 }
 
 // WithMerkleHash selects the hash of every committed Merkle tree, FRI layer
@@ -313,7 +298,7 @@ func WithMerkleHash(hash fri.MerkleHash) Option {
 	if hash.Validate() != nil {
 		utils.Panic("unknown Merkle hash %v", hash)
 	}
-	return func(o *compileOptions) { o.merkleHash, o.merkleHashSet = hash, true }
+	return func(o *compileOptions) { o.MerkleHash, o.merkleHashSet = hash, true }
 }
 
 // WithSizeOblivious makes the proof's structure independent of the dynamic
@@ -324,8 +309,8 @@ func WithMerkleHash(hash fri.MerkleHash) Option {
 // dynamic module to be folded by FRI (see [WithFixedFRIDomain]).
 func WithSizeOblivious() Option {
 	return func(o *compileOptions) {
-		o.moduleGroups = true
-		o.fixedFRIDomain = true
+		o.ModuleGroups = true
+		o.FixedFRIDomain = true
 	}
 }
 
@@ -344,55 +329,52 @@ func merge(sys *wiop.System, opts []Option) (compileOptions, error) {
 	}
 	state := configOf(sys)
 	pre := state.compileOptions
-	if cfg.friNumQueries != 0 && pre.friNumQueries != 0 && cfg.friNumQueries != pre.friNumQueries {
+	if cfg.FRINumQueries != 0 && pre.FRINumQueries != 0 && cfg.FRINumQueries != pre.FRINumQueries {
 		return cfg, fmt.Errorf("pcs: FRI query count %d conflicts with preconfigured %d",
-			cfg.friNumQueries, pre.friNumQueries)
+			cfg.FRINumQueries, pre.FRINumQueries)
 	}
-	if cfg.rsBlowup != 0 && pre.rsBlowup != 0 && cfg.rsBlowup != pre.rsBlowup {
-		return cfg, fmt.Errorf("pcs: RS blowup %d conflicts with preconfigured %d", cfg.rsBlowup, pre.rsBlowup)
+	if cfg.RSBlowup != 0 && pre.RSBlowup != 0 && cfg.RSBlowup != pre.RSBlowup {
+		return cfg, fmt.Errorf("pcs: RS blowup %d conflicts with preconfigured %d", cfg.RSBlowup, pre.RSBlowup)
 	}
 	if cfg.merkleCap.mode != merkleCapUnset && pre.merkleCap.mode != merkleCapUnset && cfg.merkleCap != pre.merkleCap {
 		return cfg, fmt.Errorf("pcs: Merkle cap %v conflicts with preconfigured %v", cfg.merkleCap, pre.merkleCap)
 	}
-	if cfg.elisionEnabled && state.consumed && !pre.elisionEnabled {
+	if cfg.ColumnElision && state.consumed && !pre.ColumnElision {
 		return cfg, fmt.Errorf("pcs: WithColumnElision conflicts with the consumed compile without column elision")
 	}
-	if cfg.moduleGroups && state.consumed && !pre.moduleGroups {
+	if cfg.ModuleGroups && state.consumed && !pre.ModuleGroups {
 		return cfg, fmt.Errorf("pcs: WithModuleGroups conflicts with the consumed compile without module groups")
 	}
-	if cfg.fixedFRIDomain && state.consumed && !pre.fixedFRIDomain {
+	if cfg.FixedFRIDomain && state.consumed && !pre.FixedFRIDomain {
 		return cfg, fmt.Errorf("pcs: WithFixedFRIDomain conflicts with the consumed compile without a fixed FRI domain")
 	}
-	if cfg.friNumQueries == 0 {
-		cfg.friNumQueries = pre.friNumQueries
+	if cfg.FRINumQueries == 0 {
+		cfg.FRINumQueries = pre.FRINumQueries
 	}
-	if cfg.rsBlowup == 0 {
-		cfg.rsBlowup = pre.rsBlowup
+	if cfg.RSBlowup == 0 {
+		cfg.RSBlowup = pre.RSBlowup
 	}
 	if cfg.merkleCap.mode == merkleCapUnset {
 		cfg.merkleCap = pre.merkleCap
 	}
-	cfg.elisionEnabled = cfg.elisionEnabled || pre.elisionEnabled
-	cfg.moduleGroups = cfg.moduleGroups || pre.moduleGroups
-	if cfg.merkleHashSet && cfg.merkleHash != pre.merkleHash {
+	cfg.ColumnElision = cfg.ColumnElision || pre.ColumnElision
+	cfg.ModuleGroups = cfg.ModuleGroups || pre.ModuleGroups
+	if cfg.merkleHashSet && cfg.MerkleHash != pre.MerkleHash {
 		if state.consumed {
 			return cfg, fmt.Errorf("pcs: WithMerkleHash(%v) conflicts with the consumed compile with %v",
-				cfg.merkleHash, pre.merkleHash)
+				cfg.MerkleHash, pre.MerkleHash)
 		}
 		if pre.merkleHashSet {
 			return cfg, fmt.Errorf("pcs: WithMerkleHash(%v) conflicts with preconfigured %v",
-				cfg.merkleHash, pre.merkleHash)
+				cfg.MerkleHash, pre.MerkleHash)
 		}
 	}
-	cfg.fixedFRIDomain = cfg.fixedFRIDomain || pre.fixedFRIDomain
+	cfg.FixedFRIDomain = cfg.FixedFRIDomain || pre.FixedFRIDomain
 	if !cfg.merkleHashSet {
-		cfg.merkleHash, cfg.merkleHashSet = pre.merkleHash, pre.merkleHashSet
+		cfg.MerkleHash, cfg.merkleHashSet = pre.MerkleHash, pre.merkleHashSet
 	}
-	if cfg.moduleGroups && cfg.elisionEnabled {
-		return cfg, fmt.Errorf("pcs: WithModuleGroups conflicts with WithColumnElision")
-	}
-	if cfg.moduleGroups && cfg.merkleCap.capped() {
-		return cfg, fmt.Errorf("pcs: WithModuleGroups conflicts with Merkle cap %v", cfg.merkleCap)
+	if err := cfg.validate(); err != nil {
+		return cfg, err
 	}
 	return cfg, nil
 }
@@ -489,7 +471,7 @@ func FRINumQueries(sys *wiop.System) int {
 	if !state.consumed {
 		return 0
 	}
-	return state.friNumQueries
+	return state.FRINumQueries
 }
 
 // RSBlowup returns the Reed-Solomon blowup [Compile] configured for sys, or 0
@@ -499,7 +481,7 @@ func RSBlowup(sys *wiop.System) int {
 	if !state.consumed {
 		return 0
 	}
-	return state.rsBlowup
+	return state.RSBlowup
 }
 
 // MerkleCapHeight returns the Merkle cap height [Compile] configured for sys
@@ -512,7 +494,7 @@ func MerkleCapHeight(sys *wiop.System) int {
 	if !state.consumed {
 		return 0
 	}
-	return int(state.merkleCap.resolve(state.friNumQueries))
+	return int(state.MerkleCapHeight)
 }
 
 // compiledLogRSBlowup returns log2 of sys's compiled blowup. It panics when sys
@@ -536,7 +518,7 @@ func FRIMaxCommittableSizeLog2(sys *wiop.System) uint8 {
 // false when sys has no PCS opening.
 func FRIFixedDomain(sys *wiop.System) bool {
 	state := configOf(sys)
-	return state.consumed && state.fixedFRIDomain
+	return state.consumed && state.FixedFRIDomain
 }
 
 // MerkleHash returns the Merkle hash [Compile] configured for sys
@@ -546,7 +528,7 @@ func MerkleHash(sys *wiop.System) fri.MerkleHash {
 	if !state.consumed {
 		return fri.MerkleHashKoalaBear
 	}
-	return state.merkleHash
+	return state.MerkleHash
 }
 
 // FRIStaticParams returns the FRI envelope parameters of sys (sized to
@@ -692,33 +674,28 @@ func Compile(sys *wiop.System, opts ...Option) {
 	if err != nil {
 		utils.Panic("%v", err)
 	}
-	if cfg.friNumQueries == 0 {
-		cfg.friNumQueries = defaultFRINumQueries
-	}
-	if cfg.rsBlowup == 0 {
-		cfg.rsBlowup = defaultRSBlowup
-	}
-	if cfg.merkleCap.mode == merkleCapUnset {
-		cfg.merkleCap = merkleCapChoice{mode: merkleCapExplicit}
+	if err := cfg.finalize(); err != nil {
+		utils.Panic("%v", err)
 	}
 
 	batches := CommittedBatches(sys)
 	if len(batches) == 0 {
 		return
 	}
-	logBlowup := uint8(utils.Log2Floor(cfg.rsBlowup))
+	logBlowup := uint8(utils.Log2Floor(cfg.RSBlowup))
 	c := &compiled{
 		manifestCells:   make(map[int][]*wiop.Cell),
 		colShifts:       collectColumnShifts(sys),
-		elisionEnabled:  cfg.elisionEnabled,
-		moduleGroups:    cfg.moduleGroups,
-		fixedFRIDomain:  cfg.fixedFRIDomain,
-		friNumQueries:   cfg.friNumQueries,
-		merkleCapHeight: cfg.merkleCap.resolve(cfg.friNumQueries),
-		merkleHash:      cfg.merkleHash,
+		elisionEnabled:  cfg.ColumnElision,
+		moduleGroups:    cfg.ModuleGroups,
+		fixedFRIDomain:  cfg.FixedFRIDomain,
+		friNumQueries:   cfg.FRINumQueries,
+		merkleCapHeight: cfg.MerkleCapHeight,
+		merkleHash:      cfg.MerkleHash,
 		logRSBlowup:     logBlowup,
 		maxSizeLog2:     maxCommittableSizeLog2(logBlowup),
 	}
+
 	if c.fixedFRIDomain {
 		params, _ := staticFRI(logBlowup)
 		c.minDynamicSizeLog2 = int(params.MinFoldedSizeLog2())
@@ -1305,7 +1282,7 @@ func GetLayout(
 	rt *wiop.Runtime,
 	manifest ColumnManifest,
 ) (map[wiop.ObjectID]ColumnLocation, fri.Shape) {
-	return getLayoutWith(round, runtimeSizeOf(rt), manifest, configOf(rt.System).moduleGroups)
+	return getLayoutWith(round, runtimeSizeOf(rt), manifest, configOf(rt.System).ModuleGroups)
 }
 
 func getLayoutWith(

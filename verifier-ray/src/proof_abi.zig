@@ -16,7 +16,7 @@
 //! these numbers are observed, not guaranteed. That is exactly why they are
 //! asserted rather than assumed.
 //!
-//! Observed rule (Zig 0.16, identical on aarch64 and riscv64): fields are
+//! Observed rule (Zig 0.17, identical on aarch64 and riscv64): fields are
 //! **stable-sorted by alignment, descending**. Equal alignments keep declaration
 //! order, which is why every proof struct made only of slices (all align 8) lays
 //! out exactly as declared.
@@ -81,16 +81,17 @@ const why =
 /// equal alignments it could only echo whatever is declared now — which, when
 /// that declaration is the thing that broke, would be advice to cement the bug.
 fn layoutInMemoryOrder(comptime T: type) []const u8 {
-    const fields = @typeInfo(T).@"struct".fields;
-    if (fields.len == 0) return "      (no fields)\n";
+    const info = @typeInfo(T).@"struct";
+    const names = info.field_names;
+    if (names.len == 0) return "      (no fields)\n";
 
-    comptime var order: [fields.len]usize = undefined;
-    for (0..fields.len) |i| order[i] = i;
+    comptime var order: [names.len]usize = undefined;
+    for (0..names.len) |i| order[i] = i;
     comptime var i: usize = 1;
-    inline while (i < fields.len) : (i += 1) {
+    inline while (i < names.len) : (i += 1) {
         comptime var j: usize = i;
         inline while (j > 0 and
-            @offsetOf(T, fields[order[j - 1]].name) > @offsetOf(T, fields[order[j]].name)) : (j -= 1)
+            @offsetOf(T, names[order[j - 1]]) > @offsetOf(T, names[order[j]])) : (j -= 1)
         {
             const tmp = order[j - 1];
             order[j - 1] = order[j];
@@ -100,10 +101,10 @@ fn layoutInMemoryOrder(comptime T: type) []const u8 {
 
     comptime var out: []const u8 = "";
     inline for (order) |k| {
-        const f = fields[k];
+        const F = info.field_types[k];
         out = out ++ std.fmt.comptimePrint(
             "      {s}: align {d}, size {d}  -> offset {d}\n",
-            .{ f.name, @alignOf(f.type), @sizeOf(f.type), @offsetOf(T, f.name) },
+            .{ names[k], @alignOf(F), @sizeOf(F), @offsetOf(T, names[k]) },
         );
     }
     return out;
@@ -114,10 +115,10 @@ fn layoutInMemoryOrder(comptime T: type) []const u8 {
 /// advice: there is no "declare it align-descending" fix, only "put the fields
 /// back in the order the format expects".
 fn allFieldsSameAlignment(comptime T: type) bool {
-    const fields = @typeInfo(T).@"struct".fields;
-    if (fields.len < 2) return true;
-    inline for (fields) |f| {
-        if (@alignOf(f.type) != @alignOf(fields[0].type)) return false;
+    const types = @typeInfo(T).@"struct".field_types;
+    if (types.len < 2) return true;
+    inline for (types) |F| {
+        if (@alignOf(F) != @alignOf(types[0])) return false;
     }
     return true;
 }
@@ -212,7 +213,7 @@ fn expectField(comptime T: type, comptime name: []const u8, comptime offset: usi
 /// Asserts a tagged union variant's numeric discriminant. The encoder writes
 /// these as raw bytes, so reordering a union's variants is a wire change.
 fn expectTag(comptime T: type, comptime variant: std.meta.Tag(T), comptime tag: usize) void {
-    if (@intFromEnum(variant) != tag) {
+    if (@backingInt(variant) != tag) {
         @compileError(std.fmt.comptimePrint(
             "\n\nPROOF ABI DRIFT: {s}.{s} has discriminant {d}, but the proof format is\n" ++
                 "pinned to {d}.\n" ++
@@ -229,7 +230,7 @@ fn expectTag(comptime T: type, comptime variant: std.meta.Tag(T), comptime tag: 
                 "     discriminants keep their values.\n" ++
                 "  b) Genuinely renumbering? Update the pin below, prover-ray's encoder,\n" ++
                 "     and prover-ray/wiop/proofserialization/README.md section 6 in the same change.\n",
-            .{ @typeName(T), @tagName(variant), @intFromEnum(variant), tag },
+            .{ @typeName(T), @tagName(variant), @backingInt(variant), tag },
         ));
     }
 }

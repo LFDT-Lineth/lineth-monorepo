@@ -81,9 +81,8 @@ object RollupProofResponseDtoMapper : (
   ): RollupProofResponseV1 {
     return RollupProofResponseV1(
       startBlockNumber = responseDto.startBlockNumber.toULong(),
-      endBlockNumber = responseDto.publicInputs.endBlockNumber.toULong(),
       proof = responseDto.proof.decodeHex(),
-      publicInputs = responseDto.publicInputs.toDomainObject(),
+      guestOutput = responseDto.guestOutput.decodeHex(),
       programVk = responseDto.programVk.decodeHex(),
     )
   }

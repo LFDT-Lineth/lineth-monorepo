@@ -184,7 +184,7 @@ const GuardedImage = struct {
         const prot_none: c_int = 0;
         const prot_read_write: c_int = 3;
         const map_private: c_int = 2;
-        const map_anonymous: c_int = if (@import("builtin").os.tag == .macos) 0x1000 else 0x20;
+        const map_anonymous: c_int = if (@import("builtin").target.os.tag == .macos) 0x1000 else 0x20;
         const raw = mmap(null, 2 * region, prot_read_write, map_private | map_anonymous, -1, 0);
         if (@intFromPtr(raw) == ~@as(usize, 0)) return error.MmapFailed;
         const base: [*]u8 = @ptrCast(raw);

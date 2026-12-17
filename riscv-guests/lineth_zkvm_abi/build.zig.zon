@@ -2,7 +2,7 @@
     .name = .lineth_zkvm_abi,
     .version = "0.0.0",
     .fingerprint = 0x26711f70ff0e9ef9,
-    .minimum_zig_version = "0.16.0",
+    .minimum_zig_version = "0.17.1",
     .dependencies = .{
         // Shared build helpers (pinned toolchain + the common freestanding rv64im guest target).
         .build_common = .{ .path = "../build_common" },

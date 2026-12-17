@@ -84,10 +84,10 @@ fn sampleVerifiableProof() l2_execution_proof.VerifiableL2ExecutionProof {
 }
 
 fn expectPublicInputsEqual(want: l2_execution_proof.L2ExecutionProofPublicInput, got: l2_execution_proof.L2ExecutionProofPublicInput) !void {
-    inline for (std.meta.fields(l2_execution_proof.L2ExecutionProofPublicInput)) |field| {
-        const want_field = @field(want, field.name);
-        const got_field = @field(got, field.name);
-        switch (@typeInfo(field.type)) {
+    inline for (comptime std.meta.fieldNames(l2_execution_proof.L2ExecutionProofPublicInput), comptime std.meta.fieldTypes(l2_execution_proof.L2ExecutionProofPublicInput)) |field_name, field_type| {
+        const want_field = @field(want, field_name);
+        const got_field = @field(got, field_name);
+        switch (@typeInfo(field_type)) {
             .@"struct" => {
                 try std.testing.expectEqual(want_field.items.len, got_field.items.len);
                 for (want_field.items, got_field.items) |w, g| {

@@ -23,7 +23,7 @@ pub fn build(b: *std.Build) void {
     const translated = b.addTranslateC(.{
         .root_source_file = b.path("include/zkvm_abi.h"),
         .target = target,
-        .optimize = .Debug,
+        .optimize = .debug,
         // The interface uses the compiler's own headers only.
         .link_libc = false,
     });

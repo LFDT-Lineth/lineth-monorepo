@@ -104,15 +104,14 @@ object MapperLineaDomainToBesu {
         .mixHash(Hash.wrap(Bytes32.wrap(block.mixHash)))
         .nonce(block.nonce.toLong())
         .baseFee(block.baseFeePerGas?.toWei())
+        // The header carries the fields of later forks the block has, as its node returned them.
+        .withdrawalsRoot(block.withdrawalsRoot?.let { Hash.wrap(Bytes32.wrap(it)) })
+        .blobGasUsed(block.blobGasUsed?.toLong())
+        .excessBlobGas(block.excessBlobGas?.let { BlobGas.of(it.toLong()) })
         .parentBeaconBlockRoot(block.parentBeaconBlockRoot?.let { Bytes32.wrap(it) })
+        .requestsHash(block.requestsHash?.let { Hash.wrap(Bytes32.wrap(it)) })
         .apply {
           if (block.slotNumber != null) {
-            // Lineth Amsterdam headers: withdrawals, blobs and requests are unsupported.
-            withdrawalsRoot(Hash.EMPTY_TRIE_HASH)
-            blobGasUsed(0L)
-            excessBlobGas(BlobGas.of(0L))
-            parentBeaconBlockRoot(block.parentBeaconBlockRoot?.let { Bytes32.wrap(it) } ?: Bytes32.ZERO)
-            requestsHash(Hash.EMPTY_REQUESTS_HASH)
             balHash(Hash.wrap(Bytes32.wrap(block.blockAccessListHash!!)))
             slotNumber(block.slotNumber!!.toLong())
           }
@@ -130,10 +129,15 @@ object MapperLineaDomainToBesu {
         throw IllegalStateException("Uncles are not supported: block=${block.number}")
       }
 
+      // The domain block holds no withdrawals: a block with a withdrawals root has an empty list.
+      val withdrawalsRoot = block.withdrawalsRoot
+      if (withdrawalsRoot != null && !withdrawalsRoot.contentEquals(Hash.EMPTY_TRIE_HASH.bytes.toArray())) {
+        throw IllegalStateException("Withdrawals are not supported: block=${block.number}")
+      }
       val body = BlockBody(
         transactions,
         emptyList(),
-        if (block.slotNumber != null) Optional.of(emptyList()) else Optional.empty(),
+        if (block.withdrawalsRoot != null) Optional.of(emptyList()) else Optional.empty(),
       )
 
       return org.hyperledger.besu.ethereum.core.Block(header, body)

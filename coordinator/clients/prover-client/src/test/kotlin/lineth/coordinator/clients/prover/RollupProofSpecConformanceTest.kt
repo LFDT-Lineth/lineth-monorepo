@@ -1,6 +1,7 @@
 package lineth.coordinator.clients.prover
 
 import linea.clients.ConflationWitness
+import linea.kotlin.decodeHex
 import lineth.coordinator.clients.prover.RollupSpecProverIo.assertSchemaValid
 import lineth.coordinator.clients.prover.RollupSpecProverIo.fixture
 import lineth.coordinator.clients.prover.RollupSpecProverIo.fixtureAs
@@ -42,16 +43,8 @@ class RollupProofSpecConformanceTest {
     val dto = fixtureAs<RollupProofResponseDto>("10-14-getZkRollupProofV1.response.json")
 
     val domain = RollupProofResponseDtoMapper(dto)
-    val pi = json["publicInputs"]
-    assertThat(domain.endBlockNumber).isEqualTo(pi["endBlockNumber"].asLong().toULong())
-    assertThat(
-      domain.publicInputs.parentSharedBlobCarryOverTailBytes,
-    ).isEqualTo(pi["parentSharedBlobCarryOverTailBytes"].asInt())
-    assertThat(
-      domain.publicInputs.finalSharedBlobCarryOverTailBytes,
-    ).isEqualTo(pi["finalSharedBlobCarryOverTailBytes"].asInt())
-    assertThat(domain.publicInputs.l2L1Messages).hasSize(pi["l2L1Messages"].size())
-    assertThat(domain.publicInputs.programVks).hasSize(pi["programVks"].size())
+    assertThat(domain.startBlockNumber).isEqualTo(json["startBlockNumber"].asLong().toULong())
+    assertThat(domain.guestOutput).isEqualTo(json["guestOutput"].asText().decodeHex())
   }
 
   @Test
@@ -127,7 +120,7 @@ class RollupProofSpecConformanceTest {
 
   @Test
   fun `rollup proof embedded in an aggregation request carries no proverVersion`() {
-    val response = RiscvProverClientTestFixtures.rollupProofResponseDto(1000501L, 1000520L)
+    val response = RiscvProverClientTestFixtures.rollupProofResponseDto(startBlockNumber = 1000501L)
     assertThat(response.proverVersion).isNotNull()
 
     val dto = RollupAggregationProofRequestDtoMapper(

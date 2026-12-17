@@ -8,7 +8,7 @@ require (
 )
 
 require (
-	github.com/LFDT-Lineth/zkc v1.2.37 // indirect
+	github.com/LFDT-Lineth/zkc v1.2.38 // indirect
 	github.com/bits-and-blooms/bitset v1.25.0 // indirect
 	github.com/blang/semver/v4 v4.0.0 // indirect
 	github.com/consensys/gnark v0.16.5-0.20261104230419-d5262f734b5b // indirect

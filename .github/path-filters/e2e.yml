@@ -35,3 +35,4 @@ riscv:
   - *shared
   - 'prover-ray/**'
   - 'riscv-guests/**'
+  - 'verifier-ray/**' # the rollup guest compiles its devmode system

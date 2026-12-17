@@ -3,7 +3,7 @@ package lineth.contract.l1
 import linea.contract.ValidiumV1
 import linea.contract.ValidiumV2
 import linea.contract.ValidiumV3
-import linea.contract.l1.FinalizationDataV9
+import linea.contract.l1.FinalizationDataV5
 import linea.contract.l1.LineaValidiumContractVersion
 import linea.domain.BlobRecord
 import linea.domain.ProofToFinalize
@@ -271,9 +271,9 @@ internal object Web3JLineaValidiumFunctionBuilders {
     )
   }
 
-  fun buildFinalizeBlocksFunctionV9(
+  fun buildFinalizeBlocksFunctionV3(
     version: LineaValidiumContractVersion,
-    finalization: FinalizationDataV9,
+    finalization: FinalizationDataV5,
   ): Function {
     return when (version) {
       LineaValidiumContractVersion.V1 -> {
@@ -299,7 +299,7 @@ internal object Web3JLineaValidiumFunctionBuilders {
    * )
    */
   fun buildFinalizeBlocksFunctionV3(
-    finalization: FinalizationDataV9,
+    finalization: FinalizationDataV5,
   ): Function {
     val finalizationData =
       ValidiumV3.FinalizationDataV5(
@@ -311,10 +311,6 @@ internal object Web3JLineaValidiumFunctionBuilders {
         finalization.lastFinalizedTimestamp.epochSeconds.toBigInteger(),
         // finalTimestamp
         finalization.finalTimestamp.epochSeconds.toBigInteger(),
-        // lastFinalizedL1RollingHash
-        finalization.lastFinalizedL1RollingHash,
-        // l1RollingHash
-        finalization.l1RollingHash,
         // lastFinalizedL1RollingHashMessageNumber
         finalization.lastFinalizedL1RollingHashMessageNumber.toBigInteger(),
         // l1RollingHashMessageNumber
@@ -325,18 +321,16 @@ internal object Web3JLineaValidiumFunctionBuilders {
         finalization.lastFinalizedForcedTransactionNumber.toBigInteger(),
         // finalForcedTransactionNumber
         finalization.finalForcedTransactionNumber.toBigInteger(),
-        // lastFinalizedForcedTransactionRollingHash
-        finalization.lastFinalizedForcedTransactionRollingHash,
         // finalBlockHash
         finalization.finalBlockHash,
         // parentDataRollingHash
         finalization.parentDataRollingHash,
         // endDataRollingHash
         finalization.endDataRollingHash,
-        // startOffset
-        finalization.startOffset.toBigInteger(),
-        // endOffset
-        finalization.endOffset.toBigInteger(),
+        // parentDataTailTakeBytes
+        finalization.parentDataTailTakeBytes.toBigInteger(),
+        // finalDataTailDiscardBytes
+        finalization.finalDataTailDiscardBytes.toBigInteger(),
         // l2MerkleRoots
         finalization.l2MerkleRoots,
         // filteredAddresses
@@ -344,8 +338,8 @@ internal object Web3JLineaValidiumFunctionBuilders {
           require(address.size == 20) { "filteredAddresses[$i] must be 20 bytes (address), got ${address.size}" }
           address.encodeHex()
         },
-        // verifierKeys
-        finalization.verifierKeys,
+        // programKeys
+        finalization.programKeys,
         // l2MessagingBlocksOffsets
         finalization.l2MessagingBlocksOffsets,
       )

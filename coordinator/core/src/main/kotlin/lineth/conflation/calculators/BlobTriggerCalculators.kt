@@ -31,15 +31,15 @@ class BlobTriggerCalculatorByTargetBlockNumbers(
  * Flushes the open blob before the first conflation at or after a hard fork timestamp, so a blob never holds blocks
  * from both sides of a fork. Conflations are already cut at forks (see [ConflationTriggerCalculatorByHardForkTimestamp]).
  *
- * @param initialTimestamp timestamp of the last block already fed to the stream (on restart: the last block of the
- *   resume point). An earlier value makes a fork that is already behind fire once on the first conflation.
+ * It only fires between two conflations it was given, so it needs no starting timestamp: before the first one, the
+ * open blob is either empty, so a flush has nothing to seal, or a resumed shared blob, which is not flushed before the
+ * persisted conflations that filled it are fed again.
  */
 class BlobTriggerCalculatorByHardForkTimestamp(
   private val hardForkTimestamps: List<Instant>,
-  initialTimestamp: Instant,
   private val log: Logger = LogManager.getLogger(BlobTriggerCalculatorByHardForkTimestamp::class.java),
 ) : BlobTriggerCalculator {
-  private var lastProcessedTimestamp: Instant = initialTimestamp
+  private var lastProcessedTimestamp: Instant? = null
 
   init {
     require(hardForkTimestamps.isNotEmpty()) { "hard fork timestamps list cannot be empty" }
@@ -53,8 +53,9 @@ class BlobTriggerCalculatorByHardForkTimestamp(
   override fun checkTrigger(conflation: BlocksConflation): BlobTrigger? = null
 
   override fun checkOverflow(next: BlocksConflation): BlobTrigger? {
+    val lastTimestamp = lastProcessedTimestamp ?: return null
     val nextTimestamp = next.blocks.first().timestamp.toInstantFromEpochSeconds()
-    val fork = hardForkTimestamps.find { lastProcessedTimestamp < it && nextTimestamp >= it } ?: return null
+    val fork = hardForkTimestamps.find { lastTimestamp < it && nextTimestamp >= it } ?: return null
     log.info("hard fork={} before conflation={}: flushing the open blob", fork, next.intervalString())
     return BlobTrigger.HARD_FORK
   }

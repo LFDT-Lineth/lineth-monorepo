@@ -43,7 +43,7 @@ fn guestMain() callconv(.c) noreturn {
 comptime {
     // Only the freestanding RISC-V guest owns its entry point; every other target takes `main`
     // from std.start.
-    if (builtin.cpu.arch == .riscv64) {
+    if (builtin.target.cpu.arch == .riscv64) {
         @export(&guestMain, .{ .name = "main" });
         // Pull in the precompile providers for the freestanding guest.
         _ = zkvm_provide;

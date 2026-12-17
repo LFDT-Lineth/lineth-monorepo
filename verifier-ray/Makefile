@@ -3,7 +3,8 @@ SHELL := /bin/bash
 .PHONY: FORCE ci help fmt fmt-zig fmt-go build build-zig build-release build-r5 run run-passing run-failing run-failing-expected test test-zig test-go generate-testdata devmode-system verify-testdata zkc-build zkc-verify zkc-verify-passing zkc-verify-failing zkc-verify-failing-expected zkc-trace profile-zkc-case clean
 
 ZIG_OUT ?= zig-out
-ZIG_BUILD = zig build --prefix "$(abspath $(ZIG_OUT))"
+ZIG ?= zig
+ZIG_BUILD = $(ZIG) build --prefix "$(abspath $(ZIG_OUT))"
 
 R5_BIN := $(ZIG_OUT)/bin/verifier-ray
 R5_JSON := $(R5_BIN).json
@@ -41,7 +42,7 @@ help:
 		'  ci                    Run fmt, release build, tests, and native/zkc smoke checks' \
 		'  fmt                   Run Zig and Go formatting checks' \
 		'  build                 Build verifier-ray natively' \
-		'  build-release         Build verifier-ray natively with ReleaseSmall and stripped symbols' \
+		'  build-release         Build verifier-ray natively in small mode with stripped symbols' \
 		'  build-r5              Build verifier-ray for the Lineth R5 zkVM target' \
 		'  run                   Run verifier-ray natively against the devmode proof image' \
 		'  run-passing           Alias for run' \
@@ -69,7 +70,7 @@ help:
 fmt: fmt-zig fmt-go
 
 fmt-zig:
-	zig fmt --check build.zig src test testdata/generated
+	$(ZIG) fmt --check build.zig src test testdata/generated
 
 fmt-go:
 	@dirs=$$(go list -f '{{.Dir}}' ./...); \

@@ -169,7 +169,7 @@ test "out of memory while wrapping an invalid fixture aborts the suite" {
         \\{"invalid_case":{"blocks":[{"statelessInputBytes":"0x00","statelessOutputBytes":"0x000000000000000000000000000000000000000000000000000000000000000000"}]}}
     ;
     try temp.dir.writeFile(std.testing.io, .{ .sub_path = "invalid.json", .data = fixture });
-    const path = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}/invalid.json", .{temp.sub_path});
+    const path = try std.testing.allocator.print(".zig-cache/tmp/{s}/invalid.json", .{temp.sub_path});
     defer std.testing.allocator.free(path);
 
     var machine = Machine{};

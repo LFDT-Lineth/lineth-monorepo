@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/profile"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursion/verifier"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursionguests/node"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
@@ -28,41 +29,51 @@ var roles = map[wiop.PublicInputTag]node.Op{
 // merge: it picks the program by the children's kind, checks their coverage,
 // shape and agreement, and proves with the program, whose checks a violation
 // fails at verification. The programs verify the children with the in-machine
-// verifier the caller chooses: verifier.New in production, which fails until
-// the wiop verifier is written in the machine's instructions, and
-// verifiertest.NewMock in dev and test, under which the merger is not sound.
+// verifier the caller chooses: verifier.New in production, the wiop verifier
+// in the machine's instructions, or verifiertest.NewMock in dev and test,
+// under which the merger is not sound.
 //
 // Merge is safe for concurrent use, as [Reducer] requires.
 type RecursionMerger struct {
 	sys            *wiop.System // the shard system, for its public-input layout
-	shard          node.Layout  // the layout of a shard proof
+	arities        profile.Arities
+	shard          node.Layout // the layout of a shard proof
 	newVerifier    verifier.Constructor
 	leaf, internal *node.Program
 }
 
 // NewRecursionMerger compiles the leaf and internal programs for the
 // public-input layout of sys, a compiled RISCV-ZKC system (see
-// risc5.CheckPublicInputs), verifying their children with the verifiers
-// newVerifier returns. Both programs are compiled with opts, on top of the
+// risc5.CheckPublicInputs), with the child arities of arities, verifying their
+// children with the verifiers newVerifier returns. With verifier.New, sys must
+// be compiled with a size-oblivious PCS (pcs.WithSizeOblivious), as the full
+// mode of package backend compiles it: the leaf program then has the internal
+// one's chips. Both programs are compiled with opts, on top of the
 // size-obliviousness the in-machine verifier of their proofs needs, so that
 // they share their PCS parameters. The root programs are compiled apart, by
 // [RecursionMerger.NewRoot].
 func NewRecursionMerger(
-	sys *wiop.System, newVerifier verifier.Constructor, opts ...compilers.Option,
+	sys *wiop.System, arities profile.Arities, newVerifier verifier.Constructor, opts ...compilers.Option,
 ) (*RecursionMerger, error) {
+	if err := arities.Validate(); err != nil {
+		return nil, fmt.Errorf("conglomeration: invalid arities: %w", err)
+	}
 	shard, err := node.LayoutOf(sys, roles)
 	if err != nil {
 		return nil, err
 	}
-	m := &RecursionMerger{sys: sys, shard: shard, newVerifier: newVerifier}
-	if m.leaf, err = node.NewLeaf(shard, sys, newVerifier, opts...); err != nil {
+	m := &RecursionMerger{sys: sys, arities: arities, shard: shard, newVerifier: newVerifier}
+	if m.leaf, err = node.NewLeaf(arities.Leaf, shard, sys, newVerifier, opts...); err != nil {
 		return nil, fmt.Errorf("leaf program: %w", err)
 	}
-	if m.internal, err = node.NewInternal(shard, m.leaf, newVerifier, opts...); err != nil {
+	if m.internal, err = node.NewInternal(arities.Internal, shard, m.leaf, newVerifier, opts...); err != nil {
 		return nil, fmt.Errorf("internal program: %w", err)
 	}
 	return m, nil
 }
+
+// Arities implements [Merger].
+func (m *RecursionMerger) Arities() profile.Arities { return m.arities }
 
 // RecursionRoot is the [Finalizer] of a [RecursionMerger]'s tree, proving the
 // root merge with a root program over the merger's leaf and internal
@@ -80,7 +91,7 @@ type RecursionRoot struct {
 // the BNPacked Merkle hash for a gnark BN254 verifier (see package
 // recursionguests/node). The roots of several targets share m's programs.
 func (m *RecursionMerger) NewRoot(opts ...compilers.Option) (*RecursionRoot, error) {
-	root, err := node.NewRoot(m.shard, m.leaf, m.internal, m.newVerifier, opts...)
+	root, err := node.NewRoot(m.arities.Root, m.shard, m.leaf, m.internal, m.newVerifier, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("root program: %w", err)
 	}
@@ -94,7 +105,7 @@ func (r *RecursionRoot) System() *wiop.System { return r.root.Sys }
 
 // Merge implements [Merger].
 func (m *RecursionMerger) Merge(children []Node) (Node, error) {
-	if err := checkChildren(children); err != nil {
+	if err := checkChildren(children, m.arities); err != nil {
 		return Node{}, err
 	}
 	program := m.leaf
@@ -180,9 +191,10 @@ func (m *RecursionMerger) checkAgree(a, b Node) error {
 
 // Finalize implements [Finalizer].
 func (r *RecursionRoot) Finalize(children []Node, numShards uint) (Node, error) {
-	if err := checkRoot(children); err != nil {
+	if err := checkRoot(children, r.merger.arities.Root); err != nil {
 		return Node{}, err
 	}
+
 	m := r.merger
 	inputs, coverage, err := m.children(children)
 	if err != nil {

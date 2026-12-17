@@ -47,9 +47,10 @@ data class RollupAggregationProofRequestV1(
  * The PI tuple emitted by a rollup-aggregation proof (rollup_spec §2.4, `FinalizationPublicInput` in
  * `l1_rollup.py`) and submitted to L1 finalization.
  *
- * Shares its first 15 scalars with [RollupProofPublicInputs]. Where a rollup proof carries `l2L1Messages`,
- * `programVks` and `blockCount`, this carries the guest-built L2-to-L1 message trees ([l2L1Roots], each of depth
- * [l2L1TreeDepth]) and the guest [programIds] that L1 checks against its approved set.
+ * Shares its first 15 scalars with the rollup guest's public inputs (`RollupPublicInput`). Where a rollup proof carries
+ * `l2L1Messages`, `programVks` and `blockCount`, this carries the guest-built L2-to-L1 message trees ([l2L1Roots], each
+ * of depth [l2L1TreeDepth]) and the [programVks] of the guest programs it verified, which L1 checks against its
+ * approved set.
  *
  * Domain twin of `lineth.coordinator.clients.prover.FinalizationPublicInputsDto`. Where the DTO uses `String` (hex)
  * this uses `ByteArray`, and where the DTO uses `Long` this uses `ULong`.
@@ -74,7 +75,7 @@ data class FinalizationPublicInputs(
   val l2L1TreeDepth: ULong,
   val filteredAddresses: List<ByteArray>,
   /** Distinct, sorted ascending by byte value. */
-  val programIds: List<ByteArray>,
+  val programVks: List<ByteArray>,
   val l2MessagingBlocksOffsets: List<ULong>,
 ) {
   override fun equals(other: Any?): Boolean {
@@ -101,7 +102,7 @@ data class FinalizationPublicInputs(
     if (!l2L1Roots.byteArrayListEquals(other.l2L1Roots)) return false
     if (l2L1TreeDepth != other.l2L1TreeDepth) return false
     if (!filteredAddresses.byteArrayListEquals(other.filteredAddresses)) return false
-    if (!programIds.byteArrayListEquals(other.programIds)) return false
+    if (!programVks.byteArrayListEquals(other.programVks)) return false
     if (l2MessagingBlocksOffsets != other.l2MessagingBlocksOffsets) return false
 
     return true
@@ -126,7 +127,7 @@ data class FinalizationPublicInputs(
     result = 31 * result + l2L1Roots.byteArrayListHashCode()
     result = 31 * result + l2L1TreeDepth.hashCode()
     result = 31 * result + filteredAddresses.byteArrayListHashCode()
-    result = 31 * result + programIds.byteArrayListHashCode()
+    result = 31 * result + programVks.byteArrayListHashCode()
     result = 31 * result + l2MessagingBlocksOffsets.hashCode()
     return result
   }
@@ -139,10 +140,13 @@ data class FinalizationPublicInputs(
  * `ByteArray` here so a proof response — whether read from a JSON file or returned by a REST endpoint — deserializes
  * into the DTO and maps onto this domain type. L2-to-L1 roots, filtered addresses and messaging-block offsets all live
  * in [publicInputs]. [endBlockNumber] must equal `publicInputs.endBlockNumber`.
+ *
+ * [programVk] is the VK of the aggregation guest that made the proof.
  */
 data class RollupAggregationProofResponseV1(
   override val startBlockNumber: ULong,
   override val endBlockNumber: ULong,
+  val programVk: ByteArray,
   val proof: ByteArray,
   val publicInputs: FinalizationPublicInputs,
 ) : BlockInterval {
@@ -160,6 +164,7 @@ data class RollupAggregationProofResponseV1(
 
     if (startBlockNumber != other.startBlockNumber) return false
     if (endBlockNumber != other.endBlockNumber) return false
+    if (!programVk.contentEquals(other.programVk)) return false
     if (!proof.contentEquals(other.proof)) return false
     if (publicInputs != other.publicInputs) return false
 
@@ -169,6 +174,7 @@ data class RollupAggregationProofResponseV1(
   override fun hashCode(): Int {
     var result = startBlockNumber.hashCode()
     result = 31 * result + endBlockNumber.hashCode()
+    result = 31 * result + programVk.contentHashCode()
     result = 31 * result + proof.contentHashCode()
     result = 31 * result + publicInputs.hashCode()
     return result

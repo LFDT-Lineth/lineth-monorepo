@@ -89,8 +89,7 @@ component_include_path() {
         "riscv-guests/guest_crypto_ctt/**" \
         "riscv-guests/.zigversion" \
         "riscv-guests/Makefile" \
-        "riscv-guests/Dockerfile" \
-        "riscv-guests/.dockerignore"
+        "riscv-guests/scripts/**"
       ;;
     riscv-rollup)
       printf '%s\n' \
@@ -102,8 +101,7 @@ component_include_path() {
         "riscv-guests/lineth_accelerators/**" \
         "riscv-guests/.zigversion" \
         "riscv-guests/Makefile" \
-        "riscv-guests/Dockerfile" \
-        "riscv-guests/.dockerignore"
+        "riscv-guests/scripts/**"
       ;;
     riscv-rollup-aggregation)
       printf '%s\n' \
@@ -115,8 +113,7 @@ component_include_path() {
         "riscv-guests/lineth_accelerators/**" \
         "riscv-guests/.zigversion" \
         "riscv-guests/Makefile" \
-        "riscv-guests/Dockerfile" \
-        "riscv-guests/.dockerignore"
+        "riscv-guests/scripts/**"
       ;;
     riscv-lineth-da)
       printf '%s\n' \
