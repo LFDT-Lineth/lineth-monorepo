@@ -492,7 +492,7 @@ abstract contract LinethRollupBase is
 
     bytes32 parentBlockHash = blockHashes[_lastFinalizedBlock];
 
-    // Non-zero legacy bits: one-time migration round, the calldata parent block hash is trusted unchecked.
+    // Non-zero legacy bits: one-time migration round, the calldata parent block hash does not exist yet on chain, but is valid for proving.
     if (_legacyFinalizedStateHashUpperBits == 0) {
       require(parentBlockHash == _finalizationData.parentBlockHash, StartingBlockHashDoesNotMatch());
     }
