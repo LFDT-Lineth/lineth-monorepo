@@ -3,10 +3,7 @@
 package logderivativesum
 
 import (
-	"fmt"
 	"os"
-	"slices"
-	"time"
 	"unsafe"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/gpu"
@@ -14,39 +11,23 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/internal/vecprog"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/internal/vecprog/gpuprog"
-	"github.com/sirupsen/logrus"
 )
 
 // The GPU Z columns: [computeZ] on the device, with the same results bit for
-// bit, under PROVER_ACCEL=gpu. PROVER_ACCEL_CHECK=1 also runs the CPU code
-// and panics on a difference; PROVER_ACCEL_TIMING=1 logs every column.
-var gpuCheck, gpuTiming bool
+// bit, under PROVER_ACCEL=gpu.
 
 func init() {
 	if os.Getenv("PROVER_ACCEL") == "gpu" {
 		zAccel = gpuZ
-		gpuCheck = os.Getenv("PROVER_ACCEL_CHECK") != ""
-		gpuTiming = os.Getenv("PROVER_ACCEL_TIMING") != ""
 	}
 }
 
 func gpuZ(rt *wiop.Runtime, zCol *wiop.Column, packed []wiop.Fraction, n int) (*wiop.ConcreteVector, field.Ext, field.Ext) {
-	start := time.Now()
 	z, c, total, ok := deviceZ(rt, zCol, packed, n)
 	if !ok {
 		// A Check failed: the CPU code raises the same panic.
 		wz, wc, wt := computeZ(rt, packed, n, 0)
 		return &wiop.ConcreteVector{Plain: field.VecFromExt(wz)}, wc, wt
-	}
-	if gpuCheck {
-		z.Materialize()
-		wz, wc, wt := computeZ(rt, packed, n, 0)
-		if !slices.Equal(wz, z.Plain.AsExt()) || wc != c || wt != total {
-			panic(fmt.Sprintf("logderivativesum: GPU Z column of %d rows differs from the CPU's", n))
-		}
-	}
-	if gpuTiming {
-		logrus.Infof("[gpu logderiv] Z column: n %d, %d fractions, %v", n, len(packed), time.Since(start))
 	}
 	return z, c, total
 }

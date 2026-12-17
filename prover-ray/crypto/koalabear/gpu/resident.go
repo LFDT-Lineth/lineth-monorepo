@@ -14,12 +14,10 @@ import (
 	"math/bits"
 	"slices"
 	"sync"
-	"time"
 	"unsafe"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/fri"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
-	"github.com/sirupsen/logrus"
 )
 
 // This file keeps a commit's codewords on the device (the commit's arena),
@@ -494,7 +492,6 @@ func foldBackend(layer []field.Ext, alpha field.Ext, genInv field.Element, tree 
 	}
 	deepMu.Lock()
 	defer deepMu.Unlock()
-	start := time.Now()
 	src, ok := layers.take(layer)
 	if !ok {
 		src = Alloc(6 * n)
@@ -512,9 +509,6 @@ func foldBackend(layer []field.Ext, alpha field.Ext, genInv field.Element, tree 
 	next := field.ExtPool.Get(n / 2)
 	dev.DownloadExts(next)
 	layers.put(next, dev)
-	if backendTiming {
-		logrus.Infof("[gpu fold] layer %d, tree %v: %v", n, tree, time.Since(start))
-	}
 	return next, nodes, true
 }
 
@@ -572,13 +566,9 @@ func (layerBackend) Deep(in *fri.DeepInput, running fri.DeviceLayer) (fri.Device
 			return nil, false
 		}
 	}
-	start := time.Now()
 	dev, ok := deepCore(in, rl)
 	if !ok {
 		return nil, false
-	}
-	if backendTiming {
-		logrus.Infof("[gpu deep, resident] N %d, %d groups: %v", in.N, len(in.Groups), time.Since(start))
 	}
 	return &devLayer{buf: dev, n: in.N}, true
 }
@@ -590,14 +580,10 @@ func (layerBackend) Fold(layer fri.DeviceLayer, alpha field.Ext, genInv field.El
 	}
 	deepMu.Lock()
 	defer deepMu.Unlock()
-	start := time.Now()
 	dev, nb := foldCore(l.buf, l.n, alpha, genInv, tree)
 	var t fri.DeviceTree
 	if tree {
 		t = newDevTree(nb, l.n-1)
-	}
-	if backendTiming {
-		logrus.Infof("[gpu fold, resident] layer %d, tree %v: %v", l.n, tree, time.Since(start))
 	}
 	return &devLayer{buf: dev, n: l.n / 2}, t, true
 }
@@ -743,17 +729,3 @@ func (t *devTree) Nodes() []field.Octuplet {
 }
 
 func (t *devTree) Release() { t.nb.Free() }
-
-// timedDeepBackend is [deepBackend], timed in timing mode.
-func timedDeepBackend(in *fri.DeepInput) ([]field.Ext, bool) {
-	start := time.Now()
-	out, ok := deepBackend(in)
-	if ok && backendTiming {
-		cols := 0
-		for _, g := range in.Groups {
-			cols += len(g.Columns)
-		}
-		logrus.Infof("[gpu deep] N %d, %d columns in %d groups: %v", in.N, cols, len(in.Groups), time.Since(start))
-	}
-	return out, ok
-}

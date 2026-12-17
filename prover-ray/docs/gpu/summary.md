@@ -123,7 +123,7 @@ GPU busy time):
 
 ### Tracing
 
-Measured on r7i.8xlarge with `TestZZTraceProfile` (`backend/zz_trace_profile_test.go`, `mixed:40000`, mean of 5):
+Measured on r7i.8xlarge on the mixed guest (`mixed:40000`, mean of 5):
 
 | Phase | Time | Threads |
 |---|---|---|
@@ -133,7 +133,7 @@ Measured on r7i.8xlarge with `TestZZTraceProfile` (`backend/zz_trace_profile_tes
 
 On one thread of the g6e.4xlarge's EPYC 7R13 the same shard traces in 9.52 s, plus 0.47 s of fast pass.
 
-Where the 7.85 s goes (CPU profile, `TRACE_PROF`, zkc v1.2.37):
+Where the 7.85 s goes (CPU profile, zkc v1.2.37):
 - zkc interpreter re-executing the shard from its checkpoint and recording module rows: 61% (~4.8 s). Sequential;
   stays on the CPU.
 - Memory trace: 11% (~0.9 s).

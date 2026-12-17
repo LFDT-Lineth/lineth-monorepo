@@ -3,17 +3,14 @@
 package global
 
 import (
-	"fmt"
 	"math/bits"
 	"sync"
-	"time"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/gpu"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils/parallel"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
-	"github.com/sirupsen/logrus"
 )
 
 // gpuEval is [EvalProverAction.Run] with the LagrangeEval queries evaluated
@@ -24,7 +21,6 @@ import (
 // Each claim is scale·Σ_j w_j·C[j] with w_j = ω^j/(z' − ω^j) and
 // scale = (z'^n − 1)/n, as wiop's evalPolynomialsShared computes it.
 func gpuEval(les []*wiop.LagrangeEval, rt *wiop.Runtime) {
-	start := time.Now()
 	var onGPU, onCPU []*wiop.LagrangeEval
 	for _, le := range les {
 		if gpuEvaluable(le, rt) {
@@ -45,16 +41,6 @@ func gpuEval(les []*wiop.LagrangeEval, rt *wiop.Runtime) {
 		evalOnDevice(le, rt)
 	}
 	wg.Wait()
-	if gpuCheck {
-		for _, le := range onGPU {
-			if err := le.Check(rt); err != nil {
-				panic(fmt.Sprintf("global: GPU LagrangeEval differs from the CPU: %v", err))
-			}
-		}
-	}
-	if gpuTiming {
-		logrus.Infof("[gpu eval] %d queries on the device, %d on the CPU: %v", len(onGPU), len(onCPU), time.Since(start))
-	}
 }
 
 // evalDomain is the size and point of the CPU's lagrangeDomain.

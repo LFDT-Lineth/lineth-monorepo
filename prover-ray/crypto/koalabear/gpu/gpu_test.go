@@ -100,27 +100,27 @@ func encodersFor(table fri.MultiSizeTable) []*fri.RSEncoder {
 }
 
 // checkCommit commits table on the CPU and on the device and requires the
-// same codewords, tree nodes and root.
+// same codewords, tree nodes, injections and root.
 func checkCommit(t *testing.T, table fri.MultiSizeTable) {
 	t.Helper()
 	want := fri.Commit(encodersFor(table), table)
 	var ws Workspace
 	defer ws.Free()
-	for _, opt := range []Options{{CopyBack: true}, {Pinned: true, CopyBack: true}, {Pinned: true, Phased: true, CopyBack: true}} {
-		root, _, err := ws.Commit(table, opt)
-		require.NoError(t, err)
-		enc, nodes := ws.Host(table)
-		for i := range table {
-			for k := range table[i].Base {
-				require.Equal(t, want.EncodedTable[i].Base[k], enc[i].Base[k], "size %d base column %d (%+v)", i, k, opt)
-			}
-			for k := range table[i].Ext {
-				require.Equal(t, want.EncodedTable[i].Ext[k], enc[i].Ext[k], "size %d ext column %d (%+v)", i, k, opt)
-			}
+	root, err := ws.Commit(table)
+	require.NoError(t, err)
+	got := ws.state(table)
+	defer got.Release()
+	for i := range table {
+		for k := range table[i].Base {
+			require.Equal(t, want.EncodedTable[i].Base[k], got.EncodedTable[i].Base[k], "size %d base column %d", i, k)
 		}
-		require.Equal(t, want.Tree.Nodes, nodes, "tree nodes (%+v)", opt)
-		require.Equal(t, want.Tree.Nodes[0], root, "root (%+v)", opt)
+		for k := range table[i].Ext {
+			require.Equal(t, want.EncodedTable[i].Ext[k], got.EncodedTable[i].Ext[k], "size %d ext column %d", i, k)
+		}
 	}
+	require.Equal(t, want.Tree.Nodes, got.Tree.Nodes, "tree nodes")
+	require.Equal(t, want.Tree.Injections, got.Tree.Injections, "tree injections")
+	require.Equal(t, want.Tree.Nodes[0], root, "root")
 }
 
 func TestCommitShapes(t *testing.T) {

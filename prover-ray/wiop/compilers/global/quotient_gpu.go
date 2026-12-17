@@ -8,10 +8,7 @@ import (
 	"os"
 	"runtime"
 	"slices"
-	"strconv"
-	"strings"
 	"sync"
-	"time"
 	"unsafe"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/gpu"
@@ -22,41 +19,20 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/internal/vecprog"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/internal/vecprog/gpuprog"
 	gutils "github.com/consensys/gnark-crypto/utils"
-	"github.com/sirupsen/logrus"
 )
 
 // The GPU quotient: the computation of [moduleQuotient.run] on the device,
-// with the same results bit for bit. PROVER_ACCEL=gpu turns it on;
-// PROVER_ACCEL_CHECK=1 also runs the CPU code on every module and panics on
-// a difference; PROVER_ACCEL_TIMING=1 logs the time of every module.
-var (
-	gpuCheck     bool
-	gpuTiming    bool
-	gpuPhases    bool // PROVER_ACCEL_PHASES=1: also time the phases of the larger modules
-	gpuPhasesMin = 1 << 16
-	// cpuQuotientMax is the largest n·R of the modules whose quotient runs on
-	// the CPU (PROVER_ACCEL_CPU_QUOTIENT).
-	cpuQuotientMax = 1 << 12
-)
-
+// with the same results bit for bit, under PROVER_ACCEL=gpu.
 func init() {
 	if os.Getenv("PROVER_ACCEL") == "gpu" {
 		quotientAccel = gpuQuotients
 		evalAccel = gpuEval
-		gpuCheck = os.Getenv("PROVER_ACCEL_CHECK") != ""
-		gpuTiming = os.Getenv("PROVER_ACCEL_TIMING") != ""
-		gpuPhases = os.Getenv("PROVER_ACCEL_PHASES") != ""
-		if gpuCheck {
-			cpuQuotientMax = 0 // check the device on every module, small ones included
-		}
-		if v, err := strconv.Atoi(os.Getenv("PROVER_ACCEL_CPU_QUOTIENT")); err == nil {
-			cpuQuotientMax = v
-		}
-		if os.Getenv("PROVER_ACCEL_PHASES") == "all" {
-			gpuPhasesMin = 0
-		}
 	}
 }
+
+// cpuQuotientMax is the largest n·R of the modules whose quotient runs on the
+// CPU.
+const cpuQuotientMax = 1 << 12
 
 // Device tables depending only on sizes and shifts, kept for the process.
 var (
@@ -192,37 +168,7 @@ func gpuQuotients(all []*moduleQuotient, rt *wiop.Runtime, sink shareSink) {
 		if r.panicV != nil {
 			panic(r.panicV)
 		}
-		gpuQuotient(q, rt, sink, r.p)
-	}
-}
-
-// gpuQuotient is [moduleQuotient.run] on the device, with the programs of
-// prep.
-func gpuQuotient(q *moduleQuotient, rt *wiop.Runtime, sink shareSink, prep *quotientPrep) {
-	start := time.Now()
-	if !gpuCheck {
-		q.runPrepared(rt, sink, prep)
-	} else {
-		got := map[*wiop.Column]*wiop.ConcreteVector{}
-		q.runPrepared(rt, func(col *wiop.Column, share *wiop.ConcreteVector) { got[col] = share }, prep)
-		n := 0
-		q.run(rt, func(col *wiop.Column, share *wiop.ConcreteVector) {
-			g, ok := got[col]
-			if ok {
-				g.Materialize()
-			}
-			if !ok || !slices.Equal(g.Plain.AsExt(), share.Plain.AsExt()) {
-				panic(fmt.Sprintf("global: GPU quotient: share %q of module %q differs from the CPU's", col.Context.Path(), q.m.Context.Path()))
-			}
-			n++
-			sink(col, got[col])
-		})
-		if n != len(got) {
-			panic(fmt.Sprintf("global: GPU quotient: %d shares, the CPU has %d", len(got), n))
-		}
-	}
-	if gpuTiming {
-		logrus.Infof("[gpu quotient] module %s: n %d, R %d, %d columns, %v", q.m.Context.Path(), q.m.RuntimeSize(rt), q.maxRatio, len(q.rootCols), time.Since(start))
+		q.runPrepared(rt, sink, r.p)
 	}
 }
 
@@ -327,20 +273,6 @@ func (q *moduleQuotient) runPrepared(rt *wiop.Runtime, sink shareSink, prep *quo
 	logn := bits.Len(uint(n)) - 1
 	R := q.maxRatio
 	nR := n * R
-	var ph []string
-	phStart := time.Now()
-	phase := func(name string) {
-		if gpuPhases && n >= gpuPhasesMin {
-			gpu.Sync()
-			ph = append(ph, fmt.Sprintf("%s %.2f", name, float64(time.Since(phStart).Microseconds())/1000))
-			phStart = time.Now()
-		}
-	}
-	defer func() {
-		if len(ph) > 0 {
-			logrus.Infof("[gpu quotient phases] %s n %d: %s ms", q.m.Context.Path(), n, strings.Join(ph, ", "))
-		}
-	}()
 
 	// --- Columns on the R cosets: one plane per base column, six per
 	// extension column, each holding the R cosets of n values. The planes are
@@ -397,9 +329,7 @@ func (q *moduleQuotient) runPrepared(rt *wiop.Runtime, sink shareSink, prep *quo
 		writeColumnBase(cv, q.m.Padding, hostBase)
 		dst.UploadElements(hostBase)
 	}
-	phase("load")
 	gpu.INTT(T, nR, planes, logn)
-	phase("intt")
 	for k := R - 1; k >= 0; k-- {
 		// planes whose coset step divides k: a prefix
 		P := 0
@@ -417,7 +347,6 @@ func (q *moduleQuotient) runPrepared(rt *wiop.Runtime, sink shareSink, prep *quo
 		}
 		gpu.NTTScaled(T.At(k*n), T, nR, P, logn, cosetEvalTable(n, R, k))
 	}
-	phase(fmt.Sprintf("cosets(%d planes)", planes))
 
 	// Leaves: the placeholder host tables of prep, each standing for a
 	// device table.
@@ -474,7 +403,6 @@ func (q *moduleQuotient) runPrepared(rt *wiop.Runtime, sink shareSink, prep *quo
 		owned = append(owned, rootsBuf, out)
 		cancelBuf[&prep.cancelTk[i][0]] = out
 	}
-	phase("selectors")
 
 	// --- Buckets ---
 	type deviceShares struct {
@@ -518,7 +446,6 @@ func (q *moduleQuotient) runPrepared(rt *wiop.Runtime, sink shareSink, prep *quo
 		agg := gpu.Alloc(6 * N)
 		prog.AnnInv, prog.Agg, prog.AggPlane = annBuf, agg, N
 		prog.Run()
-		phase(fmt.Sprintf("program(r%d)", ratio))
 
 		// --- Interpolate the quotient into its shares (see cosetsToShares) ---
 		for k := range ratio {
@@ -533,7 +460,6 @@ func (q *moduleQuotient) runPrepared(rt *wiop.Runtime, sink shareSink, prep *quo
 		annBuf.Free()
 		agg.Free()
 		coefBuf.Free()
-		phase("shares")
 
 		if q.merged != nil {
 			mergedShares = append(mergedShares, deviceShares{shares, ratio})

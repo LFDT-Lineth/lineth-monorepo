@@ -3,27 +3,19 @@
 package lookuptologderivsum
 
 import (
-	"fmt"
 	"os"
-	"slices"
-	"time"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/gpu"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
-	"github.com/sirupsen/logrus"
 )
 
 // The GPU multiplicities: [mAssignmentBatch.Run] on the device, with the same
-// M columns, under PROVER_ACCEL=gpu. PROVER_ACCEL_CHECK=1 also runs the CPU
-// code and panics on a difference; PROVER_ACCEL_TIMING=1 logs every batch.
-var gpuCheck, gpuTiming bool
+// M columns, under PROVER_ACCEL=gpu.
 
 func init() {
 	if os.Getenv("PROVER_ACCEL") == "gpu" {
 		mAccel = gpuM
-		gpuCheck = os.Getenv("PROVER_ACCEL_CHECK") != ""
-		gpuTiming = os.Getenv("PROVER_ACCEL_TIMING") != ""
 	}
 }
 
@@ -33,7 +25,6 @@ func init() {
 // extension column, and when the device finds an error, for the CPU to raise
 // it.
 func gpuM(b *mAssignmentBatch, rt *wiop.Runtime) bool {
-	start := time.Now()
 	if !gpuSupported(b, rt) {
 		return false
 	}
@@ -86,7 +77,6 @@ func gpuM(b *mAssignmentBatch, rt *wiop.Runtime) bool {
 			lookedUp = append(lookedUp, f)
 		}
 	}
-	upload := time.Since(start)
 
 	counts, ok := gpu.Multiplicities(table, lookedUp, total)
 	if !ok {
@@ -99,27 +89,14 @@ func gpuM(b *mAssignmentBatch, rt *wiop.Runtime) bool {
 		counts.At(o.offset).DownloadElements(ms[i])
 	}
 
-	if gpuCheck {
-		b.runCPU(rt)
-		for i, o := range outs {
-			if want := rt.GetColumnAssignment(o.col).Plain.AsBase(); !slices.Equal(want, ms[i]) {
-				panic(fmt.Sprintf("lookuptologderivsum: GPU multiplicities of %q differ from the CPU's", o.col.Context.Path()))
-			}
-		}
-	} else {
-		for i, o := range outs {
-			rt.AssignColumn(o.col, &wiop.ConcreteVector{Plain: field.VecFromBase(ms[i])})
-			// The commit of the round takes M from the device.
-			dev := gpu.Alloc(o.n)
-			gpu.Copy(dev, counts.At(o.offset), o.n)
-			gpu.StashBase(ms[i], dev)
-		}
-		cols.stash()
+	for i, o := range outs {
+		rt.AssignColumn(o.col, &wiop.ConcreteVector{Plain: field.VecFromBase(ms[i])})
+		// The commit of the round takes M from the device.
+		dev := gpu.Alloc(o.n)
+		gpu.Copy(dev, counts.At(o.offset), o.n)
+		gpu.StashBase(ms[i], dev)
 	}
-	if gpuTiming {
-		logrus.Infof("[gpu multiplicities] %d tasks, %d table rows, %d looked-up fragments: columns %v, total %v",
-			len(b.tasks), total, len(lookedUp), upload, time.Since(start))
-	}
+	cols.stash()
 	return true
 }
 

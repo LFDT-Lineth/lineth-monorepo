@@ -5,30 +5,21 @@ package grandproduct
 import (
 	"fmt"
 	"os"
-	"slices"
-	"time"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/gpu"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/internal/vecprog"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/internal/vecprog/gpuprog"
-	"github.com/sirupsen/logrus"
 )
 
 // The GPU grand product: the Z columns of [computePrefixProduct] on the
 // device, kept there (see [gpuprog.DeviceBackedExt]), and the Result from
-// their last values, under PROVER_ACCEL=gpu. PROVER_ACCEL_CHECK=1 also runs
-// the CPU code and panics on a difference; PROVER_ACCEL_TIMING=1 logs every
-// grand product.
-var gpuCheck, gpuTiming bool
+// their last values, under PROVER_ACCEL=gpu.
 
 func init() {
 	if os.Getenv("PROVER_ACCEL") == "gpu" {
 		zsAccel = gpuZs
-		gpuCheck = os.Getenv("PROVER_ACCEL_CHECK") != ""
-		zsCheck = gpuCheck
-		gpuTiming = os.Getenv("PROVER_ACCEL_TIMING") != ""
 	}
 }
 
@@ -39,7 +30,6 @@ func lastKey(col *wiop.Column) string {
 }
 
 func gpuZs(rt *wiop.Runtime, entries []zEntry) ([]field.Ext, bool) {
-	start := time.Now()
 	type devZ struct {
 		e    zEntry
 		n    int
@@ -68,19 +58,9 @@ func gpuZs(rt *wiop.Runtime, entries []zEntry) ([]field.Ext, bool) {
 		}
 		todo = append(todo, devZ{e: e, n: n, aos: aos, last: last})
 	}
-	rows := 0
 	for _, d := range todo {
-		cv := gpuprog.DeviceBackedExt(rt, d.e.zCol, d.aos, d.n)
-		if gpuCheck {
-			cv.Materialize()
-			want := computePrefixProduct(rt, d.e.zNum, d.e.zDen, d.n, 0)
-			if !slices.Equal(want, cv.Plain.AsExt()) || want[d.n-1] != d.last {
-				panic(fmt.Sprintf("grandproduct: GPU Z column %q differs from the CPU's", d.e.zCol.Context.Path()))
-			}
-		}
-		rt.AssignColumn(d.e.zCol, cv)
+		rt.AssignColumn(d.e.zCol, gpuprog.DeviceBackedExt(rt, d.e.zCol, d.aos, d.n))
 		rt.SetState(lastKey(d.e.zCol), d.last)
-		rows += d.n
 	}
 	lasts := make([]field.Ext, len(entries))
 	for i, e := range entries {
@@ -90,9 +70,6 @@ func gpuZs(rt *wiop.Runtime, entries []zEntry) ([]field.Ext, bool) {
 			break
 		}
 		lasts[i] = v.(field.Ext)
-	}
-	if gpuTiming && len(todo) > 0 {
-		logrus.Infof("[gpu grand product] %d Z columns, %d rows: %v", len(todo), rows, time.Since(start))
 	}
 	return lasts, true
 }

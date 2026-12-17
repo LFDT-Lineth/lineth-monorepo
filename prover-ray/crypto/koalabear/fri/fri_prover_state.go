@@ -2,7 +2,6 @@ package fri
 
 import (
 	"fmt"
-	"slices"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils/parallel"
@@ -162,9 +161,6 @@ func (st *ProverState) Fold(alpha field.Ext) field.Octuplet {
 	if primaryDev != nil {
 		next, t, ok := layerBackend.Fold(primaryDev, alpha, st.p.domains[j].GeneratorInv, tree)
 		if ok {
-			if deepCheck {
-				st.checkDeviceFold(primaryDev, next, t, alpha, j, tree)
-			}
 			st.runningDev = next
 			if tree {
 				foldedTree = t
@@ -292,25 +288,4 @@ func (st *ProverState) Release() {
 		}
 		st.trees[j] = nil
 	}
-}
-
-// checkDeviceFold compares a fold of the layer backend with the CPU's.
-func (st *ProverState) checkDeviceFold(layer, next DeviceLayer, t DeviceTree, alpha field.Ext, j uint8, tree bool) {
-	host := layer.Download()
-	want := foldLayerInternally(host, alpha, st.p.domains[j])
-	got := next.Download()
-	if !slices.Equal(want, got) {
-		panic("fri: the layer backend's fold differs from the CPU's")
-	}
-	if tree {
-		wt := buildTreeExt(st.p.MerkleHash, want)
-		gotNodes := t.Nodes()
-		if !slices.Equal(wt.Nodes, gotNodes) {
-			panic("fri: the layer backend's layer tree differs from the CPU's")
-		}
-		field.OctupletPool.Put(wt.Nodes)
-	}
-	field.ExtPool.Put(host)
-	field.ExtPool.Put(want)
-	field.ExtPool.Put(got)
 }

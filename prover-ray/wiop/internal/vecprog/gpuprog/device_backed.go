@@ -4,10 +4,8 @@ package gpuprog
 
 import (
 	"fmt"
-	"os"
 	"runtime"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"unsafe"
 
@@ -16,7 +14,6 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils/hugepage"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
-	"github.com/sirupsen/logrus"
 )
 
 // DeviceBackedExt returns the values of the full-size extension column col,
@@ -58,9 +55,6 @@ func DeviceBackedExt(rt *wiop.Runtime, col *wiop.Column, aos gpu.Buf, n int) *wi
 		defer mu.Unlock()
 		hugepage.Advise(host)
 		source().DownloadExts(host)
-		if fillTiming {
-			logrus.Infof("[gpu device-backed] %q, %d rows, downloaded (%d so far)", col.Context.Path(), n, fills.Add(1))
-		}
 	}
 	cv := wiop.NewDeviceBackedVector(field.VecFromExt(host), fill, func() {
 		gpu.UnstashShared(host)
@@ -98,8 +92,3 @@ func untouchedExt(n int) (v []field.Ext, unmap func()) {
 	v = unsafe.Slice((*field.Ext)(unsafe.Pointer(unsafe.SliceData(mem))), n)
 	return v, func() { _ = syscall.Munmap(mem) }
 }
-
-var (
-	fillTiming = os.Getenv("PROVER_ACCEL_TIMING") != ""
-	fills      atomic.Int64
-)

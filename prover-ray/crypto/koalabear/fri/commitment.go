@@ -373,16 +373,6 @@ func rateTwoStandard(encoders []*RSEncoder) bool {
 	return true
 }
 
-// CommitCPU is [CommitWithHash] on the CPU, whatever backend is installed:
-// the reference a [CommitBackend] is checked against.
-func CommitCPU(hash MerkleHash, encoders []*RSEncoder, witness MultiSizeTable) CommitterState {
-	if _, err := witness.checkWellFormedness(); err != nil {
-		panic(err)
-	}
-	encoded := witness.Encode(encoders)
-	return CommitterState{EncodedTable: encoded, Tree: encoded.Merkleize(hash)}
-}
-
 // NewTreeFromLevels returns the KoalaBear Poseidon2 tree of the given nodes
 // (heap order, root first) and per-level injections, as [Tree] holds them.
 // It does not check them: it is for a [CommitBackend], which built them.

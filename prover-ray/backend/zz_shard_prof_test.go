@@ -1,111 +1,19 @@
 package backend
 
 import (
-	"bytes"
 	"cmp"
-	"encoding/json"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
 	"runtime/pprof"
 	"slices"
-	"strconv"
 	"testing"
 	"time"
 
-	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/embedded"
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/fri"
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers"
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/messagebus"
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver"
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/risc5"
 	"github.com/stretchr/testify/require"
 )
-
-// TestZZShardProf profiles the production shard prove (full mode, default PCS).
-func TestZZShardProf(t *testing.T) {
-	core, id, blocks := realGuestCore(t)
-	idx, _ := strconv.Atoi(cmp.Or(os.Getenv("PROF_SHARD"), "1"))
-	reps, _ := strconv.Atoi(cmp.Or(os.Getenv("PROF_REPS"), "4"))
-	dir := os.Getenv("PROF_DIR")
-
-	binf, err := embedded.CompiledBinaryFile()
-	require.NoError(t, err)
-	bin, err := binf.MarshalBinary()
-	require.NoError(t, err)
-	sys := wiop.NewSystemf(wiopSystemName)
-	sys.NewRound()
-	driver := zkcdriver.NewZkCDriver(sys, zkcdriver.Settings{TraceRound: 1, ShardSize: core.cfg.ShardSize}, bytes.NewReader(bin))
-	risc5.RegisterPublicInputs(sys)
-	require.NoError(t, compilers.CompileFull(sys, compilers.ConfigureMessageBus(messagebus.WithoutSharedRandomness())))
-	risc5.CheckPublicInputs(sys)
-	core.sys, core.driver = sys, driver
-	t.Logf("rounds %d, modules %d", len(sys.Rounds), len(sys.Modules))
-
-	g, err := core.loadGuest(id)
-	require.NoError(t, err)
-	payload, err := os.ReadFile(blockPath(blocks[0]))
-	require.NoError(t, err)
-	inputs, err := core.encodeGuestInputs(Job{Payload: payload}, g)
-	require.NoError(t, err)
-	lazy, err := driver.TryTraceZkcInputs(&zkcdriver.PreReadInputs{Inputs: inputs})
-	require.NoError(t, err)
-	shard, err := traceShard(lazy, uint(idx))
-	require.NoError(t, err)
-	assign := func(rt *wiop.Runtime) { driver.AssignTraceShard(rt, shard, field.Octuplet{}) }
-
-	// module sizes of the shard
-	type mi struct {
-		name       string
-		rows, cols int
-	}
-	var mods []mi
-	total := 0
-	for k := range shard.Width() {
-		m := shard.Module(k)
-		mods = append(mods, mi{m.Name(), int(m.Height()), int(m.Width())})
-		total += int(m.Height()) * int(m.Width())
-	}
-	slices.SortFunc(mods, func(a, b mi) int { return cmp.Compare(b.rows*b.cols, a.rows*a.cols) })
-	t.Logf("shard %d of %d: %d modules, %d trace cells", idx, lazy.Len(), len(mods), total)
-	for _, m := range mods[:min(20, len(mods))] {
-		t.Logf("  MOD %-30s rows %8d cols %4d cells %10d %.1f%%", m.name, m.rows, m.cols, m.rows*m.cols, 100*float64(m.rows*m.cols)/float64(total))
-	}
-
-	proof, pub := sys.Prove(assign) // warm-up
-	require.NoError(t, sys.Verify(proof, pub))
-
-	// PROF_SHAPES=<file> writes the shape of every committed round (per size:
-	// base and ext widths, groups) as JSON, for the GPU commit benchmark
-	// (crypto/koalabear/gpu, GPU_SHAPES).
-	if path := os.Getenv("PROF_SHAPES"); path != "" {
-		shapes := map[int]fri.Shape{}
-		wiop.ZZAfterAction = func(rt *wiop.Runtime) {
-			for r := range sys.Rounds {
-				if _, done := shapes[r]; done {
-					continue
-				}
-				if st, ok := pcs.CommittedState(rt, r); ok {
-					shapes[r] = st.EncodedTable.Shape()
-				}
-			}
-		}
-		sys.ProveTimed(assign)
-		wiop.ZZAfterAction = nil
-		b, err := json.MarshalIndent(shapes, "", " ")
-		require.NoError(t, err)
-		require.NoError(t, os.WriteFile(path, b, 0o644))
-		t.Logf("wrote the shapes of rounds %v to %s", slices.Sorted(maps.Keys(shapes)), path)
-	}
-
-	zzProfileProve(t, sys, assign, reps, dir)
-
-}
 
 // zzProfileProve proves reps times with [wiop.System.ProveTimed] and logs the
 // mean time of every prover action, the per-round committed cells, and, when

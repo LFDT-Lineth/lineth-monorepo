@@ -26,7 +26,7 @@ import (
 )
 
 // zzCompileShardSystem compiles the production shard system (full mode,
-// default PCS) as TestZZShardProf does. It needs no guest: the system only
+// default PCS). It needs no guest: the system only
 // depends on the embedded zkc binary and the shard size.
 func zzCompileShardSystem(t *testing.T, shardSize uint64) (*wiop.System, *zkcdriver.ZkCDriver) {
 	t.Helper()

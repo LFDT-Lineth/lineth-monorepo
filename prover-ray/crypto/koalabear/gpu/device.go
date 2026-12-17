@@ -427,13 +427,6 @@ func AddWords(dst, src Buf, count int) {
 	must(C.kb_add_words(dst.u32(), src.u32(), C.uint64_t(count), streamCompute))
 }
 
-// Program opcodes, see kbq.h.
-const (
-	OpLinSet = C.KB_LIN_SET
-	OpLinMac = C.KB_LIN_MAC
-	OpAcc    = C.KB_ACC
-)
-
 // Leaf is a table read by a program: plane 0 of its values (an extension
 // table has 6 planes, PlaneStride words apart), read at Offset within a coset.
 type Leaf struct {

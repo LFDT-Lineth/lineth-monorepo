@@ -2,7 +2,6 @@ package fri
 
 import (
 	"math/bits"
-	"slices"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/consensys/gnark-crypto/field/koalabear/fft"
@@ -86,27 +85,15 @@ type DeepInput struct {
 // field.ExtPool, or declines.
 type DeepBackend func(in *DeepInput) ([]field.Ext, bool)
 
-var (
-	deepBackend DeepBackend
-	deepCheck   bool
-)
+var deepBackend DeepBackend
 
 // SetDeepBackend installs b for the DEEP combinations of the process, once,
-// from an init function, as [SetCommitBackend]. With check, every result of b
-// is compared with the CPU's, when the columns have host copies, and a
-// difference panics.
-func SetDeepBackend(b DeepBackend, check bool) {
+// from an init function, as [SetCommitBackend].
+func SetDeepBackend(b DeepBackend) {
 	if deepBackend != nil {
 		panic("fri: SetDeepBackend called twice")
 	}
-	deepBackend, deepCheck = b, check
-}
-
-// EvalsAtCPU is [Level.EvalsAt] on the CPU, whatever backend is installed:
-// the reference a [DeepBackend] is checked against. The level's columns must
-// be in host memory.
-func (l Level) EvalsAtCPU(alphaDeep field.Ext, running []field.Ext) []field.Ext {
-	return l.evalsAt(alphaDeep, running, false)
+	deepBackend = b
 }
 
 // codewordSize is the length of the committed codewords of size 2^sizeLog2,
@@ -174,8 +161,7 @@ type FoldBackend func(layer []field.Ext, alpha field.Ext, genInv field.Element, 
 var foldBackend FoldBackend
 
 // SetFoldBackend installs b for the FRI folds of the process, once, from an
-// init function, as [SetCommitBackend]. The check flag of [SetDeepBackend]
-// also applies to it.
+// init function, as [SetCommitBackend].
 func SetFoldBackend(b FoldBackend) {
 	if foldBackend != nil {
 		panic("fri: SetFoldBackend called twice")
@@ -191,20 +177,6 @@ func foldAndTree(hash MerkleHash, layer []field.Ext, alpha field.Ext, domain *ff
 			var t *Tree
 			if tree {
 				t = &Tree{Nodes: nodes, Injections: make([][][]field.Octuplet, bits.TrailingZeros(uint(len(next)))), hash: hash}
-			}
-			if deepCheck {
-				want := foldLayerInternally(layer, alpha, domain)
-				if !slices.Equal(want, next) {
-					panic("fri: the fold backend's layer differs from the CPU's")
-				}
-				if tree {
-					wt := buildTreeExt(hash, want)
-					if !slices.Equal(wt.Nodes, t.Nodes) {
-						panic("fri: the fold backend's layer tree differs from the CPU's")
-					}
-					field.OctupletPool.Put(wt.Nodes)
-				}
-				field.ExtPool.Put(want)
 			}
 			return next, t
 		}
@@ -257,8 +229,7 @@ type LayerBackend interface {
 var layerBackend LayerBackend
 
 // SetLayerBackend installs b for the openings of the process, once, from an
-// init function, as [SetCommitBackend]. The check flag of [SetDeepBackend]
-// also applies to it.
+// init function, as [SetCommitBackend].
 func SetLayerBackend(b LayerBackend) {
 	if layerBackend != nil {
 		panic("fri: SetLayerBackend called twice")

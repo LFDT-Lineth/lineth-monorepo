@@ -63,11 +63,6 @@ func (a *assignResultAction) Run(rt *wiop.Runtime) {
 		if lasts, ok := zsAccel(rt, a.entries); ok && lasts != nil {
 			if res, ok := resultFromLasts(a.gp, lasts); ok {
 				rt.AssignCell(a.gp.Result, res)
-				if zsCheck {
-					if err := a.gp.Check(rt); err != nil {
-						panic(fmt.Sprintf("wiop/compilers/grandproduct: GPU result differs from the CPU's: %v", err))
-					}
-				}
 				return
 			}
 		}
@@ -107,9 +102,6 @@ func resultFromLasts(gp *wiop.GrandProduct, lasts []field.Ext) (field.Gen, bool)
 // nothing) on a zero denominator, for the CPU code to raise the panic. Set once, at init, by grandproduct_gpu.go
 // (`gpu` build tag).
 var zsAccel func(rt *wiop.Runtime, entries []zEntry) (lasts []field.Ext, ok bool)
-
-// zsCheck, set with zsAccel, checks the Result it derives against the CPU's.
-var zsCheck bool
 
 // proverAction computes each Z column as the running product of its packed
 // numerator/denominator factors and assigns it. The endpoint openings resolve

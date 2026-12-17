@@ -41,25 +41,21 @@ func (e stashEntry) free() {
 	}
 }
 
-// StashExt records aos, which holds host as gnark E6 values, as the device
-// copy of host for the next commit. The stash takes ownership of aos.
-func StashExt(host []field.Ext, aos Buf) {
-	if len(host) == 0 || aos.words < 6*len(host) {
-		aos.Free()
-		return
-	}
+// put records e as the device copy of the host column at key, freeing the
+// entry it replaces.
+func put(key unsafe.Pointer, e stashEntry) {
 	stashMu.Lock()
 	defer stashMu.Unlock()
-	key := unsafe.Pointer(unsafe.SliceData(host))
 	if old, ok := stash[key]; ok {
 		old.free()
 	}
-	stash[key] = stashEntry{buf: aos, words: 6 * len(host)}
+	stash[key] = e
 }
 
-// StashExtShared is [StashExt] for a host column that holds its values only
-// once fill has run (a device-backed column, see wiop.NewDeviceBackedVector):
-// the stash borrows aos, and runs fill whenever the host column is read
+// StashExtShared records aos, which holds host as gnark E6 values, as the
+// device copy of host for the next commit, for a host column that holds its
+// values only once fill has run (a device-backed column, see
+// wiop.NewDeviceBackedVector): the stash borrows aos, and runs fill whenever the host column is read
 // instead: a commit reading the host values, or an entry the next commit does
 // not take. The commit that copies aos runs taken afterwards, when the owner
 // may free it. The owner keeps aos valid until then, or until it calls
@@ -68,13 +64,7 @@ func StashExtShared(host []field.Ext, aos Buf, fill, taken func()) {
 	if len(host) == 0 || aos.words < 6*len(host) {
 		return
 	}
-	stashMu.Lock()
-	defer stashMu.Unlock()
-	key := unsafe.Pointer(unsafe.SliceData(host))
-	if old, ok := stash[key]; ok {
-		old.free()
-	}
-	stash[key] = stashEntry{buf: aos, words: 6 * len(host), shared: true, fill: fill, taken: taken}
+	put(unsafe.Pointer(unsafe.SliceData(host)), stashEntry{buf: aos, words: 6 * len(host), shared: true, fill: fill, taken: taken})
 }
 
 // UnstashShared removes the shared entry of host, if any, without running its
@@ -107,19 +97,14 @@ func fillStashed() {
 	}
 }
 
-// StashBase is [StashExt] for a base column: buf holds host's words.
+// StashBase records buf, which holds host's words, as the device copy of host
+// for the next commit. The stash takes ownership of buf.
 func StashBase(host []field.Element, buf Buf) {
 	if len(host) == 0 || buf.words < len(host) {
 		buf.Free()
 		return
 	}
-	stashMu.Lock()
-	defer stashMu.Unlock()
-	key := unsafe.Pointer(unsafe.SliceData(host))
-	if old, ok := stash[key]; ok {
-		old.free()
-	}
-	stash[key] = stashEntry{buf: buf, words: len(host)}
+	put(unsafe.Pointer(unsafe.SliceData(host)), stashEntry{buf: buf, words: len(host)})
 }
 
 // takeStash removes and returns the device copy of the host column at p of

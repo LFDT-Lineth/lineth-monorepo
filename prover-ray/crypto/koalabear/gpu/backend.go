@@ -9,11 +9,8 @@ package gpu
 import "C"
 
 import (
-	"fmt"
 	"os"
-	"slices"
 	"sync"
-	"time"
 	"unsafe"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/fri"
@@ -22,143 +19,42 @@ import (
 )
 
 // With PROVER_ACCEL=gpu, every KoalaBear rate-2 commit of the process runs on
-// the device (see [fri.SetCommitBackend]). PROVER_ACCEL_CHECK=1 also commits
-// on the CPU and panics on any difference; PROVER_ACCEL_TIMING=1 logs the
-// time of every commit.
+// the device (see [fri.SetCommitBackend]), and so do the DEEP combinations,
+// the FRI folds and the layer commits of the opening.
 func init() {
 	if os.Getenv("PROVER_ACCEL") == "gpu" {
-		backendCheck = os.Getenv("PROVER_ACCEL_CHECK") != ""
-		backendTiming = os.Getenv("PROVER_ACCEL_TIMING") != ""
-		// Phase timings sync the device between phases: profiling only.
-		backendPhases = os.Getenv("PROVER_ACCEL_PHASES") != ""
-		backendResident = os.Getenv("PROVER_ACCEL_RESIDENT") != "0"
 		fri.SetCommitBackend(commitBackend)
-		fri.SetDeepBackend(timedDeepBackend, backendCheck)
+		fri.SetDeepBackend(deepBackend)
 		fri.SetFoldBackend(foldBackend)
 		fri.SetLayerBackend(layerBackend{})
 	}
 }
 
 var (
-	backendMu     sync.Mutex
-	backendWS     Workspace
-	backendCheck  bool
-	backendTiming bool
-	backendPhases bool
-	// backendResident keeps the codewords on the device (PROVER_ACCEL_RESIDENT
-	// unset or not 0); otherwise they are copied back to the host.
-	backendResident bool
+	backendMu sync.Mutex
+	backendWS Workspace
 )
 
+// commitBackend commits witness on the device and keeps the codewords and the
+// tree there: the opening reads the few nodes of its branches.
 func commitBackend(witness fri.MultiSizeTable) (fri.CommitterState, bool) {
 	backendMu.Lock()
 	defer backendMu.Unlock()
-	start := time.Now()
-	if backendCheck {
-		fillStashed() // the CPU commit reads every host column
-	}
-	_, tm, err := backendWS.Commit(witness, Options{Pinned: true, Phased: backendPhases})
-	if backendPhases && err == nil {
-		logrus.Infof("[gpu commit phases] %v (spread %v, intt %v, ntt %v)", tm, tm.Spread, tm.INTT, tm.NTT)
-	}
-	if err != nil {
+	if _, err := backendWS.Commit(witness); err != nil {
 		fillStashed()
 		logrus.Warnf("[gpu commit] falling back to the CPU: %v", err)
 		return fri.CommitterState{}, false
 	}
-	back := time.Now()
-	var st fri.CommitterState
-	switch {
-	case backendResident && backendCheck:
-		// Compare everything with the CPU, then keep the device codewords
-		// with the CPU's as the host copy that every row and DEEP
-		// combination is checked against.
-		full := backendWS.state(witness)
-		want := cpuCommit(witness)
-		checkState(want, full)
-		for _, sized := range full.EncodedTable {
-			for _, col := range sized.Base {
-				field.BasePool.Put(col)
-			}
-			for _, col := range sized.Ext {
-				field.ExtPool.Put(col)
-			}
-		}
-		field.OctupletPool.Put(want.Tree.Nodes)
-		dc := backendWS.detach(len(witness))
-		dc.host = want.EncodedTable
-		st = fri.CommitterState{EncodedTable: want.EncodedTable, Tree: full.Tree, Device: dc}
-	case backendResident:
-		// The tree stays in the arena too: the opening reads the few nodes
-		// of its branches.
-		inj := backendWS.hostInjections(witness)
-		nodesOff, nNodes := backendWS.nodesOff, 2*backendWS.numLeaves-1
-		dc := backendWS.detach(len(witness))
-		tree := fri.NewLazyTree(&devNodes{dc: dc, off: nodesOff, n: nNodes}, inj)
-		st = fri.CommitterState{EncodedTable: shapeOnly(witness), Tree: tree, Device: dc}
-	default:
-		st = backendWS.state(witness)
-		if backendCheck {
-			want := cpuCommit(witness)
-			checkState(want, st)
-			want.Release()
-		}
-	}
-	if backendTiming {
-		base, ext := 0, 0
-		for i := range witness {
-			base += len(witness[i].Base) << i
-			ext += len(witness[i].Ext) << i
-		}
-		free, total := MemInfo()
-		logrus.Infof("[gpu commit] base cells %d, ext cells %d: device %v (pack %v), state %v, total %v; device memory in use %.1f GiB",
-			base, ext, tm.Total-tm.Pack, tm.Pack, time.Since(back), time.Since(start), float64(total-free)/(1<<30))
-	}
-	return st, true
+	inj := backendWS.hostInjections(witness)
+	nodesOff, nNodes := backendWS.nodesOff, 2*backendWS.numLeaves-1
+	dc := backendWS.detach(len(witness))
+	tree := fri.NewLazyTree(&devNodes{dc: dc, off: nodesOff, n: nNodes}, inj)
+	return fri.CommitterState{EncodedTable: shapeOnly(witness), Tree: tree, Device: dc}, true
 }
 
-func cpuCommit(witness fri.MultiSizeTable) fri.CommitterState {
-	enc := make([]*fri.RSEncoder, len(witness))
-	for i := range enc {
-		e := fri.NewEncoder(uint64(2<<i), 1<<i)
-		enc[i] = &e
-	}
-	return fri.CommitCPU(fri.MerkleHashKoalaBear, enc, witness)
-}
-
-func checkState(want, got fri.CommitterState) {
-	for i := range want.EncodedTable {
-		for k := range want.EncodedTable[i].Base {
-			if !slices.Equal(want.EncodedTable[i].Base[k], got.EncodedTable[i].Base[k]) {
-				panic(fmt.Sprintf("gpu: commit: size %d base codeword %d differs from the CPU's", i, k))
-			}
-		}
-		for k := range want.EncodedTable[i].Ext {
-			if !slices.Equal(want.EncodedTable[i].Ext[k], got.EncodedTable[i].Ext[k]) {
-				panic(fmt.Sprintf("gpu: commit: size %d ext codeword %d differs from the CPU's", i, k))
-			}
-		}
-	}
-	if !slices.Equal(want.Tree.Nodes, got.Tree.Nodes) {
-		panic("gpu: commit: tree nodes differ from the CPU's")
-	}
-	if len(want.Tree.Injections) != len(got.Tree.Injections) {
-		panic("gpu: commit: injection levels differ from the CPU's")
-	}
-	for l := range want.Tree.Injections {
-		if len(want.Tree.Injections[l]) != len(got.Tree.Injections[l]) {
-			panic(fmt.Sprintf("gpu: commit: injections of level %d differ from the CPU's", l))
-		}
-		for g := range want.Tree.Injections[l] {
-			if !slices.Equal(want.Tree.Injections[l][g], got.Tree.Injections[l][g]) {
-				panic(fmt.Sprintf("gpu: commit: injection %d of level %d differs from the CPU's", g, l))
-			}
-		}
-	}
-}
-
-// state copies the last commit to the host as a [fri.CommitterState], in
-// pooled memory as [fri.CommitterState.Release] expects: codewords (extension
+// state copies the last commit to the host as a [fri.CommitterState], for the
+// tests to compare with the CPU's, in pooled memory as
+// [fri.CommitterState.Release] expects: codewords (extension
 // ones transposed to gnark's layout on the device), tree nodes, injections.
 func (ws *Workspace) state(witness fri.MultiSizeTable) fri.CommitterState {
 	enc := make(fri.MultiSizeTable, len(witness))
