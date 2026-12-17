@@ -1,3 +1,8 @@
+## [unreleased]
+
+### 🚜 Refactor
+
+- *(jvm-libs, coordinator, riscv-guest)* Share the FFM plumbing of the lineth_da binding, share the DA segment, chunk layout and C ABI conventions (#4793)
 ## [3.5.0] - 2026-12-17
 
 ### 🚀 Features

@@ -170,6 +170,7 @@
 - *(coordinator)* Rename the per-blob prevDataRollingHash to parentDataRollingHash (#4602)
 - *(postman)* Pollers, shutdown, metrics, RPC load (#4751)
 - *(postman)* Single direction pipeline, status table (#4771)
+- *(jvm-libs, coordinator, riscv-guest)* Share the FFM plumbing of the lineth_da binding, share the DA segment, chunk layout and C ABI conventions (#4793)
 
 ### ⚡ Performance
 
