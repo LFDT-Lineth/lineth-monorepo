@@ -2,9 +2,10 @@ from dataclasses import dataclass
 from typing import List, Sequence, Set
 
 from ethereum.crypto.hash import Hash32
+from ethereum.state import Address
 
 from .l1_rollup import FinalizationPublicInput, FinalizationSubmission
-from .l2_execution import last_non_zero_pair, merge_filtered_addresses
+from .l2_execution import last_non_zero_pair
 from .messaging_offsets import rebase_messaging_offsets
 from .rollup import (
     L2_L1_TREE_DEPTH,
@@ -52,6 +53,12 @@ def run_rollup_aggregation_guest(
     first_proof = rollup_proofs[0]
     last_proof = rollup_proofs[-1]
     messaging_offsets: List[int] = []
+
+    # §ProgramVK anchoring: emit ONE `program_vks` set as a CANONICAL sorted,
+    # distinct list — L1 does not distinguish exec vs rollup VKs (single combined
+    # `verifierKeys` set). The set is the union of every rollup proof's bubbled
+    # `public_inputs.program_vks` (the exec VKs it verified) and each proof's own
+    # `program_vk`.
     program_vk_set: Set[Hash32] = set()
 
     for vp in aggregation_input.rollup_proofs:
@@ -64,12 +71,13 @@ def run_rollup_aggregation_guest(
         program_vk_set.update(proof.public_inputs.program_vks)
         program_vk_set.add(vp.program_vk)
 
-    filtered_addresses = merge_filtered_addresses(
-        proof.public_inputs.filtered_addresses for proof in rollup_proofs
-    )
+    filtered_addresses: List[Address] = [
+        address for proof in rollup_proofs for address in proof.public_inputs.filtered_addresses
+    ]
 
-    # The final proof commits program IDs; the VK-to-ID correspondence is WIP.
-    program_ids = _program_ids_from_verified_vks(program_vk_set)
+    # CANONICAL sorted, distinct list (§2.6): the VKs these proofs were verified against, and the
+    # VKs they report for the l2-execution proofs beneath them.
+    program_vks = sorted(program_vk_set)
 
     end_rolling_hash, end_rolling_hash_number = last_non_zero_pair(
         (
@@ -95,10 +103,10 @@ def run_rollup_aggregation_guest(
         end_data_rolling_hash=last_proof.public_inputs.end_data_rolling_hash,
         parent_block_hash=first_proof.public_inputs.parent_block_hash,
         end_block_hash=last_proof.public_inputs.end_block_hash,
-        parent_data_tail_take_bytes=first_proof.public_inputs.parent_data_tail_take_bytes,
-        final_data_tail_discard_bytes=last_proof.public_inputs.final_data_tail_discard_bytes,
+        parent_shared_blob_carry_over_tail_bytes=first_proof.public_inputs.parent_shared_blob_carry_over_tail_bytes,
+        final_shared_blob_carry_over_tail_bytes=last_proof.public_inputs.final_shared_blob_carry_over_tail_bytes,
         l2_l1_tree_depth=L2_L1_TREE_DEPTH,
-        program_ids=program_ids,
+        program_vks=program_vks,
         l2_messaging_blocks_offsets=messaging_offsets,
     )
 
@@ -114,11 +122,6 @@ def pack_l2_l1_messages(message_lists: Sequence[Sequence[Hash32]]) -> List[Hash3
     return build_l2_message_roots(messages)
 
 
-def _program_ids_from_verified_vks(program_vks: Set[Hash32]) -> List[Hash32]:
-    """Convert the verified guest VK set to L1 program IDs once correspondence is defined."""
-    raise NotImplementedError("VK-to-program-ID conversion for finalization is WIP")
-
-
 def verify_rollup_proof(program_vk: Hash32, proof: RollupProof) -> None:
     """
     Verify an inner rollup proof against its claimed public inputs.
@@ -127,7 +130,7 @@ def verify_rollup_proof(program_vk: Hash32, proof: RollupProof) -> None:
         Same primitive as `verify_l2_execution_proof` (§rollup.py) — the zkVM's
         in-circuit recursive verifier. `program_vk` is the explicit verify-key
         parameter it checks against (§ProgramVK anchoring); the aggregation guest
-        passes the same `program_vk` it bubbles up into `rollup_vks` /
+        passes the same `program_vk` it bubbles up into
         `program_vks`, so the anchored VK is provably the key the verification
          ran against. `RollupProof.proof` stands in for the recursive STARK bytes
          the guest would actually check. The verifier binds the complete PI,
@@ -145,7 +148,7 @@ def assert_rollup_proof_continuity(left: RollupProof, right: RollupProof) -> Non
     # nor block-hash continuity alone can detect either.
     if left.public_inputs.end_data_rolling_hash != right.public_inputs.parent_data_rolling_hash:
         raise Exception("rollup dataRollingHash continuity failed")
-    if left.public_inputs.final_data_tail_discard_bytes != right.public_inputs.parent_data_tail_take_bytes:
+    if left.public_inputs.final_shared_blob_carry_over_tail_bytes != right.public_inputs.parent_shared_blob_carry_over_tail_bytes:
         raise Exception("rollup tail-count continuity failed")
     # Execution continuity is now explicit (§2.4) rather than folded into the
     # DA accumulator, since a shared chunk's dataRollingHash fold no longer determines

@@ -2,124 +2,64 @@ import { mock, MockProxy } from "jest-mock-extended";
 import { EntityManager, SelectQueryBuilder } from "typeorm";
 
 import { Direction, MessageStatus } from "../../../core/enums";
-import { IMessageMetricsUpdater } from "../../../core/metrics";
+import { LineaPostmanMetrics } from "../../../core/metrics";
 import { MessageMetricsUpdater } from "../MessageMetricsUpdater";
 import { PostmanMetricsService } from "../PostmanMetricsService";
 
 describe("MessageMetricsUpdater", () => {
-  let messageMetricsUpdater: IMessageMetricsUpdater;
+  let messageMetricsUpdater: MessageMetricsUpdater;
+  let metricService: PostmanMetricsService;
   let mockEntityManager: MockProxy<EntityManager>;
+  let getRawMany: jest.Mock;
+
+  const gauge = (status: MessageStatus, direction: Direction) =>
+    metricService.getGaugeValue(LineaPostmanMetrics.Messages, { status, direction });
 
   beforeEach(() => {
     mockEntityManager = mock<EntityManager>();
-    const metricService = new PostmanMetricsService();
+    metricService = new PostmanMetricsService();
     messageMetricsUpdater = new MessageMetricsUpdater(mockEntityManager, metricService);
-  });
-
-  const getMessagesCountQueryResp = [
-    { status: MessageStatus.SENT, direction: Direction.L1_TO_L2, count: "5" },
-    {
-      status: MessageStatus.CLAIMED_SUCCESS,
-      direction: Direction.L1_TO_L2,
-      count: "10",
-    },
-  ];
-
-  it("should get correct gauge values after initialization", async () => {
-    jest.spyOn(mockEntityManager, "maximum").mockResolvedValue(10);
+    getRawMany = jest.fn();
     jest.spyOn(mockEntityManager, "createQueryBuilder").mockReturnValue({
       select: jest.fn().mockReturnThis(),
       addSelect: jest.fn().mockReturnThis(),
       groupBy: jest.fn().mockReturnThis(),
       addGroupBy: jest.fn().mockReturnThis(),
-      where: jest.fn().mockReturnThis(),
-      andWhere: jest.fn().mockReturnThis(),
-      getRawMany: jest.fn().mockResolvedValue(getMessagesCountQueryResp),
+      getRawMany,
     } as unknown as SelectQueryBuilder<any>);
-
-    await messageMetricsUpdater.initialize();
-
-    // Check if the gauge was updated
-    expect(
-      await messageMetricsUpdater.getMessageCount({
-        status: MessageStatus.SENT,
-        direction: Direction.L1_TO_L2,
-      }),
-    ).toBe(5);
-
-    expect(
-      await messageMetricsUpdater.getMessageCount({
-        status: MessageStatus.CLAIMED_SUCCESS,
-        direction: Direction.L1_TO_L2,
-      }),
-    ).toBe(10);
   });
 
-  it("should get correct values after incrementMessageCount", async () => {
-    messageMetricsUpdater.incrementMessageCount(
-      {
-        status: MessageStatus.PENDING,
-        direction: Direction.L1_TO_L2,
-      },
-      10,
-    );
-    const gaugeValue = await messageMetricsUpdater.getMessageCount({
-      status: MessageStatus.PENDING,
-      direction: Direction.L1_TO_L2,
-    });
-    expect(gaugeValue).toBe(10);
+  it("should set each gauge to the grouped row count and 0 for missing groups", async () => {
+    getRawMany.mockResolvedValue([
+      { status: MessageStatus.SENT, direction: Direction.L1_TO_L2, count: "5" },
+      { status: MessageStatus.CLAIMED_SUCCESS, direction: Direction.L1_TO_L2, count: "10" },
+    ]);
+
+    await messageMetricsUpdater.refresh();
+
+    expect(await gauge(MessageStatus.SENT, Direction.L1_TO_L2)).toBe(5);
+    expect(await gauge(MessageStatus.CLAIMED_SUCCESS, Direction.L1_TO_L2)).toBe(10);
+    expect(await gauge(MessageStatus.PENDING, Direction.L2_TO_L1)).toBe(0);
   });
 
-  it("should get correct values after decrementMessageCount", async () => {
-    messageMetricsUpdater.incrementMessageCount(
-      {
-        status: MessageStatus.PENDING,
-        direction: Direction.L1_TO_L2,
-      },
-      10,
-    );
-    messageMetricsUpdater.decrementMessageCount(
-      {
-        status: MessageStatus.PENDING,
-        direction: Direction.L1_TO_L2,
-      },
-      5,
-    );
-    const gaugeValue = await messageMetricsUpdater.getMessageCount({
-      status: MessageStatus.PENDING,
-      direction: Direction.L1_TO_L2,
-    });
-    expect(gaugeValue).toBe(5);
+  it("should not accumulate across refreshes", async () => {
+    getRawMany.mockResolvedValue([{ status: MessageStatus.SENT, direction: Direction.L1_TO_L2, count: "5" }]);
+
+    await messageMetricsUpdater.refresh();
+    await messageMetricsUpdater.refresh();
+
+    expect(await gauge(MessageStatus.SENT, Direction.L1_TO_L2)).toBe(5);
   });
 
-  it("should increment by 1 when value argument is omitted", async () => {
-    messageMetricsUpdater.incrementMessageCount({
-      status: MessageStatus.PENDING,
-      direction: Direction.L1_TO_L2,
-    });
-    const gaugeValue = await messageMetricsUpdater.getMessageCount({
-      status: MessageStatus.PENDING,
-      direction: Direction.L1_TO_L2,
-    });
-    expect(gaugeValue).toBe(1);
-  });
+  it("should drop a gauge to 0 once its rows are gone (e.g. deleted by the cleaner)", async () => {
+    getRawMany.mockResolvedValueOnce([
+      { status: MessageStatus.CLAIMED_SUCCESS, direction: Direction.L1_TO_L2, count: "10" },
+    ]);
+    await messageMetricsUpdater.refresh();
 
-  it("should decrement by 1 when value argument is omitted", async () => {
-    messageMetricsUpdater.incrementMessageCount(
-      {
-        status: MessageStatus.PENDING,
-        direction: Direction.L1_TO_L2,
-      },
-      5,
-    );
-    messageMetricsUpdater.decrementMessageCount({
-      status: MessageStatus.PENDING,
-      direction: Direction.L1_TO_L2,
-    });
-    const gaugeValue = await messageMetricsUpdater.getMessageCount({
-      status: MessageStatus.PENDING,
-      direction: Direction.L1_TO_L2,
-    });
-    expect(gaugeValue).toBe(4);
+    getRawMany.mockResolvedValueOnce([]);
+    await messageMetricsUpdater.refresh();
+
+    expect(await gauge(MessageStatus.CLAIMED_SUCCESS, Direction.L1_TO_L2)).toBe(0);
   });
 });

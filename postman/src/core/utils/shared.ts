@@ -12,16 +12,6 @@ export const subtractSeconds = (date: Date, seconds: number): Date => {
 };
 
 /**
- * Stringifier that handles bigint values.
- *
- * @param {unknown} value - Value to stringify.
- * @returns {string} The stringified output.
- */
-export function serialize(value: unknown): string {
-  return JSON.stringify(value, (_, v: unknown) => (typeof v === "bigint" ? v.toString() : v));
-}
-
-/**
  * Checks if a given bytes string is empty or represents an empty value.
  *
  * @param {string} bytes - The bytes string to check.

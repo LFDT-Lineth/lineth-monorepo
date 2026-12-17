@@ -101,7 +101,7 @@ class FileBasedL2ExecutionProverClientTest {
       hash = ByteArray(32) { 0x1e },
       startBlockTimestamp = Instant.fromEpochSeconds(1763000123),
     )
-    val responseDto = l2ExecutionProofResponseDto(1000501L, 1000503L)
+    val responseDto = l2ExecutionProofResponseDto(startBlockNumber = 1000501L)
     val responseFile = saveResponseFile(L2ExecutionProofFileNameProvider.getFileName(proofIndex), responseDto)
     assertThat(responseFile).exists()
 

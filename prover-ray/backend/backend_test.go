@@ -3,13 +3,14 @@ package backend
 import (
 	"bytes"
 	"fmt"
-	"os"
-	"path/filepath"
 	"sync"
 	"testing"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/embedded"
 	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/predecoding"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/profile"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver"
 	minimal_elf "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/minimal-elf"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -80,28 +81,19 @@ func TestCore_BuildInputs_DoesNotMutateCachedProgram(t *testing.T) {
 	assert.Equal(t, wantDecoded, g.decoded.Decoded)
 }
 
-// embeddedZKCBin serializes the embedded R5 arithmetization, writes it to a
-// temp file, and returns the path. Core.New reads a compiled circuit bin from
-// disk and binds its guest_output memory as public inputs unconditionally, so
-// the bin must declare one.
-func embeddedZKCBin(t *testing.T) string {
-	t.Helper()
+// TestNew checks that New needs no guest ELF, the guest being loaded per job,
+// and that full uses the circuit embedded in the prover.
+func TestNew(t *testing.T) {
+	c, err := New(Config{GuestsDir: t.TempDir()})
+	require.NoError(t, err, "an empty guests folder is enough to start")
 
 	binF, err := embedded.CompiledBinaryFile()
 	require.NoError(t, err)
-	binBytes, err := binF.MarshalBinary()
+	want, err := binF.MarshalBinary()
 	require.NoError(t, err)
-
-	binPath := filepath.Join(t.TempDir(), "circuit.bin")
-	//nolint:gosec // G703 false positive: binPath is under the test's own t.TempDir().
-	require.NoError(t, os.WriteFile(binPath, binBytes, 0o600))
-	return binPath
-}
-
-// TestNew checks that New needs no guest ELF: the guest is loaded per job.
-func TestNew(t *testing.T) {
-	_, err := New(Config{CircuitBinPath: embeddedZKCBin(t), GuestsDir: t.TempDir()})
-	require.NoError(t, err, "an empty guests folder is enough to start")
+	got, err := c.driver.BinaryFile.MarshalBinary()
+	require.NoError(t, err)
+	assert.True(t, bytes.Equal(want, got), "the driver should use the embedded circuit")
 }
 
 func prepareTestProgram(t *testing.T) guestProgram {
@@ -118,15 +110,24 @@ func TestNew_Errors(t *testing.T) {
 		cfg     Config
 		wantErr string
 	}{
-		{"MissingCircuitBin",
-			Config{CircuitBinPath: "does/not/exist.bin", GuestsDir: t.TempDir()},
-			"circuit bin"},
 		{"MissingGuestsDir",
-			Config{CircuitBinPath: embeddedZKCBin(t)},
+			Config{Mode: ProverModeFull},
 			"guests folder"},
 		{"DevZkVMMissingGuestsDir",
 			Config{Mode: ProverModeDevZkVM},
 			"guests folder"},
+		{"DevMockRejectsProfile",
+			Config{Mode: ProverModeDevMock, Profile: profile.Test()},
+			"does not use a system profile"},
+		{"DevZkVMRejectsProfile",
+			Config{Mode: ProverModeDevZkVM, GuestsDir: t.TempDir(), Profile: profile.Test()},
+			"does not use a system profile"},
+		{"InvalidProfile",
+			Config{Mode: ProverModeFull, GuestsDir: t.TempDir(), Profile: profile.Test().WithShardSizes(0, 100)},
+			"invalid system profile"},
+		{"FullRejectsNilShardPCS",
+			Config{Mode: ProverModeFull, GuestsDir: t.TempDir(), Profile: profile.DevPartial()},
+			"no shard PCS options"},
 	}
 
 	for _, tc := range cases {
@@ -136,4 +137,61 @@ func TestNew_Errors(t *testing.T) {
 			assert.Contains(t, err.Error(), tc.wantErr)
 		})
 	}
+}
+
+// TestNew_DefaultProfileSharding checks that full and dev-partial load their
+// compiled-in profiles: full compiles its shard PCS from profile.Full, and both
+// split shard 0 after one R5 cycle and subsequent shards at 1,000,000 cycles.
+func TestNew_DefaultProfileSharding(t *testing.T) {
+	dir := t.TempDir()
+	elf, _ := minimal_elf.AllInOneElfProgram()
+	id := writeGuest(t, dir, elf)
+
+	for _, mode := range []ProverMode{ProverModeFull, ProverModeDevPartial} {
+		t.Run(string(mode), func(t *testing.T) {
+			c, err := New(Config{Mode: mode, GuestsDir: dir})
+			require.NoError(t, err)
+
+			assert.Equal(t, uint64(1), c.profile.FirstShardSize)
+			assert.Equal(t, uint64(1_000_000), c.profile.ShardSize)
+			if mode == ProverModeFull {
+				assert.Equal(t, 2, pcs.RSBlowup(c.sys))
+				assert.Equal(t, 229, pcs.FRINumQueries(c.sys))
+			}
+
+			g, err := c.loadGuest(id)
+			require.NoError(t, err)
+			inputs, err := c.encodeGuestInputs(Job{GuestProgramID: id}, g)
+			require.NoError(t, err)
+			// Trace with the driver's TracingConfig directly (without
+			// PadToMinSizes, which pads every module to at least 4 rows) to
+			// observe the raw cycle count in shard 0.
+			_, lazyOpt, errs := c.driver.BinaryFile.Trace(inputs, c.driver.TracingConfig)
+			require.Empty(t, errs)
+			lazyTrace := lazyOpt.Unwrap()
+			require.Equal(t, uint(2), lazyTrace.Len(), "a ~300-cycle guest with (1, 1_000_000) splits into 2 shards")
+
+			shard0, err := traceShard(lazyTrace, 0)
+			require.NoError(t, err)
+			shard1, err := traceShard(lazyTrace, 1)
+			require.NoError(t, err)
+			// Shard 0 holds the single first R5 cycle; shard 1 holds the rest.
+			assert.Equal(t, uint(1), interpreterHeight(t, shard0), "shard 0 should hold 1 R5 cycle")
+			assert.Greater(t, interpreterHeight(t, shard1), uint(1), "shard 1 should hold the remaining cycles")
+
+		})
+	}
+}
+
+// interpreterHeight returns the unpadded height of the interpreter module in shard.
+func interpreterHeight(t *testing.T, shard zkcdriver.Shard) uint {
+	t.Helper()
+	for i := range shard.Width() {
+		mod := shard.Module(i)
+		if mod.Name() == "interpreter" {
+			return mod.Height()
+		}
+	}
+	require.FailNow(t, "interpreter module not found in shard")
+	return 0
 }

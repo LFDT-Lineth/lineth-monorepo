@@ -13,24 +13,16 @@ inputs:
 runs:
   using: 'composite'
   steps:
-    - name: Read pinned Zig version
-      id: zigversion
-      shell: bash
-      run: echo "version=$(cat riscv-guests/.zigversion)" >> "$GITHUB_OUTPUT"
-
     - name: Install Zig
       uses: ./.github/actions/setup-zig
       with:
-        version: ${{ steps.zigversion.outputs.version }}
         dependency-hash-paths: riscv-guests/*/build.zig.zon
         cache-save: ${{ github.ref == 'refs/heads/main' && !startsWith(github.event_name, 'pull_request') }}
 
     # Install Nim and clang for the freestanding Constantine build.
     - name: Install constantine build deps (nim, clang)
       shell: bash
-      run: |
-        make -C riscv-guests install-constantine-deps
-        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      run: riscv-guests/scripts/install-deps.sh constantine
 
     # Zig package fetches (zesu, zesu-zkvm) land in each guest's zig-pkg/.
     - name: Cache Zig package fetches

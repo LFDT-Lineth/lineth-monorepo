@@ -2,10 +2,12 @@ package backend
 
 import (
 	"bytes"
-	"os"
+	"encoding/binary"
 	"testing"
 
+	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/embedded"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/profile"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/messagebus"
@@ -22,7 +24,7 @@ func TestProgramVK(t *testing.T) {
 	dir := t.TempDir()
 	elf, _ := minimal_elf.AllInOneElfProgram()
 	id := writeGuest(t, dir, elf)
-	c, err := New(Config{CircuitBinPath: embeddedZKCBin(t), GuestsDir: dir})
+	c, err := New(Config{GuestsDir: dir, Profile: profile.Test().WithoutSharding()})
 	require.NoError(t, err)
 
 	proof, pub, err := proveJob(c, Job{GuestProgramID: id})
@@ -56,17 +58,43 @@ func TestProgramVK(t *testing.T) {
 	})
 
 	t.Run("extension", func(t *testing.T) {
+		// The VK limbs are declared base-field cells: an extension-tagged limb
+		// is refused by the transcript replay, before the VK check runs.
 		_, pos := c.sys.LookupPublicInputByTag(risc5.ProgramVKPI, 0)
 		forged := append(wiop.PublicInput(nil), pub...)
 		forged[pos] = field.ElemFromExt(forged[pos].AsExt())
-		assert.ErrorIs(t, c.sys.Verify(proof, forged), risc5.ErrProgramVKMismatch)
+		assert.ErrorContains(t, c.sys.Verify(proof, forged), "does not carry its declared field tag")
 	})
+}
+
+// TestProgramVKBytes checks that the response VK has the layout the rollup guest
+// reads: limb i in bytes 4i to 4i+4, big-endian and canonical.
+func TestProgramVKBytes(t *testing.T) {
+	c, err := New(Config{Mode: ProverModeDevPartial, GuestsDir: t.TempDir()})
+	require.NoError(t, err)
+	pub := make(wiop.PublicInput, len(c.sys.PublicInputs))
+	for i := range pub {
+		pub[i] = field.ElemFromBase(field.Element{})
+	}
+	var want [32]byte
+	for i := range risc5.NumProgramVK {
+		limb := uint32(0x7f000000 - i) // near the modulus, so a Montgomery form would differ
+		var e field.Element
+		e.SetUint64(uint64(limb))
+		_, pos := c.sys.LookupPublicInputByTag(risc5.ProgramVKPI, i)
+		pub[pos] = field.ElemFromBase(e)
+		binary.BigEndian.PutUint32(want[4*i:], limb)
+	}
+
+	assert.Equal(t, want, c.programVK(pub), "the VK bytes should be the limbs, big-endian and canonical")
 }
 
 // TestProgramVKMisuse checks that the program VK registration and the
 // public-input check reject an ill-defined system.
 func TestProgramVKMisuse(t *testing.T) {
-	binBytes, err := os.ReadFile(embeddedZKCBin(t))
+	binF, err := embedded.CompiledBinaryFile()
+	require.NoError(t, err)
+	binBytes, err := binF.MarshalBinary()
 	require.NoError(t, err)
 
 	newSys := func(settings zkcdriver.Settings) *wiop.System {
@@ -90,4 +118,20 @@ func TestProgramVKMisuse(t *testing.T) {
 		))
 		assert.Panics(t, func() { risc5.CheckPublicInputs(sys) })
 	})
+}
+
+// TestDevProgramVK checks that the dev program VK reduces each limb of the
+// Program ID into the field, as the guests read only canonical limbs, and
+// differs per guest.
+func TestDevProgramVK(t *testing.T) {
+	var high [32]byte
+	for i := range high {
+		high[i] = 0xff
+	}
+	// 0xffffffff mod (2^31 - 2^24 + 1) = 0x01fffffd.
+	want := bytes.Repeat([]byte{0x01, 0xff, 0xff, 0xfd}, 8)
+	got := field.OctupletToBytes(devProgramVK(high))
+	assert.Equal(t, want, got[:], "every limb above the modulus should be reduced")
+	assert.NotEqual(t, devProgramVK([32]byte{31: 1}), devProgramVK([32]byte{31: 2}),
+		"two Program IDs should give two VKs")
 }

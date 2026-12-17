@@ -2,6 +2,19 @@
 
 ### ⚙️ Miscellaneous Tasks
 
+- *(docker,misc)* Rename linea to lineth in local stack config names (#4784)
+## [2.0.0] - 2026-11-30
+
+### 🚀 Features
+
+- *(docker,misc)* [**breaking**] Harden Dockerfiles — non-root users, digest pinning, re-enable KICS (#4471)
+
+### ⚡ Performance
+
+- *(prover)* Remove heap allocations from native Poseidon2 MDHasher (#4574)
+
+### ⚙️ Miscellaneous Tasks
+
 - *(deps)* Bump the go_modules group across 1 directory with 2 updates (#4258)
 - *(misc)* Ship license files and metadata in all published artifacts (#4336)
 ## [1.0.8] - 2026-10-26

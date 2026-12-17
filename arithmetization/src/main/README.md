@@ -50,7 +50,7 @@ keeping the PC → index mapping uniform across the whole span.
 
 ### Compute operation and bitfields
 
-At ELF time, `elf_to_json` maps each raw word to a semantic dispatch tag
+At predecoding time, `elf_to_json` maps each raw word to a semantic dispatch tag
 `compute_op` plus normalized operands in a unified `decoded[]` record:
 
 ```

@@ -4,7 +4,9 @@ const common = @import("build_common");
 const Import = std.Build.Module.Import;
 const Compile = std.Build.Step.Compile;
 const Tools = std.StringHashMap(*Compile);
-const Secp256k1Backend = enum { std, constantine };
+
+/// The EVM forks a guest binary can be compiled for.
+const Fork = enum { osaka, amsterdam };
 
 pub fn build(b: *std.Build) void {
     common.requireZigVersion();
@@ -16,7 +18,7 @@ pub fn build(b: *std.Build) void {
     const host = Host.init(b, options) orelse return;
     const tools = addHostTools(b, host);
     addWrapSteps(b, tools);
-    addZkcSmokeSteps(b, tools, options);
+    common.addZkcSmokeStep(b, host.native.target, host.native.optimize);
     addRunnerSteps(b, tools);
     addHostTests(b, host, options);
     addReferenceSteps(b, tools, options);
@@ -25,55 +27,34 @@ pub fn build(b: *std.Build) void {
 /// Every `-D` option of this package, read once.
 const Options = struct {
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
-    /// Keccak provider: the arithmetization wrapper (prover-accelerated custom op) or standard zig keccak.
-    keccak_accel: bool,
-    /// secp256k1 ecrecover/verify provider: standard zig or the Constantine staticlib.
-    secp256k1_backend: Secp256k1Backend,
+    optimize: std.lang.Optimize,
+    crypto: common.CryptoOptions,
+    fork: Fork,
     /// Directory holding the EF zkevm fixtures; its `blockchain_tests/` is the corpus.
     zkevm_fixtures: ?std.Build.LazyPath,
-    zkc_smoke_input: []const u8,
+    /// The Linea mainnet window input; enables the test/mainnet suites.
+    mainnet_window: ?std.Build.LazyPath,
     host_tools: bool,
 
     fn parse(b: *std.Build) Options {
         // All guests target the same freestanding rv64im profile.
         const target = common.standardGuestTarget(b);
-        // Keep `-Doptimize` exposed to dependency consumers and default to ReleaseSmall.
-        const optimize = b.option(std.builtin.OptimizeMode, "optimize", "Optimization mode (default: ReleaseSmall)") orelse .ReleaseSmall;
-        const keccak_accel = b.option(bool, "keccak-accel", "Use the arithmetization keccak wrapper instead of standard zig keccak (default: unaccelerated)") orelse false;
-        const secp256k1_backend = b.option(Secp256k1Backend, "secp256k1-backend", "secp256k1 ecrecover/verify provider: constantine (default) or std") orelse .constantine;
+        const optimize = common.standardGuestOptimize(b);
+        const fork = b.option(Fork, "fork", "EVM fork the guest executes (default: osaka)") orelse .osaka;
         const zkevm_fixtures = b.option(std.Build.LazyPath, "zkevm-fixtures", "Directory holding the EF zkevm fixtures; enables the corpus suites and reference steps");
-        const zkc_smoke_input = b.option([]const u8, "zkc-smoke-input", "Extended SSZ input for the ZkC smoke test") orelse "test/testdata/stateless_input.ssz";
+        const mainnet_window = b.option(std.Build.LazyPath, "mainnet-window", "The Linea mainnet window input (.ssz); enables the test/mainnet suites");
         const host_tools = b.option(bool, "host-tools", "Build native test and helper targets") orelse false;
         return .{
             .target = target,
             .optimize = optimize,
-            .keccak_accel = keccak_accel,
-            .secp256k1_backend = secp256k1_backend,
+            .crypto = common.CryptoOptions.parse(b),
+            .fork = fork,
             .zkevm_fixtures = zkevm_fixtures,
-            .zkc_smoke_input = zkc_smoke_input,
+            .mainnet_window = mainnet_window,
             .host_tools = host_tools,
         };
     }
 };
-
-/// The accelerator package with its opt-in `zkvm_*` providers. The wrappers and every provider
-/// module come from this one instance, so they share one set of sources and build options.
-fn acceleratorsDependency(
-    b: *std.Build,
-    target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
-    keccak_accel: bool,
-    secp256k1_backend: Secp256k1Backend,
-) *std.Build.Dependency {
-    return b.dependency("lineth_accelerators", .{
-        .target = target,
-        .optimize = optimize,
-        .@"zkvm-provide" = true,
-        .@"keccak-accel" = keccak_accel,
-        .@"secp256k1-backend" = secp256k1_backend,
-    });
-}
 
 /// The self-contained rv64im guest ELF (execution, crypto, accelerators, input I/O).
 fn addGuestProgram(b: *std.Build, options: Options) void {
@@ -82,8 +63,8 @@ fn addGuestProgram(b: *std.Build, options: Options) void {
         .optimize = options.optimize,
         .@"crypto-backend" = .@"extern",
     });
-    const accelerators = acceleratorsDependency(b, options.target, options.optimize, options.keccak_accel, options.secp256k1_backend);
-    const deps = Deps.init(b, options.target, options.optimize, zesu, accelerators);
+    const accelerators = common.acceleratorsDependency(b, options.target, options.optimize, options.crypto);
+    const deps = Deps.init(b, options.target, options.optimize, options.fork, zesu, accelerators);
 
     const package = common.createPackageModule(b, options.target, options.optimize, deps.package);
     common.addGuest(b, .{
@@ -110,18 +91,12 @@ const Host = struct {
 
     /// Null until the Constantine archive exists: it is fetched on demand and the build reruns once it is.
     fn init(b: *std.Build, options: Options) ?Host {
-        // Host artifacts never build at ReleaseSmall: zig 0.16 -Oz miscompiles zesu's value-semantics
-        // hot paths on aarch64 hosts (stack slots of by-value hash-map captures and `self` receivers
-        // are recycled while still live), giving SIGSEGVs and wrong results across the EF zkevm
-        // suite. Debug/ReleaseSafe/ReleaseFast pass; ReleaseSafe is the optimized mode CI runs. The
-        // rv64im guest keeps `optimize` (ReleaseSmall) for the prover toolchain.
-        const optimize: std.builtin.OptimizeMode =
-            if (options.optimize == .ReleaseSmall) .ReleaseSafe else options.optimize;
+        const optimize = options.optimize;
         // Baseline CPU, not the build host's: `l2_execution_runner` ships in the prover-ray image,
         // so host-specific extensions (e.g. AVX-512 on the build machine) would SIGILL on older
         // or emulated (Rosetta) x86_64 hosts.
         const target = b.resolveTargetQuery(.{ .cpu_model = .baseline });
-        const accelerators = acceleratorsDependency(b, target, optimize, false, options.secp256k1_backend);
+        const accelerators = common.acceleratorsDependency(b, target, optimize, options.crypto.native());
         const crypto = common.HostCrypto.init(b, accelerators) orelse return null;
         const zlob = b.lazyDependency("zlob", .{ .target = target, .optimize = optimize }) orelse
             @panic("zlob dependency is required for native test and helper targets");
@@ -130,9 +105,10 @@ const Host = struct {
             .optimize = optimize,
             .@"crypto-backend" = .@"extern",
         });
-        const deps = Deps.init(b, target, optimize, zesu, accelerators);
+        const deps = Deps.init(b, target, optimize, options.fork, zesu, accelerators);
         const package = common.createPackageModule(b, target, optimize, deps.package);
-        const support = supportModule(b, target, optimize, deps, package, zlob);
+        const zkc = common.zkcModule(b, target, optimize);
+        const support = supportModule(b, target, optimize, deps, package, zlob, zkc);
 
         const test_step = b.step("test", "Run native Zig unit tests for the EVM execution guest");
         return .{
@@ -147,6 +123,7 @@ const Host = struct {
                     .{ .name = "guest_crypto", .module = accelerators.module("guest_crypto") },
                     .{ .name = "secp256k1_std", .module = accelerators.module("secp256k1_std") },
                     .{ .name = "support", .module = support },
+                    .{ .name = "zkc", .module = zkc },
                     .{ .name = "zlob", .module = zlob.module("zlob") },
                 } }),
             },
@@ -162,10 +139,11 @@ const Host = struct {
 fn supportModule(
     b: *std.Build,
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     deps: Deps,
     package: *std.Build.Module,
     zlob: *std.Build.Dependency,
+    zkc: *std.Build.Module,
 ) *std.Build.Module {
     const support = b.createModule(.{
         .root_source_file = b.path("test/support/root.zig"),
@@ -175,6 +153,7 @@ fn supportModule(
             .{ .name = "l2_execution", .module = package },
             .{ .name = "core_serde", .module = deps.core_serde },
             .{ .name = "guest_crypto", .module = deps.accelerators.module("guest_crypto") },
+            .{ .name = "zkc", .module = zkc },
             .{ .name = "zlob", .module = zlob.module("zlob") },
         } }),
     });
@@ -202,24 +181,6 @@ fn addWrapSteps(b: *std.Build, tools: Tools) void {
     addRunStep(b, wrap, "l2-execution-wrap", "Run the native l2_execution_wrap tool (vanilla .ssz -> extended .ssz)");
 }
 
-/// Installs `zkc_reference_runner` and adds the `zkc-smoke` steps: one extended SSZ input under
-/// ZkC, checked against the host machine. They need zkc and go on PATH; the Makefile sets
-/// `-Dzkc-smoke-input` from INPUT.
-fn addZkcSmokeSteps(b: *std.Build, tools: Tools, options: Options) void {
-    const runner = tools.get("zkc_reference_runner").?;
-    b.installArtifact(runner);
-
-    const smoke = b.addRunArtifact(runner);
-    smoke.addArg(options.zkc_smoke_input);
-    finishZkcRun(b, smoke, true);
-    b.step("zkc-smoke", "Run testdata .ssz under ZkC and compare it with the host machine").dependOn(&smoke.step);
-
-    // An externally prepared production ELF.
-    const external = b.addRunArtifact(runner);
-    finishZkcRun(b, external, false);
-    b.step("zkc-smoke-external", "Run an external guest ELF under ZkC and compare it with the host machine").dependOn(&external.step);
-}
-
 /// Adds `install-runner` (the native runner for the prover image, also part of the default install)
 /// and the `l2-execution-runner` run step. The runner takes an arbitrary extended-input file, so it
 /// does not depend on the EF fixtures.
@@ -234,21 +195,8 @@ fn addRunnerSteps(b: *std.Build, tools: Tools) void {
 /// A named step running `exe` with the arguments after `--`.
 fn addRunStep(b: *std.Build, exe: *Compile, name: []const u8, description: []const u8) void {
     const run = b.addRunArtifact(exe);
-    if (b.args) |extra| run.addArgs(extra);
+    run.addPassthruArgs();
     b.step(name, description).dependOn(&run.step);
-}
-
-/// Completes a zkc runner invocation with the arithmetization Makefile (which defines the zkc run)
-/// and the arguments after `--`; `installed_elf` runs the ELF from the install prefix.
-fn finishZkcRun(b: *std.Build, run: *std.Build.Step.Run, installed_elf: bool) void {
-    if (installed_elf) {
-        run.addArg("--install-prefix");
-        run.addArg(b.install_prefix);
-    }
-    run.addArg("--makefile");
-    run.addFileArg(b.path("../../arithmetization/src/test/Makefile"));
-    if (b.args) |extra| run.addArgs(extra);
-    if (installed_elf) run.step.dependOn(b.getInstallStep());
 }
 
 /// The `test/*_test.zig` suites and the support root's own tests, with the corpus fixtures they embed.
@@ -256,18 +204,44 @@ fn addHostTests(b: *std.Build, host: Host, options: Options) void {
     const suites = common.addTests(b, host.test_step, host.native, .{});
     host.crypto.linkAll(suites);
     host.crypto.linkAll(common.addTests(b, host.test_step, host.native, .{ .dir = "test/support", .suffix = "root.zig" }));
-    addCryptoVectors(b, host.zesu, suites.get("test/guest_crypto_test.zig").?);
+    const guest_crypto_tests = suites.get("test/guest_crypto_test.zig").?;
+    guest_crypto_tests.root_module.addImport("zkvm_abi", common.zkvmAbi(b, host.native.target).module("zkvm_abi"));
+    addCryptoVectors(b, host.zesu, guest_crypto_tests);
     addCorpusTests(b, host, options);
+    addMainnetTests(b, host, options);
 }
 
-/// The suites under test/corpus/ read EF zkevm corpus vectors; they register when `-Dzkevm-fixtures` is given.
+/// The suites under test/mainnet/ run Linea mainnet Osaka blocks, the input `-Dmainnet-window` names
+/// (`make test` fetches it); they register for the Osaka guest under `test`.
+fn addMainnetTests(b: *std.Build, host: Host, options: Options) void {
+    if (options.fork != .osaka) return;
+    const window = options.mainnet_window orelse {
+        std.log.warn("test/mainnet skipped: pass -Dmainnet-window=<file> (`make test` does)", .{});
+        return;
+    };
+    const suites = common.addTests(b, host.test_step, host.native, .{ .dir = "test/mainnet" });
+    host.crypto.linkAll(suites);
+    var it = suites.valueIterator();
+    while (it.next()) |suite| suite.*.root_module.addAnonymousImport("linea_mainnet_window.ssz", .{ .root_source_file = window });
+}
+
+/// The suites under test/corpus/ read EF zkevm corpus vectors, which are Amsterdam blocks; they
+/// register for the Amsterdam guest when `-Dzkevm-fixtures` is given, under `test-corpus` alone and
+/// under `test` with every other suite.
 fn addCorpusTests(b: *std.Build, host: Host, options: Options) void {
+    const corpus_step = b.step("test-corpus", "Run the native suites over EF zkevm corpus vectors (needs -Dfork=amsterdam -Dzkevm-fixtures=<dir>)");
+    if (options.fork != .amsterdam) {
+        corpus_step.dependOn(&b.addFail("test-corpus needs -Dfork=amsterdam: the EF zkevm corpus holds Amsterdam blocks").step);
+        return;
+    }
     const fixtures = options.zkevm_fixtures orelse {
         std.log.warn("test/corpus skipped: pass -Dzkevm-fixtures=<dir> (`make test` does)", .{});
+        corpus_step.dependOn(&b.addFail("test-corpus needs -Dzkevm-fixtures=<dir>; use `make -C riscv-guests/l2_execution test`").step);
         return;
     };
     embedFixtures(b, host.support, fixtures);
-    host.crypto.linkAll(common.addTests(b, host.test_step, host.native, .{ .dir = "test/corpus" }));
+    host.crypto.linkAll(common.addTests(b, corpus_step, host.native, .{ .dir = "test/corpus" }));
+    host.test_step.dependOn(corpus_step);
 }
 
 /// Embeds two corpus vectors straight from the fixtures directory (no committed copy). The empty-block
@@ -297,13 +271,14 @@ fn addCryptoVectors(b: *std.Build, zesu: *std.Build.Dependency, guest_crypto_tes
     }
 }
 
-/// The reference tests over the EF corpus, `extended-vanilla` and `reference-test-zkc`; without
-/// `-Dzkevm-fixtures` both steps fail with the flag to pass.
+/// The reference tests over the EF corpus, `extended-vanilla` and `reference-test-zkc`. The corpus
+/// holds Amsterdam blocks: without `-Dfork=amsterdam` and `-Dzkevm-fixtures` both steps fail with
+/// the flags to pass.
 fn addReferenceSteps(b: *std.Build, tools: Tools, options: Options) void {
     const extended_step = b.step("extended-vanilla", "Reference-test guard: assert the dummy-wrapped extended guest (runL2Execution) agrees with the EF fixture's own expected validity over EF zkevm fixtures");
     const zkc_step = b.step("reference-test-zkc", "Run the EF zkevm corpus through the guest ELF under zkc (needs zkc+go on PATH)");
-    const fixtures = options.zkevm_fixtures orelse {
-        const fail = b.addFail("needs -Dzkevm-fixtures=<dir>; use `make -C riscv-guests/l2_execution reference-test` (or reference-test-zkc)");
+    const fixtures = (if (options.fork == .amsterdam) options.zkevm_fixtures else null) orelse {
+        const fail = b.addFail("needs -Dfork=amsterdam -Dzkevm-fixtures=<dir>; use `make -C riscv-guests/l2_execution reference-test` (or reference-test-zkc)");
         extended_step.dependOn(&fail.step);
         zkc_step.dependOn(&fail.step);
         return;
@@ -314,21 +289,26 @@ fn addReferenceSteps(b: *std.Build, tools: Tools, options: Options) void {
     // `l2_execution.runL2Execution`; that one comparison exercises the delegated execution seam
     // end to end. Extra arguments after `--`, e.g. `-- --fork Amsterdam --limit 300`.
     const extended = b.addRunArtifact(tools.get("extended_vanilla_runner").?);
-    extended.addDirectoryArg(corpus);
-    if (b.args) |extra| extended.addArgs(extra);
+    extended.addDirectoryArg2(corpus, .{});
+    extended.addPassthruArgs();
     extended_step.dependOn(&extended.step);
 
     // The corpus through the installed guest ELF under zkc (needs zkc and go on PATH).
     const zkc = b.addRunArtifact(tools.get("zkc_reference_runner").?);
-    zkc.addDirectoryArg(corpus);
-    finishZkcRun(b, zkc, true);
+    zkc.addDirectoryArg2(corpus, .{});
+    zkc.addArg("--install-prefix");
+    zkc.addDirectoryArg2(b.graph.path(.install_prefix, ""), .{});
+    zkc.addArg("--makefile");
+    zkc.addFileArg2(b.path("../../arithmetization/src/test/Makefile"), .{});
+    zkc.addPassthruArgs();
+    zkc.step.dependOn(b.getInstallStep());
     zkc_step.dependOn(&zkc.step);
 }
 
 /// What l2_execution's source files import by name, for one target.
 const Deps = struct {
     /// zesu's exposed modules under the `zesu_*` names the sources use.
-    zesu: [13]Import,
+    zesu: [12]Import,
     core_serde: *std.Build.Module,
     accelerators: *std.Build.Dependency,
     /// Imports of the package module (`src/root.zig`).
@@ -337,13 +317,18 @@ const Deps = struct {
     fn init(
         b: *std.Build,
         target: std.Build.ResolvedTarget,
-        optimize: std.builtin.OptimizeMode,
+        optimize: std.lang.Optimize,
+        fork: Fork,
         zesu_dep: *std.Build.Dependency,
         accelerators: *std.Build.Dependency,
     ) Deps {
+        const guest_fork = b.addOptions();
+        guest_fork.addOption(Fork, "fork", fork);
         const zesu = zesuImports(zesu_dep);
         const guest_common = b.dependency("guest_common", .{ .target = target, .optimize = optimize });
         const core_serde = guest_common.module("core_serde");
+        // The instance `guest_common` imports, so one compilation holds the module once.
+        const zkvm_calls = common.zkvmAbi(b, target).module("zkvm_calls");
         return .{
             .zesu = zesu,
             .core_serde = core_serde,
@@ -351,6 +336,8 @@ const Deps = struct {
             .package = concatImports(b, &.{ &zesu, &.{
                 .{ .name = "guest_common", .module = guest_common.module("guest_common") },
                 .{ .name = "core_serde", .module = core_serde },
+                .{ .name = "zkvm_calls", .module = zkvm_calls },
+                .{ .name = "guest_fork", .module = guest_fork.createModule() },
             } }),
         };
     }
@@ -358,7 +345,7 @@ const Deps = struct {
 
 /// Pull zesu's exposed modules by name. Which crypto backend zesu uses is selected inside zesu by
 /// target (freestanding leaves zkvm_* extern; native links real crypto) — that's zesu's concern.
-fn zesuImports(zesu: *std.Build.Dependency) [13]Import {
+fn zesuImports(zesu: *std.Build.Dependency) [12]Import {
     return .{
         .{ .name = "zesu_allocator", .module = zesu.module("zesu_allocator") },
         .{ .name = "zesu_executor", .module = zesu.module("executor") },
@@ -371,9 +358,6 @@ fn zesuImports(zesu: *std.Build.Dependency) [13]Import {
         .{ .name = "zesu_input", .module = zesu.module("input") },
         .{ .name = "zesu_hardfork", .module = zesu.module("hardfork") },
         .{ .name = "zesu_rlp_decode", .module = zesu.module("rlp_decode") },
-        // The crypto-accelerator interface tx_signing.zig uses for ecrecover/keccak256; the
-        // `executor` module does not re-export it.
-        .{ .name = "zesu_accelerators", .module = zesu.module("accelerators") },
         .{ .name = "zesu_block_rlp_size", .module = zesu.module("block_rlp_size") },
     };
 }

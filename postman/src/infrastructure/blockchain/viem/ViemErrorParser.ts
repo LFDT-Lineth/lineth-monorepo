@@ -14,6 +14,10 @@ import { formatAbiItem } from "viem/utils";
 import { DatabaseAccessError } from "../../../core/errors/DatabaseErrors";
 import { IErrorParser, ParsedError } from "../../../core/errors/IErrorParser";
 
+const RATE_LIMIT_EXCEEDED_SELECTOR = toFunctionSelector(
+  formatAbiItem({ inputs: [], name: "RateLimitExceeded", type: "error" }),
+);
+
 export class ViemErrorParser implements IErrorParser {
   parse(error: unknown): ParsedError {
     if (error instanceof DatabaseAccessError) {
@@ -35,16 +39,7 @@ export class ViemErrorParser implements IErrorParser {
       if (ExecutionRevertedError.nodeMessage.test(details)) {
         if (rpcError.data && typeof rpcError.data === "string") {
           const signature = slice(rpcError.data as Hex, 0, 4);
-          if (
-            signature ===
-            toFunctionSelector(
-              formatAbiItem({
-                inputs: [],
-                name: "RateLimitExceeded",
-                type: "error",
-              }),
-            )
-          ) {
+          if (signature === RATE_LIMIT_EXCEEDED_SELECTOR) {
             return { retryable: true, message };
           }
         }
@@ -60,16 +55,7 @@ export class ViemErrorParser implements IErrorParser {
     if (contractRevertError) {
       if (contractRevertError.raw !== undefined) {
         const signature = slice(contractRevertError.raw, 0, 4);
-        if (
-          signature ===
-          toFunctionSelector(
-            formatAbiItem({
-              inputs: [],
-              name: "RateLimitExceeded",
-              type: "error",
-            }),
-          )
-        ) {
+        if (signature === RATE_LIMIT_EXCEEDED_SELECTOR) {
           return { retryable: true, message };
         }
       }

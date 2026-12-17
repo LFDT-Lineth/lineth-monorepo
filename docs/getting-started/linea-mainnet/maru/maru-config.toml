@@ -7,8 +7,8 @@
 # l2-eth-api-endpoint = { endpoint = "please_provide_an_L2_RPC_endpoint_here" }
 
 [persistence]
-data-path = "/opt/maru/data"
-private-key-path = "/opt/maru/private-key"
+data-path = "/tmp/maru-db"
+private-key-path = "/tmp/maru-db/private-key"
 
 [p2p]
 port = 9000  # Default port (can be same as discovery)
@@ -24,7 +24,7 @@ reconnect-delay = "500ms"
 
 [payload-validator]
 # Besu and Geth node as execution layer client
-engine-api-endpoint = { endpoint = "http://el-client:8550", jwt-secret-path = "/opt/consensys/maru/configs/jwt" }
+engine-api-endpoint = { endpoint = "http://el-client:8550", jwt-secret-path = "/opt/lineth/maru/configs/jwt" }
 payload-validation-enabled = false
 
 [observability]

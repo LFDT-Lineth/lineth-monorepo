@@ -12,7 +12,10 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils/parallel"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/internal/vecprog"
+	"github.com/consensys/gnark-crypto/field/koalabear"
+	"github.com/consensys/gnark-crypto/field/koalabear/extensions"
 	"github.com/consensys/gnark-crypto/field/koalabear/fft"
+	gutils "github.com/consensys/gnark-crypto/utils"
 )
 
 // Compile adds the global-quotient compilation pass to sys. It groups each
@@ -362,7 +365,7 @@ func computeCancellationCoset(cancelled []int, n, N int) []field.Element {
 		if k < 0 {
 			k = n + pos
 		}
-		field.ExpToInt(&roots[i], omega, k)
+		roots[i].ExpInt64(omega, int64(k))
 	}
 
 	// Evaluate the product at every coset point. Points are independent, so
@@ -399,7 +402,7 @@ type cosetWalk struct {
 func newCosetWalk(shifts []field.Element, n, t int) *cosetWalk {
 	w := &cosetWalk{shifts: shifts, omega: field.RootOfUnityBy(n), n: n, k: t / n, i: t % n}
 	if w.k < len(shifts) {
-		field.ExpToInt(&w.x, w.omega, w.i)
+		w.x.ExpInt64(w.omega, int64(w.i))
 		w.x.Mul(&w.x, &shifts[w.k])
 	}
 	return w
@@ -470,7 +473,7 @@ func computeLagrangeSelectorCoset(position, n, N int) []field.Element {
 
 	omega := field.RootOfUnityBy(n)
 	var omegaP field.Element
-	field.ExpToInt(&omegaP, omega, p)
+	omegaP.ExpInt64(omega, int64(p))
 
 	// Constant numerator coefficient ω^p / n.
 	var nInv field.Element
@@ -485,7 +488,7 @@ func computeLagrangeSelectorCoset(position, n, N int) []field.Element {
 	var one field.Element
 	one.SetOne()
 	for k := range shifts {
-		field.ExpToInt(&num[k], shifts[k], n)
+		num[k].ExpInt64(shifts[k], int64(n))
 		num[k].Sub(&num[k], &one)
 		num[k].Mul(&num[k], &numCoef)
 	}
@@ -515,14 +518,11 @@ func computeLagrangeSelectorCoset(position, n, N int) []field.Element {
 // collectLagrangeSelectorPositions records the Position of every
 // [wiop.LagrangeSelector] leaf reachable from expr into out.
 func collectLagrangeSelectorPositions(expr wiop.Expression, out map[int]struct{}) {
-	switch e := expr.(type) {
-	case *wiop.LagrangeSelector:
-		out[e.Position] = struct{}{}
-	case *wiop.ArithmeticOperation:
-		for _, op := range e.Operands {
-			collectLagrangeSelectorPositions(op, out)
+	walkLeaves(expr, func(leaf wiop.Expression) {
+		if ls, ok := leaf.(*wiop.LagrangeSelector); ok {
+			out[ls.Position] = struct{}{}
 		}
-	}
+	})
 }
 
 // bktVanishings returns the Vanishing constraints of a bucket, regardless of
@@ -782,6 +782,29 @@ func cachedDomain(n int, shift *field.Element) *fft.Domain {
 	return d.(*fft.Domain)
 }
 
+// cosetTableCache holds, per cached coset domain, its shift powers
+// s^0, …, s^{n-1} in bit-reversed order: the coset scaling of an FFT(DIT),
+// whose input is bit-reversed.
+//
+// fft.NewDomain already precomputes this table (cosetTableBitReversed, for
+// Cardinality ≤ 2^22), but gnark-crypto does not export it, so this keeps a
+// second copy. Drop the cache once an accessor such as
+// CosetTableBitReversed() is exported upstream.
+var cosetTableCache sync.Map // *fft.Domain -> []field.Element
+
+// bitReversedCosetTable returns d's shift powers in bit-reversed order,
+// building them once per domain.
+func bitReversedCosetTable(d *fft.Domain) []field.Element {
+	if t, ok := cosetTableCache.Load(d); ok {
+		return t.([]field.Element)
+	}
+	t := make([]field.Element, d.Cardinality)
+	fft.BuildExpTable(d.FrMultiplicativeGen, t)
+	gutils.BitReverse(t)
+	got, _ := cosetTableCache.LoadOrStore(d, t)
+	return got.([]field.Element)
+}
+
 // annihilatorInverses returns 1/(x^n − 1) on each small coset of
 // [cosetShifts], where x^n = s_k^n = g^n·ω_ratio^k is constant.
 func annihilatorInverses(n, ratio int) []field.Element {
@@ -841,24 +864,28 @@ func evalColumnsOnCosets(
 		baseEvals[c] = vals
 	})
 
-	// Evaluation: coset k > 0 copies the coefficients from coset 0's slot
+	// Evaluation: coset k > 0 reads the coefficients from coset 0's slot
 	// before coset 0 is evaluated in place, in a second pass. FFT(DIT) takes
-	// the bit-reversed coefficients and returns the natural order.
+	// the bit-reversed coefficients and returns the natural order. The coset
+	// shift is applied while moving the coefficients into the slot
+	// (dst = coefs ⊙ shift-powers, bit-reversed), so the FFT runs without
+	// OnCoset and the coefficients are not first copied.
 	evalOn := func(c, k, tasks int) {
+		shifts := bitReversedCosetTable(cosetDomains[k])
 		if v := extEvals[c]; v != nil {
 			dst := v[k*n : (k+1)*n]
-			if k > 0 {
-				copy(dst, v[:n])
-			}
-			cosetDomains[k].FFTExt6(dst, fft.DIT, fft.OnCoset(), fft.WithNbTasks(tasks))
+			parallel.ExecuteWithNbTasks(n, tasks, func(start, end int) {
+				extensions.VectorE6(dst[start:end]).MulByElement(v[start:end], shifts[start:end])
+			})
+			cosetDomains[k].FFTExt6(dst, fft.DIT, fft.WithNbTasks(tasks))
 			return
 		}
 		v := baseEvals[c]
 		dst := v[k*n : (k+1)*n]
-		if k > 0 {
-			copy(dst, v[:n])
-		}
-		cosetDomains[k].FFT(dst, fft.DIT, fft.OnCoset(), fft.WithNbTasks(tasks))
+		parallel.ExecuteWithNbTasks(n, tasks, func(start, end int) {
+			koalabear.Vector(dst[start:end]).Mul(v[start:end], shifts[start:end])
+		})
+		cosetDomains[k].FFT(dst, fft.DIT, fft.WithNbTasks(tasks))
 	}
 	type item struct{ c, k int }
 	items := make([]item, 0, len(cols)*(ratio-1))
@@ -948,18 +975,18 @@ func cosetsToShares(agg []field.Ext, smallDomain *fft.Domain, cosetDomains []*ff
 		ratio = len(cosetDomains)
 		tasks = max(1, runtime.GOMAXPROCS(0)/ratio)
 	)
-	parallel.Execute(ratio, func(start, end int) {
+	parallel.ExecuteWithNbTasks(ratio, ratio, func(start, end int) {
 		for k := start; k < end; k++ {
 			cosetDomains[k].FFTInverseExt6(agg[k*n:(k+1)*n], fft.DIF, fft.OnCoset(), fft.WithNbTasks(tasks))
 		}
-	}, ratio)
+	})
 
 	// coefs[m][k] = g^{-nm}·ω_ratio^{-km}/ratio, with ω_ratio = ω_N^n.
 	var g, gInvN, omegaInv, ratioInv field.Element
 	g.SetUint64(field.MultiplicativeGen)
-	field.ExpToInt(&gInvN, g, n)
+	gInvN.ExpInt64(g, int64(n))
 	gInvN.Inverse(&gInvN)
-	field.ExpToInt(&omegaInv, field.RootOfUnityBy(n*ratio), n)
+	omegaInv.ExpInt64(field.RootOfUnityBy(n*ratio), int64(n))
 	omegaInv.Inverse(&omegaInv)
 	ratioInv.SetUint64(uint64(ratio))
 	ratioInv.Inverse(&ratioInv)
@@ -969,7 +996,7 @@ func cosetsToShares(agg []field.Ext, smallDomain *fft.Domain, cosetDomains []*ff
 	for m := range coefs {
 		coefs[m] = make([]field.Element, ratio)
 		var step field.Element // ω_ratio^{-m}
-		field.ExpToInt(&step, omegaInv, m)
+		step.ExpInt64(omegaInv, int64(m))
 		coefs[m][0] = rowScale
 		for k := 1; k < ratio; k++ {
 			coefs[m][k].Mul(&coefs[m][k-1], &step)
@@ -978,30 +1005,31 @@ func cosetsToShares(agg []field.Ext, smallDomain *fft.Domain, cosetDomains []*ff
 	}
 
 	shares := make([][]field.Ext, ratio)
-	parallel.Execute(ratio, func(start, end int) {
+	parallel.ExecuteWithNbTasks(ratio, ratio, func(start, end int) {
 		for m := start; m < end; m++ {
 			shares[m] = make([]field.Ext, n)
 			hugepage.Advise(shares[m])
 		}
-	}, ratio)
+	})
+	// share_m = Σ_k coefs[m][k]·β_k, one ScalarMulByElement + Add pass per k.
 	parallel.Execute(n, func(start, end int) {
+		tmp := extensions.VectorE6(field.ExtPool.Get(end - start))
 		for m, share := range shares {
-			for p := start; p < end; p++ {
-				var acc, term field.Ext
-				for k := range ratio {
-					term.MulByElement(&agg[k*n+p], &coefs[m][k])
-					acc.Add(&acc, &term)
-				}
-				share[p] = acc
+			s := extensions.VectorE6(share[start:end])
+			s.ScalarMulByElement(agg[start:end], &coefs[m][0])
+			for k := 1; k < ratio; k++ {
+				tmp.ScalarMulByElement(agg[k*n+start:k*n+end], &coefs[m][k])
+				s.Add(s, tmp)
 			}
 		}
+		field.ExtPool.Put(tmp)
 	})
 
-	parallel.Execute(ratio, func(start, end int) {
+	parallel.ExecuteWithNbTasks(ratio, ratio, func(start, end int) {
 		for m := start; m < end; m++ {
 			smallDomain.FFTExt6(shares[m], fft.DIT, fft.WithNbTasks(tasks))
 		}
-	}, ratio)
+	})
 	return shares
 }
 
@@ -1034,7 +1062,13 @@ type Verifier struct {
 	WitnessViews  []*wiop.ColumnView
 	WitnessClaims []*wiop.Cell
 	viewKeyToIdx  map[colViewKey]int
-	Buckets       []VerifierBucket
+	// Buckets must not change after the first Check: the evaluation plan is built from them once.
+	Buckets []VerifierBucket
+
+	// planOnce guards plan, the evaluation order of the distinct expression
+	// nodes of every bucket, built on the first Check.
+	planOnce sync.Once
+	plan     *verifierPlan
 }
 
 // Check verifies the PLONK quotient identity for the module using the runtime's claimed values.
@@ -1061,7 +1095,13 @@ func (gv *Verifier) Check(rt *wiop.Runtime) error {
 	// Compute annihilator r^n − 1.
 	annihilator := computeAnnihilator(r, n)
 
-	for _, bkt := range gv.Buckets {
+	// Every bucket is evaluated at the same point r, so each distinct node of
+	// the module -- shared between vanishings or between buckets -- is
+	// evaluated once.
+	gv.planOnce.Do(func() { gv.plan = newVerifierPlan(gv.Buckets) })
+	vals := gv.plan.evaluate(viewEvals, r, rt)
+
+	for b, bkt := range gv.Buckets {
 		// --- Recombine quotient shares: Q(r) = Σ_k r^{kn} · Q_k(r) ---
 		qr := field.ElemZero()
 		rPowKN := field.ElemOne() // r^{kn}, starts at r^0 = 1
@@ -1079,8 +1119,8 @@ func (gv *Verifier) Check(rt *wiop.Runtime) error {
 		pagg := field.ElemZero()
 		var coinPow field.Ext
 		coinPow.SetOne()
-		for _, v := range bkt.Vanishings {
-			pr := evalExprAtPoint(v.Expression, viewEvals, r, rt)
+		for i, v := range bkt.Vanishings {
+			pr := vals[gv.plan.roots[b][i]]
 			cr := evalCancellationAtPoint(v.CancelledPositions, n, r)
 			pTimesC := pr.Mul(cr)
 			// coinPow · pTimesC  (coinPow is Ext, pTimesC may be base or ext)
@@ -1142,16 +1182,96 @@ func evalCancellationAtPoint(cancelled []int, n int, r field.Gen) field.Gen {
 			k = n + pos
 		}
 		var omegaK field.Element
-		field.ExpToInt(&omegaK, omega, k)
+		omegaK.ExpInt64(omega, int64(k))
 		factor := r.Sub(field.ElemFromBase(omegaK))
 		result = result.Mul(factor)
 	}
 	return result
 }
 
-// evalExprAtPoint evaluates a symbolic expression at the point r using the
-// witness column evaluation map (from LagrangeEval claim cells). Coins and
-// cells are looked up directly from the runtime.
+// verifierPlan lists the distinct expression nodes (by pointer) of a
+// module's vanishings in post-order, so that operands precede the nodes
+// reading them, and the node of each vanishing per bucket.
+type verifierPlan struct {
+	nodes []verifierNode
+	roots [][]int // roots[bucket][vanishing] indexes nodes
+}
+
+// verifierNode is a leaf, resolved against the claims and the runtime, or an
+// operator over earlier nodes.
+type verifierNode struct {
+	leaf     wiop.Expression // nil for an operator node
+	operator wiop.ArithmeticOperator
+	operands [2]int // indices into nodes; -1 when absent
+}
+
+func newVerifierPlan(buckets []VerifierBucket) *verifierPlan {
+	p := &verifierPlan{roots: make([][]int, len(buckets))}
+	index := make(map[wiop.Expression]int)
+	var visit func(e wiop.Expression) int
+	visit = func(e wiop.Expression) int {
+		if i, ok := index[e]; ok {
+			return i
+		}
+		n := verifierNode{operands: [2]int{-1, -1}}
+		if op, ok := e.(*wiop.ArithmeticOperation); ok {
+			n.operator = op.Operator
+			for k, o := range op.Operands {
+				n.operands[k] = visit(o)
+			}
+		} else {
+			n.leaf = e
+		}
+		p.nodes = append(p.nodes, n)
+		index[e] = len(p.nodes) - 1
+		return len(p.nodes) - 1
+	}
+	for b, bkt := range buckets {
+		p.roots[b] = make([]int, len(bkt.Vanishings))
+		for i, v := range bkt.Vanishings {
+			p.roots[b][i] = visit(v.Expression)
+		}
+	}
+	return p
+}
+
+// evaluate returns the value of every node at the point r, using the witness
+// column evaluation map (from LagrangeEval claim cells). Coins and cells are
+// looked up directly from the runtime.
+func (p *verifierPlan) evaluate(viewEvals map[colViewKey]field.Gen, r field.Gen, rt *wiop.Runtime) []field.Gen {
+	vals := make([]field.Gen, len(p.nodes))
+	for i, n := range p.nodes {
+		if n.leaf != nil {
+			vals[i] = evalExprAtPoint(n.leaf, viewEvals, r, rt)
+			continue
+		}
+		a0 := vals[n.operands[0]]
+		switch n.operator {
+		case wiop.ArithmeticOperatorAdd:
+			vals[i] = a0.Add(vals[n.operands[1]])
+		case wiop.ArithmeticOperatorSub:
+			vals[i] = a0.Sub(vals[n.operands[1]])
+		case wiop.ArithmeticOperatorMul:
+			vals[i] = a0.Mul(vals[n.operands[1]])
+		case wiop.ArithmeticOperatorDiv:
+			vals[i] = a0.Div(vals[n.operands[1]])
+		case wiop.ArithmeticOperatorDouble:
+			vals[i] = a0.Add(a0)
+		case wiop.ArithmeticOperatorSquare:
+			vals[i] = a0.Square()
+		case wiop.ArithmeticOperatorNegate:
+			vals[i] = a0.Neg()
+		case wiop.ArithmeticOperatorInverse:
+			vals[i] = a0.Inverse()
+		default:
+			panic(fmt.Sprintf("wiop/compilers: unknown ArithmeticOperator %v", n.operator))
+		}
+	}
+	return vals
+}
+
+// evalExprAtPoint evaluates a leaf expression at the point r; compound
+// expressions are evaluated by [verifierPlan.evaluate].
 func evalExprAtPoint(
 	expr wiop.Expression,
 	viewEvals map[colViewKey]field.Gen,
@@ -1171,31 +1291,6 @@ func evalExprAtPoint(
 		return v
 	case *wiop.LagrangeSelector:
 		return e.EvaluateOutOfDomain(rt, r)
-	case *wiop.ArithmeticOperation:
-		eval := func(i int) field.Gen {
-			return evalExprAtPoint(e.Operands[i], viewEvals, r, rt)
-		}
-		a0 := eval(0)
-		switch e.Operator {
-		case wiop.ArithmeticOperatorAdd:
-			return a0.Add(eval(1))
-		case wiop.ArithmeticOperatorSub:
-			return a0.Sub(eval(1))
-		case wiop.ArithmeticOperatorMul:
-			return a0.Mul(eval(1))
-		case wiop.ArithmeticOperatorDiv:
-			return a0.Div(eval(1))
-		case wiop.ArithmeticOperatorDouble:
-			return a0.Add(a0)
-		case wiop.ArithmeticOperatorSquare:
-			return a0.Square()
-		case wiop.ArithmeticOperatorNegate:
-			return a0.Neg()
-		case wiop.ArithmeticOperatorInverse:
-			return a0.Inverse()
-		default:
-			panic(fmt.Sprintf("wiop/compilers: unknown ArithmeticOperator %v", e.Operator))
-		}
 	case *wiop.Constant:
 		return field.ElemFromBase(e.Value)
 	case *wiop.CoinField:
@@ -1211,20 +1306,41 @@ func evalExprAtPoint(
 // Expression tree traversal helpers
 // ---------------------------------------------------------------------------
 
-// collectColumnViews recursively collects all *ColumnView leaves in expr.
-func collectColumnViews(expr wiop.Expression) []*wiop.ColumnView {
-	switch e := expr.(type) {
-	case *wiop.ColumnView:
-		return []*wiop.ColumnView{e}
-	case *wiop.ArithmeticOperation:
-		var result []*wiop.ColumnView
-		for _, op := range e.Operands {
-			result = append(result, collectColumnViews(op)...)
+// walkLeaves calls visit on the leaves of expr in depth-first, left-to-right
+// order, descending into each distinct compound node once. A leaf reachable
+// only through an already-visited node was reported on the first visit, so
+// the order of first occurrences is that of the full tree walk, while the cost
+// is linear in the distinct nodes rather than in the tree size.
+func walkLeaves(expr wiop.Expression, visit func(wiop.Expression)) {
+	seen := make(map[*wiop.ArithmeticOperation]struct{})
+	var walk func(wiop.Expression)
+	walk = func(e wiop.Expression) {
+		op, ok := e.(*wiop.ArithmeticOperation)
+		if !ok {
+			visit(e)
+			return
 		}
-		return result
-	default:
-		return nil
+		if _, done := seen[op]; done {
+			return
+		}
+		seen[op] = struct{}{}
+		for _, o := range op.Operands {
+			walk(o)
+		}
 	}
+	walk(expr)
+}
+
+// collectColumnViews collects the *ColumnView leaves of expr in order of first
+// occurrence. A view may appear more than once.
+func collectColumnViews(expr wiop.Expression) []*wiop.ColumnView {
+	var result []*wiop.ColumnView
+	walkLeaves(expr, func(leaf wiop.Expression) {
+		if cv, ok := leaf.(*wiop.ColumnView); ok {
+			result = append(result, cv)
+		}
+	})
+	return result
 }
 
 // collectRootColumns recursively collects all unique root *Column objects

@@ -14,7 +14,6 @@ from rollup_spec.l2_execution import (
     L2ExecutionProofPublicInput,
     VerifiableL2ExecutionProof,
     hash_address_list,
-    merge_filtered_addresses,
 )
 from rollup_spec.rollup import (
     ConflationWitness,
@@ -78,12 +77,6 @@ def test_derived_conflation_lists_block_hash_and_parent_hash():
     assert derived.parent_hashes == [FIRST_PARENT_HASH]
 
 
-def test_merge_filtered_addresses_is_distinct_and_byte_ascending():
-    low, mid, high = (Address(bytes([n]) * 20) for n in (0x01, 0x02, 0xFF))
-    assert merge_filtered_addresses([[high, low, low], [], [mid, high], [low]]) == [low, mid, high]
-    assert merge_filtered_addresses([[], []]) == []
-
-
 def test_tx_froms_hash_omitting_the_block_sender_is_rejected():
     block = signed_block(1, FIRST_PARENT_HASH)
 
@@ -117,7 +110,7 @@ def two_conflation_rollup_input(
     calldata = calldata_chunk(segment_2[7:])
     rollup_input = RollupProofPrivateInput(
         parent_data_rolling_hash=PARENT_DATA_ROLLING_HASH,
-        parent_data_tail_take_bytes=0,
+        parent_shared_blob_carry_over_tail_bytes=0,
         chain_id=CHAIN_ID,
         conflations=[ConflationWitness([block_1.block_rlp]), ConflationWitness([block_2.block_rlp])],
         chunks=[blob, calldata],
@@ -144,7 +137,7 @@ def test_rollup_over_two_conflations_split_across_a_short_blob_and_calldata():
     assert public_inputs.parent_block_hash == FIRST_PARENT_HASH
     assert public_inputs.end_block_hash == block_2.hash
     assert public_inputs.end_data_rolling_hash == data_rolling_hash_after(PARENT_DATA_ROLLING_HASH, [blob, calldata])
-    assert public_inputs.final_data_tail_discard_bytes == 0
+    assert public_inputs.final_shared_blob_carry_over_tail_bytes == 0
     assert public_inputs.block_count == 2
 
 

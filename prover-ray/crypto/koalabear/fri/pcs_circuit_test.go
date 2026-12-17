@@ -51,10 +51,12 @@ type pcsVerifyCircuit struct {
 // compile time. VerifyGnark asserts instead of returning a verdict, so a bad
 // proof surfaces as an unsatisfiable constraint when the solver runs.
 func (c *pcsVerifyCircuit) Define(api frontend.API) error {
-	c.pcs.VerifyGnark(api, GnarkVerifyInputs{
+	plan, err := c.pcs.VerifierPlan(c.shapes, c.shifts)
+	if err != nil {
+		return err
+	}
+	plan.VerifyGnark(api, GnarkVerifyInputs{
 		Roots:          c.Roots,
-		Shapes:         c.shapes,
-		Shifts:         c.shifts,
 		ClaimedValues:  c.Claims,
 		Zeta:           c.Zeta,
 		FoldAlphas:     c.Alphas,
@@ -77,11 +79,11 @@ func newPCSCircuitFixture(t *testing.T, capHeight uint8) pcsOpenVerifyFixture {
 // newPCSCircuitFixtureAt is newPCSCircuitFixture over a FixedDomain PCS whose
 // domain is extraRounds rounds above the witness's largest size, or the
 // restricted PCS of newPCSCircuitFixture for extraRounds = 0.
-func newPCSCircuitFixtureAt(t *testing.T, capHeight uint8, extraRounds uint8) pcsOpenVerifyFixture {
+func newPCSCircuitFixtureAt(t *testing.T, capHeight uint8, extraRounds uint8, opts ...Option) pcsOpenVerifyFixture {
 	t.Helper()
 
 	// prepare the PCS setup
-	params, err := NewParams(4+extraRounds, 3+extraRounds, pcsCircuitNumQueries)
+	params, err := NewParams(4+extraRounds, 3+extraRounds, pcsCircuitNumQueries, opts...)
 	require.NoError(t, err)
 	params.MerkleCapHeight = capHeight
 	pcs, err := NewPCS(params, makeEncoders(int(params.numRounds()+1), 2))

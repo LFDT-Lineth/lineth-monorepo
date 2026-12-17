@@ -57,6 +57,22 @@ interface LineaSmartContractClientReadOnly {
    * The [lineaL2BlockNumber] parameter name is kept for backwards compatibility.
    */
   fun blockStateRootHash(blockParameter: BlockParameter, lineaL2BlockNumber: ULong): SafeFuture<ByteArray>
+
+  /**
+   * Data rolling hash of the last finalized block, the parent the next finalization must continue from. Before V9 it is
+   * the finalized shnarf; the V9 upgrade carries that shnarf over as the data rolling hash, and RISC-V finalizations
+   * advance it.
+   */
+  fun currentDataRollingHash(blockParameter: BlockParameter): SafeFuture<ByteArray>
+
+  /**
+   * Checks if a blob's data rolling hash is already present in the smart contract
+   * It meant blob was sent to l1 and accepted by the smart contract.
+   */
+  fun dataRollingHashExists(
+    blockParameter: BlockParameter = BlockParameter.Tag.LATEST,
+    dataRollingHash: ByteArray,
+  ): SafeFuture<Boolean>
 }
 
 interface LinethRollupSmartContractClientReadOnly :
@@ -72,12 +88,17 @@ data class LinethRollupFinalizedState(
 
 interface LinethRollupSmartContractClientReadOnlyFinalizedStateProvider {
   /**
-   * Provides the latest finalized state.
-   * It relies on Lineth contract V8 FinalizedStateUpdated event
+   * Provides the latest finalized state, as of [blockParameter]. Every field is read at the same L1 block.
+   * The contract version used is the one at [blockParameter], not necessarily the latest one.
+   * - V8: relies on the `FinalizedStateUpdated` event of the last finalized block.
+   * - V9: reads the contract storage, which also holds the genesis state on a fresh deployment.
    *
-   * @throws UnsupportedOperationException when contract is not yet upgraded to V8 or when 1st event was not emitted yet
+   * @throws UnsupportedOperationException when the contract is V6 or V7, or, on V8, when the 1st event was not
+   * emitted yet
    */
-  fun getLatestFinalizedState(blockParameter: BlockParameter): SafeFuture<LinethRollupFinalizedState>
+  fun getLatestFinalizedState(
+    blockParameter: BlockParameter = BlockParameter.Tag.LATEST,
+  ): SafeFuture<LinethRollupFinalizedState>
 }
 
 interface LineaValidiumSmartContractClientReadOnly :

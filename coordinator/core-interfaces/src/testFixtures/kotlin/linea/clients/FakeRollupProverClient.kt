@@ -4,7 +4,6 @@ import linea.domain.BlockIntervalProofIndex
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 import java.nio.ByteBuffer
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlin.time.Instant
 
 /**
  * In-memory [RollupProverClientV1]. Submitted requests are recorded in [requests];
@@ -50,34 +49,11 @@ class FakeRollupProverClient(
   }
 }
 
-fun dummyRollupProofResponse(proofIndex: BlockIntervalProofIndex): RollupProofResponseV1 {
-  val hash = ByteArray(32)
-  return RollupProofResponseV1(
+/** A rollup proof response for [proofIndex]. Its [RollupProofResponseV1.guestOutput] is opaque filler. */
+fun dummyRollupProofResponse(proofIndex: BlockIntervalProofIndex): RollupProofResponseV1 =
+  RollupProofResponseV1(
     startBlockNumber = proofIndex.startBlockNumber,
-    endBlockNumber = proofIndex.endBlockNumber,
     proof = byteArrayOf(0x01),
-    publicInputs = RollupProofPublicInputs(
-      endBlockNumber = proofIndex.endBlockNumber,
-      endBlockTimestamp = Instant.fromEpochSeconds(0),
-      endL1L2BridgeMessageNumber = 0UL,
-      endL1L2BridgeMessageRollingHash = hash,
-      dynamicChainConfigHash = hash,
-      parentFtxNumber = 0UL,
-      parentFtxRollingHash = hash,
-      endFtxNumber = 0UL,
-      endFtxRollingHash = hash,
-      parentDataRollingHash = hash,
-      endDataRollingHash = hash,
-      parentBlockHash = hash,
-      endBlockHash = hash,
-      parentDataTailTakeBytes = 0,
-      finalDataTailDiscardBytes = 0,
-      l2L1Messages = emptyList(),
-      filteredAddresses = emptyList(),
-      programVks = emptyList(),
-      blockCount = proofIndex.endBlockNumber - proofIndex.startBlockNumber + 1UL,
-      l2MessagingBlocksOffsets = emptyList(),
-    ),
-    programVk = hash,
+    guestOutput = byteArrayOf(0x02),
+    programVk = ByteArray(32),
   )
-}

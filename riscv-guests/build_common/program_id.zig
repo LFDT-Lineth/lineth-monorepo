@@ -8,7 +8,7 @@ pub fn main(init: std.process.Init) !void {
     defer init.gpa.free(staged.filename);
     const hex = std.fmt.bytesToHex(staged.id, .lower);
     try writeProgramId(init.io, args[3], &hex);
-    const filename_file = try std.fmt.allocPrint(init.gpa, "{s}.asset", .{args[3]});
+    const filename_file = try init.gpa.print("{s}.asset", .{args[3]});
     defer init.gpa.free(filename_file);
     try writeProgramId(init.io, filename_file, staged.filename);
 }
@@ -43,9 +43,9 @@ fn stageElf(io: std.Io, allocator: std.mem.Allocator, source: []const u8, output
     hasher.final(&id);
 
     try cwd.createDirPath(io, output_directory);
-    const filename = try std.fmt.allocPrint(allocator, "{s}-v{s}-{s}.elf", .{ guest, version, std.fmt.bytesToHex(id, .lower) });
+    const filename = try allocator.print("{s}-v{s}-{s}.elf", .{ guest, version, std.fmt.bytesToHex(id, .lower) });
     errdefer allocator.free(filename);
-    const asset_name = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ output_directory, filename });
+    const asset_name = try allocator.print("{s}/{s}", .{ output_directory, filename });
     defer allocator.free(asset_name);
     try cwd.copyFile(source, cwd, asset_name, io, .{ .replace = false });
     return .{ .id = id, .filename = filename };
@@ -58,10 +58,10 @@ test "stage complete ELF and refuse replacement" {
     var random_bytes: [8]u8 = undefined;
     io.random(&random_bytes);
     const suffix = std.fmt.bytesToHex(random_bytes, .lower);
-    const source = try std.fmt.allocPrint(allocator, "guest-program-id-test-{s}.elf", .{suffix});
+    const source = try allocator.print("guest-program-id-test-{s}.elf", .{suffix});
     defer allocator.free(source);
     defer cwd.deleteFile(io, source) catch {};
-    const output_directory = try std.fmt.allocPrint(allocator, "guest-program-id-assets-{s}", .{suffix});
+    const output_directory = try allocator.print("guest-program-id-assets-{s}", .{suffix});
     defer allocator.free(output_directory);
     defer cwd.deleteTree(io, output_directory) catch {};
 
@@ -71,7 +71,7 @@ test "stage complete ELF and refuse replacement" {
     defer allocator.free(staged.filename);
     try std.testing.expectEqualStrings("8e7dae55483e7b63d384e441238245d76cf07ab4dd89eaac76e00ce9e811a665", &std.fmt.bytesToHex(staged.id, .lower));
 
-    const asset_name = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ output_directory, staged.filename });
+    const asset_name = try allocator.print("{s}/{s}", .{ output_directory, staged.filename });
     defer allocator.free(asset_name);
     const asset = try cwd.readFileAlloc(io, asset_name, allocator, .limited(1024));
     defer allocator.free(asset);
@@ -82,10 +82,10 @@ test "stage complete ELF and refuse replacement" {
         const released = try stageElf(io, allocator, source, output_directory, guest, "0.0.1-debug");
         defer allocator.free(released.filename);
         try std.testing.expectEqual(staged.id, released.id);
-        const expected_name = try std.fmt.allocPrint(allocator, "{s}-v0.0.1-debug-{s}.elf", .{ guest, std.fmt.bytesToHex(released.id, .lower) });
+        const expected_name = try allocator.print("{s}-v0.0.1-debug-{s}.elf", .{ guest, std.fmt.bytesToHex(released.id, .lower) });
         defer allocator.free(expected_name);
         try std.testing.expectEqualStrings(expected_name, released.filename);
-        const released_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ output_directory, released.filename });
+        const released_path = try allocator.print("{s}/{s}", .{ output_directory, released.filename });
         defer allocator.free(released_path);
         const bytes = try cwd.readFileAlloc(io, released_path, allocator, .limited(1024));
         defer allocator.free(bytes);
@@ -105,11 +105,11 @@ test "write Program ID into a fresh build directory" {
     const allocator = std.testing.allocator;
     var random_bytes: [8]u8 = undefined;
     io.random(&random_bytes);
-    const directory = try std.fmt.allocPrint(allocator, "guest-program-id-build-{s}", .{std.fmt.bytesToHex(random_bytes, .lower)});
+    const directory = try allocator.print("guest-program-id-build-{s}", .{std.fmt.bytesToHex(random_bytes, .lower)});
     defer allocator.free(directory);
     defer cwd.deleteTree(io, directory) catch {};
 
-    const path = try std.fmt.allocPrint(allocator, "{s}/zig-out/program-id", .{directory});
+    const path = try allocator.print("{s}/zig-out/program-id", .{directory});
     defer allocator.free(path);
     try writeProgramId(io, path, "1234");
     const stored = try cwd.readFileAlloc(io, path, allocator, .limited(64));

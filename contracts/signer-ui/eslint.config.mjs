@@ -17,6 +17,8 @@ export default [
   {
     rules: {
       "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_" }],
+      // Enforced since eslint-plugin-react-hooks 7.1; existing effects sync from storage and the wallet provider.
+      "react-hooks/set-state-in-effect": "warn",
     },
   },
 ];

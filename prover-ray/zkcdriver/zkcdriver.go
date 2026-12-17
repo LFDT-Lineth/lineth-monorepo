@@ -47,10 +47,10 @@ type Settings struct {
 	// program ones which are in [ProgramRound]. Zero puts the whole trace in
 	// round 0.
 	TraceRound int
-	// ShardSize is the number of [ShardFunction] invocations (i.e. executed
-	// RISC-V instructions) per trace shard. Zero disables sharding: the whole
-	// execution is traced eagerly as a single shard.
-	ShardSize uint64
+	// Sharding configures trace sharding. Nil disables sharding: the whole
+	// execution is traced eagerly as a single shard and message buses are
+	// checked in-shard.
+	Sharding vm.ShardingStrategy
 }
 
 // ShardFunction is the ZkC function around which the trace is sharded. It is
@@ -94,7 +94,7 @@ func NewZkCDriver(sys *wiop.System, settings Settings, bin io.Reader) *ZkCDriver
 	Define(sys, &schema, settings.TraceRound)
 	// With sharding, a bus message and its answer can land in different shards,
 	// so the bus balances only across shards: conglomeration checks it.
-	if settings.ShardSize > 0 {
+	if settings.Sharding != nil {
 		for _, mb := range sys.MessageBuses {
 			mb.SkipInShardCheck = true
 		}
@@ -102,9 +102,10 @@ func NewZkCDriver(sys *wiop.System, settings Settings, bin io.Reader) *ZkCDriver
 	// With sharding, tracing only runs a fast-mode pass recording a checkpoint
 	// per shard; each shard is then traced on demand from its checkpoint.
 	tracingConfig := vm.DEFAULT_TRACE_CONFIG
-	if settings.ShardSize > 0 {
-		tracingConfig = tracingConfig.WithSharding(vm.NewShardingStrategy(ShardFunction, settings.ShardSize))
+	if settings.Sharding != nil {
+		tracingConfig = tracingConfig.WithSharding(settings.Sharding)
 	}
+
 	// Construct the driver
 	return &ZkCDriver{
 		BinaryFile:    binf,

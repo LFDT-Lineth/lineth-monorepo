@@ -68,7 +68,7 @@ The recommended way to run the coordinator is as part of the complete Lineth sta
 
 ```bash
 # Start the entire stack with tracing v2 using your local coordinator image
-LINEA_COORDINATOR_TAG=local make start-env-with-tracing-v2
+LINETH_COORDINATOR_TAG=local make start-env-with-tracing-v2
 ```
 
 This command:
@@ -141,7 +141,7 @@ If the coordinator has trouble connecting to other services:
 
 2. Verify network connectivity between containers:
    ```bash
-   docker run --rm -it --network=docker_linea weibeld/ubuntu-networking bash
+   docker run --rm -it --network=lineth_lineth weibeld/ubuntu-networking bash
    ping coordinator
    ping postgres
    ping l1-el-node

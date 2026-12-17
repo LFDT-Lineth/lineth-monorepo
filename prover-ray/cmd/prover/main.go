@@ -28,6 +28,7 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/jobadapter/subprocess"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/config"
 	"github.com/sirupsen/logrus"
+	"golang.org/x/sys/unix"
 )
 
 func main() {
@@ -71,8 +72,8 @@ func loadConfig(configPath string) (*config.Config, string, error) {
 type pipeline struct {
 	mode            backend.ProverMode
 	requestsRootDir string
-	nativeRunnerBin string
-	shardSize       uint64
+	shardWorkers    int
+	gogen           bool
 	guestsDir       string
 	priority        int
 }
@@ -92,8 +93,8 @@ func pipelineFor(cfg *config.Config, t backend.ProofType) (p pipeline, ok bool) 
 		return pipeline{
 			mode:            backend.ProverMode(cfg.Execution.ProverMode),
 			requestsRootDir: cfg.Execution.RequestsRootDir,
-			nativeRunnerBin: cfg.Execution.NativeRunnerBin,
-			shardSize:       cfg.Execution.ShardSize,
+			shardWorkers:    cfg.ShardWorkers,
+			gogen:           cfg.GoGen,
 			guestsDir:       cfg.GuestsDir,
 			priority:        0,
 		}, true
@@ -104,6 +105,8 @@ func pipelineFor(cfg *config.Config, t backend.ProofType) (p pipeline, ok bool) 
 		return pipeline{
 			mode:            backend.ProverMode(cfg.Rollup.ProverMode),
 			requestsRootDir: cfg.Rollup.RequestsRootDir,
+			shardWorkers:    cfg.ShardWorkers,
+			gogen:           cfg.GoGen,
 			guestsDir:       cfg.GuestsDir,
 			priority:        1,
 		}, true
@@ -114,6 +117,8 @@ func pipelineFor(cfg *config.Config, t backend.ProofType) (p pipeline, ok bool) 
 		return pipeline{
 			mode:            backend.ProverMode(cfg.Aggregation.ProverMode),
 			requestsRootDir: cfg.Aggregation.RequestsRootDir,
+			shardWorkers:    cfg.ShardWorkers,
+			gogen:           cfg.GoGen,
 			guestsDir:       cfg.GuestsDir,
 			priority:        2,
 		}, true
@@ -122,17 +127,17 @@ func pipelineFor(cfg *config.Config, t backend.ProofType) (p pipeline, ok bool) 
 }
 
 // buildRunner builds the request-to-response runner for one pipeline, backed by an
-// in-process Core.
-func buildRunner(version string, p pipeline) (*jobadapter.Runner, error) {
-	core, err := backend.New(backend.Config{Mode: p.mode, GuestsDir: p.guestsDir, ShardSize: p.shardSize})
+// in-process Core, and returns that Core for the caller to close.
+func buildRunner(version string, p pipeline) (*jobadapter.Runner, *backend.Core, error) {
+	core, err := backend.New(backend.Config{
+		Mode: p.mode, GuestsDir: p.guestsDir, ShardWorkers: p.shardWorkers, GoGen: p.gogen,
+	})
+
 	if err != nil {
-		return nil, fmt.Errorf("building prover core: %w", err)
+		return nil, nil, fmt.Errorf("building prover core: %w", err)
 	}
-	opts := []jobadapter.RunnerOption{jobadapter.WithMode(p.mode)}
-	if p.nativeRunnerBin != "" {
-		opts = append(opts, jobadapter.WithNativeRunnerBin(p.nativeRunnerBin))
-	}
-	return jobadapter.NewRunner(core, version, opts...)
+	runner, err := jobadapter.NewRunner(core, version, jobadapter.WithMode(p.mode))
+	return runner, core, err
 }
 
 // runAdapter watches one queue per configured pipeline and spawns a "prover
@@ -152,20 +157,9 @@ func runAdapter(args []string) error {
 		return fmt.Errorf("invalid config %q: %w", path, err)
 	}
 
-	var queues []filesystem.Queue
-	for _, t := range proofTypes {
-		p, ok := pipelineFor(cfg, t)
-		if !ok {
-			continue
-		}
-		if !p.mode.Valid() {
-			return fmt.Errorf("invalid prover_mode %q for %s", p.mode, t)
-		}
-		queues = append(queues, filesystem.Queue{RequestsRootDir: p.requestsRootDir, Priority: p.priority})
-		if p.mode.IsDev() {
-			logrus.Warnf("prover-ray %s in DEV mode %q against %s: responses are NOT real proofs",
-				t, p.mode, p.requestsRootDir)
-		}
+	queues, err := pipelineQueues(cfg, path)
+	if err != nil {
+		return err
 	}
 
 	self, err := os.Executable()
@@ -182,6 +176,31 @@ func runAdapter(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	return adapter.Run(ctx)
+}
+
+// pipelineQueues checks every configured pipeline of the config read from path
+// and returns their queues. It logs the warnings of the checks.
+func pipelineQueues(cfg *config.Config, path string) ([]filesystem.Queue, error) {
+	var queues []filesystem.Queue
+	for _, t := range proofTypes {
+		p, ok := pipelineFor(cfg, t)
+		if !ok {
+			continue
+		}
+		warnings, err := checkPipeline(t, p)
+		if err != nil {
+			return nil, fmt.Errorf("invalid config %q: %w", path, err)
+		}
+		for _, w := range warnings {
+			logrus.Warn(w)
+		}
+		queues = append(queues, filesystem.Queue{RequestsRootDir: p.requestsRootDir, Priority: p.priority})
+		if p.mode.IsDev() {
+			logrus.Warnf("prover-ray %s in DEV mode %q against %s: responses are NOT real proofs",
+				t, p.mode, p.requestsRootDir)
+		}
+	}
+	return queues, nil
 }
 
 // resolveWorkerID picks the worker id from the flag, then WORKER_ID, then the
@@ -245,11 +264,15 @@ func runProve(args []string) error {
 	// os.Stdout.
 	respOut := os.Stdout
 	if *outPath == stdStream {
-		os.Stdout = os.Stderr
-		defer func() { os.Stdout = respOut }()
+		out, restore, err := reserveStdout()
+		if err != nil {
+			return err
+		}
+		defer restore()
+		respOut = out
 	}
 
-	cfg, _, err := loadConfig(*configPath)
+	cfg, path, err := loadConfig(*configPath)
 	if err != nil {
 		return err
 	}
@@ -261,13 +284,20 @@ func runProve(args []string) error {
 	if !ok {
 		return fmt.Errorf("proof type %q is not configured", proofType)
 	}
-	if !p.mode.Valid() {
-		return fmt.Errorf("invalid prover_mode %q for %s", p.mode, proofType)
+	// The adapter logs the warnings at startup. They are not logged here, as
+	// this runs for every job.
+	if _, err := checkPipeline(proofType, p); err != nil {
+		return fmt.Errorf("invalid config %q: %w", path, err)
 	}
-	runner, err := buildRunner(cfg.Version, p)
+	runner, core, err := buildRunner(cfg.Version, p)
 	if err != nil {
 		return err
 	}
+	defer func() {
+		if err := core.Close(); err != nil {
+			logrus.Warnf("removing the gogen binaries: %v", err)
+		}
+	}()
 
 	body, err := readRequest(*inPath)
 	if err != nil {
@@ -335,6 +365,27 @@ func readRequest(inPath string) ([]byte, error) {
 		return nil, fmt.Errorf("reading request file: %w", err)
 	}
 	return body, nil
+}
+
+// reserveStdout returns a copy of the stdout file descriptor and points file
+// descriptor 1 at stderr. All other output to stdout then goes to stderr,
+// including writers that took os.Stdout at package initialization. restore
+// points file descriptor 1 back at the original stdout.
+func reserveStdout() (out *os.File, restore func(), err error) {
+	fd, err := unix.Dup(unix.Stdout)
+	if err != nil {
+		return nil, nil, fmt.Errorf("reserving stdout: %w", err)
+	}
+	out = os.NewFile(uintptr(fd), "stdout")
+	if err := unix.Dup2(unix.Stderr, unix.Stdout); err != nil {
+		_ = out.Close()
+		return nil, nil, fmt.Errorf("redirecting stdout to stderr: %w", err)
+	}
+	restore = func() {
+		_ = unix.Dup2(fd, unix.Stdout)
+		_ = out.Close()
+	}
+	return out, restore, nil
 }
 
 func writeResponse(outPath string, stdout io.Writer, data []byte) error {

@@ -38,12 +38,26 @@ fn contiguous(comptime len: usize, entries: []const []u8) !?[][len]u8 {
     return out;
 }
 
+/// The entries as points of the type the batch verification takes; null when an entry has the wrong size.
+fn points(comptime Point: type, comptime len: usize, entries: []const []u8) !?[]Point {
+    const out = try gpa.alloc(Point, entries.len);
+    errdefer gpa.free(out);
+    for (entries, out) |entry, *slot| {
+        if (entry.len != len) {
+            gpa.free(out);
+            return null;
+        }
+        slot.data = entry[0..len].*;
+    }
+    return out;
+}
+
 fn verifyBatchCase(case: BatchCase) !bool {
     const blobs = try contiguous(blob_kzg.blob_len, case.blobs) orelse return false;
     defer gpa.free(blobs);
-    const commitments = try contiguous(blob_kzg.commitment_len, case.commitments) orelse return false;
+    const commitments = try points(blob_kzg.Commitment, blob_kzg.commitment_len, case.commitments) orelse return false;
     defer gpa.free(commitments);
-    const proofs = try contiguous(blob_kzg.proof_len, case.proofs) orelse return false;
+    const proofs = try points(blob_kzg.Proof, blob_kzg.proof_len, case.proofs) orelse return false;
     defer gpa.free(proofs);
     return blob_kzg.verifyBatch(blobs, commitments, proofs);
 }
@@ -74,7 +88,7 @@ test "blob proofs verify exactly as the reference vectors say, each as a batch o
     for (cases.items) |case| {
         const verified = if (case.blobArray()) |blob|
             if (case.commitmentArray()) |commitment|
-                if (case.proofArray()) |proof| blob_kzg.verifyBatch(&.{blob.*}, &.{commitment.*}, &.{proof.*}) else false
+                if (case.proofArray()) |proof| blob_kzg.verifyBatch(&.{blob.*}, &.{.{ .data = commitment.* }}, &.{.{ .data = proof.* }}) else false
             else
                 false
         else

@@ -71,11 +71,8 @@ make -f "$MK" version-dry-run COMPONENT=coordinator
 make -f "$MK" changelog-dry-run COMPONENT=coordinator
 
 # Preview the CHANGELOG.md exactly as a release would rewrite it — WITHOUT
-# writing the file or touching the remote (needs FOLDER_NAME, the directory
-# that holds the component's CHANGELOG.md).
-make -f "$MK" prepend-dry-run \
-  COMPONENT=coordinator \
-  FOLDER_NAME=coordinator
+# writing the file or touching the remote.
+make -f "$MK" prepend-dry-run COMPONENT=coordinator
 ```
 
 Pass `SCOPES`/`INCLUDE_PATH` explicitly to preview a value *before* committing it to `components.sh` (`INCLUDE_PATH` is one path per line, so for several paths use a multi-line value — bash/zsh `$'a\nb'` or a real newline-quoted string both work):
@@ -87,17 +84,7 @@ make -f "$MK" changelog-dry-run \
   INCLUDE_PATH=$'tracer/**\ntracer-constraints/**\nlinea-besu/plugins/linea-sequencer/**\nlinea-besu/besu/**\nlinea-besu/package/**\ngradle/libs.versions.toml'
 ```
 
-`COMPONENT` is also the release tag-pattern component; `FOLDER_NAME` (only needed for `prepend-dry-run`) per component:
-
-| `COMPONENT` | `FOLDER_NAME` |
-|---|---|
-| `coordinator` | `coordinator` |
-| `maru` | `maru` |
-| `postman` | `postman` |
-| `prover` | `prover` |
-| `tx-exclusion-api` | `transaction-exclusion-api` |
-| `linea-besu-package` | `linea-besu/package` |
-| `linea` (milestone) | `.` |
+`COMPONENT` is also the release tag-pattern component. The directory holding each component's `CHANGELOG.md` (`FOLDER_NAME`) is resolved from `component_folder()` in `components.sh` like the scopes/include-paths — pass `FOLDER_NAME=<dir>` to `prepend-dry-run` only to override it (e.g. `riscv-guests/<guest_dir>`).
 
 Notes:
 
@@ -107,13 +94,31 @@ Notes:
 - The changelog/prepend previews render under the computed next-version header by default (`GENERATE_WITH_NEXT_TAG=true`); pass `GENERATE_WITH_NEXT_TAG=false` to preview under an `[unreleased]` header instead.
 - The Makefile runs the same scripts (and the same `components.sh` lookup) the workflows use, so the local result matches CI. Run `make -f "$MK" help` to list every target.
 
+### Update `[Unreleased]` changelogs locally
+
+[`update-unreleased-changelogs.sh`](.github/actions/run-git-cliff-commands/scripts/update-unreleased-changelogs.sh) is the script the `component-changelog-update` workflow runs on every push to `main`: it regenerates the `[Unreleased]` section of each component's `CHANGELOG.md`, processing components in parallel. Run the same update locally via the Makefile (same prerequisites as above; from the repo root):
+
+```bash
+# Selected components (comma-separated):
+make -f "$MK" update-unreleased-changelogs COMPONENTS=coordinator,maru,postman
+
+# All components (the default when COMPONENTS is omitted):
+make -f "$MK" update-unreleased-changelogs
+```
+
+Notes:
+
+- Unlike the `*-dry-run` targets this **writes** the `CHANGELOG.md` files (it never commits or pushes) — review with `git diff` afterwards. To preview a rewrite without touching files, use `prepend-dry-run` per component.
+- Parallelism is capped by `MAX_PARALLEL` (default 4); per-component logs go to `${RUNNER_TEMP:-${TMPDIR:-/tmp}}/changelog-gen.<component>.log`.
+- A component with no release-relevant commits since its last tag is left untouched.
+
 ### Per-component release
 
 Each component has its own release workflow. Run the one that matches the component you want to ship:
 
 | Component        | Workflow                                         | Release tag pattern              |
 | ---------------- | ------------------------------------------------ | -------------------------------- |
-| linea-besu       | [.github/workflows/linea-besu-release.yml](https://github.com/LFDT-Lineth/lineth-monorepo/actions/workflows/linea-besu-release.yml)       | `releases/linea-besu-package/v[semver]` |
+| linea-besu       | [.github/workflows/lineth-besu-release.yml](https://github.com/LFDT-Lineth/lineth-monorepo/actions/workflows/lineth-besu-release.yml)       | `releases/linea-besu-package/v[semver]` |
 | coordinator      | [.github/workflows/coordinator-release.yml](https://github.com/LFDT-Lineth/lineth-monorepo/actions/workflows/coordinator-release.yml)      | `releases/coordinator/v[semver]`        |
 | maru             | [.github/workflows/maru-release-manual.yml](https://github.com/LFDT-Lineth/lineth-monorepo/actions/workflows/maru-release-manual.yml)      | `releases/maru/v[semver]`        |
 | postman          | [.github/workflows/postman-release.yml](https://github.com/LFDT-Lineth/lineth-monorepo/actions/workflows/postman-release.yml)          | `releases/postman/v[semver]`            |
@@ -131,7 +136,7 @@ Notes:
 
 Milestone releases bundle every component into a single Lineth release.
 
-- **Workflow:** [.github/workflows/linea-milestone-release-with-dry-run.yml](https://github.com/LFDT-Lineth/lineth-monorepo/actions/workflows/linea-milestone-release-with-dry-run.yml)
+- **Workflow:** [.github/workflows/lineth-milestone-release-with-dry-run.yml](https://github.com/LFDT-Lineth/lineth-monorepo/actions/workflows/lineth-milestone-release-with-dry-run.yml)
 - **Release tag pattern:** `releases/linea/v[semver]`
 - **Branch:** can only be run from `main`.
 
@@ -148,7 +153,7 @@ The milestone GitHub Release page aggregates the `CHANGELOG` entries from every 
 
 The milestone workflow defaults to running a **dry run on a temporary branch forked from the latest `main`** before touching `main` itself. This catches issues (e.g. failing e2e, docker push permission gaps, changelog generation errors) without leaving any artifacts on `main`. The job graph is:
 
-1. **`create-temp-branch-and-dispatch-release`** — forks a new branch `ci/milestone-dry-run-<timestamp>` from `origin/main` and dispatches the `linea-milestone-release.yml` workflow against it. All artifacts (i.e. tags and GitHub releases) produced in the dispatched run will be thrown away later in later workflow.
+1. **`create-temp-branch-and-dispatch-release`** — forks a new branch `ci/milestone-dry-run-<timestamp>` from `origin/main` and dispatches the `lineth-milestone-release.yml` workflow against it. All artifacts (i.e. tags and GitHub releases) produced in the dispatched run will be thrown away later in later workflow.
 2. **`manual-run-release-on-main`** — guarded by the `run-release-on-main` GitHub Environment, this job blocks on **manual approval** in the GitHub UI. Reviewers should:
    - Open the dispatched milestone run (URL is printed in the kickoff job's summary) and confirm every job (build, e2e, per-component gh-release, milestone gh-release) succeeded against the temp branch.
    - Spot-check the draft GitHub Releases that the dry run produced (they are clearly suffixed with `-dry-run-<timestamp>`).
@@ -157,7 +162,7 @@ The milestone workflow defaults to running a **dry run on a temporary branch for
    - **GitHub releases + git tags** — enumerates tags reachable from the temp branch but not from `origin/main` and removed all of them with their associated releases.
    - **Temp branch** — `git push origin --delete ci/milestone-dry-run-<timestamp>`.
    - **Please note that no images will be pushed to Docker Hub during dry run release.**
-4. **`milestone-release-on-main`** — only runs after the manual gate is approved. Calls `linea-milestone-release.yml` against `main`.
+4. **`milestone-release-on-main`** — only runs after the manual gate is approved. Calls `lineth-milestone-release.yml` against `main`.
 
 ## Looking for the Lineth code?
 

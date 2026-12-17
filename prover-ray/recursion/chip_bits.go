@@ -151,27 +151,29 @@ func (c bitsChip) define(m *module, bus *Bus) error {
 }
 
 func (c bitsChip) trace(cs *cols, r *Run) error {
-	cs.declare(bitsB, bitsW, bitsR, bitsV, bitsInv)
-	for k, inst := range c.m.bits {
-		x := r.values[inst.v][0].Uint64()
-		low := x & (1<<inst.n - 1)
-		for i := range BitsWidth {
-			row := k*BitsWidth + i
-			cs.set(bitsB, row, x>>i&1)
-			cs.set(bitsW, row, x&(1<<i-1))
-			cs.set(bitsV, row, x)
-			if i == 24 {
-				var zv field.Element
-				zv.SetUint64(koalaHigh - x>>24)
-				if !zv.IsZero() {
-					zv.Inverse(&zv)
+	b, w, rr, v, inv := cs.get(bitsB), cs.get(bitsW), cs.get(bitsR), cs.get(bitsV), cs.get(bitsInv)
+	insts := c.m.bits
+	cs.forEach(len(insts), len(insts)*BitsWidth, func(start, stop int) {
+		for k := start; k < stop; k++ {
+			inst := insts[k]
+			x := r.values[inst.v][0].Uint64()
+			low := x & (1<<inst.n - 1)
+			for i := range BitsWidth {
+				row := k*BitsWidth + i
+				b[row].SetUint64(x >> i & 1)
+				w[row].SetUint64(x & (1<<i - 1))
+				v[row].SetUint64(x)
+				if i == 24 {
+					inv[row].SetUint64(koalaHigh - x>>24)
+					if !inv[row].IsZero() {
+						inv[row].Inverse(&inv[row])
+					}
 				}
-				cs.setElem(bitsInv, row, zv)
-			}
-			if i < inst.n {
-				cs.set(bitsR, row, low>>i)
+				if i < inst.n {
+					rr[row].SetUint64(low >> i)
+				}
 			}
 		}
-	}
+	})
 	return nil
 }

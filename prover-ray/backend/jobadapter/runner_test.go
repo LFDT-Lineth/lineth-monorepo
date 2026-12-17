@@ -33,13 +33,10 @@ func l2ExecutionRunRequest(id string, body []byte) RunRequest {
 func TestRunner_RunSingleBlock(t *testing.T) {
 	mock := &mockProver{result: func(job backend.Job) backend.Result {
 		return backend.Result{
-			JobID:  job.ID,
-			Status: backend.ResultStatusOK,
-			PublicInputs: backend.PublicInputs{
-				ParentBlockHash: filledHash(0x22),
-				EndBlockNumber:  job.EndBlock,
-			},
+			JobID:      job.ID,
+			Status:     backend.ResultStatusOK,
 			ProofBytes: []byte{0xab, 0xcd},
+			ProgramVK:  filledHash(0x33),
 		}
 	}}
 	runner, err := NewRunner(mock, testProverVersion)
@@ -63,8 +60,7 @@ func TestRunner_RunSingleBlock(t *testing.T) {
 	assert.Equal(t, testProverVersion, execResp.ProverVersion)
 	assert.Equal(t, "0xabcd", execResp.ProofHex)
 	assert.Equal(t, uint64(1000501), execResp.StartBlockNumber)
-	assert.Equal(t, uint64(1000501), execResp.PublicInputs.EndBlockNumber)
-	assert.Equal(t, repeatHex(0x22), execResp.PublicInputs.ParentBlockHash)
+	assert.Equal(t, repeatHex(0x33), execResp.ProgramVk, "programVk should be the VK of the prover's proof")
 }
 
 func TestRunner_RunMalformedRequest(t *testing.T) {

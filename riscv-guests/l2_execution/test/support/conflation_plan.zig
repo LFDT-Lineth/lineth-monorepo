@@ -40,9 +40,6 @@ const DEFAULT_COINBASE: [20]u8 = @splat(0xc0);
 /// way every other override in this DSL works (`block.base_fee = ...`, `block.fee_recipient = ...`).
 pub const DEFAULT_L2_MESSAGE_SERVICE_ADDRESS: [20]u8 = @splat(0xee);
 
-/// The vanilla wire schema's Amsterdam fork byte.
-const AMSTERDAM_FORK_BYTE: u8 = 0x15;
-
 /// A realistic gas limit; every header/payload shares it, and `gas_used` is pinned at exactly
 /// half of it (see `buildHeader`'s doc comment for why).
 const DEFAULT_GAS_LIMIT: u64 = 30_000_000;
@@ -107,7 +104,7 @@ pub const BlockPlan = struct {
     /// Populates payload-level `withdrawals` with one dummy entry — enough to trip the guest's
     /// no-beacon-chain-withdrawals rejection.
     non_empty_withdrawals: bool = false,
-    /// Overrides the vanilla schema's fork byte (default: Amsterdam's, 0x15). 0x11 (Prague) is
+    /// Overrides the vanilla schema's fork byte (default: the guest fork's). 0x11 (Prague) is
     /// the documented decodable alternative — zesu's SSZ decoder accepts it and yields
     /// `fork_name = "Prague"`, reaching the guest's own fork check as a genuine mismatch rather
     /// than a decode failure.
@@ -183,12 +180,11 @@ pub const StubEngine = struct {
             const block_logs: []const []const types.Log = if (call_index < built.tx_logs.len) built.tx_logs[call_index] else &.{};
 
             for (decoded_txs, 0..) |*tx, tx_idx| {
-                const from = try tx_signing.recoverSender(alloc, tx, si.chain_config.chain_id, .amsterdam) orelse
+                const from = try tx_signing.recoverSender(alloc, tx, si.chain_config.chain_id, l2_execution.GUEST_SPEC) orelse
                     return error.StubEngineSenderRecoveryFailed;
                 const logs: []const types.Log = if (tx_idx < block_logs.len) block_logs[tx_idx] else &.{};
                 try receipts.append(alloc, .{
                     .type = tx.type,
-                    .tx_hash = mpt.keccak256(ep.raw_transactions[tx_idx]),
                     .tx_index = @intCast(tx_idx),
                     .block_hash = ep.block_hash,
                     .block_number = ep.block_number,
@@ -368,7 +364,7 @@ pub const ConflationPlan = struct {
                     .parent_ftx_rolling_hash = self.parent_ftx_rolling_hash,
                     .parent_last_processed_ftx_number = self.parent_last_processed_ftx_number,
                     .chain_config = chain_config,
-                    .payloads = &.{},
+                    .payloads = .{ .items = &.{} },
                 },
             };
         }
@@ -447,7 +443,7 @@ pub const ConflationPlan = struct {
                 },
                 .chain_config = .{
                     .chain_id = block.chain_id orelse self.chain_id,
-                    .schema_id = @as(u16, block.active_fork_idx orelse AMSTERDAM_FORK_BYTE) << 8 | 0x01,
+                    .schema_id = @as(u16, block.active_fork_idx orelse stateless_input_encode.GUEST_FORK_BYTE) << 8 | 0x01,
                 },
             };
 
@@ -466,7 +462,7 @@ pub const ConflationPlan = struct {
                 if (idx == i) ssz_bytes = ssz_bytes[0..@min(ssz_bytes.len, 1)];
             }
 
-            payloads[i] = .{ .stateless_input_ssz = ssz_bytes, .forced_transactions = block.forced_transactions };
+            payloads[i] = .{ .stateless_input_ssz = .{ .bytes = ssz_bytes }, .forced_transactions = .{ .items = block.forced_transactions } };
             tx_logs[i] = block.tx_logs;
         }
 
@@ -477,7 +473,7 @@ pub const ConflationPlan = struct {
                 .parent_ftx_rolling_hash = self.parent_ftx_rolling_hash,
                 .parent_last_processed_ftx_number = self.parent_last_processed_ftx_number,
                 .chain_config = chain_config,
-                .payloads = payloads,
+                .payloads = .{ .items = payloads },
             },
             .parent_block_hash = built_parent_block_hash,
             .end_block_hash = built_end_block_hash,

@@ -1,8 +1,12 @@
 package lineth.conflation.calculators
 import linea.domain.BlockCounters
+import linea.domain.BlockHeaderSummary
 import linea.domain.ConflationCalculationResult
 import linea.domain.ConflationTrigger
+import linea.kotlin.ByteArrayExt
+import lineth.conflation.SafeBlockProvider
 import lineth.conflation.ZERO_COINBASE
+import net.consensys.FakeFixedClock
 import net.consensys.linea.traces.TracesCountersV5
 import net.consensys.linea.traces.fakeTracesCountersV5
 import org.assertj.core.api.Assertions.assertThat
@@ -14,8 +18,12 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import tech.pegasys.teku.infrastructure.async.SafeFuture
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 class GlobalBlockConflationCalculatorTest {
@@ -193,5 +201,123 @@ class GlobalBlockConflationCalculatorTest {
       verify().appendBlock(block2Counters)
       verify().reset()
     }
+  }
+
+  private val cutoverTimestamp = Instant.parse("2023-12-11T00:00:04.000Z")
+  private val block3AtCutover =
+    BlockCounters(
+      blockNumber = 3uL,
+      blockTimestamp = cutoverTimestamp,
+      tracesCounters = fakeTracesCountersV5(30u),
+      blockRLPEncoded = ByteArray(0),
+      coinbase = ZERO_COINBASE,
+    )
+
+  private fun calculatorWithCutover(
+    lastBlockNumber: ULong = this.lastBlockNumber,
+    syncCalculators: List<ConflationTriggerCalculator> = listOf(calculatorByTraces, calculatorByData),
+    deferredCalculators: List<DeferredConflationTriggerCalculator> = listOf(calculatorByDealine),
+    lastBlockTimestampExclusive: Instant? = cutoverTimestamp,
+  ): GlobalBlockConflationCalculator =
+    GlobalBlockConflationCalculator(
+      lastBlockNumber = lastBlockNumber,
+      syncCalculators = syncCalculators,
+      deferredTriggerConflationCalculators = deferredCalculators,
+      emptyTracesCounters = TracesCountersV5.EMPTY_TRACES_COUNT,
+      lastBlockTimestampExclusive = lastBlockTimestampExclusive,
+    ).also {
+      it.onConflatedBatch { conflation ->
+        conflations.add(conflation)
+        SafeFuture.completedFuture(Unit)
+      }
+    }
+
+  @Test
+  fun `a block at the last block timestamp seals the conflation in progress without being conflated`() {
+    val calculator = calculatorWithCutover()
+
+    calculator.newBlock(block1Counters)
+    calculator.newBlock(block2Counters)
+    calculator.newBlock(block3AtCutover)
+
+    assertThat(conflations).containsExactly(
+      ConflationCalculationResult(
+        startBlockNumber = 1uL,
+        endBlockNumber = 2uL,
+        conflationTrigger = ConflationTrigger.HARD_FORK,
+        tracesCounters = fakeCountersAfterConflation,
+      ),
+    )
+    assertThat(calculator.lastBlockNumber).isEqualTo(2uL)
+    listOf(calculatorByTraces, calculatorByData, calculatorByDealine).forEach {
+      verify(it, never()).checkOverflow(block3AtCutover)
+      verify(it, never()).appendBlock(block3AtCutover)
+      verify(it).reset()
+    }
+  }
+
+  @Test
+  fun `a block at the last block timestamp with no conflation in progress cuts nothing`() {
+    val calculator = calculatorWithCutover(lastBlockNumber = 2uL)
+
+    calculator.newBlock(block3AtCutover)
+
+    assertThat(conflations).isEmpty()
+    assertThat(calculator.lastBlockNumber).isEqualTo(2uL)
+    listOf(calculatorByTraces, calculatorByData, calculatorByDealine).forEach {
+      verify(it, never()).appendBlock(block3AtCutover)
+    }
+  }
+
+  @Test
+  fun `the deadline does not conflate the block at the last block timestamp`() {
+    // The L2 chain stops at the cutover block, long enough ago for the deadline to fire on a conflation in progress.
+    val clock = FakeFixedClock(cutoverTimestamp.plus(1.hours))
+    val safeBlockProvider = mock<SafeBlockProvider> {
+      on { getLatestSafeBlockHeader() }.thenReturn(
+        SafeFuture.completedFuture(
+          BlockHeaderSummary(number = 3uL, timestamp = cutoverTimestamp, hash = ByteArrayExt.random32()),
+        ),
+      )
+    }
+    fun deadlineCalculator() =
+      ConflationTriggerCalculatorByTimeDeadline(
+        config = ConflationTriggerCalculatorByTimeDeadline.Config(
+          conflationDeadline = 6.seconds,
+          conflationDeadlineLastBlockConfirmationDelay = 2.seconds,
+        ),
+        lastBlockNumber = lastBlockNumber,
+        clock = clock,
+        latestBlockProvider = safeBlockProvider,
+      )
+    fun conflateUpToCutoverThenCheckDeadline(lastBlockTimestampExclusive: Instant?): List<ConflationCalculationResult> {
+      conflations.clear()
+      val deadline = deadlineCalculator()
+      val calculator = calculatorWithCutover(
+        syncCalculators = listOf(
+          ConflationTriggerCalculatorByHardForkTimestamp(
+            hardForkTimestamps = listOf(cutoverTimestamp),
+            initialTimestamp = block1Counters.blockTimestamp,
+          ),
+        ),
+        deferredCalculators = listOf(deadline),
+        lastBlockTimestampExclusive = lastBlockTimestampExclusive,
+      )
+      calculator.newBlock(block1Counters)
+      calculator.newBlock(block2Counters)
+      calculator.newBlock(block3AtCutover)
+      deadline.checkConflationDeadline()
+      return conflations.map { it }
+    }
+
+    // Without it, the cutover block starts a conflation that the deadline then cuts.
+    assertThat(conflateUpToCutoverThenCheckDeadline(lastBlockTimestampExclusive = null).map { it.blocksRange })
+      .containsExactly(1uL..2uL, 3uL..3uL)
+    assertThat(conflateUpToCutoverThenCheckDeadline(lastBlockTimestampExclusive = cutoverTimestamp))
+      .singleElement()
+      .satisfies({
+        assertThat(it.blocksRange).isEqualTo(1uL..2uL)
+        assertThat(it.conflationTrigger).isEqualTo(ConflationTrigger.HARD_FORK)
+      })
   }
 }

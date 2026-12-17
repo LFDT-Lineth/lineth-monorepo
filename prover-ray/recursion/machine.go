@@ -1,9 +1,11 @@
 package recursion
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils/parallel"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers"
 )
@@ -133,8 +135,8 @@ func (m *Machine) recordFunc(f func(r *Run) error) {
 // chip is one module of the machine: setup fills its setup columns (from the
 // program), define its constraints and bus accesses (setup columns are
 // precomputed columns, declared before define), trace its witness columns
-// (from an execution). Chips are traced in the order of Machine.chips, so a
-// chip may use what an earlier one recorded in the Run.
+// (from an execution). Chips are traced concurrently: trace reads the Run,
+// which only the execution writes, and writes its own columns only.
 type chip interface {
 	name() string
 	rows() int
@@ -174,6 +176,10 @@ type Program struct {
 	m       *Machine
 	modules []*module // the chips with rows, in Machine.chips order
 	chips   []chip
+	// traceCosts are the chips' costs to trace: their columns times their
+	// height
+	traceCosts []int
+	sched      *schedule
 }
 
 // Compile builds the chips' modules, their setup (precomputed) columns,
@@ -204,7 +210,12 @@ func (m *Machine) Compile(opts ...compilers.Option) (*Program, error) {
 		p.modules = append(p.modules, mod)
 		p.chips = append(p.chips, c)
 	}
+	p.traceCosts = make([]int, len(p.modules))
+	for i, mod := range p.modules {
+		p.traceCosts[i] = mod.mod.Size() * (len(mod.witnessNames) + 1)
+	}
 	p.Bus = bus.mem.build(sys, coinRound)
+	p.sched = m.schedule()
 	p.Tables = bus.tables.build(sys, coinRound)
 	p.P2 = bus.p2.build(sys, coinRound)
 
@@ -226,6 +237,17 @@ type Run struct {
 	// the rows of dynamic path i: both depend on the execution.
 	tableReads [][]uint64 // by table tag, nil for a table no dynamic path reads
 	dpathRows  [][]dpathRow
+
+	dpathP2 [][][P2Width]field.Element // the permutations of dynamic path i
+
+	// comps are the compressions of the MD hashes and the Merkle paths, in
+	// program order, which their traces reuse rather than recompute;
+	// mdComp[i] and pathComp[i] are the index in comps of the first of MD
+	// hash i and Merkle path i (the schedule's, see Run.digest). Execute
+	// drops them once the trace is done.
+	comps    []compression
+	mdComp   []int
+	pathComp []int
 }
 
 // Value returns the value of the cell at addr.
@@ -249,40 +271,83 @@ func (p *Program) Execute(inputs []Cell) (*Run, error) {
 	if len(inputs) != len(m.inputs) {
 		return nil, fmt.Errorf("Execute: %d inputs, want %d", len(inputs), len(m.inputs))
 	}
-	r := &Run{values: make([]Cell, m.nCells)}
 	for i, in := range m.inputs {
 		for k := in.kind; k < CellWidth; k++ {
 			if !inputs[i][k].IsZero() {
 				return nil, fmt.Errorf("Execute: input %d has kind %d but a nonzero lane %d", i, in.kind, k)
 			}
 		}
+	}
+	r := p.newRun(inputs)
+	if err := p.execLevels(r); errors.Is(err, errLevel) {
+		// the instructions of a level execute concurrently, and a later
+		// level's may fail first in program order: execute in order for the
+		// error a sequential execution returns
+		if serr := p.execSequential(p.newRun(inputs)); serr != nil {
+			return nil, serr
+		}
+		return nil, err
+	} else if err != nil {
+		return nil, err
+	}
+	p.collectP2(r)
+	r.dpathP2 = nil // in r.p2 now
+	if err := p.trace(r); err != nil {
+		return nil, err
+	}
+	// Prove does not read the compressions; a later re-trace (tests that
+	// tamper with the values) computes them again.
+	r.comps, r.mdComp, r.pathComp = nil, nil, nil
+	return r, nil
+}
+
+// newRun returns a run of inputs before execution: the inputs' and the
+// constants' cells set, and the records the instructions fill allocated.
+func (p *Program) newRun(inputs []Cell) *Run {
+	m := p.m
+	r := &Run{
+		values:    make([]Cell, m.nCells),
+		comps:     make([]compression, p.sched.nComps),
+		mdComp:    p.sched.mdComp,
+		pathComp:  p.sched.pathComp,
+		dpathRows: make([][]dpathRow, len(m.dpaths)),
+		dpathP2:   make([][][P2Width]field.Element, len(m.dpaths)),
+	}
+	for i, in := range m.inputs {
 		r.values[in.addr] = inputs[i]
 	}
 	for a, v := range m.constVal {
 		r.values[a] = v
 	}
-	for _, in := range m.instrs {
-		if err := m.exec(in, r); err != nil {
-			return nil, err
+	if len(m.dpaths) > 0 {
+		r.tableReads = make([][]uint64, len(m.tables))
+		for _, d := range m.dpaths {
+			for _, t := range []Table{d.Leaves, d.Heights, d.Order, d.Siblings} {
+				if r.tableReads[t.tag] == nil {
+					r.tableReads[t.tag] = make([]uint64, t.n)
+				}
+			}
 		}
 	}
-	if err := p.trace(r); err != nil {
-		return nil, err
-	}
-	return r, nil
+	return r
 }
 
-// trace computes the chips' witness columns from the cells' values.
+// trace computes the chips' witness columns from the cells' values. The chips
+// trace concurrently, the largest first: a trace only reads the Run
+// (execution records what the chips need), and writes its own columns. Each
+// chip splits its rows over its share of the CPUs, proportional to its cost.
 func (p *Program) trace(r *Run) error {
-	r.witness = r.witness[:0]
-	for i, c := range p.chips {
+	r.witness = make([]*cols, len(p.chips))
+	errs := make([]error, len(p.chips))
+	parallel.ExecuteLargestFirst(p.traceCosts, func(i, workers int) {
 		w := newCols(p.modules[i].mod.Size())
-		if err := c.trace(w, r); err != nil {
-			return fmt.Errorf("chip %s: %w", c.name(), err)
+		w.workers = workers
+		if err := p.chips[i].trace(w, r); err != nil {
+			errs[i] = fmt.Errorf("chip %s: %w", p.chips[i].name(), err)
 		}
-		r.witness = append(r.witness, w)
-	}
-	return nil
+		r.witness[i] = w
+	})
+	return errors.Join(errs...)
 }
 
 // exec computes the cells an instruction writes.
@@ -306,10 +371,10 @@ func (m *Machine) exec(in instr, r *Run) error {
 	case instrLookup:
 		return m.execLookup(m.lookups[in.idx], r)
 	case instrMD:
-		m.execMD(m.mds[in.idx], r)
+		m.execMD(in.idx, r)
 		return nil
 	case instrPath:
-		return m.execPath(m.paths[in.idx], r)
+		return m.execPath(in.idx, r)
 	case instrDPath:
 		return m.execDPath(in.idx, r)
 	case instrDeep:

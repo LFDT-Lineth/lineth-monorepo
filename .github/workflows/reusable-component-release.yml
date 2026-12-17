@@ -82,6 +82,22 @@ jobs:
           echo "❌ Non-main branch must have non-empty custom tag suffix"
           exit 1
 
+      # Fail before anything is pushed. Both suffixes end up in the release tag and in the docker
+      # image tag, so allow only the characters a docker tag accepts. The values are read from env
+      # (not interpolated into the script) and only the variable name is echoed back.
+      - name: Validate custom tag suffixes
+        env:
+          RELEASE_TAG_SUFFIX: ${{ inputs.release_tag_suffix }}
+          IMAGE_TAG_SUFFIX: ${{ inputs.image_tag_suffix }}
+        run: |
+          for var in RELEASE_TAG_SUFFIX IMAGE_TAG_SUFFIX; do
+            value="${!var}"
+            if [[ ! "${value}" =~ ^[A-Za-z0-9._-]*$ ]]; then
+              echo "❌ ${var} may only contain letters, digits, '.', '_' and '-'"
+              exit 1
+            fi
+          done
+
   compute-commit-tag:
     needs: [check-branch-and-release-tag-suffix]
     runs-on: gha-lfdt-lineth-ss-ubuntu-24-amd64-small
@@ -105,6 +121,10 @@ jobs:
       release_tag_suffix: ${{ inputs.release_tag_suffix }}
 
   run-test-coordinator:
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     uses: ./.github/workflows/coordinator-testing.yml
     needs: [compute-commit-tag, compute-release-metadata]
     if: >
@@ -154,6 +174,10 @@ jobs:
     secrets: inherit
 
   run-test-transaction-exclusion-api:
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     uses: ./.github/workflows/transaction-exclusion-api-testing.yml
     needs: [compute-release-metadata]
     if: >
@@ -163,6 +187,11 @@ jobs:
     secrets: inherit
 
   build-local-coordinator:
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+      id-token: write
     needs: [compute-release-metadata, run-test-coordinator]
     if: >
       always() && !cancelled() &&
@@ -170,14 +199,20 @@ jobs:
       !inputs.skip_e2e_test &&
       inputs.component-name == 'coordinator' &&
       (github.ref_name == 'main' || needs.run-test-coordinator.result == 'success')
-    uses: ./.github/workflows/coordinator-build-and-publish.yml
+    uses: ./.github/workflows/reusable-docker-service-build.yml
     with:
+      component: coordinator
       image_tag: local
       develop_tag: develop
       push_image: false
     secrets: inherit
 
   build-local-postman:
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+      id-token: write
     needs: [compute-release-metadata, run-test-postman]
     if: >
       always() && !cancelled() &&
@@ -185,14 +220,20 @@ jobs:
       !inputs.skip_e2e_test &&
       inputs.component-name == 'postman' &&
       (github.ref_name == 'main' || needs.run-test-postman.result == 'success')
-    uses: ./.github/workflows/postman-build-and-publish.yml
+    uses: ./.github/workflows/reusable-docker-service-build.yml
     with:
+      component: postman
       image_tag: local
       develop_tag: develop
       push_image: false
     secrets: inherit
 
   build-local-prover:
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+      id-token: write
     needs: [compute-release-metadata, run-test-prover]
     if: >
       always() && !cancelled() &&
@@ -200,28 +241,40 @@ jobs:
       !inputs.skip_e2e_test &&
       inputs.component-name == 'prover' &&
       (github.ref_name == 'main' || needs.run-test-prover.result == 'success')
-    uses: ./.github/workflows/prover-build-and-publish.yml
+    uses: ./.github/workflows/reusable-docker-service-build.yml
     with:
+      component: prover
       image_tag: local
       develop_tag: develop
       push_image: false
     secrets: inherit
 
   build-local-prover-ray:
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+      id-token: write
     needs: [compute-release-metadata, run-test-prover-ray]
     if: >
       always() && !cancelled() &&
       needs.compute-release-metadata.outputs.tag_changed == 'true' &&
       inputs.component-name == 'prover-ray' &&
       (github.ref_name == 'main' || needs.run-test-prover-ray.result == 'success')
-    uses: ./.github/workflows/prover-ray-build-and-publish.yml
+    uses: ./.github/workflows/reusable-docker-service-build.yml
     with:
+      component: prover-ray
       image_tag: local
       develop_tag: develop
       push_image: false
     secrets: inherit
 
   build-local-maru:
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+      id-token: write
     needs: [compute-release-metadata, run-test-maru]
     if: >
       always() && !cancelled() &&
@@ -229,14 +282,20 @@ jobs:
       !inputs.skip_e2e_test &&
       inputs.component-name == 'maru' &&
       (github.ref_name == 'main' || needs.run-test-maru.result == 'success')
-    uses: ./.github/workflows/maru-build-and-publish.yml
+    uses: ./.github/workflows/reusable-docker-service-build.yml
     with:
+      component: maru
       image_tag: local
       develop_tag: develop
       push_image: false
     secrets: inherit
 
   build-local-tx-exclusion-api:
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+      id-token: write
     needs: [compute-release-metadata, run-test-transaction-exclusion-api]
     if: >
       always() && !cancelled() &&
@@ -244,14 +303,19 @@ jobs:
       !inputs.skip_e2e_test &&
       inputs.component-name == 'tx-exclusion-api' &&
       (github.ref_name == 'main' || needs.run-test-transaction-exclusion-api.result == 'success')
-    uses: ./.github/workflows/transaction-exclusion-api-build-and-publish.yml
+    uses: ./.github/workflows/reusable-docker-service-build.yml
     with:
+      component: transaction-exclusion-api
       image_tag: local
       develop_tag: develop
       push_image: false
     secrets: inherit
 
   run-e2e-tests:
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     needs: [compute-release-metadata, build-local-coordinator, build-local-postman, build-local-prover, build-local-tx-exclusion-api, build-local-maru]
     if: >
       always() && !cancelled() &&
@@ -271,6 +335,12 @@ jobs:
     secrets: inherit
 
   push-tag-update-changelog-and-gh-release:
+    permissions:
+      actions: read
+      contents: write
+      packages: write
+      pull-requests: write
+      id-token: write
     needs: [compute-release-metadata, run-e2e-tests, build-local-prover-ray]
     # Prover-ray is not in the e2e stack yet, so its release gate is the local
     # image build plus smoke test (build-local-prover-ray) instead of run-e2e-tests.

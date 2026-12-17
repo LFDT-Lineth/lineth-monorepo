@@ -93,15 +93,17 @@ func (c selectChip) define(m *module, bus *Bus) error {
 }
 
 func (c selectChip) trace(cs *cols, r *Run) error {
-	cs.declare(selectBit)
-	for _, x := range []string{selectA, selectB, selectOut} {
-		cs.declareLanes(x, CellWidth)
-	}
-	for row, s := range c.m.selects {
-		cs.setElem(selectBit, row, r.values[s.bit][0])
-		cs.setCell(selectA, row, r.values[s.a])
-		cs.setCell(selectB, row, r.values[s.b])
-		cs.setCell(selectOut, row, r.values[s.out.addr])
-	}
+	bit := cs.get(selectBit)
+	a, b, out := cs.lanes(selectA, CellWidth), cs.lanes(selectB, CellWidth), cs.lanes(selectOut, CellWidth)
+	sels := c.m.selects
+	cs.forEach(len(sels), len(sels), func(start, stop int) {
+		for row := start; row < stop; row++ {
+			s := sels[row]
+			bit[row] = r.values[s.bit][0]
+			a.setCell(row, r.values[s.a])
+			b.setCell(row, r.values[s.b])
+			out.setCell(row, r.values[s.out.addr])
+		}
+	})
 	return nil
 }
