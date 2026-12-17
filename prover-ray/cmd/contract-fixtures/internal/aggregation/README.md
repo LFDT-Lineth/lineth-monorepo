@@ -60,7 +60,7 @@ What each step shows:
 | Test | Shows |
 |---|---|
 | `TestEncodeRollupPublicInputsMatchesSpec` | The Go encoder writes the same bytes as the spec's, for a vector using every field and list kind. |
-| `TestFindGuest` | Exactly one staged guest is accepted, so the fixtures never depend on which ELF was picked. |
+| `TestFindGuest` | Exactly one staged guest is accepted: with two, the tool would have to guess which one to use, and could silently build the fixtures from a stale one. |
 | `TestBuildRequestRejectsNonCanonicalVK` | A VK that cannot be proven under is refused, not silently reduced. |
 | `TestRunSample` (real guest) | `Run` returns the guest's own committed sample output byte for byte, plus a 768-byte PLONK proof. |
 | `TestRunMadeUpRequest` (real guest) | The core idea: a request built in Go from made-up values is accepted by the real guest, and its output carries those values. It also shows the guest lists every program VK it saw, which L1 must allow. |
