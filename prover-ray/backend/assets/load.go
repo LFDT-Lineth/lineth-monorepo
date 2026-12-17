@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/sysinfo"
@@ -38,11 +39,12 @@ func VerifyGnarkDir(assetsDir, mode string) (Manifest, error) {
 // VerifyGnarkDirForProfile is the profile-parameterized variant of
 // [VerifyGnarkDir] for Go callers and tests.
 type resolvedGnarkManifest struct {
-	manifest Manifest
-	ccsPath  string
-	ccsHash  string
-	pkPath   string
-	pkHash   string
+	manifest     Manifest
+	manifestPath string
+	ccsPath      string
+	ccsHash      string
+	pkPath       string
+	pkHash       string
 }
 
 func VerifyGnarkDirForProfile(assetsDir string, prof profile.SystemProfile) (Manifest, error) {
@@ -85,6 +87,16 @@ func LoadGnarkDirForProfile(assetsDir string, prof profile.SystemProfile) (*Load
 	pk, err := gnark.ReadProvingKey(resolved.pkPath, resolved.pkHash)
 	if err != nil {
 		return nil, err
+	}
+	vk, err := gnark.VerifyingKeyFromProvingKey(pk)
+	if err != nil {
+		return nil, fmt.Errorf("extracting verifying key from %q: %w", resolved.pkPath, err)
+	}
+	if got := gnark.VerifyingKeyHash(vk); got != resolved.manifest.VerifyingKeyHash {
+		return nil, fmt.Errorf(
+			"asset manifest %q: verifyingKeyHash %q does not match proving key %q (%q)",
+			resolved.manifestPath, resolved.manifest.VerifyingKeyHash, resolved.pkPath, got,
+		)
 	}
 	return &LoadedGnarkAssets{
 		Manifest: resolved.manifest,
@@ -144,6 +156,10 @@ func readAndValidateGnarkManifest(assetsDir string, prof profile.SystemProfile) 
 		)
 	}
 
+	if err := validateVerifyingKeyHash(manifestPath, manifest.VerifyingKeyHash); err != nil {
+		return resolvedGnarkManifest{}, err
+	}
+
 	if prof.Name == string(backend.ProverModeFull) && (manifest.SRS == nil || manifest.SRS.Unsafe) {
 		return resolvedGnarkManifest{}, fmt.Errorf(
 			"asset manifest %q: full mode refuses unsafe or missing SRS metadata", manifestPath,
@@ -166,12 +182,31 @@ func readAndValidateGnarkManifest(assetsDir string, prof profile.SystemProfile) 
 	}
 
 	return resolvedGnarkManifest{
-		manifest: manifest,
-		ccsPath:  filepath.Join(assetsDir, ccsName),
-		ccsHash:  ccsHash,
-		pkPath:   filepath.Join(assetsDir, pkName),
-		pkHash:   pkHash,
+		manifest:     manifest,
+		manifestPath: manifestPath,
+		ccsPath:      filepath.Join(assetsDir, ccsName),
+		ccsHash:      ccsHash,
+		pkPath:       filepath.Join(assetsDir, pkName),
+		pkHash:       pkHash,
 	}, nil
+}
+
+func validateVerifyingKeyHash(manifestPath, raw string) error {
+	if raw == "" {
+		return fmt.Errorf("asset manifest %q: missing verifyingKeyHash", manifestPath)
+	}
+	hexPart, ok := strings.CutPrefix(raw, "0x")
+	if !ok {
+		return fmt.Errorf("asset manifest %q: invalid verifyingKeyHash %q: must start with 0x", manifestPath, raw)
+	}
+	norm, err := gnark.NormalizeSHA256Hex(hexPart)
+	if err != nil || norm != hexPart {
+		return fmt.Errorf(
+			"asset manifest %q: invalid verifyingKeyHash %q: want 0x followed by 64 lowercase hex chars",
+			manifestPath, raw,
+		)
+	}
+	return nil
 }
 
 func lookupAssetHash(manifestPath string, byName map[string]string, fileName string) (string, error) {

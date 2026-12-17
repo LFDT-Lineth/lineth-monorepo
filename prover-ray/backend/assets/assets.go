@@ -383,12 +383,13 @@ func generateFullGnark(
 
 	lagrangeDerived := opts.SRSLagrangePath == ""
 	return Manifest{
-		Schema:        Schema,
-		ProvingSystem: provingSystem,
-		Mode:          prof.Name,
-		Target:        string(targets.Gnark),
-		Source:        SourceSetup,
-		SystemDigest:  systemDigest,
+		Schema:           Schema,
+		ProvingSystem:    provingSystem,
+		Mode:             prof.Name,
+		Target:           string(targets.Gnark),
+		Source:           SourceSetup,
+		SystemDigest:     systemDigest,
+		VerifyingKeyHash: gnark.VerifyingKeyHash(vk),
 		SRS: &SRSInfo{
 			CanonicalSHA256: canonicalSHA,
 			LagrangeSHA256:  lagrangeSHA,
@@ -426,12 +427,13 @@ func generateGnarkFromProvingKey(mode, provingSystem, systemDigest, outputDir, p
 		return Manifest{}, err
 	}
 	return Manifest{
-		Schema:        Schema,
-		ProvingSystem: provingSystem,
-		Mode:          mode,
-		Target:        string(targets.Gnark),
-		Source:        SourceProvingKey,
-		SystemDigest:  systemDigest,
+		Schema:           Schema,
+		ProvingSystem:    provingSystem,
+		Mode:             mode,
+		Target:           string(targets.Gnark),
+		Source:           SourceProvingKey,
+		SystemDigest:     systemDigest,
+		VerifyingKeyHash: gnark.VerifyingKeyHash(vk),
 		Files: []FileEntry{
 			{Name: vkName, SHA256: vkHash},
 			{Name: solName, SHA256: solHash},

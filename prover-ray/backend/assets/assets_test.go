@@ -208,7 +208,7 @@ func TestGenerate_FullGnark_FromProvingKey(t *testing.T) {
 	// and feed it to --proving-key for mode full: only .vk and _verifier.sol
 	// must be emitted, with source="proving-key" and no srs field.
 	srcDir := t.TempDir()
-	_, err := Generate(string(backend.ProverModeDevPartial), targets.Gnark, srcDir, GenerateOptions{})
+	srcManifest, err := Generate(string(backend.ProverModeDevPartial), targets.Gnark, srcDir, GenerateOptions{})
 	require.NoError(t, err)
 	_, srcPKName, srcVKName, srcSolName := GnarkFileNames(string(backend.ProverModeDevPartial))
 
@@ -223,6 +223,7 @@ func TestGenerate_FullGnark_FromProvingKey(t *testing.T) {
 	assertManifestMatchesDisk(t, outDir1, m1)
 
 	assert.Equal(t, SourceProvingKey, m1.Source)
+	assert.Equal(t, srcManifest.VerifyingKeyHash, m1.VerifyingKeyHash)
 	assert.Nil(t, m1.SRS)
 	require.Len(t, m1.Files, 2)
 	_, _, fullVKName, fullSolName := GnarkFileNames(string(backend.ProverModeFull))
@@ -241,6 +242,7 @@ func TestGenerate_FullGnark_FromProvingKey(t *testing.T) {
 	gotSol, err := os.ReadFile(filepath.Join(outDir1, fullSolName))
 	require.NoError(t, err)
 	assert.Equal(t, wantSol, gotSol)
+	assert.Contains(t, string(gotSol), "bytes32 public constant VERIFIER_HASH = "+m1.VerifyingKeyHash+";")
 
 	// Confirm the manifest JSON omits "srs".
 	rawJSON, err := os.ReadFile(filepath.Join(outDir1, ManifestFileName(string(backend.ProverModeFull), targets.Gnark)))
@@ -312,8 +314,15 @@ func TestGenerate_FullGnark_WithSRS_BothAndDerivedLagrange(t *testing.T) {
 	assert.Equal(t, canHash, mDerived.SRS.CanonicalSHA256)
 	assert.Empty(t, mDerived.SRS.LagrangeSHA256)
 
-	// Both produce byte-identical .ccs, .pk, .vk, and _verifier.sol.
+	// Both produce byte-identical .ccs, .pk, .vk, _verifier.sol, and verifyingKeyHash.
 	assert.Equal(t, mBoth.Files, mDerived.Files)
+	assert.Equal(t, mBoth.VerifyingKeyHash, mDerived.VerifyingKeyHash)
+	assert.True(t, strings.HasPrefix(mBoth.VerifyingKeyHash, "0x"))
+	assert.Len(t, mBoth.VerifyingKeyHash, 2+64)
+	_, _, _, testSolName := GnarkFileNames(prof.Name)
+	solBytes, err := os.ReadFile(filepath.Join(bothDir, testSolName))
+	require.NoError(t, err)
+	assert.Contains(t, string(solBytes), "bytes32 public constant VERIFIER_HASH = "+mBoth.VerifyingKeyHash+";")
 
 	// And VerifyGnarkDirForProfile / LoadGnarkDirForProfile succeed on both.
 	_, err = VerifyGnarkDirForProfile(bothDir, prof)

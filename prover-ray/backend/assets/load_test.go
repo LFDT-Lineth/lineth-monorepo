@@ -168,6 +168,35 @@ func TestVerifyAndLoadGnarkDir_FailureCasesNameOffendingFile(t *testing.T) {
 		_, err = LoadGnarkDir(dir, mode)
 		require.ErrorContains(t, err, pkPath)
 	})
+
+	t.Run("missing or malformed verifyingKeyHash rejected", func(t *testing.T) {
+		dir := setupCopy(t)
+		p := editManifest(t, dir, func(m *Manifest) {
+			m.VerifyingKeyHash = ""
+		})
+		_, err := VerifyGnarkDir(dir, mode)
+		require.ErrorContains(t, err, p)
+		require.ErrorContains(t, err, "verifyingKeyHash")
+
+		p = editManifest(t, dir, func(m *Manifest) {
+			m.VerifyingKeyHash = "0xABCDEF"
+		})
+		_, err = VerifyGnarkDir(dir, mode)
+		require.ErrorContains(t, err, p)
+		require.ErrorContains(t, err, "verifyingKeyHash")
+	})
+
+	t.Run("mismatched verifyingKeyHash rejected on load", func(t *testing.T) {
+		dir := setupCopy(t)
+		pkPath := filepath.Join(dir, pkName)
+		p := editManifest(t, dir, func(m *Manifest) {
+			m.VerifyingKeyHash = "0x0000000000000000000000000000000000000000000000000000000000000000"
+		})
+		_, err := LoadGnarkDir(dir, mode)
+		require.ErrorContains(t, err, p)
+		require.ErrorContains(t, err, pkPath)
+		require.ErrorContains(t, err, "verifyingKeyHash")
+	})
 }
 
 func mustSystemDigest(t *testing.T, prof profile.SystemProfile) string {
