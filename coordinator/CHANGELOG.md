@@ -1,4 +1,4 @@
-## [unreleased]
+## [3.5.0] - 2026-12-17
 
 ### 🚀 Features
 
@@ -12,6 +12,7 @@
 - *(coordinator)* Seal the last pre-RISC-V batch at the RISC-V cutover without conflating the cutover block (#4770)
 - *(coordinator)* Review fixes for the riscv finalization coordinator (follow-up to #4768) (#4798)
 - *(coordinator)* End an aggregation before a hard fork when another trigger fires on the same unit (#4806)
+- *(coordinator)* Risc5 contract client update (#4822)
 ## [3.4.0] - 2026-12-14
 
 ### 🚀 Features
