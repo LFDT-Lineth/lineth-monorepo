@@ -133,30 +133,19 @@ type generator struct {
 	anchors   []anchor
 	submitted hash32 // the data rolling hash after the latest submission
 	keys      map[hash32]bool
-	previous  previousProof
 }
-
-// previousProof returns the proof of the fixture already written under name
-// if it is still valid for inputs, the verifier's two public inputs, or nil.
-type previousProof func(name string, inputs [2]string) []byte
 
 // errPosition is a finalization end the contract would reject.
 var errPosition = errors.New("invalid finalization end")
 
 // generate runs the steps of s in order and returns their fixtures, then the
 // start state the contract test initializes from.
-// previous, when non-nil, lets a finalization keep its earlier proof: gnark
-// blinds every new proof at random, so a new one would change the fixture
-// although nothing it proves changed.
-func generate(
-	ctx context.Context, s Scenario, guest aggregation.Guest, kzg *goethkzg.Context, previous previousProof,
-) ([]fixture, error) {
+func generate(ctx context.Context, s Scenario, guest aggregation.Guest, kzg *goethkzg.Context) ([]fixture, error) {
 	g := &generator{
 		scenario: s,
 		rng:      rand.New(rand.NewSource(s.Seed)), //nolint:gosec // G404: reproducible test data
 		kzg:      kzg,
 		guest:    guest,
-		previous: previous,
 		finalized: state{
 			blockNumber: s.Start.BlockNumber, blockTimestamp: s.Start.BlockTimestamp, blockHash: s.Start.BlockHash,
 			anchor:          -1,
@@ -167,7 +156,6 @@ func generate(
 	}
 	var out []fixture
 	for i, st := range s.Steps {
-		name := fmt.Sprintf("%02d-%s", i, st.kind())
 		var (
 			body any
 			err  error
@@ -178,12 +166,12 @@ func generate(
 		case st.SubmitCalldata != nil:
 			body = g.submitCalldata(i, *st.SubmitCalldata)
 		default:
-			body, err = g.finalize(ctx, i, name, *st.Finalize)
+			body, err = g.finalize(ctx, i, *st.Finalize)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("step %d: %w", i, err)
 		}
-		out = append(out, fixture{Name: name, Body: body})
+		out = append(out, fixture{Name: fmt.Sprintf("%02d-%s", i, st.kind()), Body: body})
 	}
 	return append(out, fixture{Name: "start", Body: g.start()}), nil
 }
@@ -260,7 +248,7 @@ func (g *generator) endPosition(f Finalize) (position, int, error) {
 
 // finalize builds made-up rollup proofs for f, chained from the last finalized
 // state, runs the real aggregation guest on them, and writes its response.
-func (g *generator) finalize(ctx context.Context, step int, name string, f Finalize) (finalization, error) {
+func (g *generator) finalize(ctx context.Context, step int, f Finalize) (finalization, error) {
 	end, anchorIdx, err := g.endPosition(f)
 	if err != nil {
 		return finalization{}, err
@@ -346,14 +334,6 @@ func (g *generator) finalize(ctx context.Context, step int, name string, f Final
 		step, parent.blockNumber+1, pi.EndBlockNumber, hexOf(end.RollingHash[:]), end.TailBytes,
 		len(pi.L2L1Roots), pi.L2MessagingBlocksOffsets, hexOf(h[:]))
 
-	inputs := [2]string{modR(h), modR(out.ProgramVK)}
-	proof := out.Proof
-	if g.previous != nil {
-		if p := g.previous(name, inputs); p != nil {
-			proof = p
-		}
-	}
-
 	return finalization{
 		ForcedTransactions: g.forcedTransactions(parent, pi.EndFtxRollingHash, f.ProcessedFtx),
 		Parent: finalizedParent{
@@ -361,9 +341,9 @@ func (g *generator) finalize(ctx context.Context, step int, name string, f Final
 			L1RollingHashMessageNumber: parent.l1L2MessageNumber, ForcedTransactionNumber: parent.ftxNumber,
 		},
 		Response: jobadapter.AggregationResponse(backend.Result{
-			ProofBytes: proof, ProgramVK: out.ProgramVK, AggregationPublicInputs: pi,
+			ProofBytes: out.Proof, ProgramVK: out.ProgramVK, AggregationPublicInputs: pi,
 		}, parent.blockNumber+1, proverVersion),
-		SnarkPublicInputs: inputs,
+		SnarkPublicInputs: [2]string{modR(h), modR(out.ProgramVK)},
 	}, nil
 }
 

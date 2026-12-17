@@ -17,14 +17,8 @@ trap 'rm -r "$GUEST_DIR"' EXIT
 GUEST=rollup-aggregation ./scripts/stage-guest.sh "$GUEST_DIR" ${LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS:+"$LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS"}
 
 mkdir -p "$OUT"
-# Remove the fixtures of deleted scenarios. The tool replaces the others
-# itself, after reading their proofs: an unchanged finalization keeps its
-# proof instead of a new, randomly blinded one.
-for dir in "$OUT"/*/; do
-	[ -d "$dir" ] || continue
-	name=$(basename "$dir")
-	[ -e "./cmd/contract-fixtures/scenarios/$name.json" ] || rm -r "$dir"
-done
+# Remove only what this tool writes, so a deleted scenario leaves no fixtures.
+find "$OUT" -name '*.json' -delete
 
 go run ./cmd/contract-fixtures -guest-dir "$GUEST_DIR" -out "$OUT" -verifier-dir "$VERIFIER_DIR" \
 	./cmd/contract-fixtures/scenarios/*.json
