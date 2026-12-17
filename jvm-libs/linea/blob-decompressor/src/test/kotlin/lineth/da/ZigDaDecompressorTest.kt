@@ -28,16 +28,16 @@ class ZigDaDecompressorTest {
 
   @BeforeEach
   fun requireInputs() {
-    MainnetWindow.assumeAvailable()
+    MainnetWindow.requireAvailable()
   }
 
-  private val windowConflations by lazy {
+  private val windowConflations: List<IntRange> by lazy {
     (0 until MainnetWindow.size step conflationBlocks).map { first ->
       first until minOf(first + conflationBlocks, MainnetWindow.size)
     }
   }
 
-  private val windowFrames by lazy {
+  private val windowFrames: List<ByteArray> by lazy {
     ZigDaCompressorFactory.bundled.create(DaCodecVersion.V1, MainnetWindow.chainId).use { compressor ->
       windowConflations.map { compressor.compress(MainnetWindow.blocks(it.first, it.count())) }
     }

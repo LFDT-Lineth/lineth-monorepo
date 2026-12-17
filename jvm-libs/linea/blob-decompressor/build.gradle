@@ -23,13 +23,13 @@ dependencies {
 }
 
 test {
-  // the Linea mainnet blocks the Zig-backed tests compress; they are skipped without them
+  // the Linea mainnet blocks the Zig-backed tests compress
   def daTestBlocks = rootProject.file("riscv-guests/rollup/test/testdata/linea_mainnet_27434569_27434718.json.gz")
   systemProperty "lineth.da.testBlocks", daTestBlocks
   inputs.files(daTestBlocks).withPropertyName("daTestBlocks")
 }
 
-def linethDaRelease = libs.versions.linethDa.get()
+def linethDaVersion = libs.versions.linethDa.get()
 
 downloadNativeLibs {
   fetchLibs {
@@ -41,7 +41,7 @@ downloadNativeLibs {
     libs = ["blob_decompressor"]
   }
   fetchLibs {
-    url = "https://github.com/LFDT-Lineth/lineth-monorepo/releases/download/releases/riscv-lineth-da/v${linethDaRelease}/lineth-da-decompressor-libs-v${linethDaRelease}.zip"
+    url = "https://github.com/LFDT-Lineth/lineth-monorepo/releases/download/releases/riscv-lineth-da/v${linethDaVersion}/lineth-da-decompressor-libs-v${linethDaVersion}.zip"
     libs = ["lineth_da_decompressor"]
     dictionaries = ["v2025-04-21.bin"]
   }

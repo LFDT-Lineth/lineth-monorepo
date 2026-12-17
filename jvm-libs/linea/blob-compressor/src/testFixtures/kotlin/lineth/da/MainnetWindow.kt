@@ -2,7 +2,6 @@ package lineth.da
 
 import io.vertx.core.json.JsonArray
 import io.vertx.core.json.JsonObject
-import org.junit.jupiter.api.Assumptions.assumeTrue
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.HexFormat
@@ -26,9 +25,9 @@ object MainnetWindow {
 
   val size: Int get() = window.size()
 
-  fun assumeAvailable() {
-    assumeTrue(path != null, "the lineth.da.testBlocks property names no file")
-    assumeTrue(Files.isRegularFile(path!!), "the lineth.da.testBlocks file $path does not exist")
+  fun requireAvailable() {
+    check(path != null) { "the lineth.da.testBlocks property names no file" }
+    check(Files.isRegularFile(path)) { "the lineth.da.testBlocks file $path does not exist" }
   }
 
   /** The full block RLPs of [count] consecutive blocks from the one at index [from] of the window. */

@@ -12,7 +12,7 @@ class ZigDaCompressorTest {
 
   @BeforeEach
   fun requireInputs() {
-    MainnetWindow.assumeAvailable()
+    MainnetWindow.requireAvailable()
   }
 
   private fun compressor(chainId: ULong = MainnetWindow.chainId): DaCompressor =
