@@ -8,6 +8,7 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/messagebus"
 	"github.com/LFDT-Lineth/zkc/pkg/trace"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/bit"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/typed"
@@ -229,4 +230,31 @@ func (a *ZkCDriver) AssignTraceShard(
 	copyStart := time.Now()
 	AssignFromTraceShard(run, expandedShard, a.BinaryFile.AirConstraints(), sharedRandomness)
 	logrus.Infof("[bootstrapper] column assignment: %v", time.Since(copyStart))
+}
+
+// PrepareShard copies the columns of the shard into prover vectors, the work
+// [ZkCDriver.AssignTraceShard] otherwise does inside the prove. A caller that
+// proves under a lock (one prove at a time on the GPU) prepares the shard
+// before taking it, then proves with [ZkCDriver.AssignPreparedShard]. The shard
+// is not needed afterwards.
+func (a *ZkCDriver) PrepareShard(sys *wiop.System, expandedShard Shard) *PreparedShard {
+	copyStart := time.Now()
+	p := prepareShard(sys, expandedShard, a.BinaryFile.AirConstraints())
+	logrus.Infof("[bootstrapper] column copy: %v", time.Since(copyStart))
+	return p
+}
+
+// AssignPreparedShard assigns the columns of a shard prepared by
+// [ZkCDriver.PrepareShard]: the [ProgramRound] ones now, the others when the
+// runtime reaches their round. A prepared shard serves one prove only.
+func (a *ZkCDriver) AssignPreparedShard(
+	run *wiop.Runtime,
+	prepared *PreparedShard,
+	sharedRandomness field.Octuplet,
+) {
+	if messagebus.HasSharedRandomness(run.System) {
+		messagebus.AssignSharedRandomnessSeed(run, sharedRandomness)
+	}
+	prepared.assignRound(run, run.System.Rounds[ProgramRound])
+	run.SetState(traceShardStateKey, prepared)
 }

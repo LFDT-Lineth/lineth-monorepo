@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"sync"
 	"unsafe"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
@@ -147,22 +148,60 @@ func ZZDumpAssign(sys *System, assign func(rt *Runtime), input ZZInputAction, w 
 type zzColAssign struct {
 	col *Column
 	cv  *ConcreteVector
+	// pre is a copy made by [ZZPrepareReplay] for the next run, if any.
+	pre *ConcreteVector
 }
 
-func (c zzColAssign) assign(rt *Runtime) {
-	// A fresh copy per run: a prover may keep or modify assignments.
+func (c *zzColAssign) clone() *ConcreteVector {
 	cv := *c.cv
 	if c.cv.Plain.IsBase() {
 		cv.Plain = field.VecFromBase(slices.Clone(c.cv.Plain.AsBase()))
 	} else {
 		cv.Plain = field.VecFromExt(slices.Clone(c.cv.Plain.AsExt()))
 	}
-	rt.AssignColumn(c.col, &cv)
+	return &cv
+}
+
+func (c *zzColAssign) assign(rt *Runtime) {
+	// A fresh copy per run: a prover may keep or modify assignments.
+	cv := c.pre
+	c.pre = nil
+	if cv == nil {
+		cv = c.clone()
+	}
+	rt.AssignColumn(c.col, cv)
+}
+
+// zzReplays holds the columns of each system loaded by [ZZLoadAssign], for
+// [ZZPrepareReplay].
+var (
+	zzReplaysMu sync.Mutex
+	zzReplays   = map[*System][]*zzColAssign{}
+)
+
+// ZZPrepareReplay makes, ahead of the next prove of a system loaded by
+// [ZZLoadAssign], the fresh copies of the dumped columns that the prove
+// assigns, in parallel. A prove timed after it leaves the copy out, as a
+// production prove does from a shard prepared before it (see
+// zkcdriver.PrepareShard). It does nothing for a system not loaded from a dump.
+func ZZPrepareReplay(sys *System) {
+	zzReplaysMu.Lock()
+	cols := zzReplays[sys]
+	zzReplaysMu.Unlock()
+	var wg sync.WaitGroup
+	for _, c := range cols {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c.pre = c.clone()
+		}()
+	}
+	wg.Wait()
 }
 
 // zzReplayAction replaces an input action of a replayed system: it assigns
 // the columns the input action assigned when the dump was taken.
-type zzReplayAction struct{ cols []zzColAssign }
+type zzReplayAction struct{ cols []*zzColAssign }
 
 func (a *zzReplayAction) Run(rt *Runtime) {
 	for _, c := range a.cols {
@@ -209,7 +248,7 @@ func ZZLoadAssign(sys *System, input ZZInputAction, r io.Reader) (func(rt *Runti
 		cell *Cell
 		v    field.Gen
 	}
-	byRound := map[int][]zzColAssign{}
+	byRound := map[int][]*zzColAssign{}
 	for range get() {
 		round := int(get())
 		id := ObjectID(get())
@@ -232,7 +271,7 @@ func ZZLoadAssign(sys *System, input ZZInputAction, r io.Reader) (func(rt *Runti
 			getWords(unsafe.Pointer(&v[0]), 6*n)
 			cv.Plain = field.VecFromExt(v)
 		}
-		byRound[round] = append(byRound[round], zzColAssign{col, cv})
+		byRound[round] = append(byRound[round], &zzColAssign{col: col, cv: cv})
 	}
 	var cells []cellAssign
 	for range get() {
@@ -264,6 +303,13 @@ func ZZLoadAssign(sys *System, input ZZInputAction, r io.Reader) (func(rt *Runti
 			return nil, fmt.Errorf("wiop: load: the dump assigns round %d, which needs input actions", round)
 		}
 	}
+	var all []*zzColAssign
+	for _, cols := range byRound {
+		all = append(all, cols...)
+	}
+	zzReplaysMu.Lock()
+	zzReplays[sys] = all
+	zzReplaysMu.Unlock()
 	return func(rt *Runtime) {
 		for _, c := range byRound[0] {
 			c.assign(rt)

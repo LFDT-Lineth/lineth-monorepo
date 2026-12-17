@@ -1,6 +1,7 @@
 package zkcdriver
 
 import (
+	"sync"
 	"unsafe"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
@@ -64,7 +65,15 @@ func (a *assignTraceRoundAction) Run(run *wiop.Runtime) {
 	if !ok {
 		logrus.Panicf("zkcdriver: assignTraceRoundAction: no trace shard in the runtime, AssignFromTraceShard was not called")
 	}
-	assignShardRound(run, shard.(Shard), a.Schema, run.System.Rounds[a.Round])
+	round := run.System.Rounds[a.Round]
+	switch s := shard.(type) {
+	case Shard:
+		assignShardRound(run, s, a.Schema, round)
+	case *PreparedShard:
+		s.assignRound(run, round)
+	default:
+		logrus.Panicf("zkcdriver: assignTraceRoundAction: unexpected trace shard of type %T", shard)
+	}
 	// All the shard columns are now assigned; drop it so that it can be garbage
 	// collected for the rest of the proof.
 	run.SetState(traceShardStateKey, nil)
@@ -78,8 +87,57 @@ func assignShardRound(
 	schema air.Schema[koalabear.Element],
 	round *wiop.Round,
 ) {
+	forEachShardColumn(run.System, shard, schema, round, run.AssignColumn)
+}
+
+// PreparedShard holds the columns of a shard already copied into prover
+// vectors, by round, so that a prove only hands them to its runtime (see
+// [ZkCDriver.PrepareShard]). It is used by one prove only: the prover may keep
+// or modify what it is assigned.
+type PreparedShard struct {
+	cols map[*wiop.Round][]preparedColumn
+}
+
+type preparedColumn struct {
+	col *wiop.Column
+	v   *wiop.ConcreteVector
+}
+
+// prepareShard copies every column of the shard into a prover vector.
+func prepareShard(sys *wiop.System, shard Shard, schema air.Schema[koalabear.Element]) *PreparedShard {
+	p := &PreparedShard{cols: map[*wiop.Round][]preparedColumn{}}
+	var mu sync.Mutex
+	forEachShardColumn(sys, shard, schema, nil, func(col *wiop.Column, v *wiop.ConcreteVector) {
+		mu.Lock()
+		p.cols[col.Round()] = append(p.cols[col.Round()], preparedColumn{col, v})
+		mu.Unlock()
+	})
+	return p
+}
+
+// assignRound assigns the prepared columns of the given round, and lets them
+// go: the runtime owns them from then on.
+func (p *PreparedShard) assignRound(run *wiop.Runtime, round *wiop.Round) {
+	for _, c := range p.cols[round] {
+		run.AssignColumn(c.col, c.v)
+	}
+	delete(p.cols, round)
+}
+
+// forEachShardColumn copies each column of the shard that belongs to the given
+// round (any round if nil) into a prover vector and passes it to emit. It
+// copies the modules, and the columns of each, in parallel: emit must be safe
+// for concurrent use.
+func forEachShardColumn(
+	sys *wiop.System,
+	shard Shard,
+	schema air.Schema[koalabear.Element],
+	round *wiop.Round,
+	emit func(col *wiop.Column, v *wiop.ConcreteVector),
+) {
 
 	eg := &errgroup.Group{}
+	columnIDMap := sys.Annotations[corsetColumnMapAnnotationKey].(map[string]wiop.ObjectID)
 
 	// Parallelize across modules
 	for modID := range shard.Width() {
@@ -101,11 +159,9 @@ func assignShardRound(
 				for id := start; id < stop; id++ {
 
 					var (
-						sys         = run.System
-						columnIDMap = sys.Annotations[corsetColumnMapAnnotationKey].(map[string]wiop.ObjectID)
-						col         = trMod.Column(uint(id))
-						moduleName  = trMod.Name()
-						name        = qualifiedCorsetName(moduleName, trMod.Descriptor().Columns[id].Name)
+						col        = trMod.Column(uint(id))
+						moduleName = trMod.Name()
+						name       = qualifiedCorsetName(moduleName, trMod.Descriptor().Columns[id].Name)
 					)
 
 					if _, ok := columnIDMap[name]; !ok {
@@ -113,7 +169,7 @@ func assignShardRound(
 						continue
 					}
 					wCol := sys.LookupColumn(columnIDMap[name])
-					if wCol.Round() != round {
+					if round != nil && wCol.Round() != round {
 						continue
 					}
 
@@ -125,13 +181,7 @@ func assignShardRound(
 						plain[i] = *(*field.Element)(unsafe.Pointer(&v))
 					}
 
-					// Done
-					run.AssignColumn(
-						wCol,
-						&wiop.ConcreteVector{
-							Plain: field.VecFromBase(plain),
-						},
-					)
+					emit(wCol, &wiop.ConcreteVector{Plain: field.VecFromBase(plain)})
 				}
 			})
 			return nil
@@ -139,6 +189,6 @@ func assignShardRound(
 	}
 
 	if err := eg.Wait(); err != nil {
-		logrus.Panicf("zkcdriver: AssignFromTrace failed: %v", err)
+		logrus.Panicf("zkcdriver: copying the shard columns failed: %v", err)
 	}
 }

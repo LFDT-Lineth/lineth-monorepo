@@ -38,6 +38,9 @@ func zzProfileProve(t *testing.T, sys *wiop.System, assign func(rt *wiop.Runtime
 	runtime.GC()
 	runtime.ReadMemStats(&m0)
 	for rep := range reps {
+		// A replayed shard's columns are copied before the timer, as
+		// production copies them before the prove.
+		wiop.ZZPrepareReplay(sys)
 		s := time.Now()
 		ad, acts, adv, trim := sys.ProveTimed(assign)
 		tot := time.Since(s)

@@ -877,6 +877,11 @@ func (c *Core) proveShard(shard zkcdriver.Shard) (wiop.Proof, wiop.PublicInput, 
 		return c.checkAssignment(assign)
 	}
 	if gpuProve {
+		// Copy the shard's columns into prover vectors before taking the GPU,
+		// so that the copy runs beside other shards' proves instead of inside
+		// this one, with the GPU held.
+		prepared := c.driver.PrepareShard(c.sys, shard)
+		assign = func(rt *wiop.Runtime) { c.driver.AssignPreparedShard(rt, prepared, field.Octuplet{}) }
 		// One prove at a time on the GPU: its device memory holds one shard,
 		// and the shards' tracing and verification still run in parallel.
 		gpuProveMu.Lock()

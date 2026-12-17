@@ -188,6 +188,9 @@ func TestZZShardReplay(t *testing.T) {
 		reps = 1
 	}
 	for rep := range reps {
+		// The dump's columns are copied before the timer, as production
+		// copies a shard's columns before the prove (zkcdriver.PrepareShard).
+		wiop.ZZPrepareReplay(sys)
 		s := time.Now()
 		proof, pub := sys.Prove(replay)
 		d := time.Since(s)
