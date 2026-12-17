@@ -56,8 +56,9 @@ func TestEndPosition(t *testing.T) {
 }
 
 // Two runs write the same fixtures except the proofs, whose bytes gnark
-// randomizes: a contract diff after autoupdate.sh then only shows what the
-// code change did. The guest is one staged by scripts/stage-guest.sh:
+// randomizes: a contract test that fails then fails on every run and on
+// every machine with the same guest. The guest is one staged by
+// scripts/stage-guest.sh:
 //
 //	GUEST=rollup-aggregation scripts/stage-guest.sh /tmp/guest
 //	CONTRACT_FIXTURES_GUEST_DIR=/tmp/guest go test ./cmd/contract-fixtures -run Reproducible -v
