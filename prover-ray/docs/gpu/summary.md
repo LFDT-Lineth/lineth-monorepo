@@ -1,11 +1,13 @@
 # GPU proving for prover-ray: summary
 
-Status 2026-12-15, branch `exp/root-blowup-wrap` (last GPU change `30ee25bb2`).
+Status 2026-12-17, branch `exp/root-blowup-wrap` (last GPU change `30ee25bb2`).
 
-- **GPU:** g6e.2xlarge, 1× L40S, PCIe gen4 x8, 8 vCPU.
-- **CPU:** r7i.8xlarge, Xeon Platinum 8488C (Sapphire Rapids), 32 vCPU (16 cores), 256 GiB.
+- **GPU:** g6e.4xlarge, 1× L40S, PCIe x16, 16 vCPU (AMD EPYC 7R13), $3.00/h on-demand.
+- **CPU:** r7i.12xlarge, Xeon Platinum 8488C (Sapphire Rapids), 48 vCPU, ~$3.18/h on-demand.
+- The two boxes cost about the same per hour, so any difference in cost comes from speed.
 - **Workload:** the same full-size shard for the per-shard numbers, `mixed-shard0`: 500,000 instructions from the public
-  mixed-loop guest. The block section uses a real 2M block (171 shards) instead.
+  mixed-loop guest. The block numbers use a real 2M block (171 shards). The section "A 2M block end to end, CPU and
+  GPU" is from earlier runs on other boxes (r7i.8xlarge and g6e.2xlarge, Dec 15).
 
 Tests used for the numbers: `backend/zz_shard_dump_test.go` (dump and replay a shard), `backend/zz_cells_test.go` and
 `backend/zz_cols_test.go` (committed cells, module columns and lookups).
@@ -13,15 +15,19 @@ Tests used for the numbers: `backend/zz_shard_dump_test.go` (dump and replay a s
 ## Status
 
 - **On the GPU:**
-  - the r1, r3 and r4 commits: Poseidon2 Merkle trees and NTTs, with codewords kept on the device;
+  - the r1, r2, r3 and r4 commits: Poseidon2 Merkle trees and NTTs, with codewords kept on the device;
   - the global quotient;
   - LogUp Z columns, lookup multiplicities and the grand product;
-  - the opening: DEEP, FRI folds, LagrangeEval.
+  - the evaluations and the opening: LagrangeEval, DEEP, FRI folds.
 - **Kept on the device between steps:** FRI layers, commit trees, quotient shares and Z columns. The PCIe round trips
   that dominated on Dec 3 are gone.
 - **Still on the CPU:**
-  - Fiat–Shamir and small verifier-side steps;
-  - **tracing**, at about 8.3 s per shard on one thread (7.85 s for the shard, plus 0.42 s of fast pass; measured below).
+  - Fiat–Shamir and small verifier-side steps: about 7 ms per shard;
+  - **tracing:** about 10 s per shard on one thread of the g6e.4xlarge (9.52 s for the shard, plus 0.47 s of fast
+    pass).
+- **Why they stay there:** both are sequential. Fiat–Shamir and the verifier-side steps are small chained hashes and
+  checks, too little to gain from the GPU. Tracing is mostly the zkc interpreter re-executing the shard one
+  instruction at a time.
 - **Correctness:** proofs are byte-identical to the CPU prover's on the full shard. The replay test compares them
   against golden bytes.
 
@@ -35,40 +41,85 @@ Tests used for the numbers: `backend/zz_shard_dump_test.go` (dump and replay a s
 
 ## GPU against our CPU prover
 
-Same shard, same replay test, CPU build without the `gpu` tag (proof bytes equal the golden ones in every CPU run).
-The totals include a test-only trace replay: about 0.33 s on the CPU and about 0.2 s on the GPU. CPU: mean of 5 reps,
-branch at `9e71b641d`.
+### The GPU's lead depends on what you count
 
-| Step | CPU, 32 vCPU | L40S GPU |
-|---|---|---|
-| Quotient | 1,911 ms | 187 ms |
-| Lookup multiplicities | 502 | 147 |
-| r1 commit | 635 | 97 |
-| r3 commit | 667 | 58 |
-| r4 commit | 652 | 55 |
-| LogUp Z columns | 637 | 83 |
-| Opening | 323 | — |
-| **Total per shard** | **5.85 s** | **0.96 s** |
+Each row adds work that the GPU does not do: verification and heavier real shards, then proving several shards at
+once on the CPU, then tracing and the fast pass.
 
-- **Speed per shard:** the GPU is **6.1× faster** than 32 vCPU.
-- On the CPU the quotient is a third of the time; on the GPU no single step dominates.
-- **Peak host memory:** 30–41 GiB RSS per CPU prove process (the replay holds the 1 GB dump).
+| What is compared | CPU r7i.12xlarge | GPU g6e.4xlarge | GPU ahead |
+|---|---|---|---|
+| One prove, whole box (`mixed-shard0` replay, prove only) | 4.23 s | 0.95 s | 4.5× faster |
+| Prove throughput, best setup (`mixed-shard0`; CPU: 6 shards at once on 8 vCPU each) | 0.324 shards/s, $0.0027 per shard | 1.05 shards/s, $0.0008 per shard | 3.2× faster, 3.4× cheaper |
+| One prove and verify, whole box (real 2M block shards, mean of shards 1–19) | 4.55 s | 1.48 s | 3.1× faster |
+| Prove throughput, real block (CPU: 4 shards at once on 12 vCPU each) | 0.277 shards/s, $0.0032 per shard | 0.68 shards/s, $0.0012 per shard | 2.5× faster, 2.7× cheaper |
+| **The whole 2M block, end to end** (fast pass, then 10 workers trace and prove) | **819 s, $0.72 per block, $0.0042 per shard** | **449 s, $0.37 per block, $0.0022 per shard** | **1.8× faster, 1.9× cheaper** |
+
+- **Real shards:** a real EVM shard has more cells than `mixed-shard0`, and its verification (about 0.2 s) runs on the
+  CPU on both boxes.
+- **Parallel proves:** one CPU prove cannot keep 48 vCPU busy, so several at once give the CPU 26–37% more throughput.
+  The L40S proves one shard at a time, so it gains nothing.
+- **The whole block:** tracing and the fast pass run on the CPU on both boxes, and they hold the GPU box back (below).
+
+### Inside one prove: rounds in order, each step multi-threaded
+
+Each round's commit has to finish before the Fiat–Shamir challenge for the next round exists, so the rounds run in
+order. The parallelism is inside each step: up to about 46 cores on the CPU, thousands of GPU threads on the L40S.
+
+| Round | Step | CPU r7i.12xlarge, 48 vCPU | L40S, g6e.4xlarge | GPU faster |
+|---|---|---|---|---|
+| r1 | Trace replay (test only: stands in for the trace-round column assignment) | 332 ms | 221 ms | 1.5× |
+| r1 | Lookup multiplicities | 456 ms | 146 ms | 3.1× |
+| r1 | Commit | 433 ms | 97 ms | 4.5× |
+| r2 | Grand product and commit | 48 ms | 4 ms (grand product 2 ms, commit 2 ms) | 12× |
+| r3 | LogUp Z columns | 393 ms | 82 ms | 4.8× |
+| r3 | Commit | 451 ms | 57 ms | 7.9× |
+| r4 | Global quotient (the largest step on the CPU: a third of its time) | 1,334 ms | 184 ms | 7.3× |
+| r4 | Commit | 434 ms | 55 ms | 7.9× |
+| r5 | Evaluations (LagrangeEval at the challenge point; commits nothing) | 83 ms | 27 ms | 3.1× |
+| r6 | Opening: DEEP, FRI folds | 254 ms | 71 ms | 3.6× |
+| | Other: Fiat–Shamir advances between rounds, and actions under 1 ms | 12 ms | 4 ms | — |
+| | **Total per shard** | **4.23 s** (3.96–4.41 s) | **0.95 s** | **4.5×** |
+| | Total without the test's trace replay | 3.90 s | 0.73 s | 5.4× |
+
+- **The commits and the quotient gain the most** (7–8×): they are wide, regular work, NTTs, Poseidon2 Merkle trees and
+  constraint evaluation over every row.
+- **Lookup multiplicities, the evaluations and the opening gain least** (3–4×) among the GPU steps.
+- **Round 2 is small on both:** 3 grand-product columns of 524,800 extension cells. r0 (the 1,152 fixed cells) takes
+  about 0 ms and is left out.
+- Measured with `TestZZShardReplay` on `mixed-shard0`. CPU: r7i.12xlarge, Dec 16, mean of 5 reps. GPU: g6e.4xlarge,
+  Dec 17 at `aa5624f67`, mean of 5 reps after a warm-up, every action timed (`PROF_MIN_ACT=0s`; the default hides
+  actions under 5 ms). Proof bytes equal the golden ones on both. On the GPU, Fiat–Shamir takes 3 ms and the other
+  CPU-side actions about 4 ms; the GPU steps keep 1–2 cores busy while they run.
 
 ### Throughput and cost
 
-A CPU box can prove several shards at once, so the fair comparison is shards per second per dollar, measured with
-whole shards in parallel (r7i.8xlarge, 8 reps per worker):
+A CPU box can prove several shards at once, so the fair comparison is shards per second and dollars per shard, not the
+time of one prove. The same shard (`mixed-shard0`), prove only, with whole shards in parallel on the r7i.12xlarge,
+each copy pinned to its share of the cores:
 
-| Box | Config | Shards/s | $/h on-demand | $ per shard |
-|---|---|---|---|---|
-| r7i.8xlarge | 1 shard × 32 vCPU | 0.171 | ~2.12 | 0.0034 |
-| r7i.8xlarge | 2 shards × 16 vCPU | 0.210 | ~2.12 | 0.0028 |
-| r7i.8xlarge | 4 shards × 8 vCPU | **0.218** | ~2.12 | **0.0027** |
-| **g6e.2xlarge** | 1 shard on the L40S | **1.04** | ~2.24 | **0.0006** |
+| Box | Config | Shards/s | $ per shard |
+|---|---|---|---|
+| r7i.12xlarge | 1 shard × 48 vCPU (4.23 s each) | 0.237 | 0.0037 |
+| r7i.12xlarge | 2 shards × 24 vCPU (7.18 s each) | 0.278 | 0.0032 |
+| r7i.12xlarge | 4 shards × 12 vCPU (12.80 s each) | 0.313 | 0.0028 |
+| r7i.12xlarge | 6 shards × 8 vCPU (18.54 s each) | **0.324** | **0.0027** |
+| **g6e.4xlarge** | 1 shard at a time on the L40S (0.95 s each) | **1.05** | **0.0008** |
 
-- Running shards in parallel gains only 28% over one shard on the whole box (0.218 vs 0.171 shard/s).
-- Prove only, the GPU is **4.5× cheaper per shard** than the best CPU configuration (4 shards in parallel).
-- Prices are on-demand us-east-1 from memory; check before quoting.
+- **Parallel proves help the CPU by 37%:** six shards at once prove 0.324 shards/s, against 0.237 for one shard on all
+  48 vCPU.
+- **The L40S still proves 3.2× more shards per second** than the best CPU setup, and costs 3.4× less per shard.
+- Each CPU row is a mean over 8 reps per copy (5 for the whole-box row); every proof matched the golden bytes.
+- Prices are on-demand us-east-1: the g6e.4xlarge's $3.0042/h was checked on Dec 16; the r7i.12xlarge's ~$3.18/h is
+  from memory.
+
+**Where the GPU block's $0.37 goes** (449 s at $3.00/h; estimated from the prove-only times, as the run did not record
+GPU busy time):
+
+| What the box is doing | Time | Cost | Share |
+|---|---|---|---|
+| L40S proving (170 × 1.48 s + 7.5 s for shard 0) | about 259 s | $0.22 | 58% |
+| L40S idle, waiting for traced shards | about 66 s | $0.05 | 14% |
+| L40S idle during execute and the fast pass | 124 s | $0.10 | 28% |
 
 ### Tracing
 
@@ -80,6 +131,8 @@ Measured on r7i.8xlarge with `TestZZTraceProfile` (`backend/zz_trace_profile_tes
 | Trace one 500k shard | 7.85 s | 1 |
 | Trace-round column assignment (inside the prove; the replay stands in for it) | 0.10 s | parallel |
 
+On one thread of the g6e.4xlarge's EPYC 7R13 the same shard traces in 9.52 s, plus 0.47 s of fast pass.
+
 Where the 7.85 s goes (CPU profile, `TRACE_PROF`, zkc v1.2.37):
 - zkc interpreter re-executing the shard from its checkpoint and recording module rows: 61% (~4.8 s). Sequential;
   stays on the CPU.
@@ -89,27 +142,13 @@ Where the 7.85 s goes (CPU profile, `TRACE_PROF`, zkc v1.2.37):
 
 ### What limits throughput now
 
-- **Tracing, on the GPU box.** Tracing takes about 8.3 s of one thread per shard (fast pass plus trace), against a
-  0.96 s GPU prove. Keeping one L40S busy needs about 8.6 vCPU of tracing alone, more than the g6e.2xlarge's 8 vCPU,
-  before the prover's own host work.
-- **On the g6e itself** (AMD EPYC 7R13, 4 physical cores with 2 threads each), tracing is slower and stops scaling at
-  the physical cores. `TestZZTraceParallelShards` (`backend/zz_trace_time_test.go`, `mixed:400000`, each worker on a
-  different shard):
-
-  | Workers | 1 | 2 | 4 | 6 | 10 |
-  |---|---|---|---|---|---|
-  | Each trace | 10.3 s | 9.3 s | 11.3 s | 13.8 s | 21.5 s |
-  | Shards/s | 0.097 | 0.214 | 0.350 | 0.427 | 0.460 |
-
-  One trace takes 9.7–10.3 s alone here against 7.85 s on the r7i. The box tops out near 0.46 shards/s of tracing,
-  under half of what its L40S proves.
-- **The prove's own host work is small:**
-  - Fiat–Shamir (the round advances) takes 3 ms per shard.
-  - The other CPU-side actions take about 4 ms.
-  - The GPU steps keep 1–2.6 cores busy while they run.
-- **In the production path the GPU prove takes 1.1–1.5 s per shard, not 0.96 s,** with the CPU verification after it
-  at 0.37–0.54 s (`TestZZFullProve`, `backend/zz_full_prove_test.go`, 10 `mixed` shards). It is 1.14 s alone and
-  1.3 s with tracing running beside it.
+- **The fast pass:** 124 s of the 449 s GPU block (28%), on one thread, before any shard starts. Only a faster or split
+  fast pass removes it.
+- **Tracing, on the GPU box:** in the block, the 16 vCPU deliver a traced real shard about every 1.9 s, while the L40S
+  needs about 1.5 s. The L40S waits for traced shards about 14% of the block.
+- **Real shards prove slower than `mixed-shard0`:** 1.48 s to prove and verify on the GPU (mean of shards 1–19 of the
+  2M block), against 0.95 s to prove `mixed-shard0`. Shard 0 takes about 7.5 s.
+- **The prove's own host work is small:** Fiat–Shamir takes 3 ms per shard and the other CPU-side actions about 4 ms.
 
 ## A 2M block end to end, CPU and GPU
 
