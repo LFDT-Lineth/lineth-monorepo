@@ -1,8 +1,7 @@
-import { describe, expect, it, jest } from "@jest/globals";
+import { describe, expect, it } from "@jest/globals";
 import { encodeFunctionCall } from "@lfdt-lineth/shared-utils";
 
-import { expectProvenBlock, RISCV_PROOF_TIMEOUT_MS } from "./common/test-helpers/riscv-proving";
-import { estimateLineaGas, sendTransactionWithRetry } from "./common/utils";
+import { awaitUntil, estimateLineaGas, sendTransactionWithRetry } from "./common/utils";
 import { L2RpcEndpoint } from "./config/clients/l2-client";
 import { createTestContext } from "./config/setup";
 
@@ -11,11 +10,16 @@ import type { TransactionReceipt } from "viem";
 const context = createTestContext();
 const l2AccountManager = context.getL2AccountManager();
 
-// On RISC-V, the block of each call must also be proven, which takes longer than the default test timeout.
-const expectProvenOnRiscv = async (receipt: TransactionReceipt) => {
-  if (context.isRiscv()) await expectProvenBlock(context, receipt);
+// On RISC-V, each call's block must also be finalized on L1, which only happens once the guests have proven it.
+const expectFinalizedOnRiscv = async (receipt: TransactionReceipt) => {
+  if (!context.isRiscv()) return;
+  const linethRollup = context.l1Contracts.linethRollup(context.l1PublicClient());
+  await awaitUntil(
+    () => linethRollup.read.currentL2BlockNumber(),
+    (finalizedBlockNumber) => finalizedBlockNumber >= receipt.blockNumber,
+    { pollingIntervalMs: 1_000 },
+  );
 };
-if (context.isRiscv()) jest.setTimeout(RISCV_PROOF_TIMEOUT_MS + 3 * 60_000);
 
 describe("Opcodes test suite", () => {
   it.concurrent("Should be able to execute all opcodes", async () => {
@@ -51,7 +55,7 @@ describe("Opcodes test suite", () => {
     expect(valueBeforeExecution).not.toEqual(valueAfterExecution);
 
     logger.debug("All opcodes executed successfully");
-    await expectProvenOnRiscv(receipt);
+    await expectFinalizedOnRiscv(receipt);
   });
 
   it.concurrent("Should be able to execute precompiles (P256VERIFY, KZG)", async () => {
@@ -80,7 +84,7 @@ describe("Opcodes test suite", () => {
 
     expect(receipt.status).toBe("success");
     logger.debug("Precompiles executed successfully");
-    await expectProvenOnRiscv(receipt);
+    await expectFinalizedOnRiscv(receipt);
   });
 
   it.concurrent("Should be able to execute G1 BLS precompiles", async () => {
@@ -109,7 +113,7 @@ describe("Opcodes test suite", () => {
 
     expect(receipt.status).toBe("success");
     logger.debug("G1 BLS precompiles executed successfully");
-    await expectProvenOnRiscv(receipt);
+    await expectFinalizedOnRiscv(receipt);
   });
 
   it.concurrent("Should be able to execute G2 BLS precompiles", async () => {
@@ -138,7 +142,7 @@ describe("Opcodes test suite", () => {
 
     expect(receipt.status).toBe("success");
     logger.debug("G2 BLS precompiles executed successfully");
-    await expectProvenOnRiscv(receipt);
+    await expectFinalizedOnRiscv(receipt);
   });
 
   it.concurrent("Should be able to execute BLS pairing and map precompiles", async () => {
@@ -167,6 +171,6 @@ describe("Opcodes test suite", () => {
 
     expect(receipt.status).toBe("success");
     logger.debug("BLS pairing and map precompiles executed successfully");
-    await expectProvenOnRiscv(receipt);
+    await expectFinalizedOnRiscv(receipt);
   });
 });
