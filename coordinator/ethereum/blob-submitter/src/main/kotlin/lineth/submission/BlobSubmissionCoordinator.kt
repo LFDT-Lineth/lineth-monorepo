@@ -202,7 +202,7 @@ class BlobSubmissionCoordinator(
       vertx: Vertx,
       clock: Clock,
     ): BlobSubmissionCoordinator {
-      val blobsGrouperForSubmission: BlobsGrouperForSubmission = BlobsGrouperForSubmissionSwitcherByTargetBock(
+      val blobsGrouperForSubmission: BlobsGrouperForSubmission = BlobsGrouperForSubmissionSwitcherByTargetBlock(
         eip4844TargetBlobsPerTx = config.targetBlobsToSubmitPerTx,
       )
 

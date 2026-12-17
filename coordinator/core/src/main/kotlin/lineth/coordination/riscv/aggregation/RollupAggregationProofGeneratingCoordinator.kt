@@ -111,6 +111,8 @@ class RollupAggregationProofGeneratingCoordinator(
       .thenApply { rollups -> feed(calculators, rollups) }
       .thenCompose { checkDeadline(calculators) }
       .thenCompose { submitPendingAggregations() }
+      // The calculator error that stopped the stage is already logged.
+      .exceptionally { error -> if (error.unwrapped() === failure) Unit else throw error }
   }
 
   /**
@@ -123,16 +125,21 @@ class RollupAggregationProofGeneratingCoordinator(
     if (!resumePoint.isDone) return null
     pendingResumePoint = null
     val known = runCatching { resumePoint.join() }.getOrElse { error ->
-      val cause = (error as? CompletionException)?.cause ?: error
+      val cause = error.unwrapped()
       log.error("rollup aggregation stage not started, resume point failed, retrying: errorMessage={}", cause.message)
       return null
     }
     lastFedBlockNumber = known.lastAggregatedBlockNumber
     log.info("rollup aggregation stage resumed: resumePoint={}", known)
-    return runOrStop { calculatorsFactory(known) }.also { built ->
-      built.aggregationCalculator.onAggregation(this)
-      calculators = built
+    val built = try {
+      calculatorsFactory(known)
+    } catch (e: Exception) {
+      stopOnCalculatorError(e)
+      return null
     }
+    built.aggregationCalculator.onAggregation(this)
+    calculators = built
+    return built
   }
 
   /**
@@ -185,7 +192,7 @@ class RollupAggregationProofGeneratingCoordinator(
     }
 
   private fun stopOnCalculatorError(error: Throwable) {
-    val cause = (error as? CompletionException)?.cause ?: error
+    val cause = error.unwrapped()
     failure = cause
     log.error(
       "aggregation calculator failed, stopping the rollup aggregation stage: errorMessage={}",
@@ -196,19 +203,21 @@ class RollupAggregationProofGeneratingCoordinator(
 
   private fun submitPendingAggregations(): SafeFuture<Unit> {
     val next = pendingAggregations.peekFirst() ?: return SafeFuture.completedFuture(Unit)
-    return submitAggregation(next)
-      .whenException { th ->
+    return submitAggregation(next).handleComposed { _, error ->
+      if (error != null) {
+        // Logged here and retried on the next tick, before the aggregations after it.
         log.warn(
           "rollup aggregation proof request failed, will retry: aggregation={}..{} errorMessage={}",
           next.first().startBlockNumber,
           next.last().endBlockNumber,
-          th.message,
+          error.message,
         )
-      }
-      .thenCompose {
+        SafeFuture.completedFuture(Unit)
+      } else {
         check(pendingAggregations.removeFirst() === next)
         submitPendingAggregations()
       }
+    }
   }
 
   private fun submitAggregation(rollups: List<RollupToAggregate>): SafeFuture<Unit> {
@@ -236,3 +245,5 @@ class RollupAggregationProofGeneratingCoordinator(
     )
   }
 }
+
+private fun Throwable.unwrapped(): Throwable = (this as? CompletionException)?.cause ?: this

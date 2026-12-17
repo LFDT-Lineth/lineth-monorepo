@@ -153,9 +153,14 @@ func TestEncodeStatelessInput_NoTransactions(t *testing.T) {
 	require.GreaterOrEqual(t, len(body), 16)
 	assert.Equal(t, uint32(16), binary.LittleEndian.Uint32(body[0:4]), "new_payload_request offset")
 	assert.Equal(t, uint64(59144), binary.LittleEndian.Uint64(body[8:16]), "inline chain id")
+
+	osaka, err := EncodeStatelessInput([]byte(strings.Replace(noTx, `"Amsterdam"`, `"Osaka"`, 1)))
+	require.NoError(t, err)
+	assert.Equal(t, byte(0x12), osaka[0], "Osaka fork index")
+	assert.Equal(t, got[1:], osaka[1:], "the fork changes the fork index alone")
 }
 
-// TestEncodeStatelessInput_UnsupportedFork rejects known but inactive forks.
+// TestEncodeStatelessInput_UnsupportedFork rejects a fork the backend has no ProtocolFork index for.
 func TestEncodeStatelessInput_UnsupportedFork(t *testing.T) {
 	unsupportedFork := `{
   "newPayloadRequest": {

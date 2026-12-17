@@ -77,6 +77,14 @@ func (m MerkleHash) String() string {
 	}
 }
 
+// MarshalText encodes m as its canonical name for JSON and text formats.
+func (m MerkleHash) MarshalText() ([]byte, error) {
+	if err := m.Validate(); err != nil {
+		return nil, err
+	}
+	return []byte(m.String()), nil
+}
+
 // Validate returns an error when m is not a known Merkle hash.
 func (m MerkleHash) Validate() error {
 	if m >= merkleHashLast {

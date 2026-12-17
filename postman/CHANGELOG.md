@@ -8,10 +8,12 @@
 
 - *(postman)* Claim recovery, L1 fee cap, blocked claims (#4583)
 - *(postman)* Dead code, config defaults, linea estimate gas default (#4762)
+- *(misc)* Web3signer without TLS, signer timeouts (#4818)
 
 ### 🚜 Refactor
 
 - *(postman)* Pollers, shutdown, metrics, RPC load (#4751)
+- *(postman)* Single direction pipeline, status table (#4771)
 
 ### ⚙️ Miscellaneous Tasks
 

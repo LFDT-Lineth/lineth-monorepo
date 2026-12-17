@@ -8,12 +8,6 @@ permissions:
 on:
   workflow_call:
   workflow_dispatch:
-    inputs:
-      coverage:
-        description: To generate test report
-        required: false
-        type: boolean
-        default: false
 
 concurrency:
   group: transaction-exclusion-api-testing-${{ github.workflow }}-${{ github.ref }}
@@ -21,6 +15,9 @@ concurrency:
 
 jobs:
   run-tests:
+    env:
+      # Instrument the tests with JaCoCo (-PjacocoCoverage=true) for the coverage upload at the end
+      ORG_GRADLE_PROJECT_jacocoCoverage: 'true'
     # ~1.5 mins saved vs small
     runs-on: gha-lfdt-lineth-ss-ubuntu-24-amd64-med
     environment: dockerhub-pull
@@ -30,12 +27,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Setup Java, Gradle and Besu
         uses: ./.github/actions/setup-jvm-with-besu
-      - name: Run tests with coverage
-        if: ${{ inputs.coverage }}
-        run: |
-          ./gradlew transaction-exclusion-api:app:buildNeeded jacocoRootReport
-      - name: Run tests without coverage
-        if: ${{ !inputs.coverage }}
+      - name: Build and Unit tests
         run: |
           ./gradlew transaction-exclusion-api:app:buildNeeded
       - name: Login to Docker Hub
@@ -45,9 +37,9 @@ jobs:
       - name: Run integration tests
         run: |
           ./gradlew transaction-exclusion-api:app:integrationTestAllNeeded
-      - name: Upload Jacoco execution data
-        if: always()
-        uses: ./.github/actions/upload-jacoco-exec
+      - name: Upload coverage
+        uses: ./.github/actions/upload-jvm-coverage
         with:
-          name: jacoco-transaction-exclusion-api-exec
+          flag: transaction-exclusion-api
+          token: ${{ secrets.CODECOV_TOKEN }}
 

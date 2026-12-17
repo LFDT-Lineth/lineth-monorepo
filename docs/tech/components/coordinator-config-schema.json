@@ -127,7 +127,7 @@
         "section": false,
         "required": false,
         "default": null,
-        "description": "Maximum number of L2 blocks in a single conflation. Omit for no block-count limit.",
+        "description": "Maximum number of L2 blocks in a single pre-RISC-V conflation; from the RISC-V cutover on, conflation.l2-executions.blocks-limit applies. Omit for no block-count limit.",
         "example": "2",
         "deprecated": false,
         "replacement": null
@@ -219,6 +219,66 @@
         "default": null,
         "description": "L2 Engine API endpoint for RISC-V payload bodies; required by ConflationAppV2. JWT-protected endpoints require an authenticating proxy; this client does not generate JWT tokens.",
         "example": "http://sequencer:8550",
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.l2-executions": {
+        "type": "L2ExecutionsToml?",
+        "section": true,
+        "required": false,
+        "default": null,
+        "description": "Batches: the conflations whose blocks one l2-execution proof covers. Required when riscv-starting-block-timestamp-inclusive is set; every limit is optional, but at least one must be set, here or as a conflation.rollup data, gas or tx-count limit that a batch falls back to.",
+        "example": null,
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.l2-executions.blocks-limit": {
+        "type": "UInt?",
+        "section": false,
+        "required": false,
+        "default": null,
+        "description": "Maximum number of L2 blocks in a batch. Omit for no block-count limit.",
+        "example": "2",
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.l2-executions.deadline": {
+        "type": "Duration?",
+        "section": false,
+        "required": false,
+        "default": null,
+        "description": "Ends the open batch once its first block is this old and no newer block has come within conflation.conflation-deadline-last-block-confirmation-delay; checked every conflation.conflation-deadline-check-interval. Omit to disable it.",
+        "example": "PT6S",
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.l2-executions.gas-limit": {
+        "type": "ULong?",
+        "section": false,
+        "required": false,
+        "default": null,
+        "description": "Maximum gas used in a batch. A single block over the limit forms a batch on its own. Omit to use conflation.rollup.gas-limit, or for no limit when that is not set either.",
+        "example": "60000000",
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.l2-executions.tx-count-limit": {
+        "type": "ULong?",
+        "section": false,
+        "required": false,
+        "default": null,
+        "description": "Maximum number of transactions in a batch. A single block over the limit forms a batch on its own. Omit to use conflation.rollup.tx-count-limit, or for no limit when that is not set either.",
+        "example": "1000",
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.l2-executions.uncompressed-data-limit": {
+        "type": "ULong?",
+        "section": false,
+        "required": false,
+        "default": null,
+        "description": "Maximum uncompressed bytes in a batch: the RLP of its blocks. A single block over the limit forms a batch on its own. Omit to use conflation.rollup.uncompressed-data-limit, or for no limit when that is not set either.",
+        "example": "1048576",
         "deprecated": false,
         "replacement": null
       },
@@ -467,7 +527,7 @@
         "section": false,
         "required": false,
         "default": "65535",
-        "description": "Maximum number of blocks an aggregation spans, at most 65535: its L2 messaging block offsets are 16-bit. Must be at least conflation.blocks-limit × conflation.rollup.conflations-limit (or conflation.blocks-limit without a conflations limit), so every rollup fits.",
+        "description": "Maximum number of blocks an aggregation spans, at most 65535: its L2 messaging block offsets are 16-bit. When conflation.l2-executions.blocks-limit is set, must be at least conflation.l2-executions.blocks-limit × conflation.rollup.conflations-limit (or conflation.l2-executions.blocks-limit without a conflations limit), so every rollup fits.",
         "example": null,
         "deprecated": false,
         "replacement": null
@@ -552,16 +612,6 @@
         "deprecated": false,
         "replacement": null
       },
-      "conflation.rollup.data-limit": {
-        "type": "ULong?",
-        "section": false,
-        "required": false,
-        "default": null,
-        "description": "Maximum DA bytes in a rollup: the conflations' segments, length prefixes included. Omit for no limit.",
-        "example": "786432",
-        "deprecated": false,
-        "replacement": null
-      },
       "conflation.rollup.deadline": {
         "type": "Duration?",
         "section": false,
@@ -609,6 +659,16 @@
         "default": null,
         "description": "Maximum number of transactions in a rollup. Omit for no limit.",
         "example": "10000",
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.rollup.uncompressed-data-limit": {
+        "type": "ULong?",
+        "section": false,
+        "required": false,
+        "default": null,
+        "description": "Maximum uncompressed bytes in a rollup: the RLP of its blocks. Omit for no limit.",
+        "example": "4194304",
         "deprecated": false,
         "replacement": null
       },
@@ -3577,8 +3637,8 @@
         "section": false,
         "required": false,
         "default": null,
-        "description": "L2 EVM fork name included in RISC-V execution proof requests (e.g. \"amsterdam\").",
-        "example": "amsterdam",
+        "description": "L2 EVM fork name included in RISC-V execution proof requests: \"Osaka\" or \"Amsterdam\".",
+        "example": "Osaka",
         "deprecated": false,
         "replacement": null
       },
@@ -3767,8 +3827,8 @@
         "section": false,
         "required": false,
         "default": null,
-        "description": "L2 EVM fork name included in RISC-V execution proof requests (e.g. \"amsterdam\").",
-        "example": "amsterdam",
+        "description": "L2 EVM fork name included in RISC-V execution proof requests: \"Osaka\" or \"Amsterdam\".",
+        "example": "Osaka",
         "deprecated": false,
         "replacement": null
       },

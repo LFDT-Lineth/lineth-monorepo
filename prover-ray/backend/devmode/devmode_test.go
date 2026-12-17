@@ -5,6 +5,8 @@ import (
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/devmode"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/profile"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/targets"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
@@ -38,15 +40,13 @@ func TestProveVerify(t *testing.T) {
 
 func TestNewSystem_CustomCompilerOptions(t *testing.T) {
 	sys, err := devmode.NewSystem(
-		compilers.ConfigurePCS(
-			pcs.WithFRINumQueries(4),
-			pcs.WithColumnElision(),
-			pcs.WithOptimalMerkleCap(),
-		),
+		compilers.ConfigurePCS(profile.Test().Roots[targets.Zig]...),
 	)
 	require.NoError(t, err)
+	require.Equal(t, 2, pcs.FRINumQueries(sys))
 
 	proof, pub, err := devmode.Prove(sys, samplePub())
+
 	require.NoError(t, err)
 	require.NoError(t, devmode.Verify(sys, proof, pub))
 }

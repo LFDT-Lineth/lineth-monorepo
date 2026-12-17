@@ -1,10 +1,36 @@
-## [unreleased]
+## [3.5.0] - 2026-12-17
+
+### 🚀 Features
+
+- *(coordinator)* Count uncompressed block RLP bytes in the rollup data limit (#4795)
+- *(coordinator)* Add the conflation.l2-executions section for RISC-V batches (#4809)
+- *(coordinator)* Wire v2 submitters with L1RelayingAppOrchestrator (#4789)
+- *(coordinator)* Add uncompressed data, gas and tx count limits for RISC-V batches (#4810)
+
+### 🐛 Bug Fixes
+
+- *(coordinator)* Seal the last pre-RISC-V batch at the RISC-V cutover without conflating the cutover block (#4770)
+- *(coordinator)* Review fixes for the riscv finalization coordinator (follow-up to #4768) (#4798)
+- *(coordinator)* End an aggregation before a hard fork when another trigger fires on the same unit (#4806)
+- *(coordinator)* Risc5 contract client update (#4822)
+## [3.4.0] - 2026-12-14
 
 ### 🚀 Features
 
 - *(coordinator)* Generalize the aggregation calculator over its units (#4726)
 - *(coordinator)* Add the RISC-V rollup aggregation proof stage (#4733)
 - *(coordinator)* Wire the RISC-V rollup aggregation stage (#4764)
+- *(coordinator)* Read the aggregation program VK and the program VKs (#4767)
+- *(coordinator)* Add blob submission coordinator V2 and update risc… (#4759)
+- *(coordinator)* Finalization submission coordinator riscv (#4768)
+
+### 🐛 Bug Fixes
+
+- *(coordinator)* Stop RISC-V stages uniformly and log their errors once (#4776)
+
+### ⚙️ Miscellaneous Tasks
+
+- *(docker,misc)* Rename linea to lineth in local stack config names (#4784)
 ## [3.3.0] - 2026-12-08
 
 ### 🚀 Features

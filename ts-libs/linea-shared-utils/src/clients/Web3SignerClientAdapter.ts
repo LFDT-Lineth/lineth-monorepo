@@ -3,46 +3,50 @@ import { readFileSync } from "fs";
 import { Agent } from "https";
 import forge from "node-forge";
 import path from "path";
-import { Address, Hex, serializeTransaction, TransactionSerializable } from "viem";
+import { Address, Hex, isHex, serializeTransaction, size, TransactionSerializable } from "viem";
 import { publicKeyToAddress } from "viem/accounts";
 
 import { IContractSignerClient } from "../core/client/IContractSignerClient";
 import { ILogger } from "../logging/ILogger";
-import { getModuleDir } from "../utils/file";
+
+const DEFAULT_SIGN_TIMEOUT_MS = 10_000;
+// r (32 bytes) || s (32 bytes) || v (1 byte)
+const SIGNATURE_SIZE_BYTES = 65;
+
+/** mTLS settings for Web3Signer. Relative paths resolve against the working directory. */
+export type Web3SignerTlsOptions = {
+  /** Path to the P12 keystore file (client certificate). */
+  keyStorePath: string;
+  keyStorePassword: string;
+  /** Path to the P12 trusted store file (CA certificate). */
+  trustStorePath: string;
+  trustStorePassword: string;
+};
 
 /**
  * Adapter for Web3Signer service that provides contract signing functionality via remote API.
- * Uses HTTPS client authentication with P12 keystore and trusted store certificates.
+ * Uses HTTPS client authentication with P12 keystore and trusted store certificates when `tls` is given.
  */
 export class Web3SignerClientAdapter implements IContractSignerClient {
-  private readonly agent: Agent;
+  private readonly agent: Agent | undefined;
   /**
    * Creates a new Web3SignerClientAdapter instance.
    *
    * @param {ILogger} logger - The logger instance for logging signing operations.
    * @param {string} web3SignerUrl - The base URL of the Web3Signer service.
    * @param {Hex} web3SignerPublicKey - The public key in hex format for the signing key.
-   * @param {string} web3SignerKeystorePath - Path to the P12 keystore file for client authentication.
-   * @param {string} web3SignerKeystorePassphrase - Passphrase for the keystore file.
-   * @param {string} web3SignerTrustedStorePath - Path to the P12 trusted store file for CA certificate.
-   * @param {string} web3SignerTrustedStorePassphrase - Passphrase for the trusted store file.
+   * @param {Web3SignerTlsOptions} [tls] - mTLS settings. When omitted, no client certificate is used.
+   * @param {number} [signTimeoutMs] - Timeout for one signing request, in milliseconds.
    */
   constructor(
     private readonly logger: ILogger,
     private readonly web3SignerUrl: string,
     private readonly web3SignerPublicKey: Hex,
-    web3SignerKeystorePath: string,
-    web3SignerKeystorePassphrase: string,
-    web3SignerTrustedStorePath: string,
-    web3SignerTrustedStorePassphrase: string,
+    tls?: Web3SignerTlsOptions,
+    private readonly signTimeoutMs: number = DEFAULT_SIGN_TIMEOUT_MS,
   ) {
-    this.logger.info("Initialising Web3SignerClientAdapter");
-    this.agent = this.getHttpsAgent(
-      web3SignerKeystorePath,
-      web3SignerKeystorePassphrase,
-      web3SignerTrustedStorePath,
-      web3SignerTrustedStorePassphrase,
-    );
+    this.logger.info("Initialising Web3SignerClientAdapter", { tls: tls !== undefined });
+    this.agent = tls ? this.getHttpsAgent(tls) : undefined;
   }
 
   /**
@@ -51,16 +55,20 @@ export class Web3SignerClientAdapter implements IContractSignerClient {
    *
    * @param {TransactionSerializable} tx - The transaction to sign.
    * @returns {Promise<Hex>} The signature as a hex string returned from the Web3Signer service.
+   * @throws {Error} If the request times out or the response is not a 65-byte hex signature.
    */
   async sign(tx: TransactionSerializable): Promise<Hex> {
     this.logger.debug("Signing transaction via remote Web3Signer");
-    const { data } = await axios.post(
+    const { data, status } = await axios.post(
       `${this.web3SignerUrl}/api/v1/eth1/sign/${this.web3SignerPublicKey}`,
       {
         data: serializeTransaction(tx),
       },
-      { httpsAgent: this.agent },
+      { httpsAgent: this.agent, timeout: this.signTimeoutMs },
     );
+    if (!isHex(data, { strict: true }) || size(data) !== SIGNATURE_SIZE_BYTES) {
+      throw new Error(`Web3Signer returned an invalid signature status=${status}`);
+    }
     this.logger.debug(`Signing successful signature=${data}`);
     return data;
   }
@@ -117,27 +125,18 @@ export class Web3SignerClientAdapter implements IContractSignerClient {
    * Creates an HTTPS agent configured with client certificate authentication.
    * Loads the keystore (client certificate) and trusted store (CA certificate) from P12 files.
    *
-   * @param {string} keystorePath - Path to the P12 keystore file for client authentication.
-   * @param {string} keystorePassphrase - Passphrase for the keystore file.
-   * @param {string} trustedStorePath - Path to the P12 trusted store file for CA certificate.
-   * @param {string} trustedStorePassphrase - Passphrase for the trusted store file.
+   * @param {Web3SignerTlsOptions} tls - Keystore and trusted store paths and passphrases.
    * @returns {Agent} An HTTPS agent configured with the client and CA certificates.
    */
-  private getHttpsAgent(
-    keystorePath: string,
-    keystorePassphrase: string,
-    trustedStorePath: string,
-    trustedStorePassphrase: string,
-  ): Agent {
-    const moduleDir = getModuleDir();
-    const trustedStoreFile = readFileSync(path.resolve(moduleDir, trustedStorePath), { encoding: "binary" });
+  private getHttpsAgent(tls: Web3SignerTlsOptions): Agent {
+    const trustedStoreFile = readFileSync(path.resolve(tls.trustStorePath), { encoding: "binary" });
     this.logger.debug("Loading trusted store certificate");
 
-    const { pemCertificate } = this.convertToPem(trustedStoreFile, trustedStorePassphrase);
+    const { pemCertificate } = this.convertToPem(trustedStoreFile, tls.trustStorePassword);
 
     return new Agent({
-      pfx: readFileSync(path.resolve(moduleDir, keystorePath)),
-      passphrase: keystorePassphrase,
+      pfx: readFileSync(path.resolve(tls.keyStorePath)),
+      passphrase: tls.keyStorePassword,
       ca: pemCertificate,
     });
   }

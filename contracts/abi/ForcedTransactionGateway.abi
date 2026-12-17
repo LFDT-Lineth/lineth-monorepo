@@ -18,6 +18,11 @@
         },
         {
           "internalType": "uint256",
+          "name": "_minGasLimit",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
           "name": "_maxGasLimit",
           "type": "uint256"
         },
@@ -69,22 +74,6 @@
     {
       "inputs": [],
       "name": "CalldataInputLengthLimitExceeded",
-      "type": "error"
-    },
-    {
-      "inputs": [
-        {
-          "internalType": "bytes32",
-          "name": "expected",
-          "type": "bytes32"
-        },
-        {
-          "internalType": "bytes32",
-          "name": "value",
-          "type": "bytes32"
-        }
-      ],
-      "name": "FinalizationStateIncorrect",
       "type": "error"
     },
     {
@@ -154,6 +143,22 @@
         }
       ],
       "name": "MaxPriorityFeePerGasHigherThanMaxFee",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "minGasLimit",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "maxGasLimit",
+          "type": "uint256"
+        }
+      ],
+      "name": "MinGasLimitExceedsMaxGasLimit",
       "type": "error"
     },
     {
@@ -383,6 +388,19 @@
       "type": "function"
     },
     {
+      "inputs": [],
+      "name": "MIN_GAS_LIMIT",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
       "inputs": [
         {
           "internalType": "bytes32",
@@ -532,23 +550,6 @@
               "type": "bytes"
             },
             {
-              "components": [
-                {
-                  "internalType": "address",
-                  "name": "contractAddress",
-                  "type": "address"
-                },
-                {
-                  "internalType": "bytes32[]",
-                  "name": "storageKeys",
-                  "type": "bytes32[]"
-                }
-              ],
-              "internalType": "struct IForcedTransactionGateway.AccessList[]",
-              "name": "accessList",
-              "type": "tuple[]"
-            },
-            {
               "internalType": "uint8",
               "name": "yParity",
               "type": "uint8"
@@ -571,29 +572,19 @@
         {
           "components": [
             {
-              "internalType": "uint256",
+              "internalType": "uint64",
               "name": "timestamp",
-              "type": "uint256"
+              "type": "uint64"
             },
             {
-              "internalType": "uint256",
+              "internalType": "uint64",
               "name": "messageNumber",
-              "type": "uint256"
+              "type": "uint64"
             },
             {
-              "internalType": "bytes32",
-              "name": "messageRollingHash",
-              "type": "bytes32"
-            },
-            {
-              "internalType": "uint256",
+              "internalType": "uint64",
               "name": "forcedTransactionNumber",
-              "type": "uint256"
-            },
-            {
-              "internalType": "bytes32",
-              "name": "forcedTransactionRollingHash",
-              "type": "bytes32"
+              "type": "uint64"
             }
           ],
           "internalType": "struct IForcedTransactionGateway.LastFinalizedState",

@@ -1,6 +1,6 @@
 package lineth.coordinator.app.conflation
 
-import linea.contract.l1.FakeLinethRollupSmartContractClient
+import linea.contract.l1.FakeLinethRollupSmartContractClientReadOnly
 import linea.contract.l1.LineaSmartContractClientReadOnly
 import linea.domain.BlockParameter
 import linea.ethapi.FakeEthApiClient
@@ -15,7 +15,7 @@ import kotlin.time.Instant
 
 class L1FinalizedGenesisDataRollingHashProviderTest {
   private val genesisTime = Instant.parse("2026-10-01T00:00:00Z")
-  private val contractClient = FakeLinethRollupSmartContractClient().also {
+  private val contractClient = FakeLinethRollupSmartContractClientReadOnly().also {
     it.setFinalizedBlock(99UL)
     it.currentDataRollingHash = ByteArray(32) { 0x22 }
   }

@@ -9,12 +9,8 @@ import {
 import {
   mockCalldataDecoder,
   mockErrorParser,
-  mockEthereumGasProvider,
-  mockL2ClaimTransactionSizeCalculator,
   mockL2MessageServiceClient,
-  mockL2MessageServiceLogClient,
   mockLineaProvider,
-  mockLinethRollupClient,
   mockLinethRollupLogClient,
   mockMessageRepository,
   mockNonceManager,
@@ -26,8 +22,7 @@ import {
   mockTransactionValidationService,
 } from "./mocks";
 import { PostmanConfig, PostmanOptions } from "../../application/postman/app/config/config";
-import { L1ToL2Deps } from "../../application/postman/app/L1ToL2App";
-import { L2ToL1Deps } from "../../application/postman/app/L2ToL1App";
+import { DirectionPipelineDeps } from "../../application/postman/app/DirectionPipeline";
 import {
   DEFAULT_ENABLE_POSTMAN_SPONSORING,
   DEFAULT_GAS_ESTIMATION_PERCENTILE,
@@ -48,6 +43,7 @@ import {
   DEFAULT_PROFIT_MARGIN,
   DEFAULT_RETRY_DELAY_IN_SECONDS,
 } from "../../core/constants";
+import { Direction } from "../../core/enums";
 
 export function buildTestPostmanOptions(overrides?: Partial<PostmanOptions>): PostmanOptions {
   return {
@@ -147,50 +143,29 @@ export function buildTestPostmanConfig(overrides?: Partial<PostmanConfig>): Post
   };
 }
 
-export function buildL1ToL2Deps(overrides?: Partial<L1ToL2Deps>): L1ToL2Deps {
+export function buildDirectionPipelineDeps(overrides?: Partial<DirectionPipelineDeps>): DirectionPipelineDeps {
   const config = buildTestPostmanConfig();
   return {
-    l1LogClient: mockLinethRollupLogClient(),
-    l1Provider: mockProvider(),
-    l2MessageServiceClient: mockL2MessageServiceClient(),
-    l2Provider: mockLineaProvider(),
-    l2SignerAddress: TEST_ADDRESS_1,
-    l2NonceManager: mockNonceManager(),
-    l2TransactionRetrier: mockTransactionRetrier(),
-    l2ReceiptPoller: mockReceiptPoller(),
+    direction: Direction.L1_TO_L2,
+    source: { layer: "L1", config: config.l1Config, logClient: mockLinethRollupLogClient(), provider: mockProvider() },
+    target: {
+      layer: "L2",
+      config: config.l2Config,
+      messageServiceClient: mockL2MessageServiceClient(),
+      provider: mockLineaProvider(),
+      signerAddress: TEST_ADDRESS_1,
+      nonceManager: mockNonceManager(),
+      transactionRetrier: mockTransactionRetrier(),
+      receiptPoller: mockReceiptPoller(),
+    },
     messageRepository: mockMessageRepository(),
     calldataDecoder: mockCalldataDecoder(),
     transactionValidationService: mockTransactionValidationService(),
-    transactionSizeCalculator: mockL2ClaimTransactionSizeCalculator(),
     sponsorshipMetricsUpdater: mockSponsorshipMetricsUpdater(),
     transactionMetricsUpdater: mockTransactionMetricsUpdater(),
     errorParser: mockErrorParser(),
-    l1Config: config.l1Config,
-    l2Config: config.l2Config,
-    ...overrides,
-  };
-}
-
-export function buildL2ToL1Deps(overrides?: Partial<L2ToL1Deps>): L2ToL1Deps {
-  const config = buildTestPostmanConfig();
-  return {
-    l2LogClient: mockL2MessageServiceLogClient(),
-    l2Provider: mockProvider(),
-    linethRollupClient: mockLinethRollupClient(),
-    l1Provider: mockProvider(),
-    l1SignerAddress: TEST_ADDRESS_1,
-    l1NonceManager: mockNonceManager(),
-    l1TransactionRetrier: mockTransactionRetrier(),
-    l1ReceiptPoller: mockReceiptPoller(),
-    messageRepository: mockMessageRepository(),
-    l1GasProvider: mockEthereumGasProvider(),
-    transactionValidationService: mockTransactionValidationService(),
-    calldataDecoder: mockCalldataDecoder(),
-    sponsorshipMetricsUpdater: mockSponsorshipMetricsUpdater(),
-    transactionMetricsUpdater: mockTransactionMetricsUpdater(),
-    errorParser: mockErrorParser(),
-    l1Config: config.l1Config,
-    l2Config: config.l2Config,
+    getNextMessageToClaim: async () => null,
+    anchoringMaxFetchMessagesFromDb: DEFAULT_MAX_FETCH_MESSAGES_FROM_DB,
     ...overrides,
   };
 }

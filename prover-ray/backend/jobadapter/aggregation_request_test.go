@@ -15,8 +15,8 @@ func TestDecodeAggregationRequest_Golden(t *testing.T) {
 	req, err := DecodeAggregationRequest(readSpecFixture(t, referenceAggregationRequest))
 	require.NoError(t, err)
 
-	vk := filledHash(0x33)
-	assert.Equal(t, vk[:], req.ProgramVk)
+	id := filledHash(0x33)
+	assert.Equal(t, id[:], req.GuestProgramID)
 
 	require.Len(t, req.RollupProofs, 2)
 	p0 := req.RollupProofs[0]
