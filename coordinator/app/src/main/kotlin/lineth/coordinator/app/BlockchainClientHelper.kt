@@ -2,6 +2,7 @@ package lineth.coordinator.app
 
 import io.vertx.core.Vertx
 import linea.contract.l1.LineaSmartContractClient
+import linea.domain.BlockParameter
 import linea.ethapi.EthLogsSearcherImpl
 import linea.web3j.ECKeypairSignerAdapter
 import linea.web3j.SmartContractErrors
@@ -34,6 +35,8 @@ fun createTransactionManager(
 /**
  * @param useEthEstimateGas `eth_estimateGas` may revert for multi-blob data-submission txs;
  * disable it if it's the case.
+ * @param contractDeploymentBlockNumber the L1 block the contract was deployed at, which the search for its
+ * `FinalizedStateUpdated` event starts from; from the earliest block when null.
  */
 fun createLineaContractClient(
   vertx: Vertx,
@@ -44,7 +47,9 @@ fun createLineaContractClient(
   web3jClient: Web3j,
   smartContractErrors: SmartContractErrors,
   useEthEstimateGas: Boolean,
+  contractDeploymentBlockNumber: BlockParameter.BlockNumber?,
 ): LineaSmartContractClient {
+  val finalizedStateSearchInitialBlockParameter = contractDeploymentBlockNumber ?: BlockParameter.Tag.EARLIEST
   return when (dataAvailabilityType) {
     L1SubmissionConfig.DataAvailability.ROLLUP ->
       Web3JLinethRollupSmartContractClient.load(
@@ -55,6 +60,7 @@ fun createLineaContractClient(
         smartContractErrors = smartContractErrors,
         ethLogsSearcher = EthLogsSearcherImpl(vertx = vertx, ethApiClient = createEthApiClient(web3jClient)),
         useEthEstimateGas = useEthEstimateGas,
+        finalizedStateSearchInitialBlockParameter = finalizedStateSearchInitialBlockParameter,
       )
 
     L1SubmissionConfig.DataAvailability.VALIDIUM ->
@@ -66,6 +72,7 @@ fun createLineaContractClient(
         smartContractErrors = smartContractErrors,
         ethLogsSearcher = EthLogsSearcherImpl(vertx = vertx, ethApiClient = createEthApiClient(web3jClient)),
         useEthEstimateGas = useEthEstimateGas,
+        finalizedStateSearchInitialBlockParameter = finalizedStateSearchInitialBlockParameter,
       )
   }
 }
@@ -73,6 +80,8 @@ fun createLineaContractClient(
 /**
  * @param useEthEstimateGas `eth_estimateGas` may revert for multi-blob data-submission txs;
  * disable it if it's the case.
+ * @param contractDeploymentBlockNumber the L1 block the contract was deployed at, which the search for its
+ * `FinalizedStateUpdated` event starts from; from the earliest block when null.
  */
 fun createLineaContractClient(
   l1ChainId: ULong,
@@ -85,6 +94,7 @@ fun createLineaContractClient(
   gasConfig: L1SubmissionConfig.GasConfig,
   l1MinPriorityFeeCalculator: FeesCalculator,
   dataAvailabilityType: L1SubmissionConfig.DataAvailability,
+  contractDeploymentBlockNumber: BlockParameter.BlockNumber?,
   signerFactory: SignerFactory = DefaultSignerFactory,
   useEthEstimateGas: Boolean = false,
 ): LineaSmartContractClient {
@@ -125,5 +135,6 @@ fun createLineaContractClient(
     web3jClient = l1Web3jClient,
     smartContractErrors = smartContractErrors,
     useEthEstimateGas = useEthEstimateGas,
+    contractDeploymentBlockNumber = contractDeploymentBlockNumber,
   )
 }
