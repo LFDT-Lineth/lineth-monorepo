@@ -62,6 +62,11 @@ One folder per scenario, one file per step, numbered by step:
 `snarkPublicInputs` are `[public-input hash mod r, aggregation program VK mod r]`, in
 decimal, with `r` the BN254 scalar field order.
 
+The verifier also declares `VERIFIER_HASH`: keccak256 of its verifying-key constants
+(`VK_*`), the key L1 registers a verifier under in the two-input design (open PR #4859,
+`IPlonkVerifierRiscV`). The tool computes it as #4859 defines it; on #4859's own three
+verifiers it gives their declared values.
+
 ## Scenarios
 
 | Scenario | Tests |
