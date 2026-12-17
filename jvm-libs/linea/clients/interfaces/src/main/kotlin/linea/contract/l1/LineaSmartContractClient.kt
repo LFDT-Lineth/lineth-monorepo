@@ -96,7 +96,9 @@ interface LinethRollupSmartContractClientReadOnlyFinalizedStateProvider {
    * @throws UnsupportedOperationException when the contract is V6 or V7, or, on V8, when the 1st event was not
    * emitted yet
    */
-  fun getLatestFinalizedState(blockParameter: BlockParameter): SafeFuture<LinethRollupFinalizedState>
+  fun getLatestFinalizedState(
+    blockParameter: BlockParameter = BlockParameter.Tag.LATEST,
+  ): SafeFuture<LinethRollupFinalizedState>
 }
 
 interface LineaValidiumSmartContractClientReadOnly :

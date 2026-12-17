@@ -245,13 +245,13 @@ open class Web3JLinethRollupSmartContractClientReadOnly(
       }
   }
 
-  /** The V9 finalized state, read at [blockParameter]: see [getRiscvLatestFinalizedState]. */
+  /** The V9 finalized state, read at [blockParameter]: see [getRiscvFinalizedState]. */
   private fun getLatestFinalizedStateV9(
     blockParameter: BlockParameter.BlockNumber,
   ): SafeFuture<LinethRollupFinalizedState> =
-    getRiscvLatestFinalizedState(
+    getRiscvFinalizedState(
       eventFinder = finalizedStateEventFinder,
-      blockParameter = blockParameter,
+      finalizedStateAt = blockParameter,
       finalizedL2BlockNumber = ::finalizedL2BlockNumber,
       finalizedStateFromStorage = { contractClientV9AtBlock(it).getLatestFinalizedStateFromStorage() },
     )

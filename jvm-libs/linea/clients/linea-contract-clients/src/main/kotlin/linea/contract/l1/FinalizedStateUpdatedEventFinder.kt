@@ -83,37 +83,40 @@ internal class FinalizedStateUpdatedEventFinder(
 }
 
 /**
- * The finalized state at [blockParameter] of a contract upgraded to its RISC-V version (rollup V9, validium V3).
+ * The finalized state as of L1 block [finalizedStateAt], of a contract upgraded to its RISC-V version (rollup V9,
+ * validium V3): the state of the L2 block that [finalizedL2BlockNumber] reads as finalized at that L1 block. It is the
+ * latest finalized state only when [finalizedStateAt] is the latest L1 block.
  *
  * The contract keeps it in storage, but after an in-place upgrade its three fields share the storage slot of the
  * legacy finalized-state hash: until the first finalization on the RISC-V version they read as fragments of that hash,
  * and that finalization must carry the legacy state, which the contract checks against the hash. So the state comes
- * from the `FinalizedStateUpdated` event of the last finalized block, which the legacy and RISC-V versions both emit,
- * and from storage only when there is none: on a fresh deployment, where storage holds the genesis state. Every
- * storage field is read at the same block, so a new L1 block or a reorg between the reads cannot mix two finalized
- * states.
+ * from the `FinalizedStateUpdated` event of that finalized L2 block, searched up to [finalizedStateAt], which the
+ * legacy and RISC-V versions both emit, and from storage at [finalizedStateAt] only when there is none: on a fresh
+ * deployment, where storage holds the genesis state.
  *
  * TEMPORARY: the event search only covers the in-place upgrade. Once every network has finalized on the RISC-V version
  * and the contract's TEMPORARY MIGRATION CODE is removed, read the state from storage only, which is cheaper than
  * searching for the event.
  *
+ * @param finalizedStateAt the L1 block to read the finalized state at, as a block number so that every read is at the
+ * same block, and a new L1 block or a reorg between the reads cannot mix two finalized states
  * @param finalizedL2BlockNumber reads the last finalized L2 block number at the given L1 block
  * @param finalizedStateFromStorage reads the finalized state from storage at the given L1 block
  */
-internal fun getRiscvLatestFinalizedState(
+internal fun getRiscvFinalizedState(
   eventFinder: FinalizedStateUpdatedEventFinder,
-  blockParameter: BlockParameter.BlockNumber,
+  finalizedStateAt: BlockParameter.BlockNumber,
   finalizedL2BlockNumber: (BlockParameter.BlockNumber) -> SafeFuture<ULong>,
   finalizedStateFromStorage: (BlockParameter.BlockNumber) -> SafeFuture<LinethRollupFinalizedState>,
 ): SafeFuture<LinethRollupFinalizedState> {
-  return finalizedL2BlockNumber(blockParameter)
+  return finalizedL2BlockNumber(finalizedStateAt)
     .thenCompose { finalizedBlockNumber ->
-      eventFinder.find(upToBlock = blockParameter, finalizedBlockNumber = finalizedBlockNumber)
+      eventFinder.find(upToBlock = finalizedStateAt, finalizedBlockNumber = finalizedBlockNumber)
         .thenCompose { event ->
           if (event != null) {
             SafeFuture.completedFuture(event.toFinalizedState())
           } else {
-            finalizedStateFromStorage(blockParameter)
+            finalizedStateFromStorage(finalizedStateAt)
           }
         }
     }

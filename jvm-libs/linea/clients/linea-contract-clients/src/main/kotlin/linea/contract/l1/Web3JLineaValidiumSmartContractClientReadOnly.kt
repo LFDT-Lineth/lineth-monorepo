@@ -175,7 +175,7 @@ open class Web3JLineaValidiumSmartContractClientReadOnly(
 
   /**
    * The finalized state from V3, the RISC-V version, on which RISC-V aggregations are finalized: see
-   * [getRiscvLatestFinalizedState]. The code path is chosen with the contract version at [blockParameter], which is
+   * [getRiscvFinalizedState]. The code path is chosen with the contract version at [blockParameter], which is
    * resolved to a block number once, so that every read is at that block.
    *
    * @throws UnsupportedOperationException when the contract is V1 or V2
@@ -190,9 +190,9 @@ open class Web3JLineaValidiumSmartContractClientReadOnly(
 
           LineaValidiumContractVersion.V3 ->
             resolveBlockNumber(web3j, blockParameter).thenCompose { blockNumber ->
-              getRiscvLatestFinalizedState(
+              getRiscvFinalizedState(
                 eventFinder = finalizedStateEventFinder,
-                blockParameter = blockNumber,
+                finalizedStateAt = blockNumber,
                 finalizedL2BlockNumber = ::finalizedL2BlockNumber,
                 finalizedStateFromStorage = { contractClientV3AtBlock(it).getLatestFinalizedStateFromStorage() },
               )
