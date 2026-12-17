@@ -6,7 +6,8 @@ Status 2026-12-17, branch `exp/root-blowup-wrap` (last GPU change `30ee25bb2`).
 - **CPU:** r7i.12xlarge, Xeon Platinum 8488C (Sapphire Rapids), 48 vCPU, ~$3.18/h on-demand.
 - The two boxes cost about the same per hour, so any difference in cost comes from speed.
 - **Workload:** the same full-size shard for the per-shard numbers, `mixed-shard0`: 500,000 instructions from the public
-  mixed-loop guest. The block numbers use a real 2M block (171 shards). The section "A 2M block end to end, CPU and
+  mixed-loop guest. The block numbers use a real 2M block (171 shards), and the GPU block was re-run after merging
+  main (gogen fast pass, main's guest: 206 shards; see "The 2M block after merging main"). The section "A 2M block end to end, CPU and
   GPU" is from earlier runs on other boxes (r7i.8xlarge and g6e.2xlarge, Dec 15).
 
 Tests used for the numbers: `backend/zz_shard_dump_test.go` (dump and replay a shard), `backend/zz_cells_test.go` and
@@ -53,12 +54,15 @@ once on the CPU, then tracing and the fast pass.
 | One prove and verify, whole box (real 2M block shards, mean of shards 1–19) | 4.55 s | 1.48 s | 3.1× faster |
 | Prove throughput, real block (CPU: 4 shards at once on 12 vCPU each) | 0.277 shards/s, $0.0032 per shard | 0.68 shards/s, $0.0012 per shard | 2.5× faster, 2.7× cheaper |
 | **The whole 2M block, end to end** (fast pass, then 10 workers trace and prove) | **819 s, $0.72 per block, $0.0042 per shard** | **449 s, $0.37 per block, $0.0022 per shard** | **1.8× faster, 1.9× cheaper** |
+| The 2M block after merging main (gogen fast pass, main's guest, 206 shards) | not run | 392 s, $0.33 per block, $0.0016 per shard | — |
 
 - **Real shards:** a real EVM shard has more cells than `mixed-shard0`, and its verification (about 0.2 s) runs on the
   CPU on both boxes.
 - **Parallel proves:** one CPU prove cannot keep 48 vCPU busy, so several at once give the CPU 26–37% more throughput.
   The L40S proves one shard at a time, so it gains nothing.
 - **The whole block:** tracing and the fast pass run on the CPU on both boxes, and they hold the GPU box back (below).
+- **The last row is not comparable with the CPU column:** main's guest runs about 20% more instructions on the same
+  block (206 shards against 171), and the CPU box has not run it.
 
 ### Inside one prove: rounds in order, each step multi-threaded
 
@@ -128,6 +132,43 @@ GPU busy time):
 | L40S idle, waiting for traced shards | about 66 s | $0.05 | 14% |
 | L40S idle during execute and the fast pass | 124 s | $0.10 | 28% |
 
+### The 2M block after merging main
+
+The GPU block re-run on the g6e.4xlarge on Dec 17, after merging main into this branch (`2556e82c0`, fixed in
+`32102b7bf`): zkc v1.2.38, the fast pass with gogen (#4717), the amsterdam guest built from main, 500k shards as before,
+10 workers, every shard proved and verified.
+
+| | Dec 15 (old guest) | Dec 17 (after merging main) |
+|---|---|---|
+| Shards | 171 | 206 |
+| Execute | 1.5 s | 1.6 s |
+| Fast pass (1 thread) | 122 s | **12.9 s** (gogen, 9.5× faster) |
+| Shards: trace, then prove and verify | 324 s, 1.9 s per shard | 376 s, **1.83 s per shard** |
+| **Block** | **449 s, $0.37** | **392 s, $0.33** |
+| Per shard | $0.0022 | **$0.0016** |
+| Mean trace per shard (10 in flight) | 16.1 s | 15.6 s |
+| Mean copy, prove and verify per shard, with the wait for the GPU | 2.5 s | 2.2 s |
+| Peak host memory | | 44.5 GB |
+
+- **The fast pass is no longer a cost that matters:** 3% of the block, against 28% before.
+- **Tracing still sets the pace:** each worker traces for 15.6 s, then copies, proves and verifies for 2.2 s, so 10
+  workers finish a shard about every 1.8 s, as measured. The run did not record GPU busy time.
+- **The block is not like for like with Dec 15:** main's guest runs about 20% more instructions on the same block.
+  Compare per shard.
+- **On main the first shard is 1 instruction and production shards are 1M**; this run kept 500k
+  (`DEV_PARTIAL_SHARD_SIZE=500000`) to compare with the earlier runs.
+
+```
+cd prover-ray/backend
+PROVER_ACCEL=gpu REAL_GUEST_TESTS=1 BENCH_PCS=1 BENCH_SHARD_WORKERS=10 DEV_PARTIAL_SHARD_SIZE=500000 \
+  GUEST_ELF=../../riscv-guests/l2_execution/zig-out/amsterdam/bin/evm_execution_guest \
+  BENCH_BLOCK=devnet7/block_amsterdam_52861_2M.ssz BENCH_MAX_SHARDS=0 BENCH_RECORD=2M.json \
+  go test -tags gpu ./ -run 'TestDevPartial_Benchmark$' -v -count=1 -timeout 0
+```
+
+The guest builds natively: `make -C riscv-guests/l2_execution compile FORK=amsterdam`, with Zig and Nim from
+`riscv-guests/scripts/install-deps.sh`.
+
 ### Tracing
 
 Measured on r7i.8xlarge on the mixed guest (`mixed:40000`, mean of 5):
@@ -150,10 +191,10 @@ Where the 7.85 s goes (CPU profile, zkc v1.2.37):
 
 ### What limits throughput now
 
-- **The fast pass:** 124 s of the 449 s GPU block (28%), on one thread, before any shard starts. Only a faster or split
-  fast pass removes it.
-- **Tracing, on the GPU box:** in the block, the 16 vCPU deliver a traced real shard about every 1.9 s, while the L40S
-  needs about 1.5 s. The L40S waits for traced shards about 14% of the block.
+- **The fast pass, solved by gogen:** it took 124 s of the 449 s GPU block (28%), on one thread, before any shard
+  starts. With gogen (merged from main) it takes 12.9 s, 3% of the block.
+- **Tracing, on the GPU box:** in the block, the 16 vCPU deliver a traced real shard about every 1.8–1.9 s, while the
+  L40S needs about 1.5 s. The L40S waits for traced shards about 14% of the block.
 - **Real shards prove slower than `mixed-shard0`:** 1.48 s to prove and verify on the GPU (mean of shards 1–19 of the
   2M block, with the copy inside the prove), against 0.95 s to prove `mixed-shard0` the same way (0.74 s with the
   copy before it). Shard 0 takes about 7.5 s.
@@ -188,7 +229,7 @@ workers and the prove time ÷ GPUs.
 - **Today, with tracing the limit,** the cost per shard of such a box follows its price per vCPU-hour, and the larger
   g6e boxes are not cheaper per vCPU. With cheaper tracing, fewer vCPU per GPU are needed and the cost follows the GPU
   instead.
-- **Two limits remain:** the one-thread fast pass (124 s per block) does not divide, and the prover drives one GPU
+- **Two limits remain:** the one-thread fast pass does not divide (13 s per block with gogen, 124 s before), and the prover drives one GPU
   today (one workspace and one lock), so several GPUs need one workspace per device.
 
 ## A 2M block end to end, CPU and GPU
