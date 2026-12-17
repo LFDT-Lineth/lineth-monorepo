@@ -4,8 +4,9 @@ The RISC-V counterpart of the legacy
 `prover/cmd/dev-tools/testcase-gen/compression-aggregation/autoupdate.sh` (issue #4830). It
 writes the inputs the L1 rollup contract's tests replay: data submissions (blobs or
 calldata), finalizations with a proof, the state to start from, and a dev PLONK verifier
-that accepts those proofs. Run before the contract tests (wired in the next PR), it makes a
-contract test fail as soon as the contract and the prover stop agreeing on a byte.
+that accepts those proofs. `pnpm test` and `coverage` in `contracts/` run it first, and
+`contracts/test/hardhat/rollup/LinethRollup/RiscVFixtures.ts` replays every scenario, so a
+contract test fails as soon as the contract and the prover stop agreeing on a byte.
 
 Test use only: the proofs are dev proofs and prove nothing.
 
@@ -169,8 +170,9 @@ It prints `ok` per scenario. It checks that:
 - the KZG proofs;
 - whether the contract accepts any of it.
 
-The guest computes the hash and prover-ray proves it. The contract tests that read these
-files, wired in the next PR, are what check them on an EVM. Before review, these were also
+The guest computes the hash and prover-ray proves it. `RiscVFixtures.ts` checks them on an
+EVM: from `contracts/`, `pnpm run autoupdate`, then
+`npx hardhat test test/hardhat/rollup/LinethRollup/RiscVFixtures.ts`. Before review, these were also
 checked once by hand on macOS, with tools that are not in the repository:
 
 - the spec's L1 model accepted all 14 finalizations, with equal public inputs;
