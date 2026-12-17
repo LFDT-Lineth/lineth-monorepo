@@ -108,7 +108,7 @@ against L1 storage. It is intentionally not one of the RISC-V guest programs.
 **Guest output vs prover output.** Each guest emits its public inputs. The zkVM/prover layer attaches
 `proof` and verifies the guest output commitment before consuming the public inputs: `keccak256(schemaId ‖ canonical SSZ(PI))` for l2-execution and rollup, the public-input hash of §5.3 for rollup-aggregation. A prover response retains the guest output
 for the next proving step or for the Coordinator to submit to L1. L1 hashes
-submitted lists in `_computePublicInput` (§5). The reference leaves `proof` as
+submitted lists in `_computePublicInputs` (§5). The reference leaves `proof` as
 a placeholder (`b""`); see §2.4 and §3.3.
 
 The l2-execution guest emits `txFromsHash` in its public inputs, rather than
@@ -359,7 +359,7 @@ The rollup-aggregation proof's root exposes the following values to the L1 contr
 | 19 | `programVks` |
 | 20 | `l2MessagingBlocksOffsets` |
 
-Note: The variable-length public-input lists include `l2L1Roots`, `filteredAddresses`, `programVks`, and `l2MessagingBlocksOffsets`. `programVks` is encoded canonically as a distinct, sorted-ascending array (§2.6); `filteredAddresses` is a plain concatenation that preserves proof order and may contain duplicates (§6.5) — L1's membership check does not require dedup or sort order. The prover hashes **each list field internally** when constructing its recursive and on-chain public-input commitment. The Coordinator receives and supplies the lists as contract-facing data; L1's `_computePublicInput` independently hashes the submitted root, filtered-address, program-VK, and offset lists (§5, §5.3). The frame of the guest output carries the lists; the commitment of the aggregation output is the public-input hash of §5.3.
+Note: The variable-length public-input lists include `l2L1Roots`, `filteredAddresses`, `programVks`, and `l2MessagingBlocksOffsets`. `programVks` is encoded canonically as a distinct, sorted-ascending array (§2.6); `filteredAddresses` is a plain concatenation that preserves proof order and may contain duplicates (§6.5) — L1's membership check does not require dedup or sort order. The prover hashes **each list field internally** when constructing its recursive and on-chain public-input commitment. The Coordinator receives and supplies the lists as contract-facing data; L1's `_computePublicInputs` independently hashes the submitted root, filtered-address, program-VK, and offset lists (§5, §5.3). The frame of the guest output carries the lists; the commitment of the aggregation output is the public-input hash of §5.3.
 
 These twenty fields are the **guest PI tuple** — the logical values the rollup-aggregation proof attests to. They are *not* the on-chain public input byte-for-byte: the L1 contract repacks them (in a different order, with the variable-length lists replaced by their keccak hashes) into the public-input hash of §5.3, mirrored by `l1_rollup.compute_public_input`.
 
@@ -391,7 +391,7 @@ A guest program has two identifiers. They are not interchangeable:
 |---|---|---|
 | What it is | `keccak256` of the guest ELF | The 32-byte key the proving system derives from the guest ELF |
 | Depends on the proving system | No | Yes |
-| Where it appears | `guestProgramId` in request envelopes | `programVk` on responses and nested proofs; `programVks` in the rollup PI and the final PI; the L1 approved sets; the second public input of the final SNARK |
+| Where it appears | `guestProgramId` in request envelopes | `programVk` on responses and nested proofs; `programVks` in the rollup PI and the final PI; the L1 approved set; the second public input of the final SNARK |
 | What it is for | Selecting the guest: the Coordinator names the guest to run, the prover finds its ELF | Identifying the guest wherever a proof is checked |
 
 A proof is verified against a program VK, so the VK is the only guest identity a proof can bind.
@@ -412,20 +412,20 @@ a new aggregation guest needs its VK approved, like any other guest, and not a n
 `programVks` is semantically a **set**, carried as an array in **canonical form: distinct and sorted ascending by
 byte value**, so its commitment is a pure function of the set's contents. The schema marks the array `uniqueItems`.
 The guest emits the list; the prover hashes it for the public-input commitment, and L1 hashes
-the submitted program-VK list in `_computePublicInput`.
+the submitted program-VK list in `_computePublicInputs`.
 
-**On-chain check.** L1 keeps two approved sets, one per role (§5):
+**On-chain check.** L1 keeps one approved set, `approvedProgramVks` (the `programKeys` allowlist
+on-chain, §5.3), and checks both roles against it (§5):
 
-- `approvedProgramVks`, a single combined set for the inner guests. Finalization performs an
-  order-independent set-membership test: every `programVks` entry must be approved.
-- `approvedAggregationProgramVks`, for the aggregation guest. The submitted `aggregationProgramVk`
-  must be approved.
+- The inner guests: every `programVks` entry must be approved. This is an order-independent
+  set-membership test.
+- The aggregation guest: the submitted `aggregationProgramVk` must be approved.
 
-The roles are separate because the VK is a public input: the verifier accepts a valid proof of any
-guest program. With one shared set, a wrapped proof of an inner guest would pass the VK check, and
-only the mismatch between its output and the public-input hash would reject it.
+The set does not record the role a VK is approved for. The VK is a public input, and the verifier
+accepts a valid proof of any guest program, so a wrapped proof of an inner guest passes the VK check;
+the mismatch between its output and the public-input hash rejects it.
 
-**List management.** The security council manages both sets directly (add/remove), the same trust model as
+**List management.** The security council manages the set directly (add/remove), the same trust model as
 `setVerifierAddress`:
 
 - **Soundness bug fix:** the affected program VK is *replaced* — removed and the fixed VK added in one operation — so
@@ -497,7 +497,7 @@ The DA payload must contain the exact inputs required to re-execute the L2 block
 
 The fixtures under `prover_io/testdata/` document the request/response JSON the coordinator exchanges with the prover; they validate against the JSON Schemas under `prover_io/schemas/` (the versioned contract), and `proof_io_v1.py` is the codec that converts schema-valid JSON to/from the guest dataclasses. The bytes carried into the zkVM guest are binary, not this JSON.
 
-**Guest output on the wire.** The l2-execution and rollup responses carry the guest output as the guest wrote it, `guestOutput` (`keccak256(frame) ‖ frame`, with `frame = schemaId ‖ SSZ(PI)`), and the proofs embedded in the rollup and aggregation requests carry it unchanged. The rollup-aggregation guest output is `publicInput ‖ frame`, with `publicInput` the hash of §5.3 (`_computePublicInput` before its reduction modulo the field). The aggregation response carries its public inputs as JSON (`publicInputs`) and the aggregation guest's `programVk`; the Coordinator submits both to L1.
+**Guest output on the wire.** The l2-execution and rollup responses carry the guest output as the guest wrote it, `guestOutput` (`keccak256(frame) ‖ frame`, with `frame = schemaId ‖ SSZ(PI)`), and the proofs embedded in the rollup and aggregation requests carry it unchanged. The rollup-aggregation guest output is `publicInput ‖ frame`, with `publicInput` the hash of §5.3 (`_computePublicInputs` before its reduction modulo the field). The aggregation response carries its public inputs as JSON (`publicInputs`) and the aggregation guest's `programVk`; the Coordinator submits both to L1.
 
 **Transport.** The guest reads input bytes via the zkVM's read-input primitive (`ziskos::read_input()` on Zisk). The Lineth l2-execution envelope length-delimits a vanilla SSZ `StatelessInput` byte slice per payload, then carries Lineth rollup-extension fields beside that slice. The Python reference models this boundary in `stateless_input.py::decode_stateless_input_ssz`, using the `remerkleable` decoder for the same raw/Ere-prefixed stateless-input container shape while keeping Lineth extension parsing outside the stateless-input slice. Do not append Lineth bytes to that slice itself: the SSZ decoder treats the final field as consuming the remainder of the slice, so trailing Lineth data would be interpreted as stateless input rather than ignored.
 
@@ -548,7 +548,7 @@ The L2→L1 bridge state is tracked through an ordered list of fixed-depth Merkl
 - **rollup proof** — concatenates recursively verified execution PI message lists in proof order and outputs that list.
 - **rollup-aggregation proof** — concatenates recursively verified rollup PI message lists and packs the result into 32-leaf trees for the complete finalization. A 20-message rollup followed by another 20-message rollup produces a first tree with the first 32 messages and a final zero-padded tree with the remaining 8.
 
-**On-chain storage and withdrawal claims.** At finalization, the Coordinator submits the guest's root list as contract-facing calldata. L1 hashes it in `_computePublicInput` as `keccak256(roots)` before verifying the proof, then stores each root via `l2MerkleRootsDepths[root] = D` exactly as today. Users claim withdrawals identically to the current flow: they provide a `merkleRoot`, `leafIndex`, and `proof[]`; the contract looks up the stored depth and verifies the sparse Merkle proof.
+**On-chain storage and withdrawal claims.** At finalization, the Coordinator submits the guest's root list as contract-facing calldata. L1 hashes it in `_computePublicInputs` as `keccak256(roots)` before verifying the proof, then stores each root via `l2MerkleRootsDepths[root] = D` exactly as today. Users claim withdrawals identically to the current flow: they provide a `merkleRoot`, `leafIndex`, and `proof[]`; the contract looks up the stored depth and verifies the sparse Merkle proof.
 
 **Leaf position within a finalization.** Withdrawal messages are assigned monotonically increasing message numbers. For a message at zero-based offset `k` among the ordered L2→L1 messages in its finalization, `treeIndex = k / 2^D` and `leafIndex = k mod 2^D`. The L1→L2 rolling-hash message-number fields refer to deposits, not withdrawals. Off-chain claim builders obtain the ordered withdrawal message hashes for the finalized block range and reconstruct the trees in finalization order.
 
@@ -567,7 +567,7 @@ separate from the l2-execution, rollup, and rollup-aggregation guest programs.
 **What the contract does:**
 
 1. **On submission:** fold every chunk of the transaction in order, `dataRollingHash_i = keccak256(dataRollingHash_{i-1}, chunkHash_i)`, and anchor only the final value in storage (§5.1, §5.2).
-2. **On finalization:** use the Coordinator-submitted lists in `_computePublicInput` (`keccak256(roots)`, `keccak256(filteredAddresses)`, and program-VK list hashing), assert every VK in the proof's `programVks` set is a member of `approvedProgramVks` and the submitted `aggregationProgramVk` is a member of `approvedAggregationProgramVks` (guest-program anchoring; revert otherwise, see §2.6 for the management policy), verify the STARK-to-SNARK proof against two public inputs, that commitment and the submitted `aggregationProgramVk` (§2.4, §2.6, §5.3), then:
+2. **On finalization:** use the Coordinator-submitted lists in `_computePublicInputs` (`keccak256(roots)`, `keccak256(filteredAddresses)`, and program-VK list hashing), select the verifier mapped under the submitted `verifierHash` (revert with `InvalidVerifierHash` if none is set, §5.6), assert every VK in the proof's `programVks` set and the submitted `aggregationProgramVk` are members of `approvedProgramVks` (guest-program anchoring; revert otherwise, see §2.6 for the management policy), verify the STARK-to-SNARK proof with that verifier against two public inputs, that commitment and the submitted `aggregationProgramVk` (§2.4, §2.6, §5.3), then:
    - Assert `PI.parentDataRollingHash == currentDataRollingHash` (DA continuity) and `PI.parentSharedBlobCarryOverTailBytes == currentDataTailBytes` (canonical tail-count continuity — §3.1). The live DA stream boundary is tracked directly and readably on-chain as the plain `currentDataRollingHash` / `currentDataTailBytes` pair — there is no opaque position commitment to open, and the coordinator reads the live boundary off the contract to build the next submission/finalization. The same dataRollingHash can recur at different tail counts, so both must match exactly.
    - Assert both `parentSharedBlobCarryOverTailBytes` and `finalSharedBlobCarryOverTailBytes` lie within a single blob chunk: `0 ≤ count ≤ MAX_DATA_TAIL_BYTES` (`MAX_DATA_TAIL_BYTES = 130046`, the blob's usable payload length minus one). Calldata-based submissions are open-ended in length (not bound to a fixed blob size), so they always carry tail count 0 and satisfy this trivially.
    - If `parentDataRollingHash == endDataRollingHash` (no new chunk anchored), assert `parentSharedBlobCarryOverTailBytes > finalSharedBlobCarryOverTailBytes`: both counts measure bytes from the same chunk's tail, so forward progress is required.
@@ -575,13 +575,13 @@ separate from the l2-execution, rollup, and rollup-aggregation guest programs.
    - Assert `parentBlockHash == blockHashes[lastFinalizedBlockNumber]` (execution rooting — explicit now that block-hash continuity no longer folds into the DA accumulator; see §3.1). On the one-time migration path (no block hash stored) the contract instead requires `parentBlockHash == EMPTY_HASH` — see §5.4.
    - Validate the L1→L2 rolling hash pair (deposit bridge authenticity, mirroring `_validateL2ComputedRollingHash`): if `endL1L2BridgeRollingHashMessageNumber == 0`, assert `endL1L2BridgeRollingHash == 0` ("no transition"); otherwise assert `endL1L2BridgeRollingHashMessageNumber > lastFinalizedL1RollingHashMessageNumber` and `endL1L2BridgeRollingHash == rollingHashes[endL1L2BridgeRollingHashMessageNumber]`, so the proof's claimed rolling hash matches L1's authoritative chain. The guest only emits a non-zero pair when anchoring advanced (§2.1), so a valid proof never carries a stale pair; the explicit monotonicity check is an additional on-chain safeguard for finalization paths that do not rely on a zk proof (e.g. signed attestations). `lastFinalizedL1RollingHashMessageNumber` arrives in calldata and is validated against `currentFinalizedState` in the same call.
    - Assert `parentFtxRollingHash == currentFinalizedFtxRollingHash` and `parentFtxNumber == currentFinalizedProcessedFtxNumber` (FTX transition continuity — these two values together describe the forced-transaction state at the start of this finalization range and must match what was stored at the end of the previous one; this is the FTX analogue of the `_computeLastFinalizedState` check that covers rolling hash, message number, and timestamp)
-   - Assert the proof's `dynamicChainConfigHash` matches what the verifier was deployed with: `pi.dynamicChainConfigHash == IPlonkVerifier(verifier).getChainConfiguration()`. The verifier holds this digest as an immutable `bytes32` (`CHAIN_CONFIGURATION`); its preimage — the nine `ChainConfigurationParameter` entries of the §2.1 `dynamicChainConfigHash` formula, in that order (only the order is hashed, not the names) — is bound at verifier deploy time and emitted in the `ChainConfigurationSet` event, so the values are auditable on-chain via the deploy log + the verifier's verified constructor args. Changing any of the nine values means deploying a new verifier and re-pointing the rollup at it via `setVerifierAddress`; there is no separate L1 storage slot for the chain-config preimage that could fall out of sync.
+   - Assert the proof's `dynamicChainConfigHash` matches what the selected verifier was deployed with: `pi.dynamicChainConfigHash == IPlonkVerifier(verifier).getChainConfiguration()`. The verifier holds this digest as an immutable `bytes32` (`CHAIN_CONFIGURATION`); its preimage — the nine `ChainConfigurationParameter` entries of the §2.1 `dynamicChainConfigHash` formula, in that order (only the order is hashed, not the names) — is bound at verifier deploy time and emitted in the `ChainConfigurationSet` event, so the values are auditable on-chain via the deploy log + the verifier's verified constructor args. Changing any of the nine values means deploying a new verifier and registering it via `setVerifierAddress` (§5.6); there is no separate L1 storage slot for the chain-config preimage that could fall out of sync.
    - Store every public-input `l2L1Roots` entry via `l2MerkleRootsDepths[root] = D`; assert every public-input `filteredAddresses` entry is sanctioned
    - Encode the proven `publicInputs.l2MessagingBlocksOffsets` as big-endian uint16 bytes to emit `L2MessagingBlockAnchored` events; the list is bound into the public input (§5.3) so it cannot be swapped without invalidating the proof
    - Update storage: `blockHashes[endBlockNumber] = finalBlockHash`, `currentDataRollingHash = endDataRollingHash`, `currentDataTailBytes = finalSharedBlobCarryOverTailBytes`, `currentL2BlockNumber`, `currentFinalizedState = keccak256(l1RollingHashMessageNumber, l1RollingHash, finalForcedTransactionNumber, finalForcedTransactionRollingHash, finalTimestamp)`; the L1→L2 pair (`l1RollingHashMessageNumber`, `l1RollingHash`) is updated only when `endL1L2BridgeRollingHashMessageNumber` is non-zero and otherwise keeps its stored value
    - Emit `DataFinalizedV4(startBlockNumber, endBlockNumber, endDataRollingHash, finalSharedBlobCarryOverTailBytes, parentBlockHash, finalBlockHash)` — see §5.4, carrying the end position so the Coordinator and state-recovery tooling can read it from logs rather than replaying finalization calldata
 
-3. **Guest-program approval (security-council managed):** maintains `approvedProgramVks`, a combined set of approved program VKs of the inner guests, which the proof surfaces as `programVks` (§2.4), and `approvedAggregationProgramVks`, the approved program VKs of the aggregation guest, one of which is the proof's second public input. The security council manages membership under the same trust model as `setVerifierAddress` (§2.6).
+3. **Guest-program approval (security-council managed):** maintains `approvedProgramVks`, one combined set of approved program VKs: those of the inner guests, which the proof surfaces as `programVks` (§2.4), and those of the aggregation guest, one of which is the proof's second public input. The security council manages membership under the same trust model as `setVerifierAddress` (§2.6).
 
 **What is removed:**
 
@@ -589,7 +589,7 @@ separate from the l2-execution, rollup, and rollup-aggregation guest programs.
 - All Type-2 conflation metadata processing (timestamps, batch indices, dynamic array unpacking)
 - SNARK-friendly hash routing
 
-The result is a contract that takes the finalization fields and guest-derived lists as calldata, hashes the lists in `_computePublicInput`, checks continuity and approved VK membership against stored state, updates storage slots, and delegates proof verification to a generated verifier.
+The result is a contract that takes the finalization fields and guest-derived lists as calldata, hashes the lists in `_computePublicInputs`, checks continuity and approved VK membership against stored state, updates storage slots, and delegates proof verification to a generated verifier.
 
 ### 5.1 Blob Submission Interface
 
@@ -664,13 +664,17 @@ After the computation the contract anchors `(_parentDataRollingHash, _expectedDa
 
 ### 5.3 Guest Program VK Registry
 
-The contract maintains two on-chain allowlists of guest program VKs (`bytes32`), distinct from the verifier contract addresses used for the final SNARK proof: `approvedProgramVks` for the recursively verified guest programs, whose VKs the aggregation PI commits, and `approvedAggregationProgramVks` for the aggregation guest that produces the final proof (§2.6).
+The contract maintains one on-chain allowlist of guest program VKs (`bytes32`), distinct from the verifier contracts used for the final SNARK proof (§5.6): `approvedProgramVks`, the `programKeys` mapping on-chain. It holds the VKs of the recursively verified guest programs, which the aggregation PI commits, and of the aggregation guest that produces the final proof (§2.6).
 
-**Storage and management.** The security council maintains both allowlists,
-seeded at initialization and updated as guest programs change (§2.6). The exact contract
-method, role, and initialization field names remain to be specified.
+**Storage and management.** The security council maintains the allowlist, seeded at initialization
+from `BaseInitializationData.programKeys` and updated as guest programs change (§2.6):
+`setProgramKeys` adds VKs (`SET_PROGRAM_KEY_ROLE`) and `unsetProgramKeys` removes them
+(`UNSET_PROGRAM_KEY_ROLE`). A VK cannot be zero; `setProgramKeys` rejects a VK already set and
+`unsetProgramKeys` one that is not set. In the finalization calldata (`FinalizationDataV5`),
+`programVks` is the `programKeys` field and `aggregationProgramVk` is the `aggregationProgramKey`
+field.
 
-**Inclusion in the public input hash.** The guest emits root, filtered-address, and program-VK lists; its output commits to them through the hash below, and the Coordinator passes the lists as calldata. The finalization call's `programVks` array is hashed along with the roots and filtered addresses in `_computePublicInput`, where each `uint` is a 32-byte big-endian word, each address is left-padded to a 32-byte word and each offset is 2 bytes big-endian:
+**Inclusion in the public input hash.** The guest emits root, filtered-address, and program-VK lists; its output commits to them through the hash below, and the Coordinator passes the lists as calldata. The finalization call's `programVks` array is hashed along with the roots and filtered addresses in `_computePublicInputs`, where each `uint` is a 32-byte big-endian word, each address is left-padded to a 32-byte word and each offset is 2 bytes big-endian:
 
 ```
 publicInput = keccak256(
@@ -704,8 +708,8 @@ publicInputs[0] = uint256(publicInput) mod r            // the hash above; the a
 publicInputs[1] = uint256(aggregationProgramVk) mod r   // the aggregation response's programVk, submitted as calldata
 ```
 
-Before proof verification, the contract validates every VK in the submitted final PI against
-`approvedProgramVks` and `aggregationProgramVk` against `approvedAggregationProgramVks` (§2.6). The
+Before proof verification, the contract validates every VK in the submitted final PI and
+`aggregationProgramVk` against `approvedProgramVks` (§2.6). The
 membership tests use the 32-byte values; only the verifier's inputs are reduced.
 
 This checks approval of the committed guest programs and of the guest that produced the final proof; guest upgrades require an explicit governance action to add new VKs before finalization.
@@ -750,6 +754,24 @@ Separately from the execution-continuity transition above (§5.4), the DA accumu
 
 - **Fresh-genesis networks** (new testnets / local / CI): `initialize` leaves the genesis DA stream position at `currentDataRollingHash = EMPTY_HASH` (no chunks folded yet) and `currentDataTailBytes = 0` (fresh-start). `EMPTY_HASH` is anchored into `_dataRollingHashExists` so the first submission can chain from it, and the genesis block hash is written to `blockHashes[initialL2BlockNumber]`. `currentFinalizedShnarf_DEPRECATED` is left at `EMPTY_HASH` — fresh networks have no legacy shnarf to migrate.
 - **Live chains (in-place upgrade):** the bridge reinterprets the slot that held the plain finalized shnarf (`currentFinalizedShnarf_DEPRECATED`) as the previous end dataRollingHash and adopts it directly as the live position: `currentDataRollingHash = currentFinalizedShnarf_DEPRECATED`, anchored into `_dataRollingHashExists` so post-upgrade submissions chain from it, with `currentDataTailBytes` left at `0`. The legacy slot is then wiped to `EMPTY_HASH` (never written again) and `LegacyShnarfMigrated(migratedDataRollingHash)` is emitted. The bridge is parameterless — it trusts the on-chain slot directly (that value was itself the proven output of the prior contract version's `finalizeBlocks`), so there is no caller-supplied value to drift; `reinitializer(10)` guarantees it runs exactly once per proxy. The first post-upgrade finalization then supplies `parentDataRollingHash = migratedShnarf` and `parentSharedBlobCarryOverTailBytes = 0`, matching the stored position exactly.
+
+### 5.6 Verifier Registry
+
+The contract holds the verifier contracts of the final SNARK in a `verifiers` mapping keyed by **verifier hash**, and each finalization names the verifier its proof is checked with.
+
+**Verifier hash.** A RISC-V verifier exposes `VERIFIER_HASH()` (`IPlonkVerifierRiscV`): the `keccak256` of its ABI-encoded verifying-key constants, in declaration order. The hash identifies the verifying key, not the deployed contract: two verifiers deployed with the same verifying key and different chain configurations (§5) have the same hash.
+
+**Management.** The security council manages the mapping:
+
+- `setVerifierAddress(verifier, verifierHash)` (`VERIFIER_SETTER_ROLE`) maps `verifier` under `verifierHash`. It reverts with `VerifierHashMismatch` unless `verifierHash == verifier.VERIFIER_HASH()`, so a verifier is only reachable under its own hash. It replaces a verifier already mapped under that hash.
+- `unsetVerifierAddress(verifierHash)` (`VERIFIER_UNSETTER_ROLE`) removes the entry.
+- At initialization, `BaseInitializationData.defaultVerifier` is mapped under `BaseInitializationData.defaultVerifierHash`. Initialization does not check the hash against the verifier's `VERIFIER_HASH()`.
+
+**Finalization.** `finalizeBlocks(aggregatedProof, verifierHash, finalizationData)` selects `verifiers[verifierHash]` and reverts with `InvalidVerifierHash` if no verifier is mapped there. The selected verifier supplies `dynamicChainConfigHash` (§5) and verifies the proof against the two public inputs of §5.3.
+
+**In-place upgrades.** The mapping keeps its `uint256` key type, so the storage layout is unchanged; a verifier hash is used as the numeric value of the key. Entries set under the earlier proof-type keys (`0`, `1`) stay in storage until unset. They hold legacy verifiers, which have no `VERIFIER_HASH()` and cannot be set again.
+
+In the Python reference, `l1_rollup.py` models the mapping as `LinethRollupState.verifiers`, with `set_verifier_address` and `unset_verifier_address`; `finalize_rollup` takes the verifier hash.
 
 ---
 
@@ -817,7 +839,7 @@ where `txHash = keccak256(signedTxRlp)` is the standard Ethereum transaction has
 
 After the loop the guest asserts `rollingHash == endFtxRollingHash` and emits the appended addresses as `filteredAddresses`, in refusal order, with duplicates allowed.
 
-`filteredAddresses` is a plain list, not a canonical set. L1 checks each entry against its sanction list (§6.7); every refusal in the range names a listed address, so the check accepts duplicates and any order. The rollup and rollup-aggregation proofs concatenate their inputs' lists in proof order (§2.2 step 8, §2.3 step 4), the public-input commitment binds the exact list, and L1 hashes the Coordinator-submitted list in `_computePublicInput` (§5.3).
+`filteredAddresses` is a plain list, not a canonical set. L1 checks each entry against its sanction list (§6.7); every refusal in the range names a listed address, so the check accepts duplicates and any order. The rollup and rollup-aggregation proofs concatenate their inputs' lists in proof order (§2.2 step 8, §2.3 step 4), the public-input commitment binds the exact list, and L1 hashes the Coordinator-submitted list in `_computePublicInputs` (§5.3).
 
 ### 6.6 Propagation Through the Proof Tree
 
@@ -851,14 +873,14 @@ After the loop the guest asserts `rollingHash == endFtxRollingHash` and emits th
 | **Compression** | Custom SNARK-friendly LZSS; arithmetization-constrained compression ratio                                             | Standard zstd compiled into RISC-V guest; unconstrained ratio |
 | **Proof interconnection** | Bespoke pi-interconnection circuit in Go/Gnark; gate-level array mapping                                              | rollup proof: recursively verifies N l2-execution proofs across T ≥ 1 mixed chunks and chains them with `assert_eq!` in the RISC-V guest. rollup-aggregation proof: flat recursion over M rollup proofs, same continuity assertions across rollup-proof boundaries |
 | **l2-execution public inputs** | Type-2 parameters (timestamps, batch indices, conflation data, dynamic arrays)                                    | See §2.1. Drops state roots (block-hash chain anchors continuity); keeps `endBlockTimestamp`; adds FTX fields (`parent`/`endFtxRollingHash`, `parent`/`endProcessedFtxNumber`, `filteredAddresses`) and `txFromsHash` |
-| **L2→L1 tree construction** | l2-execution proof outputs flat hash of message list; pi-interconnection organizes into fixed-depth Merkle trees | Execution and rollup proofs emit ordered message lists; aggregation concatenates verified PI lists and builds fixed-depth zero-padded trees once over the full finalization; guest outputs commit to the entire PI and L1 hashes submitted roots in `_computePublicInput` |
-| **l2MessagingBlocksOffsets** | Unproven sequencer hint; L1 emits `L2MessagingBlockAnchored` events for off-chain indexing | Offsets are proven from receipt logs, rebased across proofs, and bound in the final PI; L1 hashes the list into `_computePublicInput` (`keccak256(l2MessagingBlocksOffsets)`) and emits its exact values |
+| **L2→L1 tree construction** | l2-execution proof outputs flat hash of message list; pi-interconnection organizes into fixed-depth Merkle trees | Execution and rollup proofs emit ordered message lists; aggregation concatenates verified PI lists and builds fixed-depth zero-padded trees once over the full finalization; guest outputs commit to the entire PI and L1 hashes submitted roots in `_computePublicInputs` |
+| **l2MessagingBlocksOffsets** | Unproven sequencer hint; L1 emits `L2MessagingBlockAnchored` events for off-chain indexing | Offsets are proven from receipt logs, rebased across proofs, and bound in the final PI; L1 hashes the list into `_computePublicInputs` (`keccak256(l2MessagingBlocksOffsets)`) and emits its exact values |
 | **DA payload — intermediate roots** | `blockHash`, `timestamp` and transaction RLP without signature + From                                                 | adding `prevRandao` |
-| **L1 contract** | Complex: precompile calls, dynamic Type-2 input formatting, SNARK-friendly hash routing                               | Verify proof against the finalization commitment, hashing submitted root, filtered-address, program-VK, and offset lists in `_computePublicInput`, and against the aggregation guest's program VK as a second public input; check continuity against stored state (including the plain `currentDataRollingHash` / `currentDataTailBytes` boundary) and update storage slots |
+| **L1 contract** | Complex: precompile calls, dynamic Type-2 input formatting, SNARK-friendly hash routing                               | Verify proof against the finalization commitment, hashing submitted root, filtered-address, program-VK, and offset lists in `_computePublicInputs`, and against the aggregation guest's program VK as a second public input; check continuity against stored state (including the plain `currentDataRollingHash` / `currentDataTailBytes` boundary) and update storage slots |
 | **Final aggregated public inputs** | Shnarfs, timestamps, block numbers, rolling hashes, Merkle roots…                                      | See §2.4 |
-| **Guest program anchoring** | The aggregation circuit's own verifying key is deployed via `setVerifierAddress` | Inner proofs are recursively verified using their `programVk`s; the final PI commits them as `programVks`, checked against council-managed `approvedProgramVks` at finalization. The aggregation guest's own `programVk` is the second public input of the final proof, checked against `approvedAggregationProgramVks` (§2.6, §5). |
+| **Guest program anchoring** | The aggregation circuit's own verifying key is deployed via `setVerifierAddress` | Inner proofs are recursively verified using their `programVk`s; the final PI commits them as `programVks`, checked against council-managed `approvedProgramVks` at finalization. The aggregation guest's own `programVk` is the second public input of the final proof, checked against the same set (§2.6, §5). |
 | **rollup-proof granularity** | n/a (no rollup proof existed; compression was a separate proof per blob)                                                | Configurable: one rollup proof can cover `K ≥ 1` mixed chunks (analogous to today's M-block conflation inside an l2-execution proof). `K = 1` is the simplest case; `K > 1` amortizes recursion overhead |
-| **Guest Program VK registry** | n/a | On-chain allowlists of `bytes32` guest program VKs (distinct from verifier contract addresses), one for the inner guests and one for the aggregation guest. The finalization batch declares the VKs; L1 checks membership, commits the inner VK list in its public input hash and passes the aggregation VK to the verifier (§5.3). |
+| **Guest Program VK registry** | n/a | One on-chain allowlist of `bytes32` guest program VKs (distinct from verifier contract addresses), for the inner guests and the aggregation guest. The finalization batch declares the VKs; L1 checks membership, commits the inner VK list in its public input hash and passes the aggregation VK to the verifier (§5.3). |
 | **Finalization event** | `DataFinalizedV3(startBlockNumber, endBlockNumber, shnarf, parentStateRootHash, finalStateRootHash)` | `DataFinalizedV4(startBlockNumber, endBlockNumber, dataRollingHash, finalSharedBlobCarryOverTailBytes, parentBlockHash, finalBlockHash)` — single event for all paths; carries the end stream position (§3.1) for log-only recovery; `parentBlockHash` is `EMPTY_HASH` on the first post-upgrade finalization (migration marker) — see §5.4 |
 | **L1 block hash storage** | n/a | `mapping(uint256 blockNumber => bytes32 blockHash) public blockHashes` — populated at initialization with the genesis block hash and updated on every finalization; drives the migration path selection (§5.4) |
 
