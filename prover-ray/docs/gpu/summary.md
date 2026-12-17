@@ -150,6 +150,20 @@ Where the 7.85 s goes (CPU profile, zkc v1.2.37):
   2M block), against 0.95 s to prove `mixed-shard0`. Shard 0 takes about 7.5 s.
 - **The prove's own host work is small:** Fiat–Shamir takes 3 ms per shard and the other CPU-side actions about 4 ms.
 
+### More GPUs per box helps only once tracing is cheaper
+
+A second L40S on the g6e.4xlarge would not cut the 1.9 s per shard: the 16 vCPU trace too slowly to keep even one L40S
+busy (it works about 1.0 s of each 1.9 s). Box time per shard is the larger of the tracing time per shard ÷ tracing
+workers and the prove time ÷ GPUs.
+
+- **Once gogen cuts the tracing cost,** we could consider a box with more GPUs and proportionally more vCPU, for example
+  4 L40S with about 128 vCPU: it would cut the time per shard by roughly the GPU count.
+- **Today, with tracing the limit,** the cost per shard of such a box follows its price per vCPU-hour, and the larger
+  g6e boxes are not cheaper per vCPU. With cheaper tracing, fewer vCPU per GPU are needed and the cost follows the GPU
+  instead.
+- **Two limits remain:** the one-thread fast pass (124 s per block) does not divide, and the prover drives one GPU
+  today (one workspace and one lock), so several GPUs need one workspace per device.
+
 ## A 2M block end to end, CPU and GPU
 
 The dev-partial benchmark (`TestDevPartial_Benchmark`, from `prover-ray/dev-partial-bench-2` at `47502e85a`, not on this
