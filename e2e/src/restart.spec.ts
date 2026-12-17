@@ -2,6 +2,7 @@ import { describe, expect, it } from "@jest/globals";
 import { etherToWei, serialize } from "@lfdt-lineth/shared-utils";
 
 import { MINIMUM_FEE_IN_WEI } from "./common/constants";
+import { getLinethRollupDataEventNames, LINETH_ROLLUP_DATA_EVENTS_ABI } from "./common/test-helpers/lineth-rollup";
 import { sendL1ToL2Message } from "./common/test-helpers/messaging";
 import { awaitUntil, execDockerCommand, getEvents, waitForEvents, getMessageSentEventFromLogs } from "./common/utils";
 import { createTestContext } from "./config/setup";
@@ -76,6 +77,15 @@ const restartBarrier = createRestartBarrier(2);
 const context = createTestContext();
 const l1AccountManager = context.getL1AccountManager();
 
+const { dataSubmitted: DATA_SUBMITTED_EVENT, dataFinalized: DATA_FINALIZED_EVENT } =
+  getLinethRollupDataEventNames(context);
+const finalizationTimeoutMs = context.finalizationTimeoutMs(2 * 60 * 1000);
+// The blob test waits for the last submission and finalization before the restart, then for a new submission and its
+// finalization after it. The anchoring test waits for the same restart at the barrier.
+const testTimeoutMs = context.isRiscv()
+  ? 3 * finalizationTimeoutMs + COORDINATOR_READINESS_TIMEOUT_MS + COORDINATOR_ANCHORING_WARMUP_MS
+  : 200_000;
+
 describe("Coordinator restart test suite", () => {
   it.concurrent(
     "When the coordinator restarts it should resume blob submission and finalization",
@@ -91,22 +101,24 @@ describe("Coordinator restart test suite", () => {
       // Phase 1: Confirm coordinator was working before restart
       const [dataSubmittedEventsSnapshot, dataFinalizedEventsSnapshot] = await Promise.all([
         waitForEvents(l1PublicClient, {
-          abi: linethRollup.abi,
+          abi: LINETH_ROLLUP_DATA_EVENTS_ABI,
           address: linethRollup.address,
-          eventName: "DataSubmittedV3",
+          eventName: DATA_SUBMITTED_EVENT,
           fromBlock: 0n,
           toBlock: "latest",
           pollingIntervalMs: 1_000,
           strict: true,
+          timeoutMs: finalizationTimeoutMs,
         }),
         waitForEvents(l1PublicClient, {
-          abi: linethRollup.abi,
+          abi: LINETH_ROLLUP_DATA_EVENTS_ABI,
           address: linethRollup.address,
-          eventName: "DataFinalizedV3",
+          eventName: DATA_FINALIZED_EVENT,
           fromBlock: 0n,
           toBlock: "latest",
           pollingIntervalMs: 1_000,
           strict: true,
+          timeoutMs: finalizationTimeoutMs,
         }),
       ]);
 
@@ -116,8 +128,8 @@ describe("Coordinator restart test suite", () => {
       const [lastSubmittedSnapshot] = dataSubmittedEventsSnapshot.slice(-1);
       const [lastFinalizedSnapshot] = dataFinalizedEventsSnapshot.slice(-1);
 
-      logger.debug(`DataSubmittedV3 snapshot before restart. event=${serialize(lastSubmittedSnapshot)}`);
-      logger.debug(`DataFinalizedV3 snapshot before restart. event=${serialize(lastFinalizedSnapshot)}`);
+      logger.debug(`${DATA_SUBMITTED_EVENT} snapshot before restart. event=${serialize(lastSubmittedSnapshot)}`);
+      logger.debug(`${DATA_FINALIZED_EVENT} snapshot before restart. event=${serialize(lastFinalizedSnapshot)}`);
 
       expect(lastSubmittedSnapshot.blockNumber).toBeGreaterThan(0n);
       expect(lastFinalizedSnapshot.args.endBlockNumber).toBeGreaterThan(0n);
@@ -134,17 +146,17 @@ describe("Coordinator restart test suite", () => {
 
       const [submittedDelta, finalizedDelta] = await Promise.all([
         getEvents(l1PublicClient, {
-          abi: linethRollup.abi,
+          abi: LINETH_ROLLUP_DATA_EVENTS_ABI,
           address: linethRollup.address,
-          eventName: "DataSubmittedV3",
+          eventName: DATA_SUBMITTED_EVENT,
           fromBlock: lastSubmittedSnapshot.blockNumber + 1n,
           toBlock: baselineBlockNumber,
           strict: true,
         }),
         getEvents(l1PublicClient, {
-          abi: linethRollup.abi,
+          abi: LINETH_ROLLUP_DATA_EVENTS_ABI,
           address: linethRollup.address,
-          eventName: "DataFinalizedV3",
+          eventName: DATA_FINALIZED_EVENT,
           fromBlock: lastFinalizedSnapshot.blockNumber + 1n,
           toBlock: baselineBlockNumber,
           strict: true,
@@ -159,33 +171,35 @@ describe("Coordinator restart test suite", () => {
       );
 
       // Phase 4: Wait for new events produced after coordinator resumes
-      logger.debug("Waiting for DataSubmittedV3 event after coordinator restart...");
-      const [dataSubmittedV3EventAfterRestart] = await waitForEvents(l1PublicClient, {
-        abi: linethRollup.abi,
+      logger.debug(`Waiting for ${DATA_SUBMITTED_EVENT} event after coordinator restart...`);
+      const [dataSubmittedEventAfterRestart] = await waitForEvents(l1PublicClient, {
+        abi: LINETH_ROLLUP_DATA_EVENTS_ABI,
         address: linethRollup.address,
-        eventName: "DataSubmittedV3",
+        eventName: DATA_SUBMITTED_EVENT,
         fromBlock: baselineBlockNumber,
         toBlock: "latest",
         pollingIntervalMs: 1_000,
         strict: true,
+        timeoutMs: finalizationTimeoutMs,
         criteria: async (events) => events.filter((e) => e.blockNumber > lastSubmittedBeforeResume.blockNumber),
       });
 
-      expect(dataSubmittedV3EventAfterRestart).toBeDefined();
+      expect(dataSubmittedEventAfterRestart).toBeDefined();
 
       logger.debug(
-        `DataSubmittedV3 event after coordinator restart found. event=${serialize(dataSubmittedV3EventAfterRestart)}`,
+        `${DATA_SUBMITTED_EVENT} event after coordinator restart found. event=${serialize(dataSubmittedEventAfterRestart)}`,
       );
 
-      logger.debug("Waiting for DataFinalizedV3 event after coordinator restart...");
+      logger.debug(`Waiting for ${DATA_FINALIZED_EVENT} event after coordinator restart...`);
       const [dataFinalizedEventAfterRestart] = await waitForEvents(l1PublicClient, {
-        abi: linethRollup.abi,
+        abi: LINETH_ROLLUP_DATA_EVENTS_ABI,
         address: linethRollup.address,
-        eventName: "DataFinalizedV3",
+        eventName: DATA_FINALIZED_EVENT,
         fromBlock: baselineBlockNumber,
         toBlock: "latest",
         pollingIntervalMs: 1_000,
         strict: true,
+        timeoutMs: finalizationTimeoutMs,
         criteria: async (events) =>
           events.filter((e) => e.args.endBlockNumber > lastFinalizedBeforeResume.args.endBlockNumber),
       });
@@ -193,14 +207,14 @@ describe("Coordinator restart test suite", () => {
       expect(dataFinalizedEventAfterRestart).toBeDefined();
 
       logger.debug(
-        `DataFinalizedV3 event after coordinator restart found. event=${serialize(dataFinalizedEventAfterRestart)}`,
+        `${DATA_FINALIZED_EVENT} event after coordinator restart found. event=${serialize(dataFinalizedEventAfterRestart)}`,
       );
 
       expect(dataFinalizedEventAfterRestart.args.endBlockNumber).toBeGreaterThan(
         lastFinalizedBeforeResume.args.endBlockNumber,
       );
     },
-    200_000,
+    testTimeoutMs,
   );
 
   it.concurrent(
@@ -296,6 +310,6 @@ describe("Coordinator restart test suite", () => {
       expect(lastNewMessageRollingHashAfterRestart).toEqual(rollingHashUpdatedEventAfterRestart.args.rollingHash);
       expect(lastAnchoredL1MessageNumberAfterRestart).toEqual(rollingHashUpdatedEventAfterRestart.args.messageNumber);
     },
-    200_000,
+    testTimeoutMs,
   );
 });

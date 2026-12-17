@@ -37,7 +37,12 @@ import {
   getInitializerData,
   loadArtifactFromDirectory,
 } from "../common/helpers/deployments";
-import { getBooleanEnvVarOrDefault, getEnvVarOrDefault, getRequiredEnvVar } from "../common/helpers/environment";
+import {
+  getBooleanEnvVarOrDefault,
+  getEnvVarOrDefault,
+  getOptionalEnvVarList,
+  getRequiredEnvVar,
+} from "../common/helpers/environment";
 import { resolveOneModelFeeOverrides } from "../common/helpers/feeOverrides";
 import {
   getDeploymentNetworkName,
@@ -91,9 +96,10 @@ async function main() {
   ];
   const roleAddresses = getEnvVarOrDefault("LINETH_ROLLUP_ROLE_ADDRESSES", defaultRoleAddresses);
 
-  // The local RISC-V stack disables L1 blob and aggregation submission, so no finalization checks a
-  // program key yet - a randomly generated placeholder is enough to satisfy initialization.
-  const programKeys = [ethers.hexlify(ethers.randomBytes(32))];
+  // The local RISC-V stack passes the program VKs of its guests, which finalization checks. Without them (dev-mock,
+  // which cannot finalize), a random placeholder satisfies initialization.
+  const providedProgramKeys = getOptionalEnvVarList("LINETH_ROLLUP_PROGRAM_KEYS");
+  const programKeys = providedProgramKeys.length > 0 ? providedProgramKeys : [ethers.hexlify(ethers.randomBytes(32))];
 
   const verifierArtifacts = loadArtifactFromDirectory(path.join(__dirname, "./dynamic-artifacts"), verifierName);
 
@@ -204,6 +210,10 @@ async function main() {
       blockNumberDeadlineBuffer,
     ];
 
+    // The V8 deploy links a Mimc library at nonce 5 and the gateway at 6, and the local token bridge and test ERC20
+    // deploys start after that. An empty transaction at 5 keeps every later local address the same as on V8.
+    await wallet.sendTransaction({ to: wallet.address, nonce: walletNonce + 5, ...feeOverrides });
+
     const forcedTransactionGateway = await deployContractFromArtifacts(
       forcedTransactionGatewayName,
       ForcedTransactionGatewayAbi,
@@ -211,7 +221,7 @@ async function main() {
       wallet,
       ...args,
       {
-        nonce: walletNonce + 5,
+        nonce: walletNonce + 6,
         ...feeOverrides,
       },
     );

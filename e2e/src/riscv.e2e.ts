@@ -203,6 +203,12 @@ async function awaitArchivedRequest(blockNumber: bigint): Promise<string> {
   return archived!;
 }
 
+// The coordinator deletes the batches and rollups that L1 has finalized, so the rest must start at or before the block
+// after it. Read after them, as finalization only moves forward.
+async function lastFinalizedBlockNumber(): Promise<number> {
+  return Number(await context.l1Contracts.linethRollupV9(context.l1PublicClient()).read.currentL2BlockNumber());
+}
+
 async function queryBatchesOrThrowOnProverFailure(): Promise<Batch[]> {
   await throwOnProverFailure();
   return queryBatches();
@@ -328,7 +334,7 @@ describe(`RISC-V execution proving (${proverMode})`, () => {
   );
 
   it(
-    "proves a contiguous chain of batches from genesis without prover failures",
+    "proves a contiguous chain of batches from the last L1-finalized block without prover failures",
     async () => {
       // At least two batches, so contiguity is actually checked.
       const batches = await awaitUntil(queryBatchesOrThrowOnProverFailure, (rows) => rows.length >= 2, {
@@ -336,7 +342,7 @@ describe(`RISC-V execution proving (${proverMode})`, () => {
         pollingIntervalMs: 2_000,
         shouldRetry: retryUnlessProverFailed,
       });
-      expect(batches[0].startBlockNumber).toBe(1);
+      expect(batches[0].startBlockNumber).toBeLessThanOrEqual((await lastFinalizedBlockNumber()) + 1);
       batches.forEach((batch, index) => {
         expect(batch.status).toBe(BATCH_STATUS_PROVEN);
         if (index > 0) {
@@ -350,7 +356,7 @@ describe(`RISC-V execution proving (${proverMode})`, () => {
   );
 
   it(
-    "proves a contiguous chain of rollups of whole batches from genesis",
+    "proves a contiguous chain of rollups of whole batches from the last L1-finalized block",
     async () => {
       // The head is at or past the opcode tester blocks of the first test.
       const targetBlockNumber = Number(await client.getBlockNumber());
@@ -362,10 +368,13 @@ describe(`RISC-V execution proving (${proverMode})`, () => {
         (rows) => (rows.at(-1)?.endBlockNumber ?? 0) >= targetBlockNumber,
         { timeoutMs: rollupTimeoutMs, pollingIntervalMs: 2_000, shouldRetry: retryUnlessProverFailed },
       );
-      const batchEnds = (await queryBatches()).map((batch) => batch.endBlockNumber);
-      expect(rollups[0].startBlockNumber).toBe(1);
+      expect(rollups[0].startBlockNumber).toBeLessThanOrEqual((await lastFinalizedBlockNumber()) + 1);
+      // Read after the rollups, so finalization may have deleted the batches of the first ones since.
+      const batches = await queryBatches();
+      const batchEnds = batches.map((batch) => batch.endBlockNumber);
+      const firstBatchStart = batches[0]?.startBlockNumber ?? Infinity;
       rollups.forEach((rollup, index) => {
-        expect(batchEnds).toContain(rollup.endBlockNumber);
+        if (rollup.startBlockNumber >= firstBatchStart) expect(batchEnds).toContain(rollup.endBlockNumber);
         if (index > 0) {
           expect(rollup.startBlockNumber).toBe(rollups[index - 1].endBlockNumber + 1);
         }

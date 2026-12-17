@@ -55,8 +55,6 @@ class LocalStackConfigsParsingTest {
         assertThat(execution.fileBased!!.requestsDirectory)
           .isEqualTo(Path.of("/data/prover/riscv/execution/requests"))
       }
-      assertThat(configs.l1Submission.disabled).isTrue()
-      assertThat(configs.messageAnchoring?.disabled).isTrue()
       assertThat(configs.forcedTransactions?.disabled).isTrue()
     }
   }

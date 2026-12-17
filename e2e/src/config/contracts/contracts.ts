@@ -6,6 +6,7 @@ import {
   ForcedTransactionGatewayMimcAbi,
   L2MessageServiceV1Abi,
   LinethRollupV8Abi,
+  LinethRollupV9Abi,
   LineaSequencerUptimeFeedAbi,
   OpcodeTesterAbi,
   ProxyAdminAbi,
@@ -27,6 +28,8 @@ function createContractGetter<const TAbi extends Abi>(abi: TAbi) {
 }
 
 export const getLinethRollupContract = createContractGetter(LinethRollupV8Abi);
+// The RISC-V stack deploys LinethRollup V9, which finalizes L2 block hashes.
+export const getLinethRollupV9Contract = createContractGetter(LinethRollupV9Abi);
 export const getLinethRollupProxyAdminContract = createContractGetter(ProxyAdminAbi);
 export const getTestERC20Contract = createContractGetter(TestERC20Abi);
 export const getTokenBridgeContract = createContractGetter(TokenBridgeV1_1Abi);

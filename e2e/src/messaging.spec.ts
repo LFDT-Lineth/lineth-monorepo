@@ -8,6 +8,10 @@ import { createTestContext } from "./config/setup";
 const context = createTestContext();
 const l1AccountManager = context.getL1AccountManager();
 const l2AccountManager = context.getL2AccountManager();
+// An L2 -> L1 message is claimable once its block is finalized, which the RISC-V stack does later than zkEVM.
+const l2ToL1TimeoutMs = context.finalizationTimeoutMs(2 * 60 * 1000);
+// On RISC-V, the anchoring wait and then the claim wait (the default 2 minutes).
+const l2ToL1TestTimeoutMs = context.isRiscv() ? l2ToL1TimeoutMs + 2 * 60 * 1000 + 20_000 : 200_000;
 
 describe("Messaging test suite", () => {
   it.concurrent(
@@ -162,6 +166,7 @@ describe("Messaging test suite", () => {
         toBlock: "latest",
         pollingIntervalMs: 1_000,
         strict: true,
+        timeoutMs: l2ToL1TimeoutMs,
       });
 
       expect(l2MessagingBlockAnchoredEvent).toBeDefined();
@@ -185,7 +190,7 @@ describe("Messaging test suite", () => {
         `Message claimed on L1. messageHash=${messageClaimedEvent.args._messageHash} transactionHash=${messageClaimedEvent.transactionHash}`,
       );
     },
-    200_000,
+    l2ToL1TestTimeoutMs,
   );
 
   it.concurrent(
@@ -219,6 +224,7 @@ describe("Messaging test suite", () => {
         toBlock: "latest",
         pollingIntervalMs: 1_000,
         strict: true,
+        timeoutMs: l2ToL1TimeoutMs,
       });
 
       expect(l2MessagingBlockAnchoredEvent).toBeDefined();
@@ -243,7 +249,7 @@ describe("Messaging test suite", () => {
         `Message claimed on L1. messageHash=${messageClaimedEvent.args._messageHash} transactionHash=${messageClaimedEvent.transactionHash}`,
       );
     },
-    200_000,
+    l2ToL1TestTimeoutMs,
   );
 
   it.concurrent(

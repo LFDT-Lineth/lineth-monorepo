@@ -45,14 +45,5 @@ fs-responses-directory = "/data/prover/riscv/aggregation/responses"
 [database]
 schema-version = 5
 
-[l1-submission.blob]
-disabled = true
-
-[l1-submission.aggregation]
-disabled = true
-
-[message-anchoring]
-disabled = true
-
 [forced-transactions]
 disabled = true

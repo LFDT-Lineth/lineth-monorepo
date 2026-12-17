@@ -50,20 +50,28 @@ start-env-with-riscv:
 			[ -z "$(LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS)" ]; }; then \
 		$(MAKE) -C riscv-guests install-deps; \
 	fi
-	$(MAKE) start-env COMPOSE_FILE="$(LINETH_RISCV_COMPOSE_FILE)" \
-		L1_CONTRACT_VERSION=9 LINETH_PROTOCOL_CONTRACTS_ONLY=true \
-		LINETH_L1_CONTRACT_DEPLOYMENT_TARGET=deploy-lineth-rollup-v9 \
-		DEPLOY_FORCED_TRANSACTION_GATEWAY=false
-	# The coordinator needs the deployed L1 contract, so it starts last. dev-zkvm
-	# stages the guests and gives the coordinator their Program IDs.
+	$(MAKE) start-env COMPOSE_FILE="$(LINETH_RISCV_COMPOSE_FILE)" SKIP_CONTRACTS_DEPLOYMENT=true
+	# dev-zkvm stages the guests before the contracts are deployed: L1 finalization accepts their program VKs, and the
+	# coordinator gets their Program IDs. The L1 contract starts from the L2 genesis block. The coordinator needs the
+	# deployed L1 contract, so it starts last.
 	if [ "$(LINETH_RISCV_PROVER_MODE)" = dev-zkvm ]; then \
 		R5_L2_EXECUTION_PROGRAM_ID=$$(prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS),"$(LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS)")) || exit 1; \
 		R5_ROLLUP_PROGRAM_ID=$$(GUEST=rollup prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS),"$(LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS)")) || exit 1; \
 		R5_ROLLUP_AGGREGATION_PROGRAM_ID=$$(GUEST=rollup-aggregation prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS),"$(LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS)")) || exit 1; \
-		export R5_L2_EXECUTION_PROGRAM_ID R5_ROLLUP_PROGRAM_ID R5_ROLLUP_AGGREGATION_PROGRAM_ID; \
+		LINETH_ROLLUP_PROGRAM_KEYS=; \
+		for id in $$R5_L2_EXECUTION_PROGRAM_ID $$R5_ROLLUP_PROGRAM_ID $$R5_ROLLUP_AGGREGATION_PROGRAM_ID; do \
+			vk=$$(prover-ray/scripts/dev-program-vk.sh $$id) || exit 1; \
+			LINETH_ROLLUP_PROGRAM_KEYS=$${LINETH_ROLLUP_PROGRAM_KEYS:+$$LINETH_ROLLUP_PROGRAM_KEYS,}$$vk; \
+		done; \
+		export R5_L2_EXECUTION_PROGRAM_ID R5_ROLLUP_PROGRAM_ID R5_ROLLUP_AGGREGATION_PROGRAM_ID LINETH_ROLLUP_PROGRAM_KEYS; \
 	fi; \
+	INITIAL_L2_BLOCK_HASH=$$(curl -sf -X POST -H 'Content-Type: application/json' \
+		--data '{"jsonrpc":"2.0","id":1,"method":"eth_getBlockByNumber","params":["0x0",false]}' http://localhost:8545 | \
+		sed -n 's/.*"hash":"\(0x[0-9a-f]\{64\}\)".*/\1/p'); \
+	[ -n "$$INITIAL_L2_BLOCK_HASH" ] || { echo "Could not read the L2 genesis block hash from the sequencer"; exit 1; }; \
+	export INITIAL_L2_BLOCK_HASH; \
+	$(call deploy_contracts_with_timeout,L1_CONTRACT_VERSION=9 LINETH_L1_CONTRACT_DEPLOYMENT_TARGET=deploy-lineth-rollup-v9); \
 	COMPOSE_PROFILES=l1,l2,riscv docker compose -f $(LINETH_RISCV_COMPOSE_FILE) up -d --no-deps --wait --wait-timeout 600 prover-ray coordinator
-	$(MAKE) deploy-l2-evm-opcode-tester
 
 ##
 ## CI e2e entry points, used by .github/actions/run-e2e-tests.
@@ -161,6 +169,9 @@ seed-deny-list:
 		: > docker/config/lineth-besu-sequencer/deny-list.txt
 		rm -f docker/config/lineth-besu-sequencer/deny-list.txt.lock || true
 
+deploy_contracts_with_timeout = perl -e 'alarm shift; exec @ARGV' 300 $(MAKE) deploy-contracts $(1) || \
+	{ echo "deploy-contracts timed out after 300s or failed"; exit 1; }
+
 start-env: COMPOSE_PROFILES:=l1,l2
 start-env: CLEAN_PREVIOUS_ENV:=true
 start-env: COMPOSE_FILE:=docker/compose-tracing-v2.yml
@@ -214,7 +225,7 @@ start-env:
 		echo "Skipping contracts deployment"; \
 	else \
 		echo "Deploying contracts (300s cap via perl alarm — GNU timeout is absent on macOS; same idiom as the retry target)"; \
-		perl -e 'alarm shift; exec @ARGV' 300 $(MAKE) deploy-contracts L1_CONTRACT_VERSION=$(L1_CONTRACT_VERSION) LINETH_PROTOCOL_CONTRACTS_ONLY=$(LINETH_PROTOCOL_CONTRACTS_ONLY) LINETH_L1_CONTRACT_DEPLOYMENT_TARGET=$(LINETH_L1_CONTRACT_DEPLOYMENT_TARGET) || { echo "deploy-contracts timed out after 300s or failed"; exit 1; }; \
+		$(call deploy_contracts_with_timeout,L1_CONTRACT_VERSION=$(L1_CONTRACT_VERSION) LINETH_PROTOCOL_CONTRACTS_ONLY=$(LINETH_PROTOCOL_CONTRACTS_ONLY) LINETH_L1_CONTRACT_DEPLOYMENT_TARGET=$(LINETH_L1_CONTRACT_DEPLOYMENT_TARGET)); \
 	fi
 
 start-env-with-validium:
