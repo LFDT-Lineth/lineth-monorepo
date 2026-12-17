@@ -72,8 +72,8 @@ type Step struct {
 
 // SubmitBlobs is one transaction posting one blob per payload size.
 type SubmitBlobs struct {
-	// PayloadSizes are the random payload bytes of each blob. All but the last
-	// must be full: a rollup reads a blob's stream into the next blob only
+	// PayloadSizes are how many random payload bytes each blob carries, one entry per blob.
+	// All but the last must be full: a rollup reads a blob's stream into the next blob only
 	// after a full payload (rollup_spec verify_da_chunks).
 	PayloadSizes []int `json:"payloadSizes"`
 }
@@ -200,6 +200,13 @@ func (st Step) check(before []Step) error {
 	return nil
 }
 
+// check refuses a finalization step that no rollup proof could cover, using
+// only the scenario file; before is the steps ahead of it. It needs at least
+// one rollup, each of at least one block; messaging blocks strictly
+// increasing within the rollup, and messages only in messaging blocks; a
+// carry-over tail within maxCarryOverTail; at most one forced transaction per
+// block; and an endsAtStep, if set, naming an earlier submission step. Whether
+// the tail fits the blob it ends in is checked while generating (endPosition).
 func (f Finalize) check(before []Step) error {
 	if len(f.Rollups) == 0 {
 		return errNoRollup
