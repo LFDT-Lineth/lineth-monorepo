@@ -219,27 +219,39 @@ def test_finalize_rollup_rejects_nonmatching_parent_data_rolling_hash() -> None:
         _finalize(state, _base_submission(program_vks=[]))
 
 
-def test_finalize_rollup_migration_path_accepts_empty_parent_block_hash() -> None:
-    # State-root → block-hash migration path: `block_hashes` has no entry for the last
-    # finalized block (the parent was committed under the old state-root model), so
-    # finalization requires `parent_block_hash == EMPTY_HASH` and proceeds on that signal
-    # alone — there is no parent block hash to soft-check against.
+def test_finalize_rollup_migration_path_accepts_calldata_parent_block_hash() -> None:
+    # State-root → block-hash migration path: the legacy finalized state hash is still stored
+    # and `block_hashes` has no entry for the last finalized block, so the continuity check is
+    # skipped and the non-zero calldata `parent_block_hash` is accepted.
+    state = _base_state(approved_program_vks={_EXEC_VK_A, _ROLLUP_VK})
+    state.block_hashes.clear()
+    state.legacy_finalized_state_hash_pending = True
+    submission = _base_submission(program_vks=[_EXEC_VK_A, _ROLLUP_VK])
+    assert submission.public_inputs.parent_block_hash != _ZERO_HASH
+    _finalize(state, submission)
+    # The migration anchors the new block hash and clears the legacy marker, moving the next
+    # round onto the new path.
+    assert state.block_hashes[U64(1000520)] == _END_BLOCK_HASH
+    assert not state.legacy_finalized_state_hash_pending
+
+
+def test_finalize_rollup_rejects_nonzero_parent_block_hash_without_legacy_state() -> None:
+    # No block hash stored but no legacy state either: not the migration path, so the
+    # calldata parent must equal the absent (EMPTY_HASH) entry.
     state = _base_state(approved_program_vks={_EXEC_VK_A, _ROLLUP_VK})
     state.block_hashes.clear()
     submission = _base_submission(program_vks=[_EXEC_VK_A, _ROLLUP_VK])
-    submission.public_inputs.parent_block_hash = _ZERO_HASH
-    _finalize(state, submission)
-    # The migration anchors the new block hash, moving the next round onto the new path.
-    assert state.block_hashes[U64(1000520)] == _END_BLOCK_HASH
+    with pytest.raises(Exception, match="parentBlockHash does not match"):
+        _finalize(state, submission)
 
 
-def test_finalize_rollup_migration_rejects_nonempty_parent_block_hash() -> None:
-    # Migration path requires `parent_block_hash == EMPTY_HASH`; a non-zero value must revert
+def test_finalize_rollup_rejects_nonmatching_parent_block_hash() -> None:
+    # Block hash stored for the last finalized block: the calldata parent must match it
     # (`StartingBlockHashDoesNotMatch` on-chain).
     state = _base_state(approved_program_vks={_EXEC_VK_A, _ROLLUP_VK})
-    state.block_hashes.clear()
     submission = _base_submission(program_vks=[_EXEC_VK_A, _ROLLUP_VK])
-    with pytest.raises(Exception, match="EMPTY_HASH on the migration path"):
+    submission.public_inputs.parent_block_hash = Hash32(bytes([0x01]) * 32)
+    with pytest.raises(Exception, match="parentBlockHash does not match"):
         _finalize(state, submission)
 
 
