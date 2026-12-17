@@ -137,6 +137,7 @@ pub export fn lineth_da_compress(
             error.MalformedBlock => report.fail(.invalid_block_rlp, "block {d} is malformed", .{rejection.block_index}),
             error.SenderRecoveryFailed => report.fail(.invalid_block_rlp, "a sender of block {d} cannot be recovered", .{rejection.block_index}),
         },
+        error.PayloadTooLarge => report.fail(.invalid_argument, "the conflation's payload outgrows the window of a single-segment frame", .{}),
         error.OutOfMemory => report.fail(.out_of_memory, "out of memory", .{}),
         error.InvalidDictionary, error.CompressionFailed => report.fail(.internal, "zstd failed to compress", .{}),
     };

@@ -44,7 +44,7 @@ test "a frame is in the DA form and decodes to its payload" {
         try std.testing.expectEqual(std.mem.readInt(u32, dictionary[4..8], .little), header.dictionary_id);
         try std.testing.expect(!header.checksum);
         try std.testing.expect(header.single_segment);
-        try std.testing.expect(header.window <= zstd_decoder.max_window_size);
+        try std.testing.expect(header.window <= zstd_decoder.max_content_size);
 
         const out = try gpa.alloc(u8, len);
         defer gpa.free(out);

@@ -102,14 +102,14 @@ test "a frame holds at most 2^27 + 1 bytes" {
     var frame: [17]u8 = undefined;
     frame[0..5].* = .{ 0x28, 0xb5, 0x2f, 0xfd, 0xe3 };
     frame[5..9].* = dictionary[4..8].*;
-    std.mem.writeInt(u64, frame[9..17], zstd_decoder.max_window_size + 1, .little);
+    std.mem.writeInt(u64, frame[9..17], zstd_decoder.max_content_size + 1, .little);
     try std.testing.expect((try zstd_frames.header(&frame)).single_segment);
-    try std.testing.expectEqual(zstd_decoder.max_window_size + 1, (try zstd_frames.header(&frame)).window);
+    try std.testing.expectEqual(zstd_decoder.max_content_size + 1, (try zstd_frames.header(&frame)).window);
 
     // The decoder rejects the header before it writes to `out`, so its pages are never touched.
-    const out = try std.heap.page_allocator.alloc(u8, zstd_decoder.max_window_size + 1);
+    const out = try std.heap.page_allocator.alloc(u8, zstd_decoder.max_content_size + 1);
     defer std.heap.page_allocator.free(out);
-    try std.testing.expectError(error.WindowTooLarge, decoder.decompress(&frame, out));
+    try std.testing.expectError(error.ContentTooLarge, decoder.decompress(&frame, out));
 }
 
 test "the input has to be exactly one complete frame" {

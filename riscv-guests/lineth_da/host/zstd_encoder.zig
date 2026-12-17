@@ -2,9 +2,10 @@
 //! accepts, over the libzstd the decoder is built from: libzstd's highest level with long-distance
 //! matching, in one pass, so the header declares the content size, with the dictionary ID in the
 //! header and no content checksum. At that level libzstd's window covers a payload of up to 2^27
-//! bytes, which makes the frame single-segment: its window is its content size. Native targets
-//! build the encoder; the guest build holds the decoder alone. Like the decoder, it allocates
-//! through the Zig allocator it is given (libzstd's `ZSTD_customMem`).
+//! bytes, which makes the frame single-segment: its window is its content size. `compress` checks
+//! the frame header for it and refuses a payload beyond the window. Native targets build the
+//! encoder; the guest build holds the decoder alone. Like the decoder, it allocates through the Zig
+//! allocator it is given (libzstd's `ZSTD_customMem`).
 
 const std = @import("std");
 
@@ -18,9 +19,16 @@ pub const Error = error{
     /// The dictionary is not a well-formed zstd dictionary, or declares no ID, which a frame could
     /// not carry.
     InvalidDictionary,
+    /// The payload outgrows libzstd's window at its highest level, so its frame would carry a
+    /// window descriptor.
+    PayloadTooLarge,
     /// libzstd reported a failure other than an exhausted allocator.
     CompressionFailed,
 };
+
+/// RFC 8878 `Single_Segment_flag`: bit 5 of the frame header descriptor, the byte after the magic
+/// number.
+const single_segment_flag: u8 = 1 << 5;
 
 /// Compresses payloads against one dictionary. Every `compress` has its own libzstd context, loads
 /// the dictionary into it and only reads the dictionary, so any number of threads may compress with
@@ -56,6 +64,7 @@ pub const Encoder = struct {
         errdefer allocator.free(out);
         const len = c.ZSTD_compress2(cctx, out.ptr, out.len, payload.ptr, payload.len);
         try check(len);
+        if (out[4] & single_segment_flag == 0) return error.PayloadTooLarge;
         return allocator.realloc(out, len);
     }
 };

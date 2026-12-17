@@ -1,6 +1,6 @@
 //! Decompression of the data-availability zstd frame over upstream libzstd. A frame has one form:
 //! its header declares the content size and the ID of the dictionary, and the frame is
-//! single-segment, so its window is its content size, of at most `max_window_size` bytes; the frame
+//! single-segment, so its window is its content size, of at most `max_content_size` bytes; the frame
 //! has no content checksum, is complete and ends the input. The content decodes in one pass into a
 //! buffer of exactly the declared size. The decoder allocates through the Zig allocator it is given
 //! (libzstd's `ZSTD_customMem`) when it is created, and decompression runs on that memory.
@@ -40,14 +40,14 @@ pub const FrameError = error{
     /// The header carries a window descriptor, where a single-segment frame takes its content size
     /// for its window.
     WindowDescriptorPresent,
-    /// The header declares a window, which is the content size, beyond `max_window_size`.
-    WindowTooLarge,
+    /// The header declares a content size, which is the window, beyond `max_content_size`.
+    ContentTooLarge,
 };
 
 pub const Error = InitError || FrameError;
 
-/// The largest window a frame may declare: the limit of libzstd's streaming decoder.
-pub const max_window_size: u64 = (1 << 27) + 1;
+/// The largest content a frame may have: the window limit of libzstd's streaming decoder.
+pub const max_content_size: u64 = (1 << 27) + 1;
 
 /// RFC 8878 `Single_Segment_flag`: bit 5 of the frame header descriptor, the byte after the magic
 /// number.
@@ -106,7 +106,7 @@ pub const Decoder = struct {
         if (header.dictID != self.state.dictionary_id) return error.DictionaryMismatch;
         if (header.checksumFlag != 0) return error.ChecksumPresent;
         if (frame[4] & single_segment_flag == 0) return error.WindowDescriptorPresent;
-        if (header.windowSize > max_window_size) return error.WindowTooLarge;
+        if (header.frameContentSize > max_content_size) return error.ContentTooLarge;
 
         const frame_len = c.ZSTD_findFrameCompressedSize(frame.ptr, frame.len);
         if (c.ZSTD_isError(frame_len) != 0) return switch (c.ZSTD_getErrorCode(frame_len)) {

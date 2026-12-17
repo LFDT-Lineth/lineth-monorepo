@@ -10,7 +10,7 @@ from ethereum.crypto.kzg import KZGCommitment, kzg_commitment_to_versioned_hash
 
 from rollup_spec.rollup import (
     BLOB_PAYLOAD_CAPACITY,
-    ZSTD_MAX_WINDOW_SIZE,
+    ZSTD_MAX_CONTENT_SIZE,
     ChunkWitness,
     verify_da_chunks,
     zstd_dictionary,
@@ -182,21 +182,21 @@ def test_calldata_only_stream_needs_no_kzg_fields():
     assert verify_da_chunks([calldata], [PAYLOAD_1], PARENT) == (data_rolling_hash_after(PARENT, [calldata]), 0)
 
 
-def test_zstd_frame_window_of_exactly_2_27_plus_1_bytes_is_accepted():
-    zstd_frame = single_segment_rle_frame(ZSTD_MAX_WINDOW_SIZE)
-    assert zstd.get_frame_parameters(zstd_frame).window_size == ZSTD_MAX_WINDOW_SIZE
+def test_zstd_frame_content_of_exactly_2_27_plus_1_bytes_is_accepted():
+    zstd_frame = single_segment_rle_frame(ZSTD_MAX_CONTENT_SIZE)
+    assert zstd.get_frame_parameters(zstd_frame).window_size == ZSTD_MAX_CONTENT_SIZE
     calldata = calldata_chunk(length_prefixed(zstd_frame))
 
-    assert verify_da_chunks([calldata], [b"x" * ZSTD_MAX_WINDOW_SIZE], PARENT) == (data_rolling_hash_after(PARENT, [calldata]), 0)
+    assert verify_da_chunks([calldata], [b"x" * ZSTD_MAX_CONTENT_SIZE], PARENT) == (data_rolling_hash_after(PARENT, [calldata]), 0)
 
 
-def test_zstd_frame_window_one_byte_beyond_2_27_plus_1_is_rejected():
-    zstd_frame = single_segment_rle_frame(ZSTD_MAX_WINDOW_SIZE + 1)
-    assert zstd.get_frame_parameters(zstd_frame).window_size == ZSTD_MAX_WINDOW_SIZE + 1
+def test_zstd_frame_content_one_byte_beyond_2_27_plus_1_is_rejected():
+    zstd_frame = single_segment_rle_frame(ZSTD_MAX_CONTENT_SIZE + 1)
+    assert zstd.get_frame_parameters(zstd_frame).window_size == ZSTD_MAX_CONTENT_SIZE + 1
     calldata = calldata_chunk(length_prefixed(zstd_frame))
 
     with pytest.raises(Exception, match="invalid zstd"):
-        verify_da_chunks([calldata], [b"x" * (ZSTD_MAX_WINDOW_SIZE + 1)], PARENT)
+        verify_da_chunks([calldata], [b"x" * (ZSTD_MAX_CONTENT_SIZE + 1)], PARENT)
 
 
 # ---- rejected streams ------------------------------------------------------------------------
