@@ -77,9 +77,9 @@ type Output struct {
 	// Proof is the dev PLONK proof for L1, in the gnark Solidity layout. Its
 	// bytes differ on every run: gnark blinds with crypto/rand.
 	Proof []byte
-	// ProgramVK is the aggregation program VK, the proof's second public
-	// input. In dev-zkvm it is derived from the guest's Program ID, so it
-	// changes whenever the guest's ELF changes.
+	// ProgramVK is the aggregation program VK; reduced mod r, it is the
+	// proof's second public input. In dev-zkvm it is derived from the guest's
+	// Program ID, so it changes whenever the guest's ELF changes.
 	ProgramVK [32]byte
 }
 
