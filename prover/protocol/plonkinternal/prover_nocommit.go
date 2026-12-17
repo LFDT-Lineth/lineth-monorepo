@@ -107,10 +107,6 @@ func (pa PlonkNoCommitProverAction) Run(run *wizard.ProverRuntime, fullWitnesses
 		}
 	}, 1)
 
-	if ctx.RangeCheckOption.Enabled && !ctx.RangeCheckOption.WasCancelled {
-		ctx.assignRangeChecked(run)
-	}
-
 	if ctx.ExternalHasherOption.Enabled {
 		ctx.assignHashColumns(run)
 	}

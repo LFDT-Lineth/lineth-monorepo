@@ -156,7 +156,7 @@ func TestRangeCheckNegative(t *testing.T) {
 	circuit := &testRangeCheckingCircuitIncomplete{}
 
 	assignment := gnarkutil.WitnessFromNativeKoala(
-		// 0x100000 = 2^5
+		// 0x100000 = 2^20
 		field.NewFromString("0x100000"),
 		field.NewFromString("0x100000"),
 		field.NewFromString("0x100000"),
@@ -185,14 +185,105 @@ func TestRangeCheckNegative(t *testing.T) {
 		dummy.Compile,
 	)
 
-	assert.Panics(t, func() {
-		_ = wizard.Prove(compiled, func(run *wizard.ProverRuntime) {
-			pa.Run(run, []witness.Witness{assignment})
-		})
-	},
+	assert.Error(t, proveAndVerify(compiled, pa, assignment),
 		"The prover should refuse to build a proof for this assignment since "+
-			"the range check is for 2**16 and we provide 2**100",
+			"the range check is for 2**16 and we provide 2**20",
 	)
+}
+
+// proveAndVerify runs the prover and the verifier on the given assignment and
+// returns an error if either the prover panics or the verifier rejects.
+func proveAndVerify(compiled *wizard.CompiledIOP, pa plonk.PlonkInWizardProverAction, assignment witness.Witness) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("prover panicked: %v", r)
+		}
+	}()
+	proof := wizard.Prove(compiled, func(run *wizard.ProverRuntime) {
+		pa.Run(run, []witness.Witness{assignment})
+	})
+	return wizard.Verify(compiled, proof)
+}
+
+// testRangeCheckingCircuitWidths range-checks each input with its own width,
+// including widths smaller and larger than 16 bits. The last input is checked
+// twice, with 19 and 10 bits, so the stricter bound (10 bits) must apply.
+type testRangeCheckingCircuitWidths struct {
+	A [6]frontend.Variable `gnark:",public"`
+}
+
+var testRangeCheckWidths = [6]int{0, 1, 10, 16, 19, 20}
+
+func (r *testRangeCheckingCircuitWidths) Define(api frontend.API) error {
+	rangeChecker := api.(frontend.Rangechecker)
+	for i := range r.A {
+		rangeChecker.Check(r.A[i], testRangeCheckWidths[i])
+	}
+	return nil
+}
+
+type testRangeCheckingCircuitDoubleCheck struct {
+	A frontend.Variable `gnark:",public"`
+}
+
+func (r *testRangeCheckingCircuitDoubleCheck) Define(api frontend.API) error {
+	rangeChecker := api.(frontend.Rangechecker)
+	rangeChecker.Check(r.A, 19)
+	rangeChecker.Check(r.A, 10)
+	return nil
+}
+
+func compileRangeCheckCircuit(circuit frontend.Circuit) (*wizard.CompiledIOP, plonk.PlonkInWizardProverAction) {
+	var pa plonk.PlonkInWizardProverAction
+	compiled := wizard.Compile(
+		func(build *wizard.Builder) {
+			pa = plonk.PlonkCheck(
+				build.CompiledIOP, "PLONK", 0, circuit, 1,
+				plonk.WithRangecheck(16, 1, true),
+			).GetPlonkProverAction()
+		},
+		dummy.Compile,
+	)
+	return compiled, pa
+}
+
+// TestRangeCheckWidths checks that each range-check is enforced with the
+// width requested by the circuit: the largest value in range is accepted and
+// the smallest value out of range is rejected, for widths smaller than,
+// equal to and larger than 16 bits.
+func TestRangeCheckWidths(t *testing.T) {
+
+	compiled, pa := compileRangeCheckCircuit(&testRangeCheckingCircuitWidths{})
+
+	maxInRange := func() []field.Element {
+		v := make([]field.Element, len(testRangeCheckWidths))
+		for i, b := range testRangeCheckWidths {
+			v[i].SetInt64((int64(1) << b) - 1)
+		}
+		return v
+	}
+
+	require.NoError(t, proveAndVerify(compiled, pa, gnarkutil.WitnessFromNativeKoala(maxInRange()...)),
+		"the largest values in range must be accepted")
+
+	for i, b := range testRangeCheckWidths {
+		t.Run(fmt.Sprintf("out-of-range-%d-bits", b), func(t *testing.T) {
+			v := maxInRange()
+			v[i].SetInt64(int64(1) << b)
+			assert.Error(t, proveAndVerify(compiled, pa, gnarkutil.WitnessFromNativeKoala(v...)),
+				"2^%d must be rejected by a %d-bit range-check", b, b)
+		})
+	}
+}
+
+// TestRangeCheckStrictestWidth checks that a wire range-checked twice with
+// different widths is held to the smaller one.
+func TestRangeCheckStrictestWidth(t *testing.T) {
+
+	compiled, pa := compileRangeCheckCircuit(&testRangeCheckingCircuitDoubleCheck{})
+
+	require.NoError(t, proveAndVerify(compiled, pa, gnarkutil.WitnessFromNativeKoala(field.NewElement(1023))))
+	assert.Error(t, proveAndVerify(compiled, pa, gnarkutil.WitnessFromNativeKoala(field.NewElement(1024))))
 }
 
 // This tests the correctness of the Plonk in Wizard implementation in a case

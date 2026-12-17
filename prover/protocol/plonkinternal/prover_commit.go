@@ -184,10 +184,6 @@ func (pa LROCommitProverAction) Run(run *wizard.ProverRuntime) {
 
 	})
 
-	if ctx.RangeCheckOption.Enabled && !ctx.RangeCheckOption.WasCancelled {
-		ctx.assignRangeChecked(run)
-	}
-
 	if ctx.ExternalHasherOption.Enabled {
 		ctx.assignHashColumns(run)
 	}

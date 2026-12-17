@@ -30,7 +30,7 @@ type Plonk struct {
 	// The sparse constrained system
 	SPR *cs.SparseR1CS
 	// Receives the list of rows which have to be marked containing range checks.
-	rcGetter func() [][2]int `serde:"omit"`
+	rcGetter func() []RangeCheckedWire `serde:"omit"`
 	// hashedGetter is a function that returns the list of rows which are tagged
 	// as range-checked.
 	hashedGetter func() [][3][2]int `serde:"omit"`
@@ -89,16 +89,20 @@ type CompilationCtx struct {
 	// parameters.
 	RangeCheckOption struct {
 		// wasCancelled is set if no wires need to be constrained
-		wasCancelled         bool
-		Enabled              bool
+		wasCancelled bool
+		Enabled      bool
+		// NbBits and NbLimbs are kept for compatibility with
+		// [WithRangecheck] but are not used anymore: every range-check is
+		// enforced with the width requested by gnark.
 		NbBits               int
 		NbLimbs              int
 		AddGateForRangeCheck bool
-		LimbDecomposition    []wizard.ProverAction
 		// Selector for range checking from a column
 		RcL, RcR, RcO ifaces.Column
-		// RangeChecked stores the values to be range-checked
-		RangeChecked []ifaces.Column
+		// Width (in bits) of the range-check at each selected position
+		WL, WR, WO ifaces.Column
+		// widths lists the distinct widths in use, in increasing order
+		widths []int
 	}
 
 	// FixedNbRowsOption is used to specify a fixed number of rows
@@ -179,7 +183,7 @@ func createCtx(
 
 	switch {
 	case ctx.RangeCheckOption.Enabled:
-		var rcGetter func() [][2]int
+		var rcGetter func() []RangeCheckedWire
 		ccs, rcGetter, compileErr = CompileCircuitWithRangeCheck(ctx.Plonk.Circuit, ctx.RangeCheckOption.AddGateForRangeCheck)
 		ctx.Plonk.rcGetter = rcGetter
 	case ctx.ExternalHasherOption.Enabled:
@@ -240,7 +244,7 @@ func CompileCircuitDefault(circ frontend.Circuit) (*cs.SparseR1CS, error) {
 
 // CompileCircuitWithRangeCheck compiles the circuit and returns the compiled
 // constraints system.
-func CompileCircuitWithRangeCheck(circ frontend.Circuit, addGates bool) (*cs.SparseR1CS, func() [][2]int, error) {
+func CompileCircuitWithRangeCheck(circ frontend.Circuit, addGates bool) (*cs.SparseR1CS, func() []RangeCheckedWire, error) {
 
 	gnarkBuilder, rcGetter := NewExternalRangeCheckerBuilder(addGates)
 
@@ -422,22 +426,18 @@ func (ctx CompilationCtx) GenericPlonkProverAction() GenericPlonkProverAction {
 			NbBits               int
 			NbLimbs              int
 			AddGateForRangeCheck bool
-			LimbDecomposition    []wizard.ProverAction
 			RcL                  ifaces.Column
 			RcR                  ifaces.Column
 			RcO                  ifaces.Column
-			RangeChecked         []ifaces.Column
 		}{
 			WasCancelled:         ctx.RangeCheckOption.wasCancelled,
 			Enabled:              ctx.RangeCheckOption.Enabled,
 			NbBits:               ctx.RangeCheckOption.NbBits,
 			NbLimbs:              ctx.RangeCheckOption.NbLimbs,
 			AddGateForRangeCheck: ctx.RangeCheckOption.AddGateForRangeCheck,
-			LimbDecomposition:    ctx.RangeCheckOption.LimbDecomposition,
 			RcL:                  ctx.RangeCheckOption.RcL,
 			RcR:                  ctx.RangeCheckOption.RcR,
 			RcO:                  ctx.RangeCheckOption.RcO,
-			RangeChecked:         ctx.RangeCheckOption.RangeChecked,
 		},
 		ExternalHasherOption: struct {
 			Enabled     bool
@@ -484,11 +484,8 @@ type GenericPlonkProverAction struct {
 		NbBits               int
 		NbLimbs              int
 		AddGateForRangeCheck bool
-		LimbDecomposition    []wizard.ProverAction
 		// Selector for range checking from a column
 		RcL, RcR, RcO ifaces.Column
-		// RangeChecked stores the values to be range-checked
-		RangeChecked []ifaces.Column
 	}
 	ExternalHasherOption struct {
 		Enabled                            bool

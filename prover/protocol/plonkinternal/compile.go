@@ -2,6 +2,7 @@ package plonkinternal
 
 import (
 	"fmt"
+	"sort"
 	"sync"
 
 	"github.com/consensys/gnark-crypto/field/koalabear/iop"
@@ -102,10 +103,13 @@ func (ctx *CompilationCtx) commitGateColumns() {
 
 	// Declare and pre-assign the rangecheck selectors
 	if ctx.RangeCheckOption.Enabled && !ctx.RangeCheckOption.wasCancelled {
-		PcRcL, PcRcR, PcRcO := ctx.rcGetterToSV()
-		ctx.RangeCheckOption.RcL = ctx.comp.InsertPrecomputed(ctx.colIDf("RcL"), smartvectors.RightZeroPadded(PcRcL, nbRow))
-		ctx.RangeCheckOption.RcR = ctx.comp.InsertPrecomputed(ctx.colIDf("RcR"), smartvectors.RightZeroPadded(PcRcR, nbRow))
-		ctx.RangeCheckOption.RcO = ctx.comp.InsertPrecomputed(ctx.colIDf("RcO"), smartvectors.RightZeroPadded(PcRcO, nbRow))
+		sel, width := ctx.rcGetterToSV()
+		ctx.RangeCheckOption.RcL = ctx.comp.InsertPrecomputed(ctx.colIDf("RcL"), smartvectors.RightZeroPadded(sel[0], nbRow))
+		ctx.RangeCheckOption.RcR = ctx.comp.InsertPrecomputed(ctx.colIDf("RcR"), smartvectors.RightZeroPadded(sel[1], nbRow))
+		ctx.RangeCheckOption.RcO = ctx.comp.InsertPrecomputed(ctx.colIDf("RcO"), smartvectors.RightZeroPadded(sel[2], nbRow))
+		ctx.RangeCheckOption.WL = ctx.comp.InsertPrecomputed(ctx.colIDf("RcWidthL"), smartvectors.RightZeroPadded(width[0], nbRow))
+		ctx.RangeCheckOption.WR = ctx.comp.InsertPrecomputed(ctx.colIDf("RcWidthR"), smartvectors.RightZeroPadded(width[1], nbRow))
+		ctx.RangeCheckOption.WO = ctx.comp.InsertPrecomputed(ctx.colIDf("RcWidthO"), smartvectors.RightZeroPadded(width[2], nbRow))
 	}
 
 	ctx.Columns.L = make([]ifaces.Column, ctx.MaxNbInstances)
@@ -169,31 +173,38 @@ func iopToSV(pol *iop.Polynomial, nbRow int) smartvectors.SmartVector {
 	return smartvectors.RightZeroPadded(pol.Coefficients(), nbRow)
 }
 
-// This function constructs the PcRcL and PcRcR vectors. It is used by the
-// external range-checking mechanism. Namely, the two constructed vectors are
-// binary vectors containing a 1 to indicate that a wire is to be range-checked
-// and 0 to indicate that it can be ignored.
+// rcGetterToSV constructs, for each of the L, R and O columns, a selector and
+// a width vector used by the external range-checking mechanism. The selector
+// is a binary vector containing a 1 to indicate that a position is to be
+// range-checked and 0 to indicate that it can be ignored. The width vector
+// gives the number of bits requested by gnark for that position (0 where the
+// selector is 0).
 //
-// For instance, if it PcRcL[56] == 1, it means that the 56-th position of the
-// PLONK column xA needs to be range-checked. For PcRcR, it indicates the
-// relevant positions in the xB PLONK column.
+// For instance, if sel[0][56] == 1 and width[0][56] == 11, it means that the
+// 56-th position of the PLONK column xA must be in [0, 2^11).
 //
-// This function works by calling the RcGetter (see
-// [plonk.newExternalRangeChecker] to obtain the result in "[]field.Element"
-// form and then it converts it into assignable smartvectors after having
-// checked a few hypothesis.
-func (ctx *CompilationCtx) rcGetterToSV() (PcRcL, PcRcR, PcRcO []field.Element) {
-	v := [3][]field.Element{
-		make([]field.Element, ctx.DomainSize()),
-		make([]field.Element, ctx.DomainSize()),
-		make([]field.Element, ctx.DomainSize()),
-	}
-	sls := ctx.Plonk.rcGetter()
-	for _, ss := range sls {
-		v[ss[1]][ss[0]].SetInt64(1)
+// The function also records the set of widths in use, from which the lookup
+// table is built (see [CompilationCtx.addRangeCheckConstraint]).
+func (ctx *CompilationCtx) rcGetterToSV() (sel, width [3][]field.Element) {
+	for k := range sel {
+		sel[k] = make([]field.Element, ctx.DomainSize())
+		width[k] = make([]field.Element, ctx.DomainSize())
 	}
 
-	return v[0], v[1], v[2]
+	used := map[int]struct{}{}
+	for _, w := range ctx.Plonk.rcGetter() {
+		sel[w.Col][w.Row].SetOne()
+		width[w.Col][w.Row].SetInt64(int64(w.NbBits))
+		used[w.NbBits] = struct{}{}
+	}
+
+	ctx.RangeCheckOption.widths = make([]int, 0, len(used))
+	for b := range used {
+		ctx.RangeCheckOption.widths = append(ctx.RangeCheckOption.widths, b)
+	}
+	sort.Ints(ctx.RangeCheckOption.widths)
+
+	return sel, width
 }
 
 // extractPermutationColumns computes and tracks the values for ctx.Columns.S
