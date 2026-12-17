@@ -86,6 +86,7 @@ open class L1RelayingAppV1(
       contractAddress = configs.protocol.l1.contractAddress,
       smartContractErrors = smartContractErrors,
       dataAvailabilityType = l1SubmissionConfig.dataAvailability,
+      contractDeploymentBlockNumber = configs.protocol.l1.contractDeploymentBlockNumber,
       l1Web3jClient = l1Web3jClient,
       l1ChainId = l1ChainId,
       l1MinPriorityFeeCalculator = l1MinPriorityFeeCalculator,
@@ -106,6 +107,7 @@ open class L1RelayingAppV1(
       contractAddress = configs.protocol.l1.contractAddress,
       smartContractErrors = smartContractErrors,
       dataAvailabilityType = l1SubmissionConfig.dataAvailability,
+      contractDeploymentBlockNumber = configs.protocol.l1.contractDeploymentBlockNumber,
       l1Web3jClient = l1Web3jClient,
       l1ChainId = l1ChainId,
       l1MinPriorityFeeCalculator = l1MinPriorityFeeCalculator,
@@ -191,6 +193,7 @@ open class L1RelayingAppV1(
         ),
         gasPriceCapProvider = provider,
         metricsFacade = metricsFacade,
+        gauges = relayingMetrics.blobSubmissionGasPriceCapsGauges,
       )
     }
 
@@ -203,6 +206,7 @@ open class L1RelayingAppV1(
         ),
         gasPriceCapProvider = provider,
         metricsFacade = metricsFacade,
+        gauges = relayingMetrics.finalizationGasPriceCapsGauges,
       )
     }
 
