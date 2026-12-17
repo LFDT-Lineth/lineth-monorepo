@@ -65,6 +65,8 @@ func PlonkCheck(
 		ctx.addRangeCheckConstraint()
 	}
 
+	ctx.addExternalEvalConstraint()
+
 	if ctx.ExternalHasherOption.Enabled {
 		ctx.addHashConstraint()
 	}
@@ -192,7 +194,9 @@ func (ctx *CompilationCtx) rcGetterToSV() (sel, width [3][]field.Element) {
 	}
 
 	used := map[int]struct{}{}
-	for _, w := range ctx.Plonk.rcGetter() {
+	checks := ctx.Plonk.rcGetter()
+	ctx.externalEvalRows = checks.EvalRows
+	for _, w := range checks.RangeChecks {
 		sel[w.Col][w.Row].SetOne()
 		width[w.Col][w.Row].SetInt64(int64(w.NbBits))
 		used[w.NbBits] = struct{}{}

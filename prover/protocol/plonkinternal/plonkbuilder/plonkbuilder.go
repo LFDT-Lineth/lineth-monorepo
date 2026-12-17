@@ -62,6 +62,10 @@ type PlonkInWizardBuilder interface {
 	// wide committer interfaces.
 	AddPlonkCommitmentInputs(inputs []frontend.Variable) []int
 	AddPlonkCommitmentOutputs(committed []int, outs []frontend.Variable) error
+	// AppendWireRows appends one always-satisfied constraint per variable,
+	// with the variable's wire in the L position, and returns their rows and
+	// the coefficient c such that the variable equals c times the wire.
+	AppendWireRows(vars []frontend.Variable) (rows []int, coeffs []*big.Int, err error)
 }
 
 type widecommitter struct {

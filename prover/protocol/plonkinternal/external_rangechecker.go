@@ -43,8 +43,16 @@ type externalRangeChecker struct {
 	// checked lists the wires to range-check, grouped by the number of bits
 	// requested by the caller of [externalRangeChecker.Check].
 	checked              map[int][]frontend.Variable
-	rcCols               chan []RangeCheckedWire
+	rcCols               chan ExternalChecks
 	addGateForRangeCheck bool
+	// evals lists the evaluations of emulated limb polynomials delegated by
+	// gnark (see [externalRangeChecker.EvalAtChallenge]).
+	evals []externalEval
+	// challengePower is m such that the challenge of the current wide
+	// commitment callback is the m-th power of the commitment.
+	challengePower int
+	// challenges maps each power to the challenge variables seen for it.
+	challenges map[int][]frontend.Variable
 }
 
 // RangeCheckedWire locates a range-checked wire in the PLONK trace and gives
@@ -84,10 +92,10 @@ const maxRangeCheckBits = 24
 //	// This returns the position of the wires to range-check.
 //	checkedWires := rcGetter()
 //	```
-func NewExternalRangeCheckerBuilder(addGateForRangeCheck bool) (frontend.NewBuilderU32, func() []RangeCheckedWire) {
+func NewExternalRangeCheckerBuilder(addGateForRangeCheck bool) (frontend.NewBuilderU32, func() ExternalChecks) {
 	// The channel is buffered so that compiling does not leak a blocked
 	// goroutine when the caller never reads the range-checked wires.
-	rcCols := make(chan []RangeCheckedWire, 1)
+	rcCols := make(chan ExternalChecks, 1)
 	return func(field *big.Int, config frontend.CompileConfig) (frontend.Builder[constraint.U32], error) {
 			b, err := plonkbuilder.From(scs.NewBuilder[constraint.U32])(field, config)
 			if err != nil {
@@ -103,7 +111,7 @@ func NewExternalRangeCheckerBuilder(addGateForRangeCheck bool) (frontend.NewBuil
 				rcCols:               rcCols,
 				addGateForRangeCheck: addGateForRangeCheck,
 			}, nil
-		}, func() []RangeCheckedWire {
+		}, func() ExternalChecks {
 			return <-rcCols
 		}
 }
@@ -176,7 +184,12 @@ func (builder *externalRangeChecker) Compile() (constraint.ConstraintSystemU32, 
 		return res[i].Col < res[j].Col
 	})
 
-	builder.rcCols <- res
+	evalRows, err := builder.appendEvalRows()
+	if err != nil {
+		return nil, fmt.Errorf("append evaluation rows: %w", err)
+	}
+
+	builder.rcCols <- ExternalChecks{RangeChecks: res, EvalRows: evalRows}
 	return builder.Builder.Compile()
 }
 

@@ -30,7 +30,7 @@ type Plonk struct {
 	// The sparse constrained system
 	SPR *cs.SparseR1CS
 	// Receives the list of rows which have to be marked containing range checks.
-	rcGetter func() []RangeCheckedWire `serde:"omit"`
+	rcGetter func() ExternalChecks `serde:"omit"`
 	// hashedGetter is a function that returns the list of rows which are tagged
 	// as range-checked.
 	hashedGetter func() [][3][2]int `serde:"omit"`
@@ -48,6 +48,9 @@ const activateGnarkProfiling = false
 type CompilationCtx struct {
 	// The compiled IOP
 	comp *wizard.CompiledIOP
+	// externalEvalRows is the layout of the rows holding the evaluations
+	// delegated to the wizard (see [ExternalChecks]).
+	externalEvalRows []EvalRow
 	// Name of the context. It is used to generate the column names and the
 	// queries name so that we can understad where they come from. Two instances
 	// of Plonk in wizard cannot have the same name.
@@ -183,7 +186,7 @@ func createCtx(
 
 	switch {
 	case ctx.RangeCheckOption.Enabled:
-		var rcGetter func() []RangeCheckedWire
+		var rcGetter func() ExternalChecks
 		ccs, rcGetter, compileErr = CompileCircuitWithRangeCheck(ctx.Plonk.Circuit, ctx.RangeCheckOption.AddGateForRangeCheck)
 		ctx.Plonk.rcGetter = rcGetter
 	case ctx.ExternalHasherOption.Enabled:
@@ -244,7 +247,7 @@ func CompileCircuitDefault(circ frontend.Circuit) (*cs.SparseR1CS, error) {
 
 // CompileCircuitWithRangeCheck compiles the circuit and returns the compiled
 // constraints system.
-func CompileCircuitWithRangeCheck(circ frontend.Circuit, addGates bool) (*cs.SparseR1CS, func() []RangeCheckedWire, error) {
+func CompileCircuitWithRangeCheck(circ frontend.Circuit, addGates bool) (*cs.SparseR1CS, func() ExternalChecks, error) {
 
 	gnarkBuilder, rcGetter := NewExternalRangeCheckerBuilder(addGates)
 
