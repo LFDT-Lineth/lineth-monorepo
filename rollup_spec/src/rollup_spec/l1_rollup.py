@@ -50,9 +50,10 @@ class PlonkVerifier:
     args) but is not held in any contract's runtime storage.
 
     `verifier_hash` is the verifier's `VERIFIER_HASH`: the keccak256 of its
-    ABI-encoded verifying-key constants. The rollup maps a verifier under this
-    hash only (see `set_verifier_address`), and a finalization selects its
-    verifier by it.
+    ABI-encoded verifying-key constants. `set_verifier_address` maps a verifier
+    under this hash only, and a finalization selects its verifier by it.
+    Initialization maps the default verifier under the hash it is given, without
+    this check.
     """
     chain_configuration_hash: Hash32
     verifier_hash: Hash32
@@ -215,8 +216,9 @@ def snark_public_inputs(public_input_hash: Hash32, aggregation_program_vk: Hash3
 def set_verifier_address(state: LinethRollupState, verifier: PlonkVerifier, verifier_hash: Hash32) -> None:
     """
     `setVerifierAddress`: map `verifier` under `verifier_hash`, replacing any verifier already
-    mapped there. `verifier_hash` must equal the verifier's own `VERIFIER_HASH`, so a verifier is
-    only reachable under its hash.
+    mapped there. `verifier_hash` must equal the verifier's own `VERIFIER_HASH`, so a verifier set
+    here is only reachable under its hash. Two verifiers with the same verifying key have the same
+    hash, so setting one with another chain configuration replaces the other.
     """
     if verifier.verifier_hash != verifier_hash:
         raise Exception("VerifierHashMismatch")
