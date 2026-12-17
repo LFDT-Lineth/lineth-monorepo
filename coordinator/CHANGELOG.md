@@ -1,5 +1,9 @@
 ## [unreleased]
 
+### 🚀 Features
+
+- *(coordinator)* Add a rollup blocks limit and make the l2-executions section optional (#4862)
+
 ### 🚜 Refactor
 
 - *(jvm-libs, coordinator, riscv-guest)* Share the FFM plumbing of the lineth_da binding, share the DA segment, chunk layout and C ABI conventions (#4793)

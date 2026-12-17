@@ -74,6 +74,7 @@
 - *(coordinator)* Add the conflation.l2-executions section for RISC-V batches (#4809)
 - *(coordinator)* Wire v2 submitters with L1RelayingAppOrchestrator (#4789)
 - *(coordinator)* Add uncompressed data, gas and tx count limits for RISC-V batches (#4810)
+- *(coordinator)* Add a rollup blocks limit and make the l2-executions section optional (#4862)
 
 ### 🐛 Bug Fixes
 
