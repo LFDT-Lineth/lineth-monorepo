@@ -1,7 +1,6 @@
 package lineth.da
 
 import org.assertj.core.api.Assertions.assertThat
-import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.util.concurrent.Callable
@@ -17,15 +16,7 @@ class ZigDaCompressorTest {
   }
 
   private fun compressor(chainId: ULong = MainnetWindow.chainId): DaCompressor =
-    ZigDaFactory.bundled.create(DaCodecVersion.V1, chainId)
-
-  private fun expectError(type: DaStreamErrorType, message: String, call: () -> Unit) {
-    assertThatThrownBy(call)
-      .isInstanceOfSatisfying(DaStreamException::class.java) {
-        assertThat(it.errorType).isEqualTo(type)
-        assertThat(it).hasMessageContaining(message)
-      }
-  }
+    ZigDaCompressorFactory.bundled.create(DaCodecVersion.V1, chainId)
 
   @Test
   fun `compresses a conflation into a frame smaller than its block RLPs`() {

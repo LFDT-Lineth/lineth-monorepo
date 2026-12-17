@@ -3,10 +3,13 @@
 
 const std = @import("std");
 
+const c_export = @import("c_export");
 const compressor = @import("compressor.zig");
 const stream = @import("stream.zig");
 
 const allocator = std.heap.c_allocator;
+const Report = c_export.Report(Status);
+const bytesOf = c_export.bytesOf;
 
 pub const Status = enum(c_int) {
     ok = 0,
@@ -38,33 +41,6 @@ pub const SealedBlobs = extern struct {
     blobs: ?[*]stream.SealedBlob,
     count: usize,
 };
-
-const Report = struct {
-    buffer: ?[*]u8,
-    capacity: usize,
-
-    fn ok(self: Report) Status {
-        return self.write(.ok, "");
-    }
-
-    fn fail(self: Report, status: Status, comptime format: []const u8, args: anytype) Status {
-        var text: [256]u8 = undefined;
-        return self.write(status, std.fmt.bufPrint(&text, format, args) catch "message too long");
-    }
-
-    fn write(self: Report, status: Status, message: []const u8) Status {
-        const buffer = self.buffer orelse return status;
-        if (self.capacity == 0) return status;
-        const len = @min(message.len, self.capacity - 1);
-        @memcpy(buffer[0..len], message[0..len]);
-        buffer[len] = 0;
-        return status;
-    }
-};
-
-fn bytesOf(ptr: ?[*]const u8, len: usize) ?[]const u8 {
-    return if (ptr) |p| p[0..len] else if (len == 0) &.{} else null;
-}
 
 fn compressorOf(handle: ?*const Compressor) ?*const compressor.Compressor {
     return @ptrCast(@alignCast(handle));

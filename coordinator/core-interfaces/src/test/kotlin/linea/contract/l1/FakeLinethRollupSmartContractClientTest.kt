@@ -1,6 +1,5 @@
 package linea.contract.l1
 
-import linea.kotlin.zeroHash32
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
@@ -43,22 +42,19 @@ class FakeLinethRollupSmartContractClientTest {
     endBlockNumber = endBlockNumber,
     lastFinalizedTimestamp = lastFinalizedTimestamp,
     finalTimestamp = genesisTimestamp.plus(endBlockNumber.toLong().seconds),
-    lastFinalizedL1RollingHash = zeroHash32(),
-    l1RollingHash = Random.nextBytes(32),
     lastFinalizedL1RollingHashMessageNumber = lastFinalizedL1RollingHashMessageNumber,
     l1RollingHashMessageNumber = l1RollingHashMessageNumber,
     l2MerkleTreesDepth = 5u,
     lastFinalizedForcedTransactionNumber = finalizedState.forcedTransactionNumber,
     finalForcedTransactionNumber = 4UL,
-    lastFinalizedForcedTransactionRollingHash = zeroHash32(),
     finalBlockHash = Random.nextBytes(32),
     parentDataRollingHash = Random.nextBytes(32),
     endDataRollingHash = endDataRollingHash,
-    startOffset = 0UL,
-    endOffset = 1000UL,
+    parentDataTailTakeBytes = 0UL,
+    finalDataTailDiscardBytes = 1000UL,
     l2MerkleRoots = emptyList(),
     filteredAddresses = emptyList(),
-    verifierKeys = emptyList(),
+    programKeys = emptyList(),
     l2MessagingBlocksOffsets = ByteArray(0),
   )
 

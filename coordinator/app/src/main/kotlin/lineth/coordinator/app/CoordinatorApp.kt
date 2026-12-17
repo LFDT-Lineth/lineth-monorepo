@@ -231,30 +231,31 @@ class CoordinatorApp(
       rpcUrl = configs.l1FinalizationMonitor.l1Endpoint.toString(),
       log = LogManager.getLogger("clients.l1.eth.finalization-monitor"),
     )
+    val ethLogsSearcher = EthLogsSearcherImpl(
+      vertx = vertx,
+      ethApiClient = createEthApiClient(
+        web3jClient = web3j,
+        requestRetryConfig = configs.l1FinalizationMonitor.l1RequestRetries,
+        vertx = vertx,
+      ),
+    )
+    val finalizedStateSearchInitialBlockParameter =
+      configs.protocol.l1.contractDeploymentBlockNumber ?: BlockParameter.Tag.EARLIEST
     when (configs.l1Submission.dataAvailability) {
       L1SubmissionConfig.DataAvailability.ROLLUP ->
         Web3JLinethRollupSmartContractClientReadOnly(
           contractAddress = configs.protocol.l1.contractAddress,
           web3j = web3j,
-          ethLogsSearcher = EthLogsSearcherImpl(
-            vertx = vertx,
-            ethApiClient = createEthApiClient(
-              web3jClient = web3j,
-              requestRetryConfig = configs.l1FinalizationMonitor.l1RequestRetries,
-              vertx = vertx,
-            ),
-          ),
-          finalizedStateSearchInitialBlockParameter = configs.protocol.l1.contractDeploymentBlockNumber
-            ?: BlockParameter.Tag.EARLIEST,
+          ethLogsSearcher = ethLogsSearcher,
+          finalizedStateSearchInitialBlockParameter = finalizedStateSearchInitialBlockParameter,
         )
 
       L1SubmissionConfig.DataAvailability.VALIDIUM ->
-        // No logs searcher / l1FinalizationMonitor.l1RequestRetries here: the validium client has no
-        // event search yet. When getFinalizedStateData's V2 branch adds the FinalizedStateUpdated
-        // search, the searcher + those retries must be wired in here too.
         Web3JLineaValidiumSmartContractClientReadOnly(
           contractAddress = configs.protocol.l1.contractAddress,
           web3j = web3j,
+          ethLogsSearcher = ethLogsSearcher,
+          finalizedStateSearchInitialBlockParameter = finalizedStateSearchInitialBlockParameter,
         )
     }
   }

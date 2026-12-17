@@ -20,13 +20,13 @@ class ZigDaStreamTest {
   }
 
   private fun compress(conflation: List<ByteArray>): ByteArray =
-    ZigDaFactory.bundled.create(DaCodecVersion.V1, MainnetWindow.chainId)
+    ZigDaCompressorFactory.bundled.create(DaCodecVersion.V1, MainnetWindow.chainId)
       .use { it.compress(conflation) }
 
   private fun segmentSize(frame: ByteArray): Int = DaConstants.SEGMENT_LENGTH_PREFIX_BYTES + frame.size
 
   private fun sealAll(position: DaStreamPosition, frames: List<Pair<ByteArray, ULong>>): List<SealedBlob> =
-    ZigDaFactory.bundled.open(DaCodecVersion.V1, position).use { stream ->
+    ZigDaStreamFactory.bundled.open(DaCodecVersion.V1, position).use { stream ->
       frames.flatMap { (frame, endBlock) -> stream.append(frame, endBlock) } + listOfNotNull(stream.flush())
     }
 
