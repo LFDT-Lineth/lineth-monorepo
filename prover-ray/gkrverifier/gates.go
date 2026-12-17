@@ -1,6 +1,7 @@
 package gkrverifier
 
 import (
+	"fmt"
 	"math/big"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
@@ -9,7 +10,7 @@ import (
 
 // identityGate is the gate that level 0's view of the circuit gives to its wires.
 func identityGate() gkr.SerializableGate {
-	return gkr.SerializableGate{Evaluate: gkr.IdentityBytecode(), NbIn: 1, Degree: 1}
+	return gkr.SerializableGate{Evaluate: gkr.IdentityBytecode(), Degree: 1}
 }
 
 // operand is an operand of an instruction: a base field constant c, or the value of the bus with the
@@ -63,23 +64,31 @@ func signed(x field.Element, negative bool) field.Element {
 }
 
 // lowerGate lowers the evaluation of the gate on the values with the given ids, and returns the
-// operand of its result.
+// operand of its result. The registers hold operands: the inputs first, then each instruction's result,
+// in its destination register. An instruction reads all its operands before its result is written: in
+// gnark's bytecode, no operand after the first two shares the destination's register.
 func (g *gateBuilder) lowerGate(gate gkr.GateBytecode, inputs []int) operand {
-	space := make([]operand, 0, len(gate.Constants)+len(inputs)+len(gate.Instructions))
-	for _, c := range gate.Constants {
-		space = append(space, operand{isConst: true, c: base(c)})
+	if len(inputs) != gate.NbIn {
+		panic(fmt.Sprintf("gkrverifier: a gate of %d inputs evaluated on %d values", gate.NbIn, len(inputs)))
 	}
-	for _, id := range inputs {
-		space = append(space, value(id))
+	registers := make([]operand, gate.NbRegisters())
+	for i, id := range inputs {
+		registers[i] = value(id)
+	}
+	read := func(index uint16) operand {
+		if int(index) < len(registers) {
+			return registers[index]
+		}
+		return operand{isConst: true, c: base(gate.Constants[int(index)-len(registers)])}
 	}
 	for _, inst := range gate.Instructions {
 		ops := make([]operand, len(inst.Inputs))
 		for i, index := range inst.Inputs {
-			ops[i] = space[index]
+			ops[i] = read(index)
 		}
-		space = append(space, g.lowerInstruction(inst.Op, ops))
+		registers[inst.Dst] = g.lowerInstruction(inst.Op, ops)
 	}
-	return space[len(space)-1]
+	return registers[gate.ResultRegister()]
 }
 
 func (g *gateBuilder) lowerInstruction(op gkr.GateOp, ops []operand) operand {

@@ -17,8 +17,8 @@ github.com/chzyer/readline v0.0.0-20180603132655-2972be24d48e/go.mod h1:nSuG5e5P
 github.com/chzyer/readline v1.5.1/go.mod h1:Eh+b79XXUwfKfcPLepksvw2tcLE/Ct21YObkaSkeBlk=
 github.com/chzyer/test v0.0.0-20180213035817-a1ea475d72b1/go.mod h1:Q3SI9o4m/ZMnBNeIyt5eFwwo7qiLfzFZmjNmxjkiQlU=
 github.com/chzyer/test v1.0.0/go.mod h1:2JlltgoNkt4TW/z9V/IzDdFaMTM2JPIi26O1pF38GC8=
-github.com/consensys/gnark v0.16.6-0.20261112095912-449649008304 h1:NHpQpyiRNQC7KEdwSvuu5b/qent5Px+HTGVKrTE5Kmw=
-github.com/consensys/gnark v0.16.6-0.20261112095912-449649008304/go.mod h1:5KZCuhq5kKyn5s4R0nAzFxlRnGyVDoS2+0nEE6/EoPk=
+github.com/consensys/gnark v0.16.6-0.20261217144820-e5c4d221a082 h1:j2F3Gaurg1RrMT9HDZS2D2h/3BA+sWspi0stk3CU390=
+github.com/consensys/gnark v0.16.6-0.20261217144820-e5c4d221a082/go.mod h1:slC82JAGuTVFLRa2VkniBrG18ycOSaBoYTfAJZCeRLU=
 github.com/consensys/gnark-crypto v0.22.1-0.20261125162630-5e64eb0e9152 h1:lOudteByd2Qdpw8QzYUHr3mM/+J6NgvIPnilgwaWRzs=
 github.com/consensys/gnark-crypto v0.22.1-0.20261125162630-5e64eb0e9152/go.mod h1:vYaA9W9JB8IrOql97j92990RA+RE/dA7vB66x2bHKrM=
 github.com/cpuguy83/go-md2man/v2 v2.0.6/go.mod h1:oOW0eioCTA6cOiMLiUPZOpcVxMig6NIQQ7OS05n1F4g=

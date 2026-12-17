@@ -1,133 +1,123 @@
 package gkrverifier
 
 import (
-	"math/big"
 	"testing"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/consensys/gnark/frontend"
 	"github.com/consensys/gnark/gkr"
+	"github.com/consensys/gnark/gkr/gkrapi"
 	"github.com/stretchr/testify/require"
 )
 
-// evaluateBytecode is a reference evaluation of a gate in E₆, the operations being those of gnark's
-// evaluator.
+// evaluateBytecode is a reference evaluation of a gate in E₆, as gnark's evaluators run it: an
+// instruction reads its first two operands, writes its result to its destination register, and reads
+// the later operands of a sum or product after that write.
 func evaluateBytecode(gate gkr.GateBytecode, inputs []field.Ext) field.Ext {
-	space := make([]field.Ext, 0, len(gate.Constants)+len(inputs)+len(gate.Instructions))
-	for _, c := range gate.Constants {
-		var e field.Ext
-		e.B0.A0.SetBigInt(c)
-		space = append(space, e)
-	}
-	space = append(space, inputs...)
-	for _, inst := range gate.Instructions {
-		x := make([]field.Ext, len(inst.Inputs))
-		for i, index := range inst.Inputs {
-			x[i] = space[index]
+	registers := make([]field.Ext, gate.NbRegisters())
+	copy(registers, inputs)
+	read := func(index uint16) (e field.Ext) {
+		if int(index) < len(registers) {
+			return registers[index]
 		}
-		var r field.Ext
+		e.B0.A0.SetBigInt(gate.Constants[int(index)-len(registers)])
+		return e
+	}
+	for _, inst := range gate.Instructions {
+		a, b := read(inst.Inputs[0]), field.Ext{}
+		if len(inst.Inputs) > 1 {
+			b = read(inst.Inputs[1])
+		}
+		r := &registers[inst.Dst]
 		switch inst.Op {
-		case gkr.OpAdd:
-			for _, e := range x {
-				r.Add(&r, &e)
-			}
-		case gkr.OpSub:
-			r = x[0]
-			for _, e := range x[1:] {
-				r.Sub(&r, &e)
+		case gkr.OpAdd, gkr.OpSub, gkr.OpMul:
+			op := map[gkr.GateOp]func(z, x, y *field.Ext) *field.Ext{
+				gkr.OpAdd: (*field.Ext).Add, gkr.OpSub: (*field.Ext).Sub, gkr.OpMul: (*field.Ext).Mul,
+			}[inst.Op]
+			op(r, &a, &b)
+			for _, index := range inst.Inputs[2:] {
+				x := read(index)
+				op(r, r, &x)
 			}
 		case gkr.OpNeg:
-			r.Neg(&x[0])
-		case gkr.OpMul:
-			r = x[0]
-			for _, e := range x[1:] {
-				r.Mul(&r, &e)
-			}
+			r.Neg(&a)
 		case gkr.OpMulAcc:
-			r.Mul(&x[0], &x[1])
-			r.Add(&r, &x[2])
+			c := read(inst.Inputs[2])
+			r.Mul(&a, &b)
+			r.Add(r, &c)
 		case gkr.OpSumExp17:
-			var s field.Ext
-			s.Add(&x[0], &x[1])
-			s.Add(&s, &x[2])
-			r.Mul(&s, &s)
+			var sum, power field.Ext
+			c := read(inst.Inputs[2])
+			sum.Add(&a, &b)
+			sum.Add(&sum, &c)
+			power.Mul(&sum, &sum)
 			for range 3 {
-				r.Mul(&r, &r)
+				power.Mul(&power, &power)
 			}
-			r.Mul(&r, &s)
+			r.Mul(&power, &sum)
 		}
-		space = append(space, r)
 	}
-	return space[len(space)-1]
+	return registers[gate.ResultRegister()]
+}
+
+// compileGate returns the bytecode that gnark compiles the gate function to, on three inputs.
+func compileGate(t *testing.T, f gkr.GateFunction) gkr.GateBytecode {
+	t.Helper()
+	api := gkrapi.New()
+	x, y, z := api.NewInput(), api.NewInput(), api.NewInput()
+	w := api.Gate(f, x, y, z)
+	circuit, _, err := api.Compile(gkr.KoalaBearE6(), gkrapi.ConsolidateAll)
+	require.NoError(t, err)
+	require.Equal(t, []int{int(x), int(y), int(z)}, circuit[w].Inputs)
+	return circuit[w].Gate.Evaluate
 }
 
 // TestLowerGate checks that the rows that a gate is lowered to compute its evaluation, for gates that
-// use every operation, with constants as any operand, operands that repeat, and values scaled by a
-// constant before they are summed, multiplied, or returned.
+// gnark compiles, which use every operation, constants as any operand, operands that repeat, values
+// scaled by a constant before they are summed, multiplied, or returned, and registers that later
+// instructions reuse.
 func TestLowerGate(t *testing.T) {
-	const (
-		c0, c1  = 0, 1    // the constants
-		x, y, z = 2, 3, 4 // the inputs
-		r0, r1  = 5, 6    // the results of the first instructions
-	)
-	constants := []*big.Int{big.NewInt(7), big.NewInt(-3)}
-	gates := map[string][]gkr.GateInstruction{
-		"identity":          nil,
-		"add":               {{Op: gkr.OpAdd, Inputs: []uint16{x, y, z, c0}}},
-		"add one":           {{Op: gkr.OpAdd, Inputs: []uint16{x}}},
-		"add const":         {{Op: gkr.OpAdd, Inputs: []uint16{c0, c1}}},
-		"sub":               {{Op: gkr.OpSub, Inputs: []uint16{c0, x, y, c1, z}}},
-		"neg":               {{Op: gkr.OpNeg, Inputs: []uint16{x}}},
-		"mul":               {{Op: gkr.OpMul, Inputs: []uint16{x, c0, y, x, c1}}},
-		"mul one":           {{Op: gkr.OpMul, Inputs: []uint16{c1, x}}},
-		"mulacc":            {{Op: gkr.OpMulAcc, Inputs: []uint16{x, y, z}}},
-		"mulacc constant":   {{Op: gkr.OpMulAcc, Inputs: []uint16{c0, y, c1}}},
-		"sumexp17":          {{Op: gkr.OpSumExp17, Inputs: []uint16{x, y, z}}},
-		"sumexp17 constant": {{Op: gkr.OpSumExp17, Inputs: []uint16{c0, y, c1}}},
-		"chain": {
-			{Op: gkr.OpMul, Inputs: []uint16{x, y}},
-			{Op: gkr.OpMul, Inputs: []uint16{z, z}},
-			{Op: gkr.OpAdd, Inputs: []uint16{r0}},
+	type v = frontend.Variable
+	gates := map[string]gkr.GateFunction{
+		"add":             func(a gkr.GateAPI, in ...v) v { return a.Add(in[0], in[1], in[2], 7) },
+		"add five":        func(a gkr.GateAPI, in ...v) v { return a.Add(in[0], in[1], in[2], in[0], in[1]) },
+		"add six":         func(a gkr.GateAPI, in ...v) v { return a.Add(in[0], in[1], in[2], in[0], in[1], in[2]) },
+		"sub":             func(a gkr.GateAPI, in ...v) v { return a.Sub(7, in[0], in[1], -3, in[2]) },
+		"neg":             func(a gkr.GateAPI, in ...v) v { return a.Neg(in[0]) },
+		"mul":             func(a gkr.GateAPI, in ...v) v { return a.Mul(in[0], 7, in[1], in[0], -3) },
+		"mul one":         func(a gkr.GateAPI, in ...v) v { return a.Mul(-3, in[0]) },
+		"mulacc":          func(a gkr.GateAPI, in ...v) v { return a.MulAcc(in[2], in[0], in[1]) },
+		"mulacc constant": func(a gkr.GateAPI, in ...v) v { return a.MulAcc(-3, 7, in[1]) },
+		"sumexp17":        func(a gkr.GateAPI, in ...v) v { return a.SumExp17(in[0], in[1], in[2]) },
+		"sumexp17 constant": func(a gkr.GateAPI, in ...v) v {
+			return a.SumExp17(7, in[1], -3)
 		},
-		"scaled sum": {
-			{Op: gkr.OpMul, Inputs: []uint16{c0, x}},
-			{Op: gkr.OpMul, Inputs: []uint16{c1, y}},
-			{Op: gkr.OpAdd, Inputs: []uint16{r0, r1, z, c0}},
+		"chain": func(a gkr.GateAPI, in ...v) v { return a.Add(a.Mul(in[0], in[1]), a.Mul(in[2], in[2])) },
+		"scaled sum": func(a gkr.GateAPI, in ...v) v {
+			return a.Add(a.Mul(7, in[0]), a.Mul(-3, in[1]), in[2], 7)
 		},
-		"scaled sub": {
-			{Op: gkr.OpMul, Inputs: []uint16{c0, x}},
-			{Op: gkr.OpSub, Inputs: []uint16{r0, y, r0}},
+		"scaled sub": func(a gkr.GateAPI, in ...v) v {
+			s := a.Mul(7, in[0])
+			return a.Sub(s, in[1], s)
 		},
-		"scaled neg": {
-			{Op: gkr.OpMul, Inputs: []uint16{c0, x}},
-			{Op: gkr.OpNeg, Inputs: []uint16{r0}},
+		"scaled neg":     func(a gkr.GateAPI, in ...v) v { return a.Neg(a.Mul(7, in[0])) },
+		"scaled product": func(a gkr.GateAPI, in ...v) v { return a.Mul(a.Mul(7, in[0]), a.Mul(-3, in[1])) },
+		"scaled chain":   func(a gkr.GateAPI, in ...v) v { return a.Mul(in[1], a.Mul(7, in[0]), in[2]) },
+		"scaled square": func(a gkr.GateAPI, in ...v) v {
+			s := a.Mul(7, in[0])
+			return a.Mul(s, s)
 		},
-		"scaled product": {
-			{Op: gkr.OpMul, Inputs: []uint16{c0, x}},
-			{Op: gkr.OpMul, Inputs: []uint16{c1, y}},
-			{Op: gkr.OpMul, Inputs: []uint16{r0, r1}},
+		"scaled mulacc":   func(a gkr.GateAPI, in ...v) v { return a.MulAcc(in[2], a.Mul(7, in[0]), in[1]) },
+		"scaled sumexp17": func(a gkr.GateAPI, in ...v) v { return a.SumExp17(a.Mul(7, in[0]), in[1], in[2]) },
+		"scaled result":   func(a gkr.GateAPI, in ...v) v { return a.Mul(7, in[0]) },
+		"scaled result of a sum": func(a gkr.GateAPI, in ...v) v {
+			return a.Mul(-3, a.Add(in[0], in[1]))
 		},
-		"scaled chain": {
-			{Op: gkr.OpMul, Inputs: []uint16{c0, x}},
-			{Op: gkr.OpMul, Inputs: []uint16{y, r0, z}},
-		},
-		"scaled square": {
-			{Op: gkr.OpMul, Inputs: []uint16{c0, x}},
-			{Op: gkr.OpMul, Inputs: []uint16{r0, r0}},
-		},
-		"scaled mulacc": {
-			{Op: gkr.OpMul, Inputs: []uint16{c0, x}},
-			{Op: gkr.OpMulAcc, Inputs: []uint16{r0, y, z}},
-		},
-		"scaled sumexp17": {
-			{Op: gkr.OpMul, Inputs: []uint16{c0, x}},
-			{Op: gkr.OpSumExp17, Inputs: []uint16{r0, y, z}},
-		},
-		"add five":      {{Op: gkr.OpAdd, Inputs: []uint16{x, y, z, x, y}}},
-		"add six":       {{Op: gkr.OpAdd, Inputs: []uint16{x, y, z, x, y, z}}},
-		"scaled result": {{Op: gkr.OpMul, Inputs: []uint16{c0, x}}},
-		"scaled result of a sum": {
-			{Op: gkr.OpAdd, Inputs: []uint16{x, y}},
-			{Op: gkr.OpMul, Inputs: []uint16{c1, r0}},
+		"reused registers": func(a gkr.GateAPI, in ...v) v {
+			p := a.Mul(in[0], in[1])
+			q := a.Mul(a.Add(p, in[2]), a.Add(p, in[0]))
+			r := a.Mul(q, a.Sub(q, in[1]), in[2])
+			return a.Add(r, a.Mul(r, r), p)
 		},
 	}
 
@@ -135,9 +125,9 @@ func TestLowerGate(t *testing.T) {
 	for i := range inputs {
 		inputs[i].MustSetRandom()
 	}
-	for name, instructions := range gates {
+	for name, f := range gates {
 		t.Run(name, func(t *testing.T) {
-			gate := gkr.GateBytecode{Instructions: instructions, Constants: constants}
+			gate := compileGate(t, f)
 			const firstID = 100
 			// run returns the value of an id, with the rows' results computed
 			run := func(g *gateBuilder) func(id int) field.Ext {
