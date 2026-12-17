@@ -262,7 +262,7 @@
     },
     {
       "inputs": [],
-      "name": "InvalidProofType",
+      "name": "InvalidVerifierHash",
       "type": "error"
     },
     {

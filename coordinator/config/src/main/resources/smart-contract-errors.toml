@@ -31,6 +31,7 @@
 "ead4c30e" = "StartingRootHashDoesNotMatch"
 "7907d79b" = "ProofIsEmpty"
 "69ed70ab" = "InvalidProofType"
+"5f877efc" = "InvalidVerifierHash"
 "09bde339" = "InvalidProof"
 "ca389c44" = "InvalidProofOrProofVerificationRanOutOfGas"
 "6e5424c2" = "ParentBlobNotSubmitted"

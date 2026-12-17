@@ -420,7 +420,7 @@ abstract contract LinethRollupBase is
     address verifier = verifiers[uint256(_verifierHash)];
 
     if (verifier == address(0)) {
-      revert InvalidProofType();
+      revert InvalidVerifierHash();
     }
 
     bytes32 l1RollingHash = _validateAndGetL1RollingHash(

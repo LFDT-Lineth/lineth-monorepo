@@ -551,7 +551,7 @@ contract LinethRollupTest is Test {
     ILinethRollupBase.FinalizationDataV5 memory d;
 
     vm.prank(operator);
-    vm.expectRevert(IZkEvmV2.InvalidProofType.selector);
+    vm.expectRevert(IZkEvmV2.InvalidVerifierHash.selector);
     linethRollup.finalizeBlocks(hex"01", keccak256("unset-verifier-hash"), d);
   }
 

@@ -446,7 +446,7 @@ describe("Lineth Rollup contract: Finalization", () => {
       const finalizeCall = linethRollup
         .connect(operator)
         .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, generateRandomBytes(32), finalizationData);
-      await expectRevertWithCustomError(linethRollup, finalizeCall, "InvalidProofType");
+      await expectRevertWithCustomError(linethRollup, finalizeCall, "InvalidVerifierHash");
     });
 
     it("Should revert when using a verifier hash that was removed", async () => {
@@ -477,7 +477,7 @@ describe("Lineth Rollup contract: Finalization", () => {
       const finalizeCall = linethRollup
         .connect(operator)
         .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, TEST_PUBLIC_VERIFIER_HASH, finalizationData);
-      await expectRevertWithCustomError(linethRollup, finalizeCall, "InvalidProofType");
+      await expectRevertWithCustomError(linethRollup, finalizeCall, "InvalidVerifierHash");
     });
 
     it("Should fail when proof does not match", async () => {
