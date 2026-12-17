@@ -536,9 +536,7 @@ func runGenerateVerifierAssets(args []string) error {
 	mode := fs.String("mode", string(backend.ProverModeFull), "prover mode: full or dev-partial")
 	outputDir := fs.String("output", "", "output directory for generated assets (required)")
 	srsPath := fs.String("srs", "", "canonical KZG SRS dump file (for --target gnark --mode full)")
-	srsSHA256 := fs.String("srs-sha256", "", "expected lowercase hex SHA-256 of --srs")
 	srsLagrangePath := fs.String("srs-lagrange", "", "optional Lagrange KZG SRS dump file")
-	srsLagrangeSHA256 := fs.String("srs-lagrange-sha256", "", "expected lowercase hex SHA-256 of --srs-lagrange")
 	provingKeyPath := fs.String("proving-key", "", "existing PLONK proving key to derive .vk and _verifier.sol")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -557,11 +555,9 @@ func runGenerateVerifierAssets(args []string) error {
 		return fmt.Errorf("--output is required")
 	}
 	_, err = assets.Generate(*mode, target, *outputDir, assets.GenerateOptions{
-		SRSPath:           *srsPath,
-		SRSSHA256:         *srsSHA256,
-		SRSLagrangePath:   *srsLagrangePath,
-		SRSLagrangeSHA256: *srsLagrangeSHA256,
-		ProvingKeyPath:    *provingKeyPath,
+		SRSPath:         *srsPath,
+		SRSLagrangePath: *srsLagrangePath,
+		ProvingKeyPath:  *provingKeyPath,
 	})
 	return err
 }

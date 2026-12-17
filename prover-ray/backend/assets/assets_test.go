@@ -142,9 +142,7 @@ func TestGenerate_FullGnark_FlagValidation(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "should-not-be-created")
 	dummyFile := filepath.Join(t.TempDir(), "dummy.srs")
 	require.NoError(t, os.WriteFile(dummyFile, []byte("not-a-real-srs"), 0o600))
-	sum := sha256.Sum256([]byte("not-a-real-srs"))
-	goodHash := hex.EncodeToString(sum[:])
-	badHash := strings.Repeat("0", 64)
+	missingFile := filepath.Join(t.TempDir(), "missing.srs")
 
 	cases := map[string]struct {
 		mode   string
@@ -158,37 +156,32 @@ func TestGenerate_FullGnark_FlagValidation(t *testing.T) {
 		},
 		"both srs and proving-key": {
 			mode: string(backend.ProverModeFull), target: targets.Gnark,
-			opts: GenerateOptions{SRSPath: dummyFile, SRSSHA256: goodHash, ProvingKeyPath: dummyFile},
+			opts: GenerateOptions{SRSPath: dummyFile, ProvingKeyPath: dummyFile},
 			want: "mutually exclusive",
 		},
-		"srs without sha256": {
+		"lagrange without canonical srs": {
 			mode: string(backend.ProverModeFull), target: targets.Gnark,
-			opts: GenerateOptions{SRSPath: dummyFile},
-			want: "--srs and --srs-sha256 must both be set",
+			opts: GenerateOptions{SRSLagrangePath: dummyFile},
+			want: "--srs is required when --srs-lagrange is set",
 		},
-		"lagrange without sha256": {
+		"missing canonical srs file fails before compile": {
 			mode: string(backend.ProverModeFull), target: targets.Gnark,
-			opts: GenerateOptions{SRSPath: dummyFile, SRSSHA256: goodHash, SRSLagrangePath: dummyFile},
-			want: "--srs-lagrange and --srs-lagrange-sha256 must be set together",
+			opts: GenerateOptions{SRSPath: missingFile},
+			want: missingFile,
 		},
-		"canonical srs sha256 mismatch before use": {
+		"missing lagrange srs file fails before compile": {
 			mode: string(backend.ProverModeFull), target: targets.Gnark,
-			opts: GenerateOptions{SRSPath: dummyFile, SRSSHA256: badHash},
-			want: "sha256 mismatch",
-		},
-		"lagrange srs sha256 mismatch before use": {
-			mode: string(backend.ProverModeFull), target: targets.Gnark,
-			opts: GenerateOptions{SRSPath: dummyFile, SRSSHA256: goodHash, SRSLagrangePath: dummyFile, SRSLagrangeSHA256: badHash},
-			want: "sha256 mismatch",
+			opts: GenerateOptions{SRSPath: dummyFile, SRSLagrangePath: missingFile},
+			want: missingFile,
 		},
 		"srs rejected for zig": {
 			mode: string(backend.ProverModeFull), target: targets.Zig,
-			opts: GenerateOptions{SRSPath: dummyFile, SRSSHA256: goodHash},
+			opts: GenerateOptions{SRSPath: dummyFile},
 			want: "only valid for --target gnark --mode full",
 		},
 		"srs rejected for dev-partial gnark": {
 			mode: string(backend.ProverModeDevPartial), target: targets.Gnark,
-			opts: GenerateOptions{SRSPath: dummyFile, SRSSHA256: goodHash},
+			opts: GenerateOptions{SRSPath: dummyFile},
 			want: "not accepted for --mode dev-partial",
 		},
 	}
@@ -281,10 +274,8 @@ func TestGenerate_FullGnark_WithSRS_BothAndDerivedLagrange(t *testing.T) {
 	// 1. Canonical + Lagrange supplied.
 	bothDir := t.TempDir()
 	mBoth, err := generateFullGnark(prof, bi.Version, digest, bothDir, GenerateOptions{
-		SRSPath:           canPath,
-		SRSSHA256:         canHash,
-		SRSLagrangePath:   lagPath,
-		SRSLagrangeSHA256: lagHash,
+		SRSPath:         canPath,
+		SRSLagrangePath: lagPath,
 	}, sys)
 	require.NoError(t, err)
 	mBoth, err = writeManifest(mBoth, bothDir, prof.Name, targets.Gnark)
@@ -300,8 +291,7 @@ func TestGenerate_FullGnark_WithSRS_BothAndDerivedLagrange(t *testing.T) {
 	// 2. Canonical only (Lagrange derived).
 	derivedDir := t.TempDir()
 	mDerived, err := generateFullGnark(prof, bi.Version, digest, derivedDir, GenerateOptions{
-		SRSPath:   canPath,
-		SRSSHA256: canHash,
+		SRSPath: canPath,
 	}, sys)
 	require.NoError(t, err)
 	mDerived, err = writeManifest(mDerived, derivedDir, prof.Name, targets.Gnark)

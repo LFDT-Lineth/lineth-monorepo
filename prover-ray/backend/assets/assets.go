@@ -79,16 +79,16 @@ func GnarkFileNames(mode string) (ccs, pk, vk, verifier string) {
 
 // GenerateOptions holds optional target-specific inputs for [Generate].
 type GenerateOptions struct {
-	// SRSPath and SRSSHA256 supply the canonical KZG SRS dump file and its
-	// expected hex SHA-256 for `--target gnark --mode full`.
-	SRSPath   string
-	SRSSHA256 string
+	// SRSPath supplies the canonical KZG SRS dump file for
+	// `--target gnark --mode full`. Its SHA-256 is computed and recorded in
+	// the generated manifest.
+	SRSPath string
 
-	// SRSLagrangePath and SRSLagrangeSHA256 optionally supply the precomputed
-	// Lagrange KZG SRS dump file and its expected hex SHA-256. When omitted,
-	// the Lagrange form is derived from the canonical SRS (`lagrangeDerived: true`).
-	SRSLagrangePath   string
-	SRSLagrangeSHA256 string
+	// SRSLagrangePath optionally supplies the precomputed Lagrange KZG SRS
+	// dump file. When omitted, the Lagrange form is derived from the canonical
+	// SRS (`lagrangeDerived: true`). When supplied, its SHA-256 is computed
+	// and recorded in the generated manifest.
+	SRSLagrangePath string
 
 	// ProvingKeyPath supplies an existing PLONK proving key (e.g. a released
 	// `full_gnark.pk`) to derive `.vk` and `_verifier.sol` without compiling
@@ -97,7 +97,7 @@ type GenerateOptions struct {
 }
 
 func (o GenerateOptions) hasSRS() bool {
-	return o.SRSPath != "" || o.SRSSHA256 != "" || o.SRSLagrangePath != "" || o.SRSLagrangeSHA256 != ""
+	return o.SRSPath != "" || o.SRSLagrangePath != ""
 }
 
 func (o GenerateOptions) hasAny() bool {
@@ -310,28 +310,19 @@ func generateFullGnark(
 		return generateGnarkFromProvingKey(prof.Name, provingSystem, systemDigest, outputDir, opts.ProvingKeyPath)
 	}
 
-	if opts.SRSPath == "" || opts.SRSSHA256 == "" {
-		return Manifest{}, fmt.Errorf("--srs and --srs-sha256 must both be set")
-	}
-	if (opts.SRSLagrangePath == "") != (opts.SRSLagrangeSHA256 == "") {
-		return Manifest{}, fmt.Errorf("--srs-lagrange and --srs-lagrange-sha256 must be set together")
+	if opts.SRSPath == "" {
+		return Manifest{}, fmt.Errorf("--srs is required when --srs-lagrange is set")
 	}
 
-	canonicalSHA, err := gnark.NormalizeSHA256Hex(opts.SRSSHA256)
+	canonicalSHA, err := gnark.HashFileSHA256(opts.SRSPath)
 	if err != nil {
-		return Manifest{}, fmt.Errorf("invalid --srs-sha256: %w", err)
-	}
-	if err := gnark.VerifyFileSHA256(opts.SRSPath, canonicalSHA); err != nil {
 		return Manifest{}, err
 	}
 
 	var lagrangeSHA string
 	if opts.SRSLagrangePath != "" {
-		lagrangeSHA, err = gnark.NormalizeSHA256Hex(opts.SRSLagrangeSHA256)
+		lagrangeSHA, err = gnark.HashFileSHA256(opts.SRSLagrangePath)
 		if err != nil {
-			return Manifest{}, fmt.Errorf("invalid --srs-lagrange-sha256: %w", err)
-		}
-		if err := gnark.VerifyFileSHA256(opts.SRSLagrangePath, lagrangeSHA); err != nil {
 			return Manifest{}, err
 		}
 	}

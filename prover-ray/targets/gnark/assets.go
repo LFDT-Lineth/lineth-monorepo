@@ -116,24 +116,34 @@ func NormalizeSHA256Hex(s string) (string, error) {
 	return norm, nil
 }
 
-// VerifyFileSHA256 streams every byte of path and checks its SHA-256 against
-// wantSHA256 (64 hex chars, case-insensitive). Any I/O or digest error names
-// path.
-func VerifyFileSHA256(path, wantSHA256 string) (err error) {
-	want, err := NormalizeSHA256Hex(wantSHA256)
-	if err != nil {
-		return fmt.Errorf("gnark: verifying %q: %w", path, err)
-	}
+// HashFileSHA256 streams every byte of path and returns its lowercase hex
+// SHA-256 digest. Any I/O error names path.
+func HashFileSHA256(path string) (digest string, err error) {
 	f, err := os.Open(path) //nolint:gosec // G703: caller-supplied asset path
 	if err != nil {
-		return fmt.Errorf("gnark: opening %q: %w", path, err)
+		return "", fmt.Errorf("gnark: opening %q: %w", path, err)
 	}
 	defer func() { err = errors.Join(err, f.Close()) }()
 	h := sha256.New()
 	if _, err := io.Copy(h, bufio.NewReaderSize(f, ioBufferSize)); err != nil {
-		return fmt.Errorf("gnark: hashing %q: %w", path, err)
+		return "", fmt.Errorf("gnark: hashing %q: %w", path, err)
 	}
-	if got := hex.EncodeToString(h.Sum(nil)); got != want {
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// VerifyFileSHA256 streams every byte of path and checks its SHA-256 against
+// wantSHA256 (64 hex chars, case-insensitive). Any I/O or digest error names
+// path.
+func VerifyFileSHA256(path, wantSHA256 string) error {
+	want, err := NormalizeSHA256Hex(wantSHA256)
+	if err != nil {
+		return fmt.Errorf("gnark: verifying %q: %w", path, err)
+	}
+	got, err := HashFileSHA256(path)
+	if err != nil {
+		return err
+	}
+	if got != want {
 		return fmt.Errorf("gnark: sha256 mismatch for %q: got %s, want %s", path, got, want)
 	}
 	return nil
