@@ -13,6 +13,7 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/consensys/gnark-crypto/ecc"
 	"github.com/consensys/gnark/backend/plonk"
+	"github.com/consensys/gnark/backend/solidity"
 	"github.com/consensys/gnark/constraint"
 	gnarkio "github.com/consensys/gnark/io"
 )
@@ -48,15 +49,23 @@ func WriteVerifyingKey(path string, vk plonk.VerifyingKey) (string, error) {
 	return writeFile(path, writeRaw(vk))
 }
 
-// WriteSolidityVerifier exports the Solidity verifier of vk to path and
-// returns its lowercase hex SHA-256 digest computed in a single streaming pass.
+// VerifyingKeyHash returns the canonical deterministic hash of vk formatted as
+// `0x` + 64 lowercase hex characters, matching the `VERIFIER_HASH` constant
+// emitted into the Solidity verifier by [WriteSolidityVerifier].
+func VerifyingKeyHash(vk plonk.VerifyingKey) string {
+	h := vk.Hash()
+	return "0x" + hex.EncodeToString(h[:])
+}
+
+// WriteSolidityVerifier exports the Solidity verifier of vk (with the public
+// `VERIFIER_HASH` constant enabled) to path and returns its lowercase hex
+// SHA-256 digest computed in a single streaming pass.
 //
-// The Solidity verifier uses gnark's default export options. They are to be
-// set (pragma version, …) to match the contracts once the verifier is wired
-// into them.
+// Other export options (pragma version, …) use gnark's defaults until the
+// verifier is wired into the contracts.
 func WriteSolidityVerifier(path string, vk plonk.VerifyingKey) (string, error) {
 	return writeFile(path, func(out io.Writer) error {
-		return vk.ExportSolidity(out)
+		return vk.ExportSolidity(out, solidity.WithVerifierHash())
 	})
 }
 

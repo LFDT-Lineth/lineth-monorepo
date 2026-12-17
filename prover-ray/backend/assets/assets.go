@@ -33,14 +33,15 @@ const (
 // Manifest is the canonical JSON document (`<mode>_<target>.json`) describing
 // the verifier assets produced for one (mode, target) pair.
 type Manifest struct {
-	Schema        string      `json:"schema"`
-	ProvingSystem string      `json:"provingSystem"`
-	Mode          string      `json:"mode"`
-	Target        string      `json:"target"`
-	Source        string      `json:"source,omitempty"`
-	SystemDigest  string      `json:"systemDigest"`
-	SRS           *SRSInfo    `json:"srs,omitempty"`
-	Files         []FileEntry `json:"files"`
+	Schema           string      `json:"schema"`
+	ProvingSystem    string      `json:"provingSystem"`
+	Mode             string      `json:"mode"`
+	Target           string      `json:"target"`
+	Source           string      `json:"source,omitempty"`
+	SystemDigest     string      `json:"systemDigest"`
+	VerifyingKeyHash string      `json:"verifyingKeyHash,omitempty"`
+	SRS              *SRSInfo    `json:"srs,omitempty"`
+	Files            []FileEntry `json:"files"`
 }
 
 // SRSInfo records the KZG SRS provenance for gnark assets.
@@ -223,13 +224,14 @@ func generateGnark(prof profile.SystemProfile, provingSystem, systemDigest, outp
 	}
 
 	return Manifest{
-		Schema:        Schema,
-		ProvingSystem: provingSystem,
-		Mode:          prof.Name,
-		Target:        string(targets.Gnark),
-		Source:        SourceSetup,
-		SystemDigest:  systemDigest,
-		SRS:           &SRSInfo{Unsafe: true},
+		Schema:           Schema,
+		ProvingSystem:    provingSystem,
+		Mode:             prof.Name,
+		Target:           string(targets.Gnark),
+		Source:           SourceSetup,
+		SystemDigest:     systemDigest,
+		VerifyingKeyHash: gnark.VerifyingKeyHash(vk),
+		SRS:              &SRSInfo{Unsafe: true},
 		Files: []FileEntry{
 			{Name: ccsName, SHA256: ccsHash},
 			{Name: pkName, SHA256: pkHash},

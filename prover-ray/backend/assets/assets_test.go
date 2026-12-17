@@ -49,13 +49,14 @@ func TestGenerate_DevPartialZig_DeterministicAndValid(t *testing.T) {
 	assert.Contains(t, firstLine, m1.ProvingSystem)
 	assert.Contains(t, firstLine, m1.SystemDigest)
 
-	// Verify the JSON omits source and srs for zig.
+	// Verify the JSON omits source, srs, and verifyingKeyHash for zig.
 	rawJSON, err := os.ReadFile(filepath.Join(dir1, ManifestFileName(m1.Mode, targets.Zig)))
 	require.NoError(t, err)
 	var doc map[string]any
 	require.NoError(t, json.Unmarshal(rawJSON, &doc))
 	assert.NotContains(t, doc, "source")
 	assert.NotContains(t, doc, "srs")
+	assert.NotContains(t, doc, "verifyingKeyHash")
 }
 
 func TestGenerate_DevPartialGnark_DeterministicAndValid(t *testing.T) {
@@ -98,11 +99,15 @@ func TestGenerate_DevPartialGnark_DeterministicAndValid(t *testing.T) {
 	require.NoError(t, err)
 	_, err = gnark.ReadProvingKey(filepath.Join(dir1, pkName), byName[pkName])
 	require.NoError(t, err)
-	_, err = gnark.ReadVerifyingKey(filepath.Join(dir1, vkName), byName[vkName])
+	vk, err := gnark.ReadVerifyingKey(filepath.Join(dir1, vkName), byName[vkName])
 	require.NoError(t, err)
+	assert.Equal(t, gnark.VerifyingKeyHash(vk), m1.VerifyingKeyHash)
+	assert.True(t, strings.HasPrefix(m1.VerifyingKeyHash, "0x"))
+	assert.Len(t, m1.VerifyingKeyHash, 2+64)
 	solBytes, err := os.ReadFile(filepath.Join(dir1, solName))
 	require.NoError(t, err)
 	assert.Contains(t, string(solBytes), "contract PlonkVerifier")
+	assert.Contains(t, string(solBytes), "bytes32 public constant VERIFIER_HASH = "+m1.VerifyingKeyHash+";")
 }
 
 // TestGenerateForProfile_TestZig_Deterministic generates the zig assets of the
