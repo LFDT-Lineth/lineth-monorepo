@@ -69,8 +69,9 @@ describe("Liveness test suite", () => {
         throw error;
       }
 
-      // The liveness transactions are the first ones after the restart, though not always in the next block: the sequencer
-      // can fail its first attempts to sign them, and the RISC-V stack keeps the empty blocks it builds meanwhile.
+      const targetBlockNumber = lastBlockNumber + 1n;
+      logger.debug(`targetBlockNumber=${targetBlockNumber.toString()}`);
+
       let i = 0;
       const livenessEvents = await awaitUntil(
         async () => {
@@ -79,8 +80,8 @@ describe("Liveness test suite", () => {
 
             return await (i % 2 == 0 ? l2BesuNodeClient : sequencerClient).getLogs({
               address: livenessContract.address,
-              fromBlock: lastBlockNumber + 1n,
-              toBlock: "latest",
+              fromBlock: targetBlockNumber,
+              toBlock: targetBlockNumber,
               events: livenessContract.abi.filter((value) => value.type === "event" && value.name === "AnswerUpdated"),
             });
           } catch (e) {
@@ -95,16 +96,9 @@ describe("Liveness test suite", () => {
       logger.debug(`livenessEvents=${serialize(livenessEvents)}`);
       expect(livenessEvents?.length).toBeGreaterThanOrEqual(2);
 
-      const client = i % 2 == 0 ? l2BesuNodeClient : sequencerClient;
-      const targetBlockNumber = livenessEvents![0].blockNumber;
-      logger.debug(`targetBlockNumber=${targetBlockNumber.toString()}`);
-      for (let blockNumber = lastBlockNumber + 1n; blockNumber < targetBlockNumber; blockNumber++) {
-        expect((await client.getBlock({ blockNumber })).transactions).toHaveLength(0);
-      }
-
       // The first two transactions of the target block should be the transactions
       // with "to" as the liveness contract address
-      const targetBlock = await client.getBlock({
+      const targetBlock = await (i % 2 == 0 ? l2BesuNodeClient : sequencerClient).getBlock({
         blockNumber: targetBlockNumber,
         includeTransactions: true,
       });
