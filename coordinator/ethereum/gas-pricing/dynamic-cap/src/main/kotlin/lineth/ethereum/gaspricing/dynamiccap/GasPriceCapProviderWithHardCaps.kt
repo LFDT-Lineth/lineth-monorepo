@@ -11,12 +11,18 @@ import tech.pegasys.teku.infrastructure.async.SafeFuture
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Instant
 
+/**
+ * @param gauges the gauges of the last coerced caps. Pass the same instance to the providers that take over from one
+ * another, such as before and after the RISC-V switch: a gauge keeps the supplier it was first registered with, so a
+ * provider registering its own gauges under the same names would never be reported.
+ */
 class GasPriceCapProviderWithHardCaps(
   config: Config,
   private val delegate: GasPriceCapProvider,
   metricsFacade: MetricsFacade,
+  gauges: GasPriceCapsGauges = GasPriceCapsGauges.forConfig(config, metricsFacade),
 ) : GasPriceCapProvider {
-  private val hardCaps = GasPriceHardCaps(config, metricsFacade)
+  private val hardCaps = GasPriceHardCaps(config, gauges)
 
   override fun getGasPriceCaps(targetL2BlockNumber: Long): SafeFuture<GasPriceCaps?> =
     hardCaps.coerceAndTrack(delegate.getGasPriceCaps(targetL2BlockNumber))
@@ -34,13 +40,17 @@ class GasPriceCapProviderWithHardCaps(
   )
 }
 
-/** [GasPriceCapProviderWithHardCaps] for the timestamp-based [GasPriceCapProviderV2], used after the RISC-V cutover. */
+/**
+ * [GasPriceCapProviderWithHardCaps] for the timestamp-based [GasPriceCapProviderV2], used after the RISC-V cutover.
+ * Pass it the [gauges] of the [GasPriceCapProviderWithHardCaps] it takes over from, for the gauges to follow its caps.
+ */
 class GasPriceCapProviderWithHardCapsV2(
   config: GasPriceCapProviderWithHardCaps.Config,
   private val delegate: GasPriceCapProviderV2,
   metricsFacade: MetricsFacade,
+  gauges: GasPriceCapsGauges = GasPriceCapsGauges.forConfig(config, metricsFacade),
 ) : GasPriceCapProviderV2 {
-  private val hardCaps = GasPriceHardCaps(config, metricsFacade)
+  private val hardCaps = GasPriceHardCaps(config, gauges)
 
   override fun getGasPriceCaps(timestamp: Instant): SafeFuture<GasPriceCaps?> =
     hardCaps.coerceAndTrack(delegate.getGasPriceCaps(timestamp))
@@ -49,36 +59,63 @@ class GasPriceCapProviderWithHardCapsV2(
     hardCaps.coerceAndTrack(delegate.getGasPriceCapsWithCoefficient(timestamp))
 }
 
-/** Coerces gas price caps to the configured hard caps, and exposes the last coerced caps as gauges. */
+/**
+ * Gauges of the last gas price caps, registered once under `<metricsPrefix>.maxpriorityfeepergascap`,
+ * `.maxfeepergascap` and, [withBlobGasCap], `.maxfeeperblobgascap`.
+ */
+class GasPriceCapsGauges(
+  metricsFacade: MetricsFacade,
+  metricsPrefix: String,
+  withBlobGasCap: Boolean,
+) {
+  private val lastGasPriceCaps: AtomicReference<GasPriceCaps?> = AtomicReference(null)
+
+  init {
+    metricsFacade.createGauge(
+      category = LineaMetricsCategory.GAS_PRICE_CAP,
+      name = "$metricsPrefix.maxpriorityfeepergascap",
+      description = "Max priority fee per gas cap for $metricsPrefix on L1",
+      measurementSupplier = { lastGasPriceCaps.get()?.maxPriorityFeePerGasCap?.toLong() ?: 0 },
+    )
+    metricsFacade.createGauge(
+      category = LineaMetricsCategory.GAS_PRICE_CAP,
+      name = "$metricsPrefix.maxfeepergascap",
+      description = "Max fee per gas cap for $metricsPrefix on L1",
+      measurementSupplier = { lastGasPriceCaps.get()?.maxFeePerGasCap?.toLong() ?: 0 },
+    )
+    if (withBlobGasCap) {
+      metricsFacade.createGauge(
+        category = LineaMetricsCategory.GAS_PRICE_CAP,
+        name = "$metricsPrefix.maxfeeperblobgascap",
+        description = "Max fee per blob gas cap for $metricsPrefix on L1",
+        measurementSupplier = { lastGasPriceCaps.get()?.maxFeePerBlobGasCap?.toLong() ?: 0 },
+      )
+    }
+  }
+
+  fun record(caps: GasPriceCaps?) {
+    lastGasPriceCaps.set(caps)
+  }
+
+  companion object {
+    /** The gauges for [config]'s metrics prefix, with the blob gas cap gauge when [config] caps the blob gas fee. */
+    fun forConfig(config: GasPriceCapProviderWithHardCaps.Config, metricsFacade: MetricsFacade): GasPriceCapsGauges =
+      GasPriceCapsGauges(
+        metricsFacade = metricsFacade,
+        metricsPrefix = config.metricsPrefix,
+        withBlobGasCap = config.maxFeePerBlobGasCap != null,
+      )
+  }
+}
+
+/** Coerces gas price caps to the configured hard caps, and records the last coerced caps in [gauges]. */
 private class GasPriceHardCaps(
   private val config: GasPriceCapProviderWithHardCaps.Config,
-  metricsFacade: MetricsFacade,
+  private val gauges: GasPriceCapsGauges,
 ) {
-  private val lastGasPriceCap: AtomicReference<GasPriceCaps?> = AtomicReference(null)
-
   init {
     require(config.capMultiplier >= 0.0) {
       "capMultiplier must be no less than 0. Value=${config.capMultiplier}"
-    }
-    metricsFacade.createGauge(
-      category = LineaMetricsCategory.GAS_PRICE_CAP,
-      name = "${config.metricsPrefix}.maxpriorityfeepergascap",
-      description = "Max priority fee per gas cap for ${config.metricsPrefix} on L1",
-      measurementSupplier = { lastGasPriceCap.get()?.maxPriorityFeePerGasCap?.toLong() ?: 0 },
-    )
-    metricsFacade.createGauge(
-      category = LineaMetricsCategory.GAS_PRICE_CAP,
-      name = "${config.metricsPrefix}.maxfeepergascap",
-      description = "Max fee per gas cap for ${config.metricsPrefix} on L1",
-      measurementSupplier = { lastGasPriceCap.get()?.maxFeePerGasCap?.toLong() ?: 0 },
-    )
-    if (config.maxFeePerBlobGasCap != null) {
-      metricsFacade.createGauge(
-        category = LineaMetricsCategory.GAS_PRICE_CAP,
-        name = "${config.metricsPrefix}.maxfeeperblobgascap",
-        description = "Max fee per blob gas cap for ${config.metricsPrefix} on L1",
-        measurementSupplier = { lastGasPriceCap.get()?.maxFeePerBlobGasCap?.toLong() ?: 0 },
-      )
     }
   }
 
@@ -108,5 +145,5 @@ private class GasPriceHardCaps(
   }
 
   fun coerceAndTrack(caps: SafeFuture<GasPriceCaps?>): SafeFuture<GasPriceCaps?> =
-    caps.thenApply { it?.let(::coerce) }.thenPeek { lastGasPriceCap.set(it) }
+    caps.thenApply { it?.let(::coerce) }.thenPeek(gauges::record)
 }

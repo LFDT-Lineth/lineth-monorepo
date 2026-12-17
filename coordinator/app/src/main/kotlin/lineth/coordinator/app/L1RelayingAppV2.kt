@@ -92,6 +92,7 @@ class L1RelayingAppV2(
     gasConfig = l1SubmissionConfig.blob.gas,
     l1MinPriorityFeeCalculator = l1MinPriorityFeeCalculator,
     dataAvailabilityType = l1SubmissionConfig.dataAvailability,
+    contractDeploymentBlockNumber = configs.protocol.l1.contractDeploymentBlockNumber,
     signerFactory = signerFactory,
     useEthEstimateGas = false,
   ),
@@ -109,6 +110,7 @@ class L1RelayingAppV2(
     gasConfig = l1SubmissionConfig.aggregation.gas,
     l1MinPriorityFeeCalculator = l1MinPriorityFeeCalculator,
     dataAvailabilityType = l1SubmissionConfig.dataAvailability,
+    contractDeploymentBlockNumber = configs.protocol.l1.contractDeploymentBlockNumber,
     signerFactory = signerFactory,
     useEthEstimateGas = true,
   ),
@@ -156,7 +158,8 @@ class L1RelayingAppV2(
       null
     }
 
-  // Same hard caps and metric names as L1RelayingAppV1's GasPriceCapProviderForDataSubmission/ForFinalization.
+  // Same hard caps as L1RelayingAppV1's GasPriceCapProviderForDataSubmission/ForFinalization, and the same gauges,
+  // shared through relayingMetrics, so the gauges follow V2's caps after the switch.
   private val gasPriceCapProviderForDataSubmission: GasPriceCapProviderV2? =
     gasPriceCapProvider?.let { provider ->
       GasPriceCapProviderWithHardCapsV2(
@@ -168,6 +171,7 @@ class L1RelayingAppV2(
         ),
         delegate = provider,
         metricsFacade = metricsFacade,
+        gauges = relayingMetrics.blobSubmissionGasPriceCapsGauges,
       )
     }
 
@@ -182,6 +186,7 @@ class L1RelayingAppV2(
         ),
         delegate = provider,
         metricsFacade = metricsFacade,
+        gauges = relayingMetrics.finalizationGasPriceCapsGauges,
       )
     }
 

@@ -6,6 +6,7 @@ import lineth.coordination.EventDispatcher
 import lineth.coordination.HighestULongTracker
 import lineth.coordination.LatestBlobSubmittedBlockNumberTracker
 import lineth.coordination.LatestFinalizationSubmittedBlockNumberTracker
+import lineth.ethereum.gaspricing.dynamiccap.GasPriceCapsGauges
 import lineth.metrics.LineaMetricsCategory
 import net.consensys.linea.metrics.MetricsFacade
 import java.util.concurrent.atomic.AtomicBoolean
@@ -51,6 +52,17 @@ class L1RelayingMetrics(
       finalizationSubmissionDelayHistogram.record(finalizationSubmission.getSubmissionDelay().toDouble())
     } to "Finalization Submission Delay Consumer",
   )
+
+  /**
+   * The gauges of the last gas price caps of blob submissions and of finalizations, for the hard caps providers of
+   * both apps. Registered when first used, so only when the dynamic gas price cap is enabled.
+   */
+  val blobSubmissionGasPriceCapsGauges: GasPriceCapsGauges by lazy {
+    GasPriceCapsGauges(metricsFacade, metricsPrefix = "l1.blobsubmission", withBlobGasCap = true)
+  }
+  val finalizationGasPriceCapsGauges: GasPriceCapsGauges by lazy {
+    GasPriceCapsGauges(metricsFacade, metricsPrefix = "l1.finalization", withBlobGasCap = false)
+  }
 
   fun blobSubmittedEventDispatcher(): EventDispatcher<BlobSubmittedEvent> = EventDispatcher(blobSubmittedEventConsumers)
 

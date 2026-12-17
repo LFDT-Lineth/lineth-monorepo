@@ -1,3 +1,13 @@
+## [unreleased]
+
+### 🚀 Features
+
+- *(coordinator)* Add a rollup blocks limit and make the l2-executions section optional (#4862)
+- *(coordinator)* Fixed validium finalized state provider and gas price caps metric transition (#4845)
+
+### 🚜 Refactor
+
+- *(jvm-libs, coordinator, riscv-guest)* Share the FFM plumbing of the lineth_da binding, share the DA segment, chunk layout and C ABI conventions (#4793)
 ## [3.5.0] - 2026-12-17
 
 ### 🚀 Features
