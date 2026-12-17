@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/embedded"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/profile"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
@@ -49,7 +50,7 @@ func TestZZModuleQueries(t *testing.T) {
 	require.NoError(t, err)
 	sys := wiop.NewSystemf(wiopSystemName)
 	sys.NewRound()
-	zkcdriver.NewZkCDriver(sys, zkcdriver.Settings{TraceRound: 1, ShardSize: 1 << 19}, bytes.NewReader(bin))
+	zkcdriver.NewZkCDriver(sys, zkcdriver.Settings{TraceRound: 1, Sharding: profile.Full().WithShardSize(1 << 19).ShardingStrategy()}, bytes.NewReader(bin))
 	in := func(t wiop.Table) bool { return t.Module() != nil && strings.Contains(t.Module().Context.Path(), want) }
 	for _, q := range sys.TableRelations {
 		for _, a := range q.A {

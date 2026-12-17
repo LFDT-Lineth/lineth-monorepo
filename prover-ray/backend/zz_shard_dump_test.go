@@ -15,6 +15,7 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/embedded"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/devmode"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/profile"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/messagebus"
@@ -36,7 +37,7 @@ func zzCompileShardSystem(t *testing.T, shardSize uint64) (*wiop.System, *zkcdri
 	require.NoError(t, err)
 	sys := wiop.NewSystemf(wiopSystemName)
 	sys.NewRound()
-	driver := zkcdriver.NewZkCDriver(sys, zkcdriver.Settings{TraceRound: 1, ShardSize: shardSize}, bytes.NewReader(bin))
+	driver := zkcdriver.NewZkCDriver(sys, zkcdriver.Settings{TraceRound: 1, Sharding: profile.Full().WithShardSize(shardSize).ShardingStrategy()}, bytes.NewReader(bin))
 	risc5.RegisterPublicInputs(sys)
 	require.NoError(t, compilers.CompileFull(sys, compilers.ConfigureMessageBus(messagebus.WithoutSharedRandomness())))
 	risc5.CheckPublicInputs(sys)
@@ -117,7 +118,7 @@ func TestZZShardDump(t *testing.T) {
 		}
 		dir := t.TempDir()
 		id = writeGuest(t, dir, elf)
-		core, err = New(Config{Mode: ProverModeDevPartial, GuestsDir: dir, ShardSize: shardSize})
+		core, err = New(Config{Mode: ProverModeDevPartial, GuestsDir: dir, Profile: profile.DevPartial().WithShardSize(shardSize)})
 		require.NoError(t, err)
 	} else {
 		var blocks []string
@@ -126,7 +127,7 @@ func TestZZShardDump(t *testing.T) {
 		require.NoError(t, err)
 	}
 	idx, _ := strconv.Atoi(cmp.Or(os.Getenv("PROF_SHARD"), "1"))
-	sys, driver := zzCompileShardSystem(t, core.cfg.ShardSize)
+	sys, driver := zzCompileShardSystem(t, core.profile.ShardSize)
 	core.sys, core.driver = sys, driver
 
 	g, err := core.loadGuest(id)

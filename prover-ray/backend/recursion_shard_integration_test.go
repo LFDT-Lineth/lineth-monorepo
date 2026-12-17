@@ -80,7 +80,7 @@ func TestRecursionShard_Integration(t *testing.T) {
 	require.NoError(t, err)
 	sys := wiop.NewSystemf(wiopSystemName)
 	sys.NewRound()
-	driver := zkcdriver.NewZkCDriver(sys, zkcdriver.Settings{TraceRound: 1, ShardSize: core.cfg.ShardSize}, bytes.NewReader(bin))
+	driver := zkcdriver.NewZkCDriver(sys, zkcdriver.Settings{TraceRound: 1, Sharding: core.profile.ShardingStrategy()}, bytes.NewReader(bin))
 	risc5.RegisterGuestPublicOutputs(sys)
 	require.NoError(t, compilers.CompileFull(sys,
 		compilers.ConfigureMessageBus(messagebus.WithoutSharedRandomness()),
