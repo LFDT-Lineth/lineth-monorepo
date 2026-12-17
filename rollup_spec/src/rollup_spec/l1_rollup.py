@@ -218,8 +218,11 @@ def set_verifier_address(state: LinethRollupState, verifier: PlonkVerifier, veri
     `setVerifierAddress`: map `verifier` under `verifier_hash`, replacing any verifier already
     mapped there. `verifier_hash` must equal the verifier's own `VERIFIER_HASH`, so a verifier set
     here is only reachable under its hash. Two verifiers with the same verifying key have the same
-    hash, so setting one with another chain configuration replaces the other.
+    hash, so setting one with another chain configuration replaces the other. A zero `verifier_hash`
+    is rejected.
     """
+    if verifier_hash == ZERO_HASH32:
+        raise Exception("ZeroHashNotAllowed")
     if verifier.verifier_hash != verifier_hash:
         raise Exception("VerifierHashMismatch")
     state.verifiers[verifier_hash] = verifier

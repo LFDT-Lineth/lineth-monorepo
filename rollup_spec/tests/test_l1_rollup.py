@@ -183,6 +183,15 @@ def test_set_verifier_address_rejects_a_hash_that_is_not_the_verifiers_own() -> 
     assert state.verifiers[other_hash] is verifier
 
 
+def test_set_verifier_address_rejects_the_zero_hash() -> None:
+    # Rejected even when it is the verifier's own hash.
+    state = _base_state(approved_program_vks=set())
+    verifier = PlonkVerifier(chain_configuration_hash=_CHAIN_CONFIG_HASH, verifier_hash=_ZERO_HASH)
+    with pytest.raises(Exception, match="ZeroHashNotAllowed"):
+        set_verifier_address(state, verifier, _ZERO_HASH)
+    assert _ZERO_HASH not in state.verifiers
+
+
 def test_finalize_rollup_checks_the_chain_configuration_of_the_selected_verifier() -> None:
     # Two verifiers are set. The proof's chain configuration matches only the first, so the same
     # submission finalizes with the first verifier's hash and is rejected with the second's.

@@ -763,9 +763,9 @@ The contract holds the verifier contracts of the final SNARK in a `verifiers` ma
 
 **Management.** The security council manages the mapping:
 
-- `setVerifierAddress(verifier, verifierHash)` (`VERIFIER_SETTER_ROLE`) maps `verifier` under `verifierHash`. It reverts with `VerifierHashMismatch` unless `verifierHash == verifier.VERIFIER_HASH()`, so a verifier set this way is only reachable under its own hash. It replaces a verifier already mapped under that hash.
+- `setVerifierAddress(verifier, verifierHash)` (`VERIFIER_SETTER_ROLE`) maps `verifier` under `verifierHash`. It reverts with `ZeroHashNotAllowed` for a zero `verifierHash`, and with `VerifierHashMismatch` unless `verifierHash == verifier.VERIFIER_HASH()`, so a verifier set this way is only reachable under its own hash. It replaces a verifier already mapped under that hash.
 - `unsetVerifierAddress(verifierHash)` (`VERIFIER_UNSETTER_ROLE`) removes the entry.
-- At initialization, `BaseInitializationData.defaultVerifier` is mapped under `BaseInitializationData.defaultVerifierHash`. Initialization does not check the hash against the verifier's `VERIFIER_HASH()`: the deployer must supply the verifier's own hash.
+- At initialization, `BaseInitializationData.defaultVerifier` is mapped under `BaseInitializationData.defaultVerifierHash`. Initialization does not check the hash against the verifier's `VERIFIER_HASH()` and does not reject a zero hash: the deployer must supply the verifier's own hash.
 
 **Finalization.** `finalizeBlocks(aggregatedProof, verifierHash, finalizationData)` selects `verifiers[verifierHash]` and reverts with `InvalidVerifierHash` if no verifier is mapped there. The selected verifier supplies `dynamicChainConfigHash` (§5) and verifies the proof against the two public inputs of §5.3. The Coordinator supplies `verifierHash` from its own configuration: the aggregation response does not carry it (§3.3).
 
