@@ -3,6 +3,7 @@
 ### 🚀 Features
 
 - *(coordinator)* Add a rollup blocks limit and make the l2-executions section optional (#4862)
+- *(coordinator)* Fixed validium finalized state provider and gas price caps metric transition (#4845)
 
 ### 🚜 Refactor
 

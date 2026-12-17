@@ -75,6 +75,7 @@
 - *(coordinator)* Wire v2 submitters with L1RelayingAppOrchestrator (#4789)
 - *(coordinator)* Add uncompressed data, gas and tx count limits for RISC-V batches (#4810)
 - *(coordinator)* Add a rollup blocks limit and make the l2-executions section optional (#4862)
+- *(coordinator)* Fixed validium finalized state provider and gas price caps metric transition (#4845)
 
 ### 🐛 Bug Fixes
 
