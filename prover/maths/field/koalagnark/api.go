@@ -24,6 +24,9 @@ const (
 type API struct {
 	nativeAPI   frontend.API
 	emulatedAPI *emulated.Field[emulated.KoalaBear]
+	// lazy holds the state of the lazy native arithmetic used in emulated
+	// mode (see lazy.go).
+	lazy *lazyState
 }
 
 // NewAPI creates an API for the given gnark frontend.
@@ -37,7 +40,7 @@ func NewAPI(api frontend.API) *API {
 	if err != nil {
 		panic(err)
 	}
-	return &API{nativeAPI: api, emulatedAPI: f}
+	return &API{nativeAPI: api, emulatedAPI: f, lazy: newLazyState(api)}
 }
 
 // Type returns whether the API is operating in native or emulated mode.
@@ -58,7 +61,7 @@ func (a *API) GetFrontendVariable(v Element) frontend.Variable {
 	if a.emulatedAPI == nil {
 		return v.V
 	}
-	return v.EV.Limbs[0]
+	return v.Native()
 }
 
 // --- Constants ---
@@ -70,7 +73,7 @@ func (a *API) Const(c int64) Element {
 	if a.IsNative() {
 		return Element{V: c}
 	}
-	return Element{EV: *a.emulatedAPI.NewElement(c)}
+	return a.lzElem(a.lzConst(big.NewInt(c)))
 }
 
 // ConstBig creates a circuit constant from a big.Int.
@@ -78,7 +81,7 @@ func (a *API) ConstBig(c *big.Int) Element {
 	if a.IsNative() {
 		return Element{V: c}
 	}
-	return Element{EV: *a.emulatedAPI.NewElement(c)}
+	return a.lzElem(a.lzConst(c))
 }
 
 // Zero returns the additive identity (0).
@@ -106,7 +109,7 @@ func (a *API) Add(x, y Element) Element {
 	if a.IsNative() {
 		return Element{V: a.nativeAPI.Add(x.Native(), y.Native())}
 	}
-	return Element{EV: *a.emulatedAPI.Add(x.Emulated(), y.Emulated())}
+	return a.lzElem(a.lzAdd(a.lzOf(x), a.lzOf(y)))
 }
 
 // Sum returns a + b + c + d + ...
@@ -119,13 +122,14 @@ func (a *API) Sum(xs ...Element) Element {
 		return Element{V: res}
 	}
 
-	toSum := make([]*emulated.Element[emulated.KoalaBear], len(xs))
-	for i := range xs {
-		toSum[i] = &xs[i].EV
+	if len(xs) == 0 {
+		return a.Zero()
 	}
-
-	sum := a.emulatedAPI.Sum(toSum...)
-	return Element{EV: *sum}
+	acc := a.lzOf(xs[0])
+	for i := 1; i < len(xs); i++ {
+		acc = a.lzAdd(acc, a.lzOf(xs[i]))
+	}
+	return a.lzElem(acc)
 }
 
 // Sub returns x - y.
@@ -133,7 +137,7 @@ func (a *API) Sub(x, y Element) Element {
 	if a.IsNative() {
 		return Element{V: a.nativeAPI.Sub(x.Native(), y.Native())}
 	}
-	return Element{EV: *a.emulatedAPI.Sub(x.Emulated(), y.Emulated())}
+	return a.lzElem(a.lzSub(a.lzOf(x), a.lzOf(y)))
 }
 
 // Neg returns -x.
@@ -141,7 +145,7 @@ func (a *API) Neg(x Element) Element {
 	if a.IsNative() {
 		return Element{V: a.nativeAPI.Neg(x.Native())}
 	}
-	return Element{EV: *a.emulatedAPI.Neg(x.Emulated())}
+	return a.lzElem(a.lzNeg(a.lzOf(x)))
 }
 
 // Mul returns x * y.
@@ -149,7 +153,7 @@ func (a *API) Mul(x, y Element) Element {
 	if a.IsNative() {
 		return Element{V: a.nativeAPI.Mul(x.Native(), y.Native())}
 	}
-	return Element{EV: *a.emulatedAPI.Mul(x.Emulated(), y.Emulated())}
+	return a.lzElem(a.lzMul(a.lzOf(x), a.lzOf(y)))
 }
 
 // ModReduce reduces x modulo the KoalaBear field modulus.
@@ -158,8 +162,7 @@ func (a *API) ModReduce(x Element) Element {
 		// in native mode, no reduction is necessary
 		return x
 	}
-	reduced := a.emulatedAPI.Reduce(x.Emulated())
-	return Element{EV: *reduced}
+	return a.lzElem(a.lzReduce(a.lzOf(x)))
 }
 
 // MulConst returns x * c where c is a compile-time constant.
@@ -168,7 +171,7 @@ func (a *API) MulConst(x Element, c *big.Int) Element {
 	if a.IsNative() {
 		return Element{V: a.nativeAPI.Mul(x.Native(), c)}
 	}
-	return Element{EV: *a.emulatedAPI.MulConst(x.Emulated(), c)}
+	return a.lzElem(a.lzMulConst(a.lzOf(x), c))
 }
 
 // Inverse returns 1/x.
@@ -176,7 +179,14 @@ func (a *API) Inverse(x Element) Element {
 	if a.IsNative() {
 		return Element{V: a.nativeAPI.Inverse(x.Native())}
 	}
-	return Element{EV: *a.emulatedAPI.Inverse(x.Emulated())}
+	lx := a.lzOf(x)
+	res, err := a.nativeAPI.Compiler().NewHint(lazyInverseHint, 1, lx.v)
+	if err != nil {
+		panic(err)
+	}
+	inv := a.lzHintOut(res[0])
+	a.lzAssertEq(a.lzMul(lx, inv), a.lzConst(big.NewInt(1)))
+	return a.lzElem(inv)
 }
 
 // Div returns x / y.
@@ -184,7 +194,14 @@ func (a *API) Div(x, y Element) Element {
 	if a.IsNative() {
 		return Element{V: a.nativeAPI.Div(x.Native(), y.Native())}
 	}
-	return Element{EV: *a.emulatedAPI.Div(x.Emulated(), y.Emulated())}
+	lx, ly := a.lzOf(x), a.lzOf(y)
+	res, err := a.nativeAPI.Compiler().NewHint(lazyDivHint, 1, lx.v, ly.v)
+	if err != nil {
+		panic(err)
+	}
+	q := a.lzHintOut(res[0])
+	a.lzAssertEq(a.lzMul(ly, q), lx)
+	return a.lzElem(q)
 }
 
 // --- Comparison and Selection ---
@@ -194,7 +211,7 @@ func (a *API) Select(sel frontend.Variable, x, y Element) Element {
 	if a.IsNative() {
 		return Element{V: a.nativeAPI.Select(sel, x.Native(), y.Native())}
 	}
-	return Element{EV: *a.emulatedAPI.Select(sel, x.Emulated(), y.Emulated())}
+	return a.lzElem(a.lzSelect(sel, a.lzOf(x), a.lzOf(y)))
 }
 
 // --- Assertions ---
@@ -204,7 +221,7 @@ func (a *API) AssertIsEqual(x, y Element) {
 	if a.IsNative() {
 		a.nativeAPI.AssertIsEqual(x.Native(), y.Native())
 	} else {
-		a.emulatedAPI.AssertIsEqual(x.Emulated(), y.Emulated())
+		a.lzAssertEq(a.lzOf(x), a.lzOf(y))
 	}
 }
 
@@ -213,7 +230,8 @@ func (a *API) AssertIsBoolean(x Element) {
 	if a.IsNative() {
 		a.nativeAPI.AssertIsBoolean(x.Native())
 	} else {
-		a.emulatedAPI.AssertIsEqual(a.emulatedAPI.Mul(&x.EV, &x.EV), &x.EV)
+		lx := a.lzOf(x)
+		a.lzAssertEq(a.lzMul(lx, lx), lx)
 	}
 }
 
@@ -224,7 +242,7 @@ func (a *API) ToBinary(x Element, n ...int) []frontend.Variable {
 	if a.IsNative() {
 		return a.nativeAPI.ToBinary(x.Native(), n...)
 	}
-	return a.emulatedAPI.ToBits(x.Emulated())
+	return a.nativeAPI.ToBinary(a.lzStrict(a.lzOf(x)).v, kbBits)
 }
 
 // FromBinary constructs a Var from binary bits.
@@ -232,7 +250,11 @@ func (a *API) FromBinary(bits ...frontend.Variable) Element {
 	if a.IsNative() {
 		return Element{V: a.nativeAPI.FromBinary(bits...)}
 	}
-	return Element{EV: *a.emulatedAPI.FromBits(bits...)}
+	v := a.nativeAPI.FromBinary(bits...)
+	if len(bits) > a.lazy.maxBits {
+		panic("koalagnark: FromBinary: too many bits")
+	}
+	return a.lzElem(lz{v: v, b: maxInt(len(bits), 1)})
 }
 
 // --- Hints ---
@@ -257,6 +279,9 @@ func (a *API) NewHint(f solver.Hint, nbOutputs int, inputs ...Element) ([]Elemen
 
 	emulatedInputs := make([]*emulated.Element[emulated.KoalaBear], len(inputs))
 	for i, r := range inputs {
+		if r.bnd > redBits {
+			r = a.lzElem(a.lzReduce(a.lzOf(r)))
+		}
 		emulatedInputs[i] = r.Emulated()
 	}
 	emulatedRes, err := a.emulatedAPI.NewHint(f, nbOutputs, emulatedInputs...)

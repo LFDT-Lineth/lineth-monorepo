@@ -154,14 +154,17 @@ func (prod Product) GnarkEval(api frontend.API, inputs []koalagnark.Element) koa
 }
 
 // GnarkEvalExt implements the [Operator] interface.
+//
+// The accumulators are initialised with the first factor (not One), so a
+// product of k factors costs k-1 multiplications. Squares use MulExt(x, x),
+// which is cheaper than SquareExt in the emulated setting.
 func (prod Product) GnarkEvalExt(api frontend.API, inputs []any) koalagnark.Ext {
 
 	koalaAPI := koalagnark.NewAPI(api)
 
 	var (
-		res       = koalaAPI.OneExt()
-		resBase   = koalaAPI.One()
-		countBase = 0
+		res, resBase    = koalagnark.Ext{}, koalagnark.Element{}
+		hasExt, hasBase bool
 	)
 
 	if len(inputs) != len(prod.Exponents) {
@@ -170,52 +173,59 @@ func (prod Product) GnarkEvalExt(api frontend.API, inputs []any) koalagnark.Ext 
 
 	for i, input := range inputs {
 
+		exp := prod.Exponents[i]
+		if exp == 0 {
+			continue // x^0 = 1, skip multiplication
+		}
+
 		switch input := input.(type) {
 		case koalagnark.Ext:
-			// nothing to do
-			exp := prod.Exponents[i]
 			var term koalagnark.Ext
-			// Optimization: handle common exponents directly to avoid ExpExt overhead
 			switch exp {
-			case 0:
-				continue // x^0 = 1, skip multiplication
 			case 1:
 				term = input // mostly this case
 			case 2:
-				term = koalaAPI.SquareExt(input)
+				term = koalaAPI.MulExt(input, input)
 			default:
 				term = gnarkutil.ExpExt(api, input, exp)
 			}
-			res = koalaAPI.MulExt(res, term)
+			if hasExt {
+				res = koalaAPI.MulExt(res, term)
+			} else {
+				res, hasExt = term, true
+			}
 
 		case koalagnark.Element:
-			// nothing to do
-			countBase++
-			exp := prod.Exponents[i]
 			var term koalagnark.Element
-			// Optimization: handle common exponents directly to avoid ExpExt overhead
 			switch exp {
-			case 0:
-				continue // x^0 = 1, skip multiplication
 			case 1:
-				term = input // mostly this case
+				term = input
 			case 2:
 				term = koalaAPI.Mul(input, input)
 			default:
 				term = gnarkutil.Exp(api, input, exp)
 			}
-			resBase = koalaAPI.Mul(resBase, term)
+			if hasBase {
+				resBase = koalaAPI.Mul(resBase, term)
+			} else {
+				resBase, hasBase = term, true
+			}
 
 		default:
 			panic("unknown input type " + reflect.TypeOf(input).String())
 		}
 	}
 
-	if countBase > 0 {
-		res = koalaAPI.MulByFpExt(res, resBase)
+	switch {
+	case hasExt && hasBase:
+		return koalaAPI.MulByFpExt(res, resBase)
+	case hasExt:
+		return res
+	case hasBase:
+		return koalaAPI.FromBaseExt(resBase)
+	default:
+		return koalaAPI.OneExt()
 	}
-
-	return res
 }
 
 func (prod Product) EvaluateExt(inputs []sv.SmartVector) sv.SmartVector {

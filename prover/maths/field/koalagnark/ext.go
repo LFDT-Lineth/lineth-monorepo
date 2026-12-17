@@ -226,6 +226,13 @@ func (a *API) e2MulConst(x E2, c *big.Int) E2 {
 // MulExt returns x * y in the extension field using Karatsuba.
 // (B0 + B1*v) * (C0 + C1*v) where v^2 = u
 func (a *API) MulExt(x, y Ext, more ...*Ext) Ext {
+	if !a.IsNative() {
+		res := a.lzExtElem(a.lzExtMulTable(a.lzExtOf(x), a.lzExtOf(y), &extMulTable))
+		if len(more) > 0 {
+			return a.MulExt(res, *more[0], more[1:]...)
+		}
+		return res
+	}
 	l1 := a.e2Add(x.B0, x.B1)
 	l2 := a.e2Add(y.B0, y.B1)
 	u := a.e2Mul(l1, l2)      // (B0+B1)(C0+C1)
@@ -248,6 +255,10 @@ func (a *API) MulExt(x, y Ext, more ...*Ext) Ext {
 
 // SquareExt returns x^2 in the extension field.
 func (a *API) SquareExt(x Ext) Ext {
+	if !a.IsNative() {
+		lx := a.lzExtOf(x)
+		return a.lzExtElem(a.lzExtMulTable(lx, lx, &extSquareTable))
+	}
 	sum := a.e2Add(x.B0, x.B1)
 	d := a.e2Square(x.B0)
 	c := a.e2Square(x.B1)
@@ -261,6 +272,13 @@ func (a *API) SquareExt(x Ext) Ext {
 
 // MulByFpExt multiplies an Ext by a base field element.
 func (a *API) MulByFpExt(x Ext, c Element) Ext {
+	if !a.IsNative() {
+		lx, lc := a.lzExtOf(x), a.lzOf(c)
+		for k := range lx {
+			lx[k] = a.lzMul(lx[k], lc)
+		}
+		return a.lzExtElem(lx)
+	}
 	return Ext{
 		B0: a.e2MulByFp(x.B0, c),
 		B1: a.e2MulByFp(x.B1, c),
@@ -355,6 +373,10 @@ func (a *API) SelectExt(sel frontend.Variable, x, y Ext) Ext {
 
 // AssertIsEqualExt constrains x == y.
 func (a *API) AssertIsEqualExt(x, y Ext) {
+	if !a.IsNative() {
+		a.lzExtAssertEq(a.lzExtOf(x), a.lzExtOf(y))
+		return
+	}
 	a.AssertIsEqual(x.B0.A0, y.B0.A0)
 	a.AssertIsEqual(x.B0.A1, y.B0.A1)
 	a.AssertIsEqual(x.B1.A0, y.B1.A0)
@@ -365,6 +387,18 @@ func (a *API) AssertIsEqualExt(x, y Ext) {
 
 // InverseExt returns 1/x in the extension field.
 func (a *API) InverseExt(x Ext) Ext {
+	if !a.IsNative() {
+		lx := a.lzExtOf(x)
+		res, err := a.nativeAPI.Compiler().NewHint(inverseExtHintNative, 4, lx[0].v, lx[1].v, lx[2].v, lx[3].v)
+		if err != nil {
+			panic(err)
+		}
+		inv := lzExt{a.lzHintOut(res[0]), a.lzHintOut(res[1]), a.lzHintOut(res[2]), a.lzHintOut(res[3])}
+		one := a.lzConst(big.NewInt(1))
+		zero := a.lzConst(big.NewInt(0))
+		a.lzExtAssertEq(a.lzExtMulTable(lx, inv, &extMulTable), lzExt{one, zero, zero, zero})
+		return a.lzExtElem(inv)
+	}
 	hint := a.inverseExtHint()
 	res, err := a.NewHint(hint, 4, x.B0.A0, x.B0.A1, x.B1.A0, x.B1.A1)
 	if err != nil {
@@ -380,6 +414,17 @@ func (a *API) InverseExt(x Ext) Ext {
 
 // DivExt returns x / y in the extension field.
 func (a *API) DivExt(x, y Ext) Ext {
+	if !a.IsNative() {
+		lx, ly := a.lzExtOf(x), a.lzExtOf(y)
+		res, err := a.nativeAPI.Compiler().NewHint(divExtHintNative, 4,
+			lx[0].v, lx[1].v, lx[2].v, lx[3].v, ly[0].v, ly[1].v, ly[2].v, ly[3].v)
+		if err != nil {
+			panic(err)
+		}
+		q := lzExt{a.lzHintOut(res[0]), a.lzHintOut(res[1]), a.lzHintOut(res[2]), a.lzHintOut(res[3])}
+		a.lzExtAssertEq(a.lzExtMulTable(ly, q, &extMulTable), lx)
+		return a.lzExtElem(q)
+	}
 	hint := a.divExtHint()
 	res, err := a.NewHint(hint, 4,
 		x.B0.A0, x.B0.A1, x.B1.A0, x.B1.A1,

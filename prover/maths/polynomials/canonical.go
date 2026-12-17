@@ -2,6 +2,7 @@ package polynomials
 
 import (
 	"github.com/consensys/gnark/frontend"
+	"github.com/consensys/gnark/std/math/emulated"
 	"github.com/consensys/linea-monorepo/prover/maths/field/fext"
 	"github.com/consensys/linea-monorepo/prover/maths/field/koalagnark"
 )
@@ -85,16 +86,16 @@ func GnarkEvalCanonicalBatch(api frontend.API, polys [][]koalagnark.Element, z k
 		return results
 	}
 
+	if !f.IsNative() {
+		return gnarkEvalCanonicalBatchEmulated(api, f, polys, z, maxDegree)
+	}
+
 	// Precompute powers of z: [z⁰, z¹, z², ..., z^(maxDegree-1)]
 	// This is computed once and shared across all polynomial evaluations
 	powers := make([]koalagnark.Ext, maxDegree)
 	powers[0] = f.OneExt()
 	for i := 1; i < maxDegree; i++ {
 		powers[i] = f.MulExt(powers[i-1], z)
-		if i%5 == 0 {
-			// Reduce every 4 multiplications to keep size in check
-			powers[i] = f.ModReduceExt(powers[i])
-		}
 	}
 
 	// Evaluate each polynomial using the precomputed powers
@@ -106,18 +107,64 @@ func GnarkEvalCanonicalBatch(api frontend.API, polys [][]koalagnark.Element, z k
 			results[j] = f.ZeroExt()
 			continue
 		}
-		if len(poly) == 1 {
-			results[j] = f.MulByFpExt(powers[0], poly[0])
-			continue
-		}
-
 		terms := make([]koalagnark.Ext, len(poly))
 		for i := range poly {
 			terms[i] = f.MulByFpExt(powers[i], poly[i])
 		}
-		result := f.SumExt(terms...)
-		results[j] = result
+		results[j] = f.SumExt(terms...)
 	}
 
+	return results
+}
+
+// gnarkEvalCanonicalBatchEmulated is the emulated-field (e.g. BLS12-377 outer
+// circuit) version of [GnarkEvalCanonicalBatch]. The powers of z are computed
+// and fully reduced once; then every output coordinate of every polynomial is
+// computed as a single fused dot product
+//
+//	res[j][k] = ∑ᵢ polys[j][i] · powers[i][k]
+//
+// using unreduced products, summed and reduced once (one emulated
+// multiplication check per coordinate instead of one per term).
+func gnarkEvalCanonicalBatchEmulated(
+	api frontend.API, f *koalagnark.API, polys [][]koalagnark.Element, z koalagnark.Ext, maxDegree int,
+) []koalagnark.Ext {
+	e, err := emulated.NewField[emulated.KoalaBear](api) // cached per circuit
+	if err != nil {
+		panic(err)
+	}
+
+	// Reduced powers: reduced operands keep the fused products narrow.
+	powers := make([]koalagnark.Ext, maxDegree)
+	powers[0] = f.OneExt()
+	for i := 1; i < maxDegree; i++ {
+		powers[i] = f.ModReduceExt(f.MulExt(powers[i-1], z))
+	}
+	pc := make([][4]*emulated.Element[emulated.KoalaBear], maxDegree)
+	for i := range powers {
+		pc[i] = [4]*emulated.Element[emulated.KoalaBear]{
+			&powers[i].B0.A0.EV, &powers[i].B0.A1.EV, &powers[i].B1.A0.EV, &powers[i].B1.A1.EV,
+		}
+	}
+
+	results := make([]koalagnark.Ext, len(polys))
+	for j, poly := range polys {
+		if len(poly) == 0 {
+			results[j] = f.ZeroExt()
+			continue
+		}
+		var out [4]koalagnark.Element
+		terms := make([]*emulated.Element[emulated.KoalaBear], len(poly))
+		for k := 0; k < 4; k++ {
+			for i := range poly {
+				terms[i] = e.MulNoReduce(&poly[i].EV, pc[i][k])
+			}
+			out[k] = koalagnark.Element{EV: *e.Reduce(e.Sum(terms...))}
+		}
+		results[j] = koalagnark.Ext{
+			B0: koalagnark.E2{A0: out[0], A1: out[1]},
+			B1: koalagnark.E2{A0: out[2], A1: out[3]},
+		}
+	}
 	return results
 }
