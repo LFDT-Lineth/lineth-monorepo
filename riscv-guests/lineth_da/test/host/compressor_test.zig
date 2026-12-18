@@ -45,7 +45,6 @@ test "the frame compress makes equals the package encoder's and decodes to the p
     const c = try compressor.Compressor.init(gpa, dictionary, selection.chain_id);
     defer c.deinit();
     const encoder = try zstd_encoder.Encoder.init(gpa, dictionary);
-    defer encoder.deinit();
     const decoder = try zstd_decoder.Decoder.init(gpa, dictionary);
     defer decoder.deinit();
 

@@ -14,6 +14,12 @@ enum class RollupTrigger {
   /** The rollup holds the configured number of conflations, bounding the l2-execution proofs one rollup proof folds. */
   CONFLATION_COUNT,
 
+  /**
+   * Adding the next conflation would exceed the blocks a rollup may span, so the rollup fits in an aggregation, whose
+   * blocks are limited.
+   */
+  BLOCK_LIMIT,
+
   /** The rollup ends at a configured block number, e.g. a planned upgrade or checkpoint that must end a rollup. */
   TARGET_BLOCK_NUMBER,
 

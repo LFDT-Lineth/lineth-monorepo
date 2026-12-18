@@ -30,7 +30,6 @@ fn mixedPayload(len: usize) ![]u8 {
 
 test "a frame is in the DA form and decodes to its payload" {
     const encoder = try zstd_encoder.Encoder.init(gpa, dictionary);
-    defer encoder.deinit();
     const decoder = try zstd_decoder.Decoder.init(gpa, dictionary);
     defer decoder.deinit();
 
@@ -44,7 +43,8 @@ test "a frame is in the DA form and decodes to its payload" {
         try std.testing.expectEqual(@as(?u64, len), header.content_size);
         try std.testing.expectEqual(std.mem.readInt(u32, dictionary[4..8], .little), header.dictionary_id);
         try std.testing.expect(!header.checksum);
-        try std.testing.expect(header.window <= zstd_decoder.max_window_size);
+        try std.testing.expect(header.single_segment);
+        try std.testing.expect(header.window <= zstd_decoder.max_content_size);
 
         const out = try gpa.alloc(u8, len);
         defer gpa.free(out);
@@ -58,7 +58,8 @@ test "bytes that are not a usable zstd dictionary are rejected" {
     @memset(&raw_content, 'x');
     const without_id = try zstd_frames.dictionaryWithId(gpa, dictionary, 0);
     defer gpa.free(without_id);
-    const invalid = [_][]const u8{ &raw_content, without_id };
+    const cut_entropy_tables = dictionary[0..64];
+    const invalid = [_][]const u8{ &raw_content, without_id, cut_entropy_tables };
     for (invalid) |bytes| {
         try std.testing.expectError(error.InvalidDictionary, zstd_encoder.Encoder.init(gpa, bytes));
     }
@@ -66,7 +67,6 @@ test "bytes that are not a usable zstd dictionary are rejected" {
 
 test "threads compress on one encoder to the frames a lone thread gets" {
     const encoder = try zstd_encoder.Encoder.init(gpa, dictionary);
-    defer encoder.deinit();
     const payloads = [_][]u8{ try mixedPayload(3_000), try mixedPayload(150_000), try mixedPayload(700_000) };
     defer for (payloads) |payload| gpa.free(payload);
     var expected: [payloads.len][]u8 = undefined;

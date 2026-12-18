@@ -122,8 +122,12 @@ _ZSTD_DICTIONARY_PATH = (
 )
 
 
-# The largest window a DA frame may declare: the limit of libzstd's streaming decoder.
-ZSTD_MAX_WINDOW_SIZE = 2**27 + 1
+# The largest content a DA frame may have: the window limit of libzstd's streaming decoder.
+ZSTD_MAX_CONTENT_SIZE = 2**27 + 1
+
+# RFC 8878 `Single_Segment_flag`: bit 5 of the frame header descriptor, the byte after the magic number. A frame that
+# sets it has its content size for its window.
+_ZSTD_SINGLE_SEGMENT_FLAG = 1 << 5
 
 
 @lru_cache(maxsize=1)
@@ -280,7 +284,8 @@ def _validate_zstd_frame(zstd_frame: bytes, canonical_payload: bytes) -> None:
     exactly to its canonical payload.
 
     The header declares the content size, equal to the payload's length, and the ID of the program's dictionary; the
-    frame carries no content checksum and declares a window of at most `ZSTD_MAX_WINDOW_SIZE`.
+    frame carries no content checksum and is single-segment, so its window is its content size, of at most
+    `ZSTD_MAX_CONTENT_SIZE`.
     """
     try:
         parameters = zstd.get_frame_parameters(zstd_frame)
@@ -288,7 +293,8 @@ def _validate_zstd_frame(zstd_frame: bytes, canonical_payload: bytes) -> None:
             parameters.content_size != len(canonical_payload)
             or parameters.dict_id != zstd_dictionary().dict_id()
             or parameters.has_checksum
-            or parameters.window_size > ZSTD_MAX_WINDOW_SIZE
+            or not zstd_frame[4] & _ZSTD_SINGLE_SEGMENT_FLAG
+            or parameters.content_size > ZSTD_MAX_CONTENT_SIZE
         ):
             raise zstd.ZstdError("frame header")
         decompressed = zstd.ZstdDecompressor(dict_data=zstd_dictionary()).decompress(

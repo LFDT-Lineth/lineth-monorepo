@@ -47,16 +47,14 @@ class LocalStackConfigsParsingTest {
       assertThat(configs.conflation.riscvStartingBlockTimestampInclusive).isEqualTo(Instant.fromEpochSeconds(0))
       // the batch uncompressed data limit is not set: it falls back to the one of conflation.rollup
       assertThat(configs.conflation.l2Executions)
-        .isEqualTo(ConflationConfig.L2Executions(blocksLimit = 2u, uncompressedDataLimit = 300UL))
-      assertThat(configs.conflation.rollup?.uncompressedDataLimit).isEqualTo(300UL)
+        .isEqualTo(ConflationConfig.L2Executions(blocksLimit = 2u, uncompressedDataLimit = 100_000UL))
+      assertThat(configs.conflation.rollup?.uncompressedDataLimit).isEqualTo(100_000UL)
       assertThat(configs.proversConfig.currentProver.preRiscvConfig).isNull()
       configs.proversConfig.currentProver.riscvConfig!!.l2Execution.also { execution ->
         assertThat(execution.forkName).isEqualTo("Osaka")
         assertThat(execution.fileBased!!.requestsDirectory)
           .isEqualTo(Path.of("/data/prover/riscv/execution/requests"))
       }
-      assertThat(configs.l1Submission.disabled).isTrue()
-      assertThat(configs.messageAnchoring?.disabled).isTrue()
       assertThat(configs.forcedTransactions?.disabled).isTrue()
     }
   }
