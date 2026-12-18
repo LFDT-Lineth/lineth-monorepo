@@ -133,6 +133,50 @@ def aggregation_outputs():
     return output(pi), output({**pi, "l2MessagingBlocksOffsets": [1, 258]})
 
 
+
+def rollup_public_inputs():
+    # SSZ(RollupPublicInput), the rollup output after its schema id, for
+    # values that use every field and every list kind. Written with the values
+    # so the Go encoder (rollup_public_inputs.go) can rebuild and compare.
+    # The values are test-only, picked so an encoder bug changes the bytes:
+    # - every hash is a different repeated byte and every number differs, so
+    #   two swapped fields do not encode the same;
+    # - 130046 is the contract's MAX_DATA_TAIL_BYTES and needs 17 bits, so a
+    #   field encoded too narrow is caught;
+    # - offset 258 (0x0102) needs both of its 2 bytes, which differ, so a
+    #   1-byte offset or the wrong byte order is caught;
+    # - the filtered address is 20 bytes, an address, not a 32-byte word;
+    # - the message, VK and offset lists have two entries each, so more than
+    #   one element is encoded.
+    h = lambda b: bytes([b]) * 32
+    pi = rollup_ssz.RollupPublicInput(
+        end_block_number=18,
+        end_block_timestamp=1763000557,
+        end_l1_l2_bridge_rolling_hash=h(0x0B),
+        end_l1_l2_bridge_rolling_hash_message_number=7,
+        dynamic_chain_config_hash=h(0xCC),
+        parent_ftx_rolling_hash=h(0xF0),
+        parent_ftx_number=3,
+        end_ftx_rolling_hash=h(0xF1),
+        end_processed_ftx_number=4,
+        parent_data_rolling_hash=h(0xD0),
+        end_data_rolling_hash=h(0xD1),
+        parent_block_hash=h(0xA0),
+        end_block_hash=h(0xA1),
+        parent_shared_blob_carry_over_tail_bytes=5,
+        final_shared_blob_carry_over_tail_bytes=130046,
+        l2_l1_messages=[h(0x41), h(0x42)],
+        filtered_addresses=[bytes([0xAD]) * 20],
+        program_vks=[h(0x01), h(0x02)],
+        block_count=9,
+        l2_messaging_blocks_offsets=[1, 258],
+    )
+    values = {k: (v.hex() if isinstance(v, bytes) else
+                  [x.hex() if isinstance(x, bytes) else x for x in v] if isinstance(v, list) else v)
+              for k, v in vars(pi).items()}
+    return {"values": values, "ssz": rollup_ssz._ssz_rollup_public_input(pi).encode_bytes().hex()}
+
+
 if __name__ == "__main__":
     directory = Path(__file__).resolve().parent
     for name in ("payload0", "payload1", "full"):
@@ -149,3 +193,4 @@ if __name__ == "__main__":
     reference, offsets = aggregation_outputs()
     (directory / "aggregation_output.ssz").write_bytes(reference)
     (directory / "aggregation_output_offsets.ssz").write_bytes(offsets)
+    (directory / "rollup_public_inputs.json").write_text(json.dumps(rollup_public_inputs(), indent=2) + "\n")
