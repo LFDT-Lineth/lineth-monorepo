@@ -89,7 +89,6 @@ func arithmetizationSourceFiles(rootFs fs.FS) []source.File {
 type compileCfg struct {
 	config      *codegen.Config
 	metadata    []byte
-	attributes  []constraints.Attribute
 	rootfs      fs.FS
 	validateAir bool
 }
@@ -130,20 +129,6 @@ func WithMetadata(metadata []byte) CompileOption {
 			return errors.New("metadata already set")
 		}
 		c.metadata = metadata
-		return nil
-	}
-}
-
-// WithAttributes sets the attributes for the compiled binary file.
-// If the attributes are already set, it returns an error.
-//
-// If not set explicitly, the attributes will be nil.
-func WithAttributes(attributes []constraints.Attribute) CompileOption {
-	return func(c *compileCfg) error {
-		if c.attributes != nil {
-			return errors.New("attributes already set")
-		}
-		c.attributes = attributes
 		return nil
 	}
 }
@@ -229,7 +214,7 @@ func CompileBinaryFile[F field.Element[F], W vm.Word[W]](opts ...CompileOption) 
 		}
 		return nil, errors.Join(errs...)
 	}
-	binfile = constraints.NewBinaryFile[F, W](cfg.metadata, cfg.attributes, ir)
+	binfile = constraints.NewBinaryFile[F, W](ir, cfg.metadata...)
 	if cfg.validateAir {
 		air := binfile.AirConstraints()
 		errs := constraints.Validate(air)
