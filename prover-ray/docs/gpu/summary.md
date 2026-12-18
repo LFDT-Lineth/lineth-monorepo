@@ -2,13 +2,13 @@
 
 Status 2026-12-17, branch `exp/root-blowup-wrap` (last GPU change `30ee25bb2`).
 
-- **GPU:** g6e.4xlarge, 1× L40S, PCIe x16, 16 vCPU (AMD EPYC 7R13), $3.00/h on-demand.
+- **GPU:** g6e.4xlarge, 1× L40S, PCIe gen4 x8 link, 16 vCPU (AMD EPYC 7R13), $3.00/h on-demand.
 - **CPU:** r7i.12xlarge, Xeon Platinum 8488C (Sapphire Rapids), 48 vCPU, ~$3.18/h on-demand.
 - The two boxes cost about the same per hour, so any difference in cost comes from speed.
 - **Workload:** the same full-size shard for the per-shard numbers, `mixed-shard0`: 500,000 instructions from the public
   mixed-loop guest. The block numbers use a real 2M block (171 shards), and the GPU block was re-run after merging
-  main (gogen fast pass, main's guest: 206 shards; see "The 2M block after merging main"). The section "A 2M block end to end, CPU and
-  GPU" is from earlier runs on other boxes (r7i.8xlarge and g6e.2xlarge, Dec 15).
+  main (gogen fast pass, main's guest: 206 shards; see "The 2M block after merging main"). The section "A 2M block end
+  to end, CPU and GPU" also keeps earlier runs on other boxes (r7i.8xlarge and g6e.2xlarge, Dec 15).
 
 Tests used for the numbers: `backend/zz_shard_dump_test.go` (dump and replay a shard), `backend/zz_cells_test.go` and
 `backend/zz_cols_test.go` (committed cells, module columns and lookups).
@@ -202,6 +202,18 @@ Measured on r7i.8xlarge on the mixed guest (`mixed:40000`, mean of 5):
 On one thread of the g6e.4xlarge's EPYC 7R13 the same shard traces in 9.52 s, plus 0.47 s of fast pass. The column
 copy takes 0.26–1.4 s there (mean 0.85 s) when 6 tracers share the cores (`TestZZFullProve`, below).
 
+The g6e.4xlarge (8 physical cores with 2 threads each) scales tracing well only up to its physical cores (`mixed`
+shards, each worker on a different shard, Dec 16):
+
+| Workers | 1 | 2 | 4 | 6 | 8 | 10 | 16 |
+|---|---|---|---|---|---|---|---|
+| Each trace | 10.1 s | 9.3 s | 10.4 s | 10.7 s | 11.4 s | 13.1 s | 18.3 s |
+| Shards/s | 0.099 | 0.215 | 0.381 | 0.550 | 0.690 | 0.754 | 0.864 |
+
+- Throughput grows almost linearly to 8 workers (one per physical core); the second thread of each core adds 25% more.
+- Real EVM shards take about 1.25× as long to trace as `mixed` shards (12.9 s alone against 10.1 s, 16.1 s with 10 in
+  flight against 13.1 s), so 10 workers trace about 0.60 real shards/s, under the 0.68 shards/s the L40S proves.
+
 Where the 7.85 s goes (CPU profile, zkc v1.2.37):
 - zkc interpreter re-executing the shard from its checkpoint and recording module rows: 61% (~4.8 s). Sequential;
   stays on the CPU.
@@ -257,6 +269,35 @@ workers and the prove time ÷ GPUs.
 The dev-partial benchmark (`TestDevPartial_Benchmark`, from `prover-ray/dev-partial-bench-2` at `47502e85a`, not on this
 branch) on a real block: `block_amsterdam_52861_2M.ssz`, 171 shards of 500k instructions, real EVM guest, PCS on, every
 shard proved and verified, mock merger (no recursion or final wrap).
+
+### On the r7i.12xlarge and the g6e.4xlarge, 10 workers (Dec 16)
+
+CPU: r7i.12xlarge (48 vCPU, 371 GiB), built at `e8c19f585`. GPU: g6e.4xlarge (16 vCPU, 124 GiB), built at `aa5624f67`
+(no code change since `30ee25bb2`).
+
+| | CPU r7i.12xlarge | GPU g6e.4xlarge |
+|---|---|---|
+| Fast pass (once per block, 1 thread) | 105 s | 122 s |
+| Shards: trace, then prove and verify, 10 workers in parallel | 695 s | 324 s |
+| **Block** | 819 s (13.7 min) | **449 s (7.5 min)** |
+| Cost per block (~$3.18/h CPU, $3.00/h GPU) | $0.72 | **$0.37** |
+| Cost per shard (block ÷ 171) | $0.0042 | **$0.0022** |
+| Mean trace per shard | 12.8 s (shard 0: 46.2 s) | 16.1 s (shard 0: 31.3 s) |
+| **Mean prove and verify per shard** (GPU: including the wait for the GPU) | 27.3 s | **2.5 s** (min 1.4 s) |
+| Throughput | 0.246 shards/s | 0.527 shards/s |
+| Peak host memory | 300 GB, with `GOMEMLIMIT=340GiB` | 31.2 GB |
+
+- **The g6e.4xlarge does the block 1.8× faster for 48% less money.** Shards take 324 s against 695 s (2.1×); the fast
+  pass does not speed up (122 s against 105 s, 27% of the GPU block).
+- **The 27.3 s and the 2.5 s are not the speed-up:** the CPU runs about 7 proves at once on 48 vCPU, the GPU one after
+  another (see "One prove alone against one prove in the block").
+- **On the CPU, shards take about shards × (trace + prove) ÷ workers:** 171 × 40.1 s ÷ 10 = 686 s, against 695 s
+  measured.
+- **The g6e.4xlarge is limited by tracing:** 171 × (16.1 s + 2.5 s) ÷ 10 = 318 s, against 324 s measured. The first
+  ~19 shards wait longest for the GPU (4–16 s), as they finish tracing together.
+- The r7i.12xlarge's `execute` took 16.7 s, probably a cold start on the new instance; it is inside the 819 s.
+
+### Earlier, on the r7i.8xlarge and the g6e.2xlarge (Dec 15)
 
 - **CPU:** build of this branch at `e8c19f585`, r7i.8xlarge (32 vCPU, 247 GiB).
 - **GPU:** `PROVER_ACCEL=gpu`, g6e.2xlarge (1× L40S, 8 vCPU, 62 GB), Dec 15, with the two GPU fixes of `5c36f17c5` and
@@ -332,6 +373,40 @@ REAL_GUEST_TESTS=1 BENCH_PCS=1 BENCH_SHARD_WORKERS=6 BENCH_BLOCK=block_amsterdam
 
 For the GPU, add `PROVER_ACCEL=gpu` and `-tags gpu`. Any number of workers works: they share the GPU one prove at a
 time. The runs above used `BENCH_SHARD_WORKERS=6` and `10`.
+
+## The 2M block, prove only
+
+The end-to-end runs include tracing, which runs on the CPU on both boxes. This section times only the prove and its
+verification, the part the GPU replaces: the same benchmark and block with `BENCH_SHARD_WORKERS=1` and
+`BENCH_MAX_SHARDS=20`, so each prove has the whole box to itself (shards 0–19 of 171). GPU: g6e.4xlarge, Dec 16, built
+at `aa5624f67`. CPU: r7i.12xlarge, Dec 16, built at `e8c19f585`.
+
+| | CPU r7i.12xlarge | GPU g6e.4xlarge |
+|---|---|---|
+| **Prove and verify per shard** (shards 1–19) | **4.55 s** (4.43–4.60 s) | **1.48 s** (1.46–1.94 s) |
+| Shard 0 (618M cells) | 11.3 s | 7.5 s |
+| Prove throughput | 0.220 shards/s one at a time; **0.277 shards/s** 4 at once (4 × 12 vCPU, 14.5 s each) | 0.68 shards/s |
+| Prove-only time for the 171 shards | ≈ 624 s ((170 × 14.46 s + 39.0 s) ÷ 4) | ≈ 259 s (170 × 1.48 s + 7.5 s) |
+| **Cost per shard, prove only** | **$0.0032** (one at a time: $0.0040) | **$0.0012** |
+| Cost per block, prove only | ≈ $0.55 | ≈ $0.22 |
+| Peak host memory | 56 GB one at a time; 4 × 54 GB 4 at once | 14.6 GB |
+
+- **The GPU times are steady:** 18 of shards 1–19 take 1.46–1.51 s, including about 0.2 s of CPU-side verification.
+  The trace columns were copied inside the prove in these runs.
+- **The block rows extrapolate shards 1–19 to all 171.** Shards from 34 on have about 5% fewer cells, so they probably
+  slightly overstate the time.
+- **The CPU's 4 at once** are 4 copies of the `BENCH_SHARD_WORKERS=1` run, each pinned with `taskset` to 12 vCPU (6
+  cores and their hyperthreads) with `GOMAXPROCS=12`: 14.46 s each (13.9–15.0 s, 76 proves), 26% more throughput than
+  one at a time. `BENCH_SHARD_WORKERS=4` does not do this: with `BENCH_MAX_SHARDS` set, the harness proves the shards
+  one at a time.
+
+```
+cd prover-ray/backend
+REAL_GUEST_TESTS=1 BENCH_PCS=1 BENCH_SHARD_WORKERS=1 BENCH_BLOCK=block_amsterdam_52861_2M.ssz BENCH_MAX_SHARDS=20 \
+  BENCH_RECORD=2M-prove-1w.json go test ./ -run 'TestDevPartial_Benchmark$' -v -count=1 -timeout 0
+```
+
+For the GPU, add `PROVER_ACCEL=gpu` and `-tags gpu`.
 
 ## Next steps
 
