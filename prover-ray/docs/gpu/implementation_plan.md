@@ -119,7 +119,7 @@ Each PR must build and pass the CPU suite on its own. Untagged PRs must not chan
 
 ### PR 1: Fast trace column copy (CPU, ~370 lines)
 
-Ready: branch `perf/prover-ray-column-copy`, commit `9a6eb5ad2`, on `main` at `cf2d1ff36`.
+Ready: branch `perf/prover-ray-column-copy`, on `main` at `cf2d1ff36`.
 
 - **Contents:**
   - `zkcdriver/column_copy.go`, called from `assignShardRound` in place of the loop over `Get`;
