@@ -96,8 +96,7 @@ async function main() {
   ];
   const roleAddresses = getEnvVarOrDefault("LINETH_ROLLUP_ROLE_ADDRESSES", defaultRoleAddresses);
 
-  // The local RISC-V stack passes the program VKs of its guests, which finalization checks. Without them (dev-mock,
-  // which cannot finalize), a random placeholder satisfies initialization.
+  // The guests' program VKs when the local RISC-V stack proves with dev-zkvm, otherwise a placeholder.
   const providedProgramKeys = getOptionalEnvVarList("LINETH_ROLLUP_PROGRAM_KEYS");
   const programKeys = providedProgramKeys.length > 0 ? providedProgramKeys : [ethers.hexlify(ethers.randomBytes(32))];
 
@@ -210,8 +209,8 @@ async function main() {
       blockNumberDeadlineBuffer,
     ];
 
-    // The V8 deploy links a Mimc library at nonce 5 and the gateway at 6, and the local token bridge and test ERC20
-    // deploys start after that. An empty transaction at 5 keeps every later local address the same as on V8.
+    // V8 deploys its Mimc library at nonce 5. Filling it keeps the token bridge and test ERC20 deploys, which run in
+    // parallel from nonce 7, unblocked and at their V8 addresses.
     await wallet.sendTransaction({ to: wallet.address, nonce: walletNonce + 5, ...feeOverrides });
 
     const forcedTransactionGateway = await deployContractFromArtifacts(

@@ -78,15 +78,15 @@ deploy-lineth-rollup-v9:
 		#   calldata floor (EIP-7623):   21000 base + 40 x L                                   = 61000
 		#   MIN_GAS_LIMIT >= max(69064, 61000) = 69064, rounded up to 70000.
 		# Recompute if the max input length changes. See docs/deployment/l1/forced-transaction-gateway.md.
-		# Deploys LinethRollup V9 with IntegrationTestTrueVerifier. start-env-with-riscv passes the L2 genesis block hash
-		# and its guests' program VKs (LINETH_ROLLUP_PROGRAM_KEYS), which finalization checks; otherwise the program key
-		# is a random placeholder.
+		# Deploys LinethRollup V9 with IntegrationTestTrueVerifier, starting from the local L2 genesis block.
 		export FORK_TIMESTAMP=$$(cat docker/config/l2-genesis-initialization/fork-timestamp.txt 2>/dev/null || true) && \
+		export L2_GENESIS_BLOCK_HASH=$$(curl -sf -H 'Content-Type: application/json' http://localhost:8545 \
+			--data '{"jsonrpc":"2.0","id":1,"method":"eth_getBlockByNumber","params":["0x0",false]}' | jq -r '.result.hash // empty' || true) && \
 		cd $(contracts_package_dir); \
 		DEPLOYER_PRIVATE_KEY=$${DEPLOYMENT_PRIVATE_KEY:-0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80} \
 		RPC_URL=http:\\localhost:8445/ \
 		VERIFIER_CONTRACT_NAME=IntegrationTestTrueVerifier \
-		INITIAL_L2_BLOCK_HASH=$${INITIAL_L2_BLOCK_HASH:-0x01d9afcd495c870f3ae9d8362cd0257a7de2057055058183596719285cae6101} \
+		INITIAL_L2_BLOCK_HASH=$${L2_GENESIS_BLOCK_HASH:-0x01d9afcd495c870f3ae9d8362cd0257a7de2057055058183596719285cae6101} \
 		INITIAL_L2_BLOCK_NUMBER=0 \
 		L2_GENESIS_TIMESTAMP=$${FORK_TIMESTAMP:-1683325137} \
 		L1_SECURITY_COUNCIL=0x90F79bf6EB2c4f870365E785982E1f101E93b906 \
