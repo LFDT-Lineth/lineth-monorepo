@@ -29,7 +29,7 @@ clean-environment:
 		docker volume rm lineth-local-dev lineth-logs || true; # ignore failure if volumes do not exist already
 		docker image prune -f || true;
 
-.PHONY: start-env-with-riscv
+.PHONY: start-env-with-riscv start-env-with-riscv-switch riscv-guest-prerequisites
 
 LINETH_RISCV_PROVER_MODE ?= dev-zkvm
 export LINETH_RISCV_PROVER_MODE
@@ -42,7 +42,20 @@ LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS ?=
 LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS ?=
 LINETH_RISCV_COMPOSE_FILE = docker/compose-tracing-v2.yml -f docker/compose-riscv.yml$(if $(OVERRIDE_COMPOSE_FILE), -f $(abspath $(OVERRIDE_COMPOSE_FILE)))
 
-start-env-with-riscv:
+# Starts services of the compose files $(1) with the riscv profile, once the stack is up.
+riscv_compose_up = COMPOSE_PROFILES=l1,l2,riscv docker compose -f $(1) up -d --no-deps --wait --wait-timeout 600
+
+# Shell steps: in dev-zkvm, stages the guests, exports their Program IDs for the coordinator and sets
+# LINETH_ROLLUP_PROGRAM_KEYS to their program VKs for L1.
+RISCV_STAGE_GUESTS = if [ "$(LINETH_RISCV_PROVER_MODE)" = dev-zkvm ]; then \
+		R5_L2_EXECUTION_PROGRAM_ID=$$(prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS),"$(LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS)")) || exit 1; \
+		R5_ROLLUP_PROGRAM_ID=$$(GUEST=rollup prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS),"$(LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS)")) || exit 1; \
+		R5_ROLLUP_AGGREGATION_PROGRAM_ID=$$(GUEST=rollup-aggregation prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS),"$(LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS)")) || exit 1; \
+		LINETH_ROLLUP_PROGRAM_KEYS=$$(prover-ray/scripts/dev-program-vk.sh $$R5_L2_EXECUTION_PROGRAM_ID $$R5_ROLLUP_PROGRAM_ID $$R5_ROLLUP_AGGREGATION_PROGRAM_ID) || exit 1; \
+		export R5_L2_EXECUTION_PROGRAM_ID R5_ROLLUP_PROGRAM_ID R5_ROLLUP_AGGREGATION_PROGRAM_ID; \
+	fi
+
+riscv-guest-prerequisites:
 	@test -f docker/config/prover/riscv/prover-ray-config.$(LINETH_RISCV_PROVER_MODE).toml || \
 		{ echo "Unsupported LINETH_RISCV_PROVER_MODE=$(LINETH_RISCV_PROVER_MODE) (expected dev-mock or dev-zkvm)"; exit 1; }
 	@if [ "$(LINETH_RISCV_PROVER_MODE)" = dev-zkvm ] && \
@@ -50,19 +63,55 @@ start-env-with-riscv:
 			[ -z "$(LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS)" ]; }; then \
 		$(MAKE) -C riscv-guests install-deps; \
 	fi
+
+start-env-with-riscv: riscv-guest-prerequisites
 	# The coordinator needs the deployed L1 contract, so it starts last. dev-zkvm
 	# stages the guests and gives the coordinator their Program IDs and L1 their program VKs.
 	$(MAKE) clean-environment
-	if [ "$(LINETH_RISCV_PROVER_MODE)" = dev-zkvm ]; then \
-		R5_L2_EXECUTION_PROGRAM_ID=$$(prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS),"$(LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS)")) || exit 1; \
-		R5_ROLLUP_PROGRAM_ID=$$(GUEST=rollup prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS),"$(LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS)")) || exit 1; \
-		R5_ROLLUP_AGGREGATION_PROGRAM_ID=$$(GUEST=rollup-aggregation prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS),"$(LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS)")) || exit 1; \
-		LINETH_ROLLUP_PROGRAM_KEYS=$$(prover-ray/scripts/dev-program-vk.sh $$R5_L2_EXECUTION_PROGRAM_ID $$R5_ROLLUP_PROGRAM_ID $$R5_ROLLUP_AGGREGATION_PROGRAM_ID) || exit 1; \
-		export R5_L2_EXECUTION_PROGRAM_ID R5_ROLLUP_PROGRAM_ID R5_ROLLUP_AGGREGATION_PROGRAM_ID; \
-	fi; \
+	$(RISCV_STAGE_GUESTS); \
 	$(MAKE) start-env CLEAN_PREVIOUS_ENV=false COMPOSE_FILE="$(LINETH_RISCV_COMPOSE_FILE)" L1_CONTRACT_VERSION=9 \
 		LINETH_ROLLUP_PROGRAM_KEYS=$$LINETH_ROLLUP_PROGRAM_KEYS && \
-	COMPOSE_PROFILES=l1,l2,riscv docker compose -f $(LINETH_RISCV_COMPOSE_FILE) up -d --no-deps --wait --wait-timeout 600 prover-ray coordinator
+	$(call riscv_compose_up,$(LINETH_RISCV_COMPOSE_FILE)) prover-ray coordinator
+
+# Seconds from the start of start-env-with-riscv-switch to the RISC-V cutover: time to start the stack, then for the
+# zkEVM path to prove some blocks.
+LINETH_RISCV_SWITCH_DELAY_SECONDS ?= 300
+LINETH_RISCV_SWITCH_COMPOSE_FILE = docker/compose-tracing-v2.yml -f docker/compose-riscv-switch.yml
+
+# Rehearses the production switch from the zkEVM stack to RISC-V, on the same chain and L1 contract. It starts the
+# zkEVM stack like start-env, with a cutover LINETH_RISCV_SWITCH_DELAY_SECONDS from now: the sequencer stops tracing at
+# the cutover and the coordinator moves to the RISC-V provers on its own, so neither restarts. It runs the e2e traffic
+# generator so blocks keep coming. Once L1 finalizes the last block before the cutover, it upgrades LinethRollup V8 in
+# place and allows the guests' program keys. Once L1 finalizes the first RISC-V block, it turns off what only the zkEVM
+# flow uses: the tracer and Shomei features of l2-node-besu, which restarts as in the RISC-V stack, shomei and
+# prover-v3. Takes the same LINETH_RISCV_* guest options as start-env-with-riscv.
+start-env-with-riscv-switch: riscv-guest-prerequisites
+	R5_CUTOVER_TIMESTAMP=$$(( $$(date +%s) + $(LINETH_RISCV_SWITCH_DELAY_SECONDS) )); \
+	R5_CUTOVER_INSTANT=$$(date -u -d "@$$R5_CUTOVER_TIMESTAMP" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$$R5_CUTOVER_TIMESTAMP" +%Y-%m-%dT%H:%M:%SZ); \
+	export R5_CUTOVER_TIMESTAMP R5_CUTOVER_INSTANT; \
+	echo "RISC-V cutover timestamp: $$R5_CUTOVER_TIMESTAMP"; \
+	$(MAKE) start-env COMPOSE_FILE="$(LINETH_RISCV_SWITCH_COMPOSE_FILE)" || exit 1; \
+	echo "Sending L2 transactions until the switch completes, logged to tmp/riscv-switch-traffic.log"; \
+	pnpm --filter @lfdt-lineth/shared-utils run build > /dev/null || exit 1; \
+	(cd e2e && exec node_modules/.bin/tsx src/common/generateL2Traffic.ts) > tmp/riscv-switch-traffic.log 2>&1 & \
+	TRAFFIC_PID=$$!; \
+	trap 'kill $$TRAFFIC_PID 2>/dev/null' EXIT; \
+	$(RISCV_STAGE_GUESTS); \
+	[ "$$(date +%s)" -lt "$$R5_CUTOVER_TIMESTAMP" ] || \
+		{ echo "The cutover passed before the coordinator started: raise LINETH_RISCV_SWITCH_DELAY_SECONDS"; exit 1; }; \
+	$(call riscv_compose_up,$(LINETH_RISCV_SWITCH_COMPOSE_FILE)) prover-ray coordinator || exit 1; \
+	$(MAKE) upgrade-lineth-rollup-v8-to-v10 CUTOVER_TIMESTAMP=$$R5_CUTOVER_TIMESTAMP \
+		LINETH_ROLLUP_PROGRAM_KEYS=$$LINETH_ROLLUP_PROGRAM_KEYS || exit 1; \
+	echo "Turning off the zkEVM-only services: the tracer and Shomei features of l2-node-besu, shomei and prover-v3"; \
+	$(call riscv_compose_up,$(LINETH_RISCV_COMPOSE_FILE)) l2-node-besu || exit 1; \
+	COMPOSE_PROFILES=l1,l2 docker compose -f $(LINETH_RISCV_SWITCH_COMPOSE_FILE) stop shomei prover-v3 || exit 1; \
+	l2_block() { hex=$$(curl -s -X POST -H 'Content-Type: application/json' \
+		--data '{"jsonrpc":"2.0","method":"eth_blockNumber","params":[],"id":1}' "$$1" | \
+		sed -n 's/.*"result":"\(0x[0-9a-fA-F]*\)".*/\1/p'); echo $$(( $${hex:-0} )); }; \
+	echo "Waiting for l2-node-besu to sync the chain again"; \
+	until [ "$$(l2_block http://localhost:9045)" -gt 0 ] && \
+		[ "$$(l2_block http://localhost:9045)" -ge "$$(l2_block http://localhost:8545)" ]; do sleep 2; done; \
+	echo "The switch to RISC-V is complete"
 
 ##
 ## CI e2e entry points, used by .github/actions/run-e2e-tests.

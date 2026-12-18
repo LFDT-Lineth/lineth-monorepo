@@ -1,0 +1,31 @@
+# The zkEVM stack (compose-tracing-v2.yml) set from the start to switch to RISC-V at R5_CUTOVER_TIMESTAMP, as in
+# production: the chain and the L1 contract carry on, and the sequencer and the coordinator do not restart at the
+# cutover. Used by start-env-with-riscv-switch.
+
+services:
+  prover-ray:
+    extends:
+      file: compose-riscv.yml
+      service: prover-ray
+
+  # Traces the blocks before the cutover.
+  sequencer:
+    extends:
+      file: compose-riscv.yml
+      service: sequencer
+
+  coordinator:
+    # Started by start-env-with-riscv-switch once the L1 contract is deployed and the guests are staged.
+    profiles: !override ["riscv"]
+    environment:
+      COORDINATOR_CONFIG_FILES: config/coordinator-config.toml config/coordinator-config-riscv-switch.toml
+      # The cutover as an ISO-8601 Instant, the only form these decode from an environment variable.
+      config__override__conflation__riscv_starting_block_timestamp_inclusive: ${R5_CUTOVER_INSTANT:?set by start-env-with-riscv-switch}
+      config__override__prover__new__switch_block_timestamp: ${R5_CUTOVER_INSTANT:?set by start-env-with-riscv-switch}
+      # A hard fork at the cutover makes the zkEVM path seal its last batch and aggregation before it.
+      config__override__conflation__proof_aggregation__timestamp_based_hard_forks: ${R5_CUTOVER_INSTANT:?set by start-env-with-riscv-switch}
+      config__override__prover__new__l2_execution__program_id: ${R5_L2_EXECUTION_PROGRAM_ID:-0x17d2e0660946012c80c5fe6bbecc2076a6f6f5aa58606efe66a14426d2ffe46f}
+      config__override__prover__new__rollup__program_id: ${R5_ROLLUP_PROGRAM_ID:-0x0000000000000000000000000000000000000000000000000000000000000000}
+      config__override__prover__new__rollup_aggregation__program_id: ${R5_ROLLUP_AGGREGATION_PROGRAM_ID:-0x0000000000000000000000000000000000000000000000000000000000000000}
+    volumes:
+      - ./config/coordinator/coordinator-config-riscv-switch.toml:/opt/lineth/coordinator/config/coordinator-config-riscv-switch.toml:ro

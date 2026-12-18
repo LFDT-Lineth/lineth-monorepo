@@ -20,7 +20,8 @@ services:
       - --data-storage-format=BONSAI
       # Coordinator reads past-block witnesses; must stay below --bonsai-trie-logs-pruning-window-size (5000).
       - --bonsai-historical-block-limit=4096
-      - --plugin-linea-tracing-end-timestamp=0
+      # Set by start-env-with-riscv-switch to its cutover.
+      - --plugin-linea-tracing-end-timestamp=${R5_CUTOVER_TIMESTAMP:-0}
 
   # The RPC node, without the tracer and Shomei features that only the zkEVM flow uses.
   l2-node-besu:
