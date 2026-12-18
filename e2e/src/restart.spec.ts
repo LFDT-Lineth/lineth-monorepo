@@ -3,7 +3,7 @@ import { etherToWei, serialize } from "@lfdt-lineth/shared-utils";
 
 import { MINIMUM_FEE_IN_WEI } from "./common/constants";
 import { sendL1ToL2Message } from "./common/test-helpers/messaging";
-import { awaitUntil, execDockerCommand, getEvents, waitForEvents, getMessageSentEventFromLogs } from "./common/utils";
+import { awaitUntil, execDockerCommand, waitForEvents, getMessageSentEventFromLogs } from "./common/utils";
 import { createTestContext } from "./config/setup";
 
 import type { Logger } from "winston";
@@ -110,37 +110,21 @@ describe("Coordinator restart test suite", () => {
       // Phase 2: Restart coordinator
       await restartBarrier.arrive(logger);
 
-      // Phase 3: Capture the true baseline after restart.
-      // The coordinator just restarted, so the L1 chain state reflects everything
-      // that happened up to (and including) the restart window.
-      // Re-fetch from the last known event block to baselineBlockNumber.
-      const baselineBlockNumber = await l1PublicClient.getBlockNumber();
+      // Phase 3: Blocks produced from now on can only be submitted by the restarted coordinator.
+      const l1BlockAfterRestart = await l1PublicClient.getBlockNumber();
+      const l2BlockAfterRestart = await context.l2PublicClient().getBlockNumber();
 
-      const finalizedDelta = await getEvents(l1PublicClient, {
-        abi: linethRollup.abi,
-        address: linethRollup.address,
-        eventName: "FinalizedStateUpdated",
-        fromBlock: lastFinalizedSnapshot.blockNumber + 1n,
-        toBlock: baselineBlockNumber,
-        strict: true,
-      });
-
-      const lastFinalizedBeforeResume = finalizedDelta.length > 0 ? finalizedDelta.slice(-1)[0] : lastFinalizedSnapshot;
-
-      logger.debug(`True baseline after restart. lastFinalized=${serialize(lastFinalizedBeforeResume)}`);
-
-      // Phase 4: Wait for a finalization after the coordinator resumes, which needs its data submitted first
-      logger.debug("Waiting for FinalizedStateUpdated event after coordinator restart...");
+      // Phase 4: Wait for them to be finalized, which needs their data submitted first
+      logger.debug(`Waiting for a finalization past L2 block ${l2BlockAfterRestart} after coordinator restart...`);
       const [finalizedEventAfterRestart] = await waitForEvents(l1PublicClient, {
         abi: linethRollup.abi,
         address: linethRollup.address,
         eventName: "FinalizedStateUpdated",
-        fromBlock: baselineBlockNumber,
+        fromBlock: l1BlockAfterRestart,
         toBlock: "latest",
         pollingIntervalMs: 1_000,
         strict: true,
-        criteria: async (events) =>
-          events.filter((e) => e.args.blockNumber > lastFinalizedBeforeResume.args.blockNumber),
+        criteria: async (events) => events.filter((e) => e.args.blockNumber > l2BlockAfterRestart),
       });
 
       expect(finalizedEventAfterRestart).toBeDefined();
@@ -149,7 +133,7 @@ describe("Coordinator restart test suite", () => {
         `FinalizedStateUpdated event after coordinator restart found. event=${serialize(finalizedEventAfterRestart)}`,
       );
 
-      expect(finalizedEventAfterRestart.args.blockNumber).toBeGreaterThan(lastFinalizedBeforeResume.args.blockNumber);
+      expect(finalizedEventAfterRestart.args.blockNumber).toBeGreaterThan(l2BlockAfterRestart);
     },
     200_000,
   );
