@@ -21,8 +21,6 @@ services:
       # Coordinator reads past-block witnesses; must stay below --bonsai-trie-logs-pruning-window-size (5000).
       - --bonsai-historical-block-limit=4096
       - --plugin-linea-tracing-end-timestamp=0
-      # The RISC-V local deployment does not include the liveness contract.
-      - --plugin-linea-liveness-enabled=false
 
   # The RPC node, without the tracer and Shomei features that only the zkEVM flow uses.
   l2-node-besu:
@@ -34,6 +32,17 @@ services:
       - --bootnodes=enode://14408801a444dafc44afbccce2eb755f902aed3b5743fed787b3c790e021fef28b8c827ed896aa4e8fb46e22bd67c39f994a73768b4b382f8597b0d44370e15d@11.11.11.101:30303
     volumes:
       - ./config/l2-node-besu/l2-node-besu-config-basic.toml:/var/lib/besu/l2-node-besu.config.toml:ro
+
+  # The liveness signer and the L2 -> L1 message claims.
+  web3signer:
+    extends:
+      file: compose-spec-l2-services.yml
+      service: web3signer
+
+  postman:
+    extends:
+      file: compose-spec-l2-services.yml
+      service: postman
 
   # These zkEVM-only services are not used by the RISC-V execution flow.
   prover-v3:
