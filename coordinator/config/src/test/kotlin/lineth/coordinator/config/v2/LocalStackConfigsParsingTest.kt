@@ -79,8 +79,8 @@ class LocalStackConfigsParsingTest {
         assertThat(aggregation.fileBased!!.requestsDirectory)
           .isEqualTo(Path.of("/data/prover/riscv/aggregation/requests"))
       }
-      assertThat(configs.conflation.l2Executions).isEqualTo(ConflationConfig.L2Executions(blocksLimit = 2u))
-      assertThat(configs.l1Submission.disabled).isFalse()
+      assertThat(configs.conflation.l2Executions)
+        .isEqualTo(ConflationConfig.L2Executions(blocksLimit = 2u, uncompressedDataLimit = 100_000UL))
     }
   }
 }

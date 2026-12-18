@@ -14,20 +14,16 @@ wait-target-block-l1-finalization = true
 [conflation.l2-executions]
 blocks-limit = 2
 
-# The DA stream starts from the shnarf of the last pre-RISC-V block L1 finalized. The deadlines count from block
-# timestamps and must stay well above the execution proving time.
+# As in coordinator-config-riscv.toml.
 [conflation.rollup]
 da-codec = "v0.1.0"
-blob-deadline = "PT2M"
 conflations-limit = 5
-deadline = "PT5M"
-datalimit = 300
+deadline = "PT10S"
+uncompressed-data-limit = 100000
 
-# Starts once L1 finalizes the last pre-RISC-V block. The deadline counts from block timestamps and must stay well
-# above the rollup proving time.
 [conflation.rollup-aggregation]
 rollups-limit = 2
-deadline = "PT10M"
+deadline = "PT30S"
 
 [prover.new]
 type = "riscv"

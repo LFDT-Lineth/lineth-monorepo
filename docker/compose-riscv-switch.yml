@@ -8,18 +8,11 @@ services:
       file: compose-riscv.yml
       service: prover-ray
 
-  # The RISC-V path reads past-block witnesses from a Bonsai sequencer. Tracing and the module line limits apply to
-  # the blocks before the cutover.
+  # Traces the blocks before the cutover.
   sequencer:
-    command:
-      - --config-file=/var/lib/besu/sequencer.config.toml
-      - --node-private-key-file=/var/lib/besu/key
-      - --plugin-linea-rejected-tx-endpoint=http://transaction-exclusion-api:8080
-      - --plugin-linea-node-type=SEQUENCER
-      - --data-storage-format=BONSAI
-      # Coordinator reads past-block witnesses; must stay below --bonsai-trie-logs-pruning-window-size (5000).
-      - --bonsai-historical-block-limit=4096
-      - --plugin-linea-tracing-end-timestamp=${R5_CUTOVER_TIMESTAMP:?set by start-env-with-riscv-switch}
+    extends:
+      file: compose-riscv.yml
+      service: sequencer
 
   coordinator:
     # Started by start-env-with-riscv-switch once the L1 contract is deployed and the guests are staged.
