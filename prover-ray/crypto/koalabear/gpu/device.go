@@ -11,6 +11,7 @@ import "C"
 
 import (
 	"math/bits"
+	"sort"
 	"sync"
 	"unsafe"
 
@@ -249,6 +250,86 @@ func (b Buf) uploadStaged(src []uint32) {
 		must(C.kb_h2d(unsafe.Add(b.ptr, 4*lo), stageBuf[c%2], C.size_t(4*(hi-lo)), streamCopy))
 	}
 	syncStream(streamCopy)
+}
+
+// UploadMany copies every srcs[i] into dsts[i], as [Buf.UploadElements]
+// would, through the pinned staging buffers of [Buf.uploadStaged]: the
+// columns are packed into 16 MiB chunks, the packing of a chunk spread over
+// the CPUs and overlapping the transfer of the previous one, so that many
+// columns, small ones included, cost a few waits instead of one each.
+func UploadMany(dsts []Buf, srcs [][]field.Element) {
+	uploadMany(dsts, srcs, &stageMu, &stageBuf, streamCopy, true)
+}
+
+// uploadMany is [UploadMany] through the staging buffers stage, which mu
+// guards, on stream; afterCompute orders it after the queued compute work,
+// which may still read or write the buffers.
+func uploadMany(dsts []Buf, srcs [][]field.Element, mu *sync.Mutex, stage *[2]unsafe.Pointer, stream int, afterCompute bool) {
+	if len(dsts) != len(srcs) {
+		panic("gpu: UploadMany length mismatch")
+	}
+	type piece struct {
+		dst   unsafe.Pointer
+		src   []uint32
+		stage int // word offset in the chunk
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for i := range stage {
+		if stage[i] == nil {
+			must(C.kb_host_alloc(&stage[i], stageChunk))
+		}
+	}
+	const chunkWords = stageChunk / 4
+	if afterCompute {
+		syncStream(streamCompute)
+	}
+	var pieces []piece
+	used, chunk := 0, 0
+	flush := func() {
+		if len(pieces) == 0 {
+			return
+		}
+		buf := unsafe.Slice((*uint32)(stage[chunk%2]), chunkWords)
+		// Pack the chunk: worker ranges of stage words, each copying the
+		// parts of the pieces it covers.
+		parallel.Execute(used, func(start, stop int) {
+			k := sort.Search(len(pieces), func(k int) bool { return pieces[k].stage+len(pieces[k].src) > start })
+			for ; k < len(pieces) && pieces[k].stage < stop; k++ {
+				p := pieces[k]
+				lo, hi := max(start, p.stage), min(stop, p.stage+len(p.src))
+				copy(buf[lo:hi], p.src[lo-p.stage:hi-p.stage])
+			}
+		})
+		// Transfer chunk-1, from the other buffer, is done before this one
+		// is queued: its buffer is the next one packed.
+		syncStream(stream)
+		for _, p := range pieces {
+			must(C.kb_h2d(p.dst, unsafe.Pointer(&buf[p.stage]), C.size_t(4*len(p.src)), C.int(stream)))
+		}
+		pieces, used = pieces[:0], 0
+		chunk++
+	}
+	for i, src := range srcs {
+		if len(src) == 0 {
+			continue
+		}
+		if len(src) > dsts[i].words {
+			panic("gpu: UploadMany overflows a buffer")
+		}
+		words := unsafe.Slice((*uint32)(unsafe.Pointer(&src[0])), len(src))
+		for off := 0; off < len(words); {
+			if used == chunkWords {
+				flush()
+			}
+			n := min(len(words)-off, chunkWords-used)
+			pieces = append(pieces, piece{dst: unsafe.Add(dsts[i].ptr, 4*off), src: words[off : off+n], stage: used})
+			used += n
+			off += n
+		}
+	}
+	flush()
+	syncStream(stream)
 }
 
 func (b Buf) downloadStaged(dst []uint32) {

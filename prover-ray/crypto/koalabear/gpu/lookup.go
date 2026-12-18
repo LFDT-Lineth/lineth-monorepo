@@ -73,33 +73,44 @@ func Multiplicities(table, lookedUp []LookupFrag, total int) (counts Buf, ok boo
 	defer errs.Free()
 	errs.Zero()
 
-	var descs []Buf
-	defer func() {
-		for i := range descs {
-			descs[i].Free()
+	// The columns and coefficients of every fragment go up in one upload.
+	colWordsOf := func(f *LookupFrag) int { return int(unsafe.Sizeof(C.KbLkCol{})) / 4 * len(f.Cols) }
+	col := func(c LookupCol) C.KbLkCol {
+		return C.KbLkCol{ptr: c.Buf.u32(), n: C.uint32_t(c.N), shift: C.uint32_t(c.Shift)}
+	}
+	frags := make([]*LookupFrag, 0, len(table)+len(lookedUp))
+	for i := range table {
+		frags = append(frags, &table[i])
+	}
+	for i := range lookedUp {
+		frags = append(frags, &lookedUp[i])
+	}
+	var blob []uint32
+	at := make([]int, len(frags))
+	for i, f := range frags {
+		for len(blob)%2 != 0 { // 8-byte alignment of the column pointers
+			blob = append(blob, 0)
 		}
-	}()
-	frag := func(f *LookupFrag) C.KbLkFrag {
-		col := func(c LookupCol) C.KbLkCol {
-			return C.KbLkCol{ptr: c.Buf.u32(), n: C.uint32_t(c.N), shift: C.uint32_t(c.Shift)}
-		}
+		at[i] = len(blob)
 		cols := make([]C.KbLkCol, len(f.Cols))
 		for k, c := range f.Cols {
 			cols[k] = col(c)
 		}
-		colWords := int(unsafe.Sizeof(C.KbLkCol{})) / 4 * len(cols)
-		blob := make([]uint32, colWords+6*len(f.Coefs))
 		if len(cols) > 0 {
-			copy(blob, unsafe.Slice((*uint32)(unsafe.Pointer(&cols[0])), colWords))
+			blob = append(blob, unsafe.Slice((*uint32)(unsafe.Pointer(&cols[0])), colWordsOf(f))...)
 		}
 		if len(f.Coefs) > 0 {
-			copy(blob[colWords:], unsafe.Slice((*uint32)(unsafe.Pointer(&f.Coefs[0])), 6*len(f.Coefs)))
+			blob = append(blob, unsafe.Slice((*uint32)(unsafe.Pointer(&f.Coefs[0])), 6*len(f.Coefs))...)
 		}
-		d := Alloc(max(len(blob), 1))
-		d.Upload(blob)
-		descs = append(descs, d)
+	}
+	descs := Alloc(max(len(blob), 1))
+	defer descs.Free()
+	descs.Upload(blob)
+	frag := func(i int) C.KbLkFrag {
+		f := frags[i]
+		d := descs.At(at[i])
 		out := C.KbLkFrag{
-			cols: (*C.KbLkCol)(d.ptr), coefs: d.At(colWords).u32(),
+			cols: (*C.KbLkCol)(d.ptr), coefs: d.At(colWordsOf(f)).u32(),
 			ncols: C.uint32_t(len(f.Cols)), n: C.uint32_t(f.N), head: C.uint32_t(f.Head),
 			task: C.uint32_t(f.Task), offset: C.uint32_t(f.Offset),
 		}
@@ -113,10 +124,10 @@ func Multiplicities(table, lookedUp []LookupFrag, total int) (counts Buf, ok boo
 		return out
 	}
 	for i := range table {
-		must(C.kb_lk_insert(tab.u32(), mask, frag(&table[i]), C.uint32_t(one[0]), streamCompute))
+		must(C.kb_lk_insert(tab.u32(), mask, frag(i), C.uint32_t(one[0]), streamCompute))
 	}
 	for i := range lookedUp {
-		must(C.kb_lk_probe(tab.u32(), mask, frag(&lookedUp[i]), C.uint32_t(one[0]), counts.u32(), errs.u32(), streamCompute))
+		must(C.kb_lk_probe(tab.u32(), mask, frag(len(table)+i), C.uint32_t(one[0]), counts.u32(), errs.u32(), streamCompute))
 	}
 	must(C.kb_lk_to_field(counts.u32(), C.uint64_t(total), C.uint32_t(r2[0]), streamCompute))
 	e := make([]uint32, 2)

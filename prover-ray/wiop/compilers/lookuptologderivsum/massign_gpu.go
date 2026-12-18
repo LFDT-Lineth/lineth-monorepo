@@ -78,15 +78,18 @@ func gpuM(b *mAssignmentBatch, rt *wiop.Runtime) bool {
 		}
 	}
 
+	cols.upload()
 	counts, ok := gpu.Multiplicities(table, lookedUp, total)
 	if !ok {
 		return false
 	}
 	defer counts.Free()
+	// One download of every M column.
+	all := make([]field.Element, total)
+	counts.DownloadElements(all)
 	ms := make([][]field.Element, len(outs))
 	for i, o := range outs {
-		ms[i] = make([]field.Element, o.n)
-		counts.At(o.offset).DownloadElements(ms[i])
+		ms[i] = all[o.offset : o.offset+o.n : o.offset+o.n]
 	}
 
 	for i, o := range outs {
@@ -136,6 +139,20 @@ type deviceColumns struct {
 	// full holds the columns uploaded as they are assigned (full-size), for
 	// the stash; the others are padded copies.
 	full map[*wiop.Column][]field.Element
+	// The uploads queued by get, run by upload.
+	dsts []gpu.Buf
+	srcs [][]field.Element
+}
+
+// queue records the upload of src into buf, done by [deviceColumns.upload].
+func (d *deviceColumns) queue(buf gpu.Buf, src []field.Element) {
+	d.dsts, d.srcs = append(d.dsts, buf), append(d.srcs, src)
+}
+
+// upload copies the queued columns to the device, in one pipelined upload.
+func (d *deviceColumns) upload() {
+	gpu.UploadMany(d.dsts, d.srcs)
+	d.dsts, d.srcs = nil, nil
 }
 
 func newDeviceColumns(rt *wiop.Runtime) *deviceColumns {
@@ -151,7 +168,7 @@ func (d *deviceColumns) get(cv *wiop.ColumnView, n int) gpu.LookupCol {
 		plain := a.Plain.AsBase()
 		buf = gpu.Alloc(n)
 		if len(plain) == n {
-			buf.UploadElements(plain)
+			d.queue(buf, plain)
 			d.full[col] = plain
 		} else {
 			padded := make([]field.Element, n)
@@ -162,7 +179,7 @@ func (d *deviceColumns) get(cv *wiop.ColumnView, n int) gpu.LookupCol {
 			field.VecFillBase(padded[:start], a.Padding)
 			copy(padded[start:], plain)
 			field.VecFillBase(padded[start+len(plain):], a.Padding)
-			buf.UploadElements(padded)
+			d.queue(buf, padded)
 		}
 		d.bufs[col] = buf
 	}
