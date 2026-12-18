@@ -154,6 +154,7 @@
 - *(coordinator)* End an aggregation before a hard fork when another trigger fires on the same unit (#4806)
 - *(misc)* Web3signer without TLS, signer timeouts (#4818)
 - *(coordinator)* Risc5 contract client update (#4822)
+- *(coordinator)* Log a stopped RISC-V stage once and check rollup proofs with isProofAlreadyDone (#4791)
 
 ### 🚜 Refactor
 

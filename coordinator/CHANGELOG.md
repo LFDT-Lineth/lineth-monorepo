@@ -5,6 +5,10 @@
 - *(coordinator)* Add a rollup blocks limit and make the l2-executions section optional (#4862)
 - *(coordinator)* Fixed validium finalized state provider and gas price caps metric transition (#4845)
 
+### 🐛 Bug Fixes
+
+- *(coordinator)* Log a stopped RISC-V stage once and check rollup proofs with isProofAlreadyDone (#4791)
+
 ### 🚜 Refactor
 
 - *(jvm-libs, coordinator, riscv-guest)* Share the FFM plumbing of the lineth_da binding, share the DA segment, chunk layout and C ABI conventions (#4793)

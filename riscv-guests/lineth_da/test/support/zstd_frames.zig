@@ -16,6 +16,8 @@ pub const Options = struct {
     checksum: bool = false,
     /// Writes the dictionary ID into the frame header.
     dictionary_id: bool = true,
+    /// Caps the window at 2^window_log bytes; zero leaves it to the level.
+    window_log: c_int = 0,
 };
 
 /// Compresses `payload` into one zstd frame; the caller owns the result.
@@ -25,6 +27,7 @@ pub fn compress(allocator: Allocator, payload: []const u8, options: Options) ![]
     try check(c.ZSTD_CCtx_setParameter(cctx, c.ZSTD_c_contentSizeFlag, @intFromBool(options.content_size)));
     try check(c.ZSTD_CCtx_setParameter(cctx, c.ZSTD_c_checksumFlag, @intFromBool(options.checksum)));
     try check(c.ZSTD_CCtx_setParameter(cctx, c.ZSTD_c_dictIDFlag, @intFromBool(options.dictionary_id)));
+    try check(c.ZSTD_CCtx_setParameter(cctx, c.ZSTD_c_windowLog, options.window_log));
     try check(c.ZSTD_CCtx_loadDictionary(cctx, options.dictionary.ptr, options.dictionary.len));
 
     const out = try allocator.alloc(u8, c.ZSTD_compressBound(payload.len));
@@ -51,6 +54,8 @@ pub const Header = struct {
     content_size: ?u64,
     /// The window in bytes: the declared one, or the content size of a single-segment frame.
     window: u64,
+    /// The window is the content size.
+    single_segment: bool,
     /// Zero when the frame declares none.
     dictionary_id: u32,
     checksum: bool,
@@ -63,6 +68,8 @@ pub fn header(frame: []const u8) error{MalformedFrame}!Header {
     return .{
         .content_size = if (parsed.frameContentSize == std.math.maxInt(c_ulonglong)) null else parsed.frameContentSize,
         .window = parsed.windowSize,
+        // Bit 5 of the frame header descriptor, the byte after the magic number.
+        .single_segment = frame[4] & (1 << 5) != 0,
         .dictionary_id = parsed.dictID,
         .checksum = parsed.checksumFlag != 0,
     };
