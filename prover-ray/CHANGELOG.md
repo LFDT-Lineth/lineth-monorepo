@@ -1,3 +1,8 @@
+## [unreleased]
+
+### 🚀 Features
+
+- *(prover-ray)* Run the real aggregation guest on made-up rollup proofs (#4858)
 ## [1.5.0] - 2026-12-17
 
 ### 🚀 Features
