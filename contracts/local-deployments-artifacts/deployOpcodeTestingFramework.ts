@@ -2,6 +2,11 @@
 import { ethers } from "ethers";
 
 import {
+  contractName as opcodeOsakaTesterName,
+  abi as opcodeOsakaTesterAbi,
+  bytecode as opcodeOsakaTesterBytecode,
+} from "./static-artifacts/OpcodeOsakaTester.json";
+import {
   contractName as opcodeTesterName,
   abi as opcodeTesterAbi,
   bytecode as opcodeTesterBytecode,
@@ -23,6 +28,10 @@ async function main() {
 
   console.log(`Deploying the main OPCODE tester with yul contract at ${yulBasedOpcodeTestingAddress}`);
   await deployOpcodeTester(wallet, yulBasedOpcodeTestingAddress);
+
+  // Keep this last: the E2E config (opcodeOsakaTesterAddress) relies on its address, which comes from the deployer nonce.
+  console.log(`Deploying the Osaka OPCODE tester`);
+  await deployOpcodeOsakaTester(wallet);
 }
 
 async function deployyulBasedOpcodeTesting(wallet: ethers.Wallet): Promise<string> {
@@ -58,6 +67,15 @@ async function deployOpcodeTester(wallet: ethers.Wallet, yulBasedOpcodeTestingAd
       ...LOCAL_L2_DEPLOY_FEE_OVERRIDES,
     },
   );
+}
+
+async function deployOpcodeOsakaTester(wallet: ethers.Wallet) {
+  const walletNonce = await wallet.getNonce();
+
+  await deployContractFromArtifacts(opcodeOsakaTesterName, opcodeOsakaTesterAbi, opcodeOsakaTesterBytecode, wallet, {
+    nonce: walletNonce,
+    ...LOCAL_L2_DEPLOY_FEE_OVERRIDES,
+  });
 }
 
 main().catch((error) => {
