@@ -51,7 +51,7 @@ Run these commands from the monorepo root.
 
 | Command                                                       | Description                                                      |
 |---------------------------------------------------------------|------------------------------------------------------------------|
-| `pnpm -F e2e run test:local`                                 | All tests (excludes liveness, then runs liveness)     |
+| `pnpm -F e2e run test:local`                                 | All tests (excludes liveness and the RISC-V-only `block-spanning-blobs.spec.ts`, then runs liveness) |
 | `pnpm -F e2e run test:local:run "<file.spec.ts>"`            | Run one test suite                                               |
 | `pnpm -F e2e run test:local:run "<file.spec.ts>" -t "<test name>"` | Run one test                                              |
 | `pnpm -F e2e run test:liveness:local`                        | Sequencer liveness tests                                         |
@@ -88,6 +88,8 @@ LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS=$PWD/tmp/rollup-guest make start-env-with-ri
 ```
 
 `LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS` and `LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS` do the same for the l2-execution and rollup-aggregation guests.
+
+`block-spanning-blobs.spec.ts` runs only here. It bundles five transactions of random calldata (about 145 KB) into one block, which does not fit in a single blob (130,047 payload bytes), and waits for L1 to finalize it. The sequencer must accept such a block: set `plugin-linea-blob-size-limit` in `docker/config/lineth-besu-sequencer/sequencer.config.toml` above the bundle size plus block overhead, or the bundle is rejected and the test fails with "was not included".
 
 To run prover-ray from the checkout, build its image and set `LINETH_PROVER_RAY_TAG`:
 
