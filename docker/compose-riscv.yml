@@ -33,7 +33,7 @@ services:
     volumes:
       - ./config/l2-node-besu/l2-node-besu-config-basic.toml:/var/lib/besu/l2-node-besu.config.toml:ro
 
-  # The liveness signer and the L2 -> L1 message claims, as in the zkEVM CI stack.
+  # The liveness signer and the L2 -> L1 message claims.
   web3signer:
     extends:
       file: compose-spec-l2-services.yml

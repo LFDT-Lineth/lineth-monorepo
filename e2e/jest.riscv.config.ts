@@ -8,7 +8,7 @@ export default {
     // zkEVM only: Shomei, and the tracer line-count limits that the RISC-V stack turns off.
     "shomei-get-proof\\.spec\\.ts$",
     "transaction-exclusion\\.spec\\.ts$",
-    // It restarts the sequencer, so it runs on its own after the rest, as in the zkEVM suite.
+    // It restarts the sequencer, so it runs on its own after the rest.
     "liveness\\.spec\\.ts$",
   ],
 };
