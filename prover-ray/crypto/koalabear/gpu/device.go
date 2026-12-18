@@ -453,26 +453,29 @@ type Program struct {
 
 // Run evaluates p on its N·Ratio points. It returns the first point where a
 // Check sink fails, or -1.
-func (p *Program) Run() int {
+func (p *Program) Run() int { return RunPrograms([]*Program{p})[0] }
+
+// RunPrograms runs ps in turn, as [Program.Run] would, with one upload of
+// their descriptions and one download of their Check results: out[i] is the
+// first point where a Check sink of ps[i] fails, or -1.
+func RunPrograms(ps []*Program) []int {
+	out := make([]int, len(ps))
+	if len(ps) == 0 {
+		return out
+	}
+	// The blob starts with one flag pair per program, then each program's
+	// code, constants, leaves, cancellation and output pointers.
 	type kbLeaf struct {
 		ptr         uint64
 		planeStride uint64
 		offset      uint32
 		pad         uint32
 	}
-	ls := make([]kbLeaf, len(p.Leaves))
-	for i, l := range p.Leaves {
-		ls[i] = kbLeaf{ptr: uint64(uintptr(l.Table.ptr)), planeStride: uint64(l.PlaneStride), offset: uint32(l.Offset)}
+	type offs struct{ code, consts, leaves, cancels, outs int }
+	blob := make([]uint32, 0, 2*len(ps))
+	for range ps {
+		blob = append(blob, 0xffffffff, 0)
 	}
-	ptrs := func(bs []Buf) []uint64 {
-		out := make([]uint64, len(bs))
-		for i, b := range bs {
-			out[i] = uint64(uintptr(b.ptr))
-		}
-		return out
-	}
-	cs, os := ptrs(p.Cancels), ptrs(p.Outs)
-	var blob []uint32
 	put := func(w []uint32) int {
 		for len(blob)%2 != 0 { // 8-byte alignment
 			blob = append(blob, 0)
@@ -487,39 +490,66 @@ func (p *Program) Run() int {
 		}
 		return unsafe.Slice((*uint32)(ptr), bytes/4)
 	}
-	flagOff := put([]uint32{0xffffffff, 0})
-	codeOff := put(p.Code)
-	constOff := put(p.Consts)
-	leafOff := put(words(unsafe.Pointer(unsafe.SliceData(ls)), 24*len(ls)))
-	cancelOff := put(words(unsafe.Pointer(unsafe.SliceData(cs)), 8*len(cs)))
-	outsOff := put(words(unsafe.Pointer(unsafe.SliceData(os)), 8*len(os)))
+	ptrs := func(bs []Buf) []uint64 {
+		out := make([]uint64, len(bs))
+		for i, b := range bs {
+			out[i] = uint64(uintptr(b.ptr))
+		}
+		return out
+	}
+	at := make([]offs, len(ps))
+	for i, p := range ps {
+		ls := make([]kbLeaf, len(p.Leaves))
+		for j, l := range p.Leaves {
+			ls[j] = kbLeaf{ptr: uint64(uintptr(l.Table.ptr)), planeStride: uint64(l.PlaneStride), offset: uint32(l.Offset)}
+		}
+		cs, os := ptrs(p.Cancels), ptrs(p.Outs)
+		at[i].code = put(p.Code)
+		at[i].consts = put(p.Consts)
+		at[i].leaves = put(words(unsafe.Pointer(unsafe.SliceData(ls)), 24*len(ls)))
+		at[i].cancels = put(words(unsafe.Pointer(unsafe.SliceData(cs)), 8*len(cs)))
+		at[i].outs = put(words(unsafe.Pointer(unsafe.SliceData(os)), 8*len(os)))
+	}
 	put(nil)
 	dev := Alloc(len(blob) + 2)
 	defer dev.Free()
 	dev.Upload(blob)
-	var ann, agg *C.uint32_t
-	if p.AnnInv.ptr != nil {
-		ann = p.AnnInv.u32()
+	for i, p := range ps {
+		var ann, agg *C.uint32_t
+		if p.AnnInv.ptr != nil {
+			ann = p.AnnInv.u32()
+		}
+		if p.Agg.ptr != nil {
+			agg = p.Agg.u32()
+		}
+		o := at[i]
+		must(C.kb_program(dev.At(o.code).u32(), C.int(len(p.Code)/5), dev.At(o.consts).u32(),
+			(*C.KbLeaf)(dev.At(o.leaves).ptr), (*C.uint64_t)(dev.At(o.cancels).ptr),
+			C.int(p.NbBase), C.int(p.NbExt), C.uint32_t(p.N), C.uint32_t(p.Ratio), C.uint64_t(p.Stride), ann,
+			agg, C.uint64_t(p.AggPlane), (*C.uint64_t)(dev.At(o.outs).ptr), C.uint64_t(p.OutsPlane),
+			dev.At(2*i).u32(), streamCompute))
 	}
-	if p.Agg.ptr != nil {
-		agg = p.Agg.u32()
+	flags := make([]uint32, 2*len(ps))
+	dev.Download(flags)
+	for i := range ps {
+		out[i] = -1
+		if f := flags[2*i]; f != 0xffffffff {
+			out[i] = int(f)
+		}
 	}
-	must(C.kb_program(dev.At(codeOff).u32(), C.int(len(p.Code)/5), dev.At(constOff).u32(),
-		(*C.KbLeaf)(dev.At(leafOff).ptr), (*C.uint64_t)(dev.At(cancelOff).ptr),
-		C.int(p.NbBase), C.int(p.NbExt), C.uint32_t(p.N), C.uint32_t(p.Ratio), C.uint64_t(p.Stride), ann,
-		agg, C.uint64_t(p.AggPlane), (*C.uint64_t)(dev.At(outsOff).ptr), C.uint64_t(p.OutsPlane),
-		dev.At(flagOff).u32(), streamCompute))
-	var flag [1]uint32
-	dev.At(flagOff).Download(flag[:])
-	if flag[0] == 0xffffffff {
-		return -1
-	}
-	return int(flag[0])
+	return out
 }
 
 // PrefixSum replaces ncols columns of n words, stride apart, by their
 // inclusive prefix sums.
 func PrefixSum(b Buf, stride, ncols, n int) {
+	scratch := Alloc(PrefixSumScratch(ncols, n))
+	defer scratch.Free()
+	PrefixSumWith(b, stride, ncols, n, scratch)
+}
+
+// PrefixSumScratch is the size in words of the scratch of [PrefixSumWith].
+func PrefixSumScratch(ncols, n int) int {
 	words := 0
 	for m := n; ; {
 		m = (m + 1023) / 1024
@@ -528,9 +558,17 @@ func PrefixSum(b Buf, stride, ncols, n int) {
 			break
 		}
 	}
-	totals := Alloc(words)
-	defer totals.Free()
-	must(C.kb_prefix_sum(b.u32(), C.uint64_t(stride), C.int(ncols), C.uint32_t(n), totals.u32(), streamCompute))
+	return words
+}
+
+// PrefixSumWith is [PrefixSum] with a caller's scratch of at least
+// [PrefixSumScratch] words, which it neither frees nor waits for: prefix sums
+// queued in turn may share one scratch.
+func PrefixSumWith(b Buf, stride, ncols, n int, scratch Buf) {
+	if scratch.words < PrefixSumScratch(ncols, n) {
+		panic("gpu: PrefixSumWith scratch too small")
+	}
+	must(C.kb_prefix_sum(b.u32(), C.uint64_t(stride), C.int(ncols), C.uint32_t(n), scratch.u32(), streamCompute))
 }
 
 // PrefixProduct replaces the extension column of n values in b, six planes
