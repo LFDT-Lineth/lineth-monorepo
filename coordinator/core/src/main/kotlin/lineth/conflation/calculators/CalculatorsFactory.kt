@@ -10,7 +10,7 @@ import lineth.conflation.ConflationService
 import lineth.conflation.SafeBlockProvider
 import lineth.coordination.conflation.ConflationServiceImpl
 import lineth.coordination.riscv.aggregation.RollupToAggregate
-import net.consensys.linea.metrics.MetricsFacade
+import lineth.metrics.ConflationMetrics
 import net.consensys.linea.traces.TracesCounters
 import net.consensys.linea.traces.TracesCountersV5
 import org.apache.logging.log4j.LogManager
@@ -62,7 +62,7 @@ object CalculatorsFactory {
     aggregationProofsLimit: UInt,
     aggregationBlobLimit: UInt?,
     aggregationSizeMultipleOf: UInt,
-    metricsFacade: MetricsFacade,
+    conflationMetrics: ConflationMetrics,
     conflationDeadlineCheckInterval: Duration = Duration.ZERO,
     conflationDeadline: Duration? = null,
     conflationDeadlineLastBlockConfirmationDelay: Duration = Duration.ZERO,
@@ -87,7 +87,7 @@ object CalculatorsFactory {
       lastConflatedTimestamp = lastConflatedTimestamp,
       aggregationTargetEndBlockNumbers = aggregationTargetEndBlockNumbersUpdatable,
       logger = log,
-      metricsFacade = metricsFacade,
+      conflationMetrics = conflationMetrics,
     ).also {
       it.filterIsInstance<ConflationTriggerCalculatorByHardForkTimestamp>().forEach { calculator ->
         log.info("Added timestamp-based hard fork calculator={} ", calculator)
@@ -117,7 +117,7 @@ object CalculatorsFactory {
     val blockConflationCalculator = GlobalBlobAwareConflationCalculator(
       conflationCalculator = globalCalculator,
       blobCalculator = blobCalculator,
-      metricsFacade = metricsFacade,
+      conflationMetrics = conflationMetrics,
       batchesLimit = blobBatchesLimit ?: (aggregationProofsLimit - 1U),
       aggregationTargetEndBlocks = aggregationTargetEndBlockNumbersUpdatable,
       log = log,
@@ -136,7 +136,7 @@ object CalculatorsFactory {
       aggregationDeadlineNoL2ActivityTimeout = aggregationDeadlineNoL2ActivityTimeout,
       safeBlockProvider = safeBlockProvider,
       timerFactory = timerFactory,
-      metricsFacade = metricsFacade,
+      conflationMetrics = conflationMetrics,
       clock = clock,
     )
 
@@ -169,7 +169,7 @@ object CalculatorsFactory {
     aggregationDeadlineNoL2ActivityTimeout: Duration? = null,
     safeBlockProvider: SafeBlockProvider,
     timerFactory: TimerFactory,
-    metricsFacade: MetricsFacade,
+    conflationMetrics: ConflationMetrics,
     clock: Clock,
   ): AggregationCalculators {
     val aggregationDeadlineCalculator = aggregationDeadline?.let {
@@ -204,7 +204,7 @@ object CalculatorsFactory {
       aggregationBlobLimit = aggregationBlobLimit,
       aggregationSizeMultipleOf = aggregationSizeMultipleOf,
       aggregationDeadlineCalculator = aggregationDeadlineCalculator,
-      metricsFacade = metricsFacade,
+      conflationMetrics = conflationMetrics,
     )
 
     return AggregationCalculators(
@@ -223,7 +223,7 @@ object CalculatorsFactory {
     deadline: Duration?,
     deadlineCheckInterval: Duration,
     deadlineLastBlockConfirmationDelay: Duration,
-    metricsFacade: MetricsFacade,
+    conflationMetrics: ConflationMetrics,
     safeBlockNumberProvider: ConflationSafeBlockNumberProvider,
     safeBlockProvider: SafeBlockProvider,
     clock: Clock,
@@ -240,7 +240,7 @@ object CalculatorsFactory {
       lastConflatedTimestamp = lastConflatedTimestamp,
       aggregationTargetEndBlockNumbers = ConcurrentSkipListSet(aggregationTargetEndBlockNumbers),
       logger = log,
-      metricsFacade = metricsFacade,
+      conflationMetrics = conflationMetrics,
     ).also {
       it.filterIsInstance<ConflationTriggerCalculatorByHardForkTimestamp>().forEach { calculator ->
         log.info("Added timestamp-based hard fork calculator={} ", calculator)
@@ -272,7 +272,7 @@ object CalculatorsFactory {
     val conflationService = ConflationServiceImpl(
       calculator = conflationCalculator,
       safeBlockNumberProvider = safeBlockNumberProvider,
-      metricsFacade = metricsFacade,
+      conflationMetrics = conflationMetrics,
     )
     return RiscvConflationCalculators(
       conflationCalculator = conflationCalculator,
@@ -328,7 +328,7 @@ object CalculatorsFactory {
     deadlineNoL2ActivityTimeout: Duration,
     safeBlockProvider: SafeBlockProvider,
     clock: Clock,
-    metricsFacade: MetricsFacade,
+    conflationMetrics: ConflationMetrics,
   ): RiscvAggregationCalculators {
     val syncTriggers = buildList<SyncAggregationTriggerCalculator<RollupToAggregate>> {
       add(AggregationTriggerCalculatorByProofLimit(maxProofsPerAggregation = rollupsLimit))
@@ -358,9 +358,9 @@ object CalculatorsFactory {
         lastBlockNumber = lastAggregatedBlockNumber,
         syncAggregationTrigger = syncTriggers,
         deferredAggregationTrigger = listOfNotNull(deadlineTrigger),
-        metricsFacade = metricsFacade,
+        conflationMetrics = conflationMetrics,
         aggregationSizeMultipleOf = 1u,
-        unitName = "rollups",
+        unitMetrics = conflationMetrics.aggregation.rollups,
       ),
       deadlineTrigger = deadlineTrigger,
     )
@@ -374,7 +374,7 @@ object CalculatorsFactory {
     lastConflatedTimestamp: Instant,
     aggregationTargetEndBlockNumbers: MutableSet<ULong>,
     logger: Logger,
-    metricsFacade: MetricsFacade,
+    conflationMetrics: ConflationMetrics,
   ): List<ConflationTriggerCalculator> {
     val calculators: MutableList<ConflationTriggerCalculator> = mutableListOf(
       ConflationTriggerCalculatorByTargetBlockNumbers(targetEndBlockNumbers = aggregationTargetEndBlockNumbers),
@@ -384,7 +384,7 @@ object CalculatorsFactory {
         ConflationTriggerCalculatorByExecutionTraces(
           tracesCountersLimit = tracesCountersLimit,
           emptyTracesCounters = tracesCountersLimit.emptyTracesCounters,
-          metricsFacade = metricsFacade,
+          conflationMetrics = conflationMetrics,
           log = logger,
         ),
       )

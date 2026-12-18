@@ -18,8 +18,8 @@ import lineth.coordinator.config.v2.ProversConfig
 import lineth.fileio.FileReader
 import lineth.fileio.FileWriter
 import lineth.metrics.LineaMetricsCategory
+import net.consensys.linea.metrics.GaugeAggregator
 import net.consensys.linea.metrics.MetricsFacade
-import net.consensys.linea.metrics.micrometer.GaugeAggregator
 import org.apache.logging.log4j.Logger
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 

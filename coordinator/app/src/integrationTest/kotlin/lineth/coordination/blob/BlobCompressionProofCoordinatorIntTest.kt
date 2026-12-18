@@ -23,6 +23,7 @@ import linea.domain.createBlobRecord
 import linea.kotlin.ByteArrayExt
 import linea.persistence.db.DbHelper
 import linea.persistence.db.test.CleanDbTestSuiteParallel
+import lineth.metrics.ConflationMetrics
 import lineth.persistence.BlobsRepository
 import lineth.persistence.conflation.BlobsPostgresDao
 import lineth.persistence.conflation.BlobsRepositoryImpl
@@ -184,7 +185,7 @@ class BlobCompressionProofCoordinatorIntTest : CleanDbTestSuiteParallel() {
         pollingInterval = blobHandlerPollingInterval,
       ),
       blobCompressionProofHandler = { blobRecord -> blobsRepositorySpy.saveNewBlob(blobRecord) },
-      metricsFacade = mock(defaultAnswer = Mockito.RETURNS_DEEP_STUBS),
+      conflationMetrics = ConflationMetrics(mock(defaultAnswer = Mockito.RETURNS_DEEP_STUBS)),
     )
     blobCompressionProofCoordinator.start()
   }

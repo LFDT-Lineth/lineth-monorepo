@@ -7,8 +7,8 @@ import linea.domain.BlockHeaderSummary
 import linea.kotlin.ByteArrayExt
 import lineth.conflation.SafeBlockProvider
 import lineth.coordination.riscv.aggregation.RollupToAggregate
+import lineth.metrics.ConflationMetrics
 import net.consensys.FakeFixedClock
-import net.consensys.linea.metrics.GaugeCombiningMetricsFacade
 import net.consensys.linea.metrics.MetricsFacade
 import net.consensys.linea.metrics.micrometer.MicrometerMetricsFacade
 import org.assertj.core.api.Assertions
@@ -59,7 +59,8 @@ class GlobalAggregationCalculatorTest {
     hardForkTimestamps: List<Instant>? = null,
     initialTimestamp: Instant = fixedClock.now(),
     aggregationSizeMultipleOf: Int = 1,
-    metricsFacade: MetricsFacade = mock<MetricsFacade>(defaultAnswer = Mockito.RETURNS_DEEP_STUBS),
+    conflationMetrics: ConflationMetrics =
+      ConflationMetrics(mock<MetricsFacade>(defaultAnswer = Mockito.RETURNS_DEEP_STUBS)),
     aggregationHandler: AggregationHandler = AggregationHandler.NOOP_HANDLER,
   ): AggregationCalculator<BlobCounters> {
     val aggTriggerByDeadline =
@@ -86,7 +87,7 @@ class GlobalAggregationCalculatorTest {
       aggregationBlobLimit = blobLimit,
       aggregationSizeMultipleOf = aggregationSizeMultipleOf.toUInt(),
       aggregationDeadlineCalculator = aggTriggerByDeadline,
-      metricsFacade = metricsFacade,
+      conflationMetrics = conflationMetrics,
     ).apply { onAggregation(aggregationHandler) }
   }
 
@@ -467,7 +468,7 @@ class GlobalAggregationCalculatorTest {
     val testMeterRegistry = SimpleMeterRegistry()
     val globalAggregationCalculator = aggregationCalculator(
       blobLimit = 2u,
-      metricsFacade = MicrometerMetricsFacade(testMeterRegistry, "test"),
+      conflationMetrics = ConflationMetrics(MicrometerMetricsFacade(testMeterRegistry, "test")),
     )
     val pendingProofsGauge = testMeterRegistry.get("test.aggregation.proofs.ready").gauge()
     assertThat(pendingProofsGauge.value()).isEqualTo(0.0)
@@ -561,7 +562,7 @@ class GlobalAggregationCalculatorTest {
     val testMeterRegistry = SimpleMeterRegistry()
     val globalAggregationCalculator = aggregationCalculator(
       proofLimit = 15u,
-      metricsFacade = MicrometerMetricsFacade(testMeterRegistry, "test"),
+      conflationMetrics = ConflationMetrics(MicrometerMetricsFacade(testMeterRegistry, "test")),
     )
     val pendingProofsGauge = testMeterRegistry.get("test.aggregation.proofs.ready").gauge()
     assertThat(pendingProofsGauge.value()).isEqualTo(0.0)
@@ -613,7 +614,7 @@ class GlobalAggregationCalculatorTest {
     val globalAggregationCalculator = aggregationCalculator(
       aggregationDeadline = 100.milliseconds,
       aggregationDeadlineDelay = 50.milliseconds,
-      metricsFacade = MicrometerMetricsFacade(testMeterRegistry, "test"),
+      conflationMetrics = ConflationMetrics(MicrometerMetricsFacade(testMeterRegistry, "test")),
     )
 
     val pendingProofsGauge = testMeterRegistry.get("test.aggregation.proofs.ready").gauge()
@@ -832,7 +833,7 @@ class GlobalAggregationCalculatorTest {
       0u,
       syncAggregationTrigger = listOf(aggregationTriggerCalculator, aggregationTriggerOnReprocessCalculator),
       deferredAggregationTrigger = emptyList(),
-      metricsFacade = mock<MetricsFacade>(defaultAnswer = Mockito.RETURNS_DEEP_STUBS),
+      conflationMetrics = ConflationMetrics(mock<MetricsFacade>(defaultAnswer = Mockito.RETURNS_DEEP_STUBS)),
       aggregationSizeMultipleOf = aggregationSizeMultipleOf.toUInt(),
     )
     val actualAggregations = mutableListOf<AggregationInterval>()
@@ -884,7 +885,7 @@ class GlobalAggregationCalculatorTest {
       0u,
       syncAggregationTrigger = listOf(syncAggregationTriggerCalculator),
       deferredAggregationTrigger = listOf(deferredAggregationTriggerCalculator),
-      metricsFacade = mock<MetricsFacade>(defaultAnswer = Mockito.RETURNS_DEEP_STUBS),
+      conflationMetrics = ConflationMetrics(mock<MetricsFacade>(defaultAnswer = Mockito.RETURNS_DEEP_STUBS)),
       aggregationSizeMultipleOf = aggregationSizeMultipleOf.toUInt(),
     )
 
@@ -1328,15 +1329,16 @@ class GlobalAggregationCalculatorTest {
 
   private fun rollupsCalculator(
     syncTriggers: List<SyncAggregationTriggerCalculator<RollupToAggregate>>,
-    metricsFacade: MetricsFacade = mock<MetricsFacade>(defaultAnswer = Mockito.RETURNS_DEEP_STUBS),
+    conflationMetrics: ConflationMetrics =
+      ConflationMetrics(mock<MetricsFacade>(defaultAnswer = Mockito.RETURNS_DEEP_STUBS)),
   ): GlobalAggregationCalculator<RollupToAggregate> =
     GlobalAggregationCalculator(
       lastBlockNumber = 0UL,
       syncAggregationTrigger = syncTriggers,
       deferredAggregationTrigger = emptyList(),
-      metricsFacade = metricsFacade,
+      conflationMetrics = conflationMetrics,
       aggregationSizeMultipleOf = 1u,
-      unitName = "rollups",
+      unitMetrics = conflationMetrics.aggregation.rollups,
     )
 
   @Test
@@ -1371,7 +1373,7 @@ class GlobalAggregationCalculatorTest {
     val meterRegistry = SimpleMeterRegistry()
     val calculator = rollupsCalculator(
       listOf(AggregationTriggerCalculatorByProofLimit(maxProofsPerAggregation = 3u)),
-      MicrometerMetricsFacade(meterRegistry, "test"),
+      ConflationMetrics(MicrometerMetricsFacade(meterRegistry, "test")),
     )
 
     calculator.newUnit(rollup(1UL, 10UL, batchesCount = 2u))
@@ -1387,11 +1389,11 @@ class GlobalAggregationCalculatorTest {
   @Test
   fun `a pre-RISC-V and a RISC-V calculator side by side combine the shared gauges and keep their unit gauges`() {
     val meterRegistry = SimpleMeterRegistry()
-    val metricsFacade = GaugeCombiningMetricsFacade(MicrometerMetricsFacade(meterRegistry, "test")) { _, _ -> false }
-    val blobsCalculator = aggregationCalculator(proofLimit = 100u, metricsFacade = metricsFacade)
+    val conflationMetrics = ConflationMetrics(MicrometerMetricsFacade(meterRegistry, "test"))
+    val blobsCalculator = aggregationCalculator(proofLimit = 100u, conflationMetrics = conflationMetrics)
     val rollupsCalculator = rollupsCalculator(
       listOf(AggregationTriggerCalculatorByProofLimit(maxProofsPerAggregation = 100u)),
-      metricsFacade,
+      conflationMetrics,
     )
 
     blobsCalculator.newUnit(blobCounters(startBlockNumber = 1UL, endBlockNumber = 10UL, numberOfBatches = 3u))

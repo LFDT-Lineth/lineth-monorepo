@@ -5,10 +5,8 @@ import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import linea.domain.BlockCounters
 import linea.domain.ConflationTrigger
-import lineth.metrics.LineaMetricsCategory
+import lineth.metrics.ConflationMetrics
 import net.consensys.linea.metrics.Counter
-import net.consensys.linea.metrics.MetricsFacade
-import net.consensys.linea.metrics.Tag
 import net.consensys.linea.traces.TracesCounters
 import net.consensys.linea.traces.TracingModule
 import org.apache.logging.log4j.LogManager
@@ -17,26 +15,14 @@ import org.apache.logging.log4j.Logger
 class ConflationTriggerCalculatorByExecutionTraces(
   val tracesCountersLimit: TracesCounters,
   private val emptyTracesCounters: TracesCounters = tracesCountersLimit.emptyTracesCounters,
-  metricsFacade: MetricsFacade,
+  conflationMetrics: ConflationMetrics,
   private val log: Logger = LogManager.getLogger(ConflationTriggerCalculatorByExecutionTraces::class.java),
 ) : ConflationTriggerCalculator {
   private val overflownTracesMetricsCounters =
     HashMap<TracingModule, Counter>().also {
       tracesCountersLimit.entries()
         .forEach { (module, _) ->
-          it[module] =
-            metricsFacade.createCounter(
-              category = LineaMetricsCategory.CONFLATION,
-              name = "overflow.evm",
-              description = "Number of times ${module.name} traces counter has overflown",
-              tags =
-              listOf(
-                Tag(
-                  key = "module",
-                  value = module.name,
-                ),
-              ),
-            )
+          it[module] = conflationMetrics.conflation.overflowEvm(module.name)
         }
     }
 

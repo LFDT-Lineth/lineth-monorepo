@@ -6,8 +6,7 @@ import linea.domain.BlobRecord
 import linea.domain.CompressionProofIndex
 import linea.timer.TimerSchedule
 import linea.timer.VertxPeriodicPollingService
-import lineth.metrics.LineaMetricsCategory
-import net.consensys.linea.metrics.MetricsFacade
+import lineth.metrics.ConflationMetrics
 import org.apache.logging.log4j.Logger
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 import java.util.concurrent.ConcurrentLinkedDeque
@@ -21,7 +20,7 @@ class BlobCompressionProofPoller(
   pollingIntervalMs: Long = 100.milliseconds.inWholeMilliseconds,
   name: String = "BlobCompressionProofPoller",
   timerSchedule: TimerSchedule = TimerSchedule.FIXED_DELAY,
-  metricsFacade: MetricsFacade,
+  conflationMetrics: ConflationMetrics,
 ) : VertxPeriodicPollingService(
   vertx = vertx,
   pollingIntervalMs = pollingIntervalMs,
@@ -37,12 +36,7 @@ class BlobCompressionProofPoller(
   private val proofRequestsInProgress = ConcurrentLinkedDeque<ProofInProgress>()
 
   init {
-    metricsFacade.createGauge(
-      category = LineaMetricsCategory.BLOB,
-      name = "prover.pendingproofs",
-      description = "Number of blob compression proof waiting responses",
-      measurementSupplier = { proofRequestsInProgress.size },
-    )
+    conflationMetrics.blob.proverPendingProofs.addReporter { proofRequestsInProgress.size }
   }
 
   @Synchronized

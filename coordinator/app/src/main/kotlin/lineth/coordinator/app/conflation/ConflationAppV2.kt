@@ -43,13 +43,13 @@ import lineth.coordinator.config.v2.RiscvProverConfig
 import lineth.da.DaCodecVersion
 import lineth.da.ZigDaFactory
 import lineth.encoding.BlockRLPEncoder
+import lineth.metrics.ConflationMetrics
 import lineth.persistence.AggregationsRepositoryV2
 import lineth.persistence.BatchesRepository
 import lineth.persistence.ForcedTransactionsDao
 import lineth.persistence.RiscvRollupsDao
 import net.consensys.linea.async.toSafeFuture
 import net.consensys.linea.async.toSafeFutureNonNull
-import net.consensys.linea.metrics.MetricsFacade
 import net.consensys.linea.traces.TracesCountersV5
 import org.apache.logging.log4j.LogManager
 import tech.pegasys.teku.infrastructure.async.SafeFuture
@@ -89,7 +89,7 @@ class ConflationAppV2(
   private val configs: CoordinatorConfig,
   val forcedTransactionsApp: ForcedTransactionsApp,
   private val forcedTransactionsDao: ForcedTransactionsDao,
-  private val metricsFacade: MetricsFacade,
+  private val conflationMetrics: ConflationMetrics,
   private val proverClientFactory: ProverClientFactory,
   private val lastProvenBlockNumberProvider: LastProvenBlockNumberProviderSync,
   private val targetCheckpointPauseController: TargetCheckpointPauseController,
@@ -145,7 +145,7 @@ class ConflationAppV2(
       deadline = l2Executions.deadline,
       deadlineCheckInterval = configs.conflation.conflationDeadlineCheckInterval,
       deadlineLastBlockConfirmationDelay = configs.conflation.conflationDeadlineLastBlockConfirmationDelay,
-      metricsFacade = metricsFacade,
+      conflationMetrics = conflationMetrics,
       safeBlockNumberProvider = forcedTransactionsApp.conflationSafeBlockNumberProvider,
       safeBlockProvider = FixedLaggingHeadSafeBlockProvider(
         ethApiBlockClient = l2EthClient,
@@ -190,7 +190,7 @@ class ConflationAppV2(
         conflationAndProofGenerationRetryBackoffDelay = configs.conflation.l2RequestRetries.backoffDelay,
         executionProofPollingInterval = riscvProverConfig.l2Execution.pollingInterval,
       ),
-      metricsFacade = metricsFacade,
+      conflationMetrics = conflationMetrics,
     )
     ExecutionPipeline(conflationCalculator, conflationService, conflationDeadlineService, coordinator)
   }
@@ -208,7 +208,7 @@ class ConflationAppV2(
       rollupProofHandler = RollupProofPersistenceHandler(rollupsDao),
       vertx = vertx,
       config = RollupProofPoller.Config(pollingInterval = riscvProverConfig.rollup.pollingInterval),
-      metricsFacade = metricsFacade,
+      conflationMetrics = conflationMetrics,
     )
     val coordinator = RollupProofGeneratingCoordinator(
       rollupProverClient = rollupProverClient,
@@ -254,7 +254,7 @@ class ConflationAppV2(
       config = RollupAggregationProofPoller.Config(
         pollingInterval = riscvProverConfig.rollupAggregation.pollingInterval,
       ),
-      metricsFacade = metricsFacade,
+      conflationMetrics = conflationMetrics,
     )
     val coordinator = RollupAggregationProofGeneratingCoordinator(
       proverClient = proverClient,
@@ -280,7 +280,7 @@ class ConflationAppV2(
             blocksToFinalization = 0UL,
           ),
           clock = clock,
-          metricsFacade = metricsFacade,
+          conflationMetrics = conflationMetrics,
         )
       },
       proofPoller = proofPoller,

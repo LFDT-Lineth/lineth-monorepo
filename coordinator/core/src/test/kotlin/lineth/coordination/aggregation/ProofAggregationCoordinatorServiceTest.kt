@@ -15,6 +15,7 @@ import linea.domain.InvalidityProofIndex
 import linea.domain.ProofsToAggregate
 import linea.domain.createProofToFinalize
 import lineth.conflation.calculators.AggregationCalculator
+import lineth.metrics.ConflationMetrics
 import lineth.persistence.AggregationsRepository
 import net.consensys.linea.metrics.MetricsFacade
 import net.consensys.linea.metrics.micrometer.MicrometerMetricsFacade
@@ -100,7 +101,7 @@ class ProofAggregationCoordinatorServiceTest {
         consecutiveProvenBlobsProvider = mockAggregationsRepository::findConsecutiveProvenBlobs,
         proofAggregationClient = mockProofAggregationClient,
         aggregationL2StateProvider = mockAggregationL2StateProvider,
-        metricsFacade = metricsFacade,
+        conflationMetrics = ConflationMetrics(metricsFacade),
         invalidityProofProvider = mockInvalidityProofProvider,
       )
     proofAggregationCoordinatorService.aggregationProofPoller.start()

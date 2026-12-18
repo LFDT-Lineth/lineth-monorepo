@@ -12,8 +12,7 @@ import linea.domain.ConflationCalculationResult
 import linea.domain.ShnarfResult
 import linea.domain.toBlockIntervalsString
 import lineth.conflation.BlobCreationHandler
-import lineth.metrics.LineaMetricsCategory
-import net.consensys.linea.metrics.MetricsFacade
+import lineth.metrics.ConflationMetrics
 import org.apache.logging.log4j.LogManager
 import org.apache.logging.log4j.Logger
 import tech.pegasys.teku.infrastructure.async.SafeFuture
@@ -30,7 +29,7 @@ class BlobCompressionProofCoordinator(
   private val blobCompressionProofHandler: BlobCompressionProofHandler,
   private val blobCompressionProofRequestHandler: BlobCompressionProofRequestHandler? = null,
   private val log: Logger = LogManager.getLogger(BlobCompressionProofCoordinator::class.java),
-  metricsFacade: MetricsFacade,
+  conflationMetrics: ConflationMetrics,
 ) : BlobCreationHandler, LongRunningService {
   private val defaultQueueCapacity = 1000 // Should be more than blob submission limit
   private val blobsToHandle = LinkedBlockingDeque<Blob>(defaultQueueCapacity)
@@ -43,35 +42,15 @@ class BlobCompressionProofCoordinator(
     blobCompressionProofHandler = blobCompressionProofHandler,
     vertx = vertx,
     log = log,
-    metricsFacade = metricsFacade,
+    conflationMetrics = conflationMetrics,
   )
 
-  private val blobsCounter =
-    metricsFacade.createCounter(
-      category = LineaMetricsCategory.BLOB,
-      name = "counter",
-      description = "New blobs arriving to blob compression proof coordinator",
-    )
-  private val blobSizeInBlocksHistogram =
-    metricsFacade.createHistogram(
-      category = LineaMetricsCategory.BLOB,
-      name = "blocks.size",
-      description = "Number of blocks in each blob",
-    )
-  private val blobSizeInBatchesHistogram =
-    metricsFacade.createHistogram(
-      category = LineaMetricsCategory.BLOB,
-      name = "batches.size",
-      description = "Number of batches in each blob",
-    )
+  private val blobsCounter = conflationMetrics.blob.counter
+  private val blobSizeInBlocksHistogram = conflationMetrics.blob.blocksSize
+  private val blobSizeInBatchesHistogram = conflationMetrics.blob.batchesSize
 
   init {
-    metricsFacade.createGauge(
-      category = LineaMetricsCategory.BLOB,
-      name = "compression.queue.size",
-      description = "Size of blob compression proving queue",
-      measurementSupplier = { blobsToHandle.size },
-    )
+    conflationMetrics.blob.compressionQueueSize.addReporter { blobsToHandle.size }
   }
 
   data class Config(

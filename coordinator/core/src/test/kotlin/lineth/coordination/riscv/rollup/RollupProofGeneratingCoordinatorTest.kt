@@ -28,6 +28,7 @@ import lineth.coordination.riscv.da.FakeDaStreamFactory
 import lineth.da.DaCodecVersion
 import lineth.da.DaConstants
 import lineth.da.DaStreamPosition
+import lineth.metrics.ConflationMetrics
 import lineth.persistence.FakeBatchesRepository
 import lineth.vertx.vertxTestOptions
 import net.consensys.FakeFixedClock
@@ -97,7 +98,7 @@ class RollupProofGeneratingCoordinatorTest {
       },
       vertx = vertx,
       config = RollupProofPoller.Config(pollingInterval = 1.seconds),
-      metricsFacade = mock(defaultAnswer = Mockito.RETURNS_DEEP_STUBS),
+      conflationMetrics = ConflationMetrics(mock(defaultAnswer = Mockito.RETURNS_DEEP_STUBS)),
     )
   }
 
