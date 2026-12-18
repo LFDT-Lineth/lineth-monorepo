@@ -10,10 +10,15 @@ import (
 	"testing"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/devmode"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/sysinfo"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/profile"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/targets"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/targets/gnark"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
+	"github.com/consensys/gnark-crypto/ecc/bn254/kzg"
+	"github.com/consensys/gnark/test/unsafekzg"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -21,9 +26,9 @@ import (
 func TestGenerate_DevPartialZig_DeterministicAndValid(t *testing.T) {
 	dir1, dir2 := t.TempDir(), t.TempDir()
 
-	m1, err := Generate(string(backend.ProverModeDevPartial), targets.Zig, dir1)
+	m1, err := Generate(string(backend.ProverModeDevPartial), targets.Zig, dir1, GenerateOptions{})
 	require.NoError(t, err)
-	m2, err := Generate(string(backend.ProverModeDevPartial), targets.Zig, dir2)
+	m2, err := Generate(string(backend.ProverModeDevPartial), targets.Zig, dir2, GenerateOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, m1, m2)
 
@@ -62,9 +67,9 @@ func TestGenerate_DevPartialZig_DeterministicAndValid(t *testing.T) {
 func TestGenerate_DevPartialGnark_DeterministicAndValid(t *testing.T) {
 	dir1, dir2 := t.TempDir(), t.TempDir()
 
-	m1, err := Generate(string(backend.ProverModeDevPartial), targets.Gnark, dir1)
+	m1, err := Generate(string(backend.ProverModeDevPartial), targets.Gnark, dir1, GenerateOptions{})
 	require.NoError(t, err)
-	m2, err := Generate(string(backend.ProverModeDevPartial), targets.Gnark, dir2)
+	m2, err := Generate(string(backend.ProverModeDevPartial), targets.Gnark, dir2, GenerateOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, m1, m2)
 
@@ -116,9 +121,9 @@ func TestGenerate_DevPartialGnark_DeterministicAndValid(t *testing.T) {
 func TestGenerateForProfile_TestZig_Deterministic(t *testing.T) {
 	dir1, dir2 := t.TempDir(), t.TempDir()
 
-	m1, err := GenerateForProfile(profile.Test(), targets.Zig, dir1)
+	m1, err := GenerateForProfile(profile.Test(), targets.Zig, dir1, GenerateOptions{})
 	require.NoError(t, err)
-	m2, err := GenerateForProfile(profile.Test(), targets.Zig, dir2)
+	m2, err := GenerateForProfile(profile.Test(), targets.Zig, dir2, GenerateOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, m1, m2)
 
@@ -133,23 +138,212 @@ func TestGenerateForProfile_TestZig_Deterministic(t *testing.T) {
 	assert.Contains(t, string(zigBytes), "pub const system_0_spec")
 }
 
-func TestGenerate_FullGnark_NotImplemented(t *testing.T) {
+func TestGenerate_FullGnark_FlagValidation(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "should-not-be-created")
-	_, err := Generate(string(backend.ProverModeFull), targets.Gnark, dir)
-	require.ErrorIs(t, err, backend.ErrNotImplemented)
-	_, statErr := os.Stat(dir)
-	assert.ErrorIs(t, statErr, os.ErrNotExist, "a not-implemented call must not create the output dir")
+	dummyFile := filepath.Join(t.TempDir(), "dummy.srs")
+	require.NoError(t, os.WriteFile(dummyFile, []byte("not-a-real-srs"), 0o600))
+	missingFile := filepath.Join(t.TempDir(), "missing.srs")
+
+	cases := map[string]struct {
+		mode   string
+		target targets.Target
+		opts   GenerateOptions
+		want   string
+	}{
+		"missing srs and proving-key": {
+			mode: string(backend.ProverModeFull), target: targets.Gnark,
+			want: "--srs or --proving-key is required",
+		},
+		"both srs and proving-key": {
+			mode: string(backend.ProverModeFull), target: targets.Gnark,
+			opts: GenerateOptions{SRSPath: dummyFile, ProvingKeyPath: dummyFile},
+			want: "mutually exclusive",
+		},
+		"lagrange without canonical srs": {
+			mode: string(backend.ProverModeFull), target: targets.Gnark,
+			opts: GenerateOptions{SRSLagrangePath: dummyFile},
+			want: "--srs is required when --srs-lagrange is set",
+		},
+		"missing canonical srs file fails before compile": {
+			mode: string(backend.ProverModeFull), target: targets.Gnark,
+			opts: GenerateOptions{SRSPath: missingFile},
+			want: missingFile,
+		},
+		"missing lagrange srs file fails before compile": {
+			mode: string(backend.ProverModeFull), target: targets.Gnark,
+			opts: GenerateOptions{SRSPath: dummyFile, SRSLagrangePath: missingFile},
+			want: missingFile,
+		},
+		"srs rejected for zig": {
+			mode: string(backend.ProverModeFull), target: targets.Zig,
+			opts: GenerateOptions{SRSPath: dummyFile},
+			want: "only valid for --target gnark --mode full",
+		},
+		"srs rejected for dev-partial gnark": {
+			mode: string(backend.ProverModeDevPartial), target: targets.Gnark,
+			opts: GenerateOptions{SRSPath: dummyFile},
+			want: "not accepted for --mode dev-partial",
+		},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := Generate(tc.mode, tc.target, dir, tc.opts)
+			require.ErrorContains(t, err, tc.want)
+			_, statErr := os.Stat(dir)
+			assert.ErrorIs(t, statErr, os.ErrNotExist, "a failed call must not create the output dir")
+		})
+	}
+}
+
+func TestGenerate_FullGnark_FromProvingKey(t *testing.T) {
+	// Generate a valid proving key (devmode circuit is a valid BN254 PLONK PK)
+	// and feed it to --proving-key for mode full: only .vk and _verifier.sol
+	// must be emitted, with source="proving-key" and no srs field.
+	srcDir := t.TempDir()
+	srcManifest, err := Generate(string(backend.ProverModeDevPartial), targets.Gnark, srcDir, GenerateOptions{})
+	require.NoError(t, err)
+	_, srcPKName, srcVKName, srcSolName := GnarkFileNames(string(backend.ProverModeDevPartial))
+
+	outDir1, outDir2 := t.TempDir(), t.TempDir()
+	opts := GenerateOptions{ProvingKeyPath: filepath.Join(srcDir, srcPKName)}
+	m1, err := Generate(string(backend.ProverModeFull), targets.Gnark, outDir1, opts)
+	require.NoError(t, err)
+	m2, err := Generate(string(backend.ProverModeFull), targets.Gnark, outDir2, opts)
+	require.NoError(t, err)
+	assert.Equal(t, m1, m2)
+	assertDirsIdentical(t, outDir1, outDir2)
+	assertManifestMatchesDisk(t, outDir1, m1)
+
+	assert.Equal(t, SourceProvingKey, m1.Source)
+	assert.Equal(t, srcManifest.VerifyingKeyHash, m1.VerifyingKeyHash)
+	assert.Nil(t, m1.SRS)
+	require.Len(t, m1.Files, 2)
+	_, _, fullVKName, fullSolName := GnarkFileNames(string(backend.ProverModeFull))
+	assert.Equal(t, fullVKName, m1.Files[0].Name)
+	assert.Equal(t, fullSolName, m1.Files[1].Name)
+
+	// Derived .vk and _verifier.sol must match the original setup's bytes.
+	wantVK, err := os.ReadFile(filepath.Join(srcDir, srcVKName))
+	require.NoError(t, err)
+	gotVK, err := os.ReadFile(filepath.Join(outDir1, fullVKName))
+	require.NoError(t, err)
+	assert.Equal(t, wantVK, gotVK)
+
+	wantSol, err := os.ReadFile(filepath.Join(srcDir, srcSolName))
+	require.NoError(t, err)
+	gotSol, err := os.ReadFile(filepath.Join(outDir1, fullSolName))
+	require.NoError(t, err)
+	assert.Equal(t, wantSol, gotSol)
+	assert.Contains(t, string(gotSol), "bytes32 public constant VERIFIER_HASH = "+m1.VerifyingKeyHash+";")
+
+	// Confirm the manifest JSON omits "srs".
+	rawJSON, err := os.ReadFile(filepath.Join(outDir1, ManifestFileName(string(backend.ProverModeFull), targets.Gnark)))
+	require.NoError(t, err)
+	var doc map[string]any
+	require.NoError(t, json.Unmarshal(rawJSON, &doc))
+	assert.NotContains(t, doc, "srs")
+	assert.Equal(t, SourceProvingKey, doc["source"])
+}
+
+func TestGenerate_FullGnark_WithSRS_BothAndDerivedLagrange(t *testing.T) {
+	if testing.Short() {
+		t.Skip("PLONK wrapper setup on stand-in system")
+	}
+	sys, err := devmode.NewSystem(compilers.ConfigurePCS(
+		pcs.WithFRINumQueries(1),
+		pcs.WithOptimalMerkleCap(),
+	))
+	require.NoError(t, err)
+	ccs, err := gnark.Compile(sys)
+	require.NoError(t, err)
+	srs, srsLagrange, err := unsafekzg.NewSRS(ccs, unsafekzg.WithToxicSeed([]byte("assets-full-gnark-test")))
+	require.NoError(t, err)
+
+	srsDir := t.TempDir()
+	canPath := filepath.Join(srsDir, "canonical.srs")
+	lagPath := filepath.Join(srsDir, "lagrange.srs")
+	canHash := writeSRSDump(t, canPath, srs.(*kzg.SRS))
+	lagHash := writeSRSDump(t, lagPath, srsLagrange.(*kzg.SRS))
+
+	prof := profile.Test()
+	bi := sysinfo.CurrentBuildInfo()
+	digest, err := sysinfo.SystemDigestForProfile(prof)
+	require.NoError(t, err)
+
+	// 1. Canonical + Lagrange supplied.
+	bothDir := t.TempDir()
+	mBoth, err := generateFullGnark(prof, bi.Version, digest, bothDir, GenerateOptions{
+		SRSPath:         canPath,
+		SRSLagrangePath: lagPath,
+	}, sys)
+	require.NoError(t, err)
+	mBoth, err = writeManifest(mBoth, bothDir, prof.Name, targets.Gnark)
+	require.NoError(t, err)
+	assertManifestMatchesDisk(t, bothDir, mBoth)
+	require.NotNil(t, mBoth.SRS)
+	require.NotNil(t, mBoth.SRS.LagrangeDerived)
+	assert.False(t, *mBoth.SRS.LagrangeDerived)
+	assert.False(t, mBoth.SRS.Unsafe)
+	assert.Equal(t, canHash, mBoth.SRS.CanonicalSHA256)
+	assert.Equal(t, lagHash, mBoth.SRS.LagrangeSHA256)
+
+	// 2. Canonical only (Lagrange derived).
+	derivedDir := t.TempDir()
+	mDerived, err := generateFullGnark(prof, bi.Version, digest, derivedDir, GenerateOptions{
+		SRSPath: canPath,
+	}, sys)
+	require.NoError(t, err)
+	mDerived, err = writeManifest(mDerived, derivedDir, prof.Name, targets.Gnark)
+	require.NoError(t, err)
+	assertManifestMatchesDisk(t, derivedDir, mDerived)
+	require.NotNil(t, mDerived.SRS)
+	require.NotNil(t, mDerived.SRS.LagrangeDerived)
+	assert.True(t, *mDerived.SRS.LagrangeDerived)
+	assert.False(t, mDerived.SRS.Unsafe)
+	assert.Equal(t, canHash, mDerived.SRS.CanonicalSHA256)
+	assert.Empty(t, mDerived.SRS.LagrangeSHA256)
+
+	// Both produce byte-identical .ccs, .pk, .vk, _verifier.sol, and verifyingKeyHash.
+	assert.Equal(t, mBoth.Files, mDerived.Files)
+	assert.Equal(t, mBoth.VerifyingKeyHash, mDerived.VerifyingKeyHash)
+	assert.True(t, strings.HasPrefix(mBoth.VerifyingKeyHash, "0x"))
+	assert.Len(t, mBoth.VerifyingKeyHash, 2+64)
+	_, _, _, testSolName := GnarkFileNames(prof.Name)
+	solBytes, err := os.ReadFile(filepath.Join(bothDir, testSolName))
+	require.NoError(t, err)
+	assert.Contains(t, string(solBytes), "bytes32 public constant VERIFIER_HASH = "+mBoth.VerifyingKeyHash+";")
+
+	// And VerifyGnarkDirForProfile / LoadGnarkDirForProfile succeed on both.
+	_, err = VerifyGnarkDirForProfile(bothDir, prof)
+	require.NoError(t, err)
+	loaded, err := LoadGnarkDirForProfile(derivedDir, prof)
+	require.NoError(t, err)
+	assert.NotNil(t, loaded.CCS)
+	assert.NotNil(t, loaded.PK)
+}
+
+func writeSRSDump(t *testing.T, path string, srs *kzg.SRS) string {
+	t.Helper()
+	f, err := os.Create(path) //nolint:gosec // test path
+	require.NoError(t, err)
+	require.NoError(t, srs.WriteDump(f))
+	require.NoError(t, f.Close())
+	b, err := os.ReadFile(path) //nolint:gosec // test path
+	require.NoError(t, err)
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
 }
 
 func TestGenerate_RejectsInvalidInputs(t *testing.T) {
 	dir := t.TempDir()
 	for _, mode := range []string{"", "test", "dev-mock", "dev-zkvm", "bogus"} {
-		_, err := Generate(mode, targets.Zig, dir)
+		_, err := Generate(mode, targets.Zig, dir, GenerateOptions{})
 		require.Error(t, err, "mode %q must be rejected", mode)
 	}
-	_, err := Generate(string(backend.ProverModeDevPartial), targets.Target("unknown"), dir)
+	_, err := Generate(string(backend.ProverModeDevPartial), targets.Target("unknown"), dir, GenerateOptions{})
 	require.Error(t, err)
-	_, err = Generate(string(backend.ProverModeDevPartial), targets.Zig, "")
+	_, err = Generate(string(backend.ProverModeDevPartial), targets.Zig, "", GenerateOptions{})
 	require.Error(t, err)
 }
 

@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/consensys/gnark-crypto/ecc"
@@ -102,6 +103,52 @@ func ReadVerifyingKey(path, wantSHA256 string) (plonk.VerifyingKey, error) {
 	return vk, nil
 }
 
+// NormalizeSHA256Hex validates that s is a 64-character hex-encoded SHA-256
+// digest and returns its lowercase canonical form.
+func NormalizeSHA256Hex(s string) (string, error) {
+	norm := strings.ToLower(strings.TrimSpace(s))
+	if len(norm) != sha256.Size*2 {
+		return "", fmt.Errorf("gnark: invalid sha256 hex %q: got %d chars, want %d", s, len(norm), sha256.Size*2)
+	}
+	if _, err := hex.DecodeString(norm); err != nil {
+		return "", fmt.Errorf("gnark: invalid sha256 hex %q: %w", s, err)
+	}
+	return norm, nil
+}
+
+// HashFileSHA256 streams every byte of path and returns its lowercase hex
+// SHA-256 digest. Any I/O error names path.
+func HashFileSHA256(path string) (digest string, err error) {
+	f, err := os.Open(path) //nolint:gosec // G703: caller-supplied asset path
+	if err != nil {
+		return "", fmt.Errorf("gnark: opening %q: %w", path, err)
+	}
+	defer func() { err = errors.Join(err, f.Close()) }()
+	h := sha256.New()
+	if _, err := io.Copy(h, bufio.NewReaderSize(f, ioBufferSize)); err != nil {
+		return "", fmt.Errorf("gnark: hashing %q: %w", path, err)
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// VerifyFileSHA256 streams every byte of path and checks its SHA-256 against
+// wantSHA256 (64 hex chars, case-insensitive). Any I/O or digest error names
+// path.
+func VerifyFileSHA256(path, wantSHA256 string) error {
+	want, err := NormalizeSHA256Hex(wantSHA256)
+	if err != nil {
+		return fmt.Errorf("gnark: verifying %q: %w", path, err)
+	}
+	got, err := HashFileSHA256(path)
+	if err != nil {
+		return err
+	}
+	if got != want {
+		return fmt.Errorf("gnark: sha256 mismatch for %q: got %s, want %s", path, got, want)
+	}
+	return nil
+}
+
 // LoadWrapperFiles loads the compiled circuit at ccsPath and proving key at
 // pkPath for the wrapper of sys without recompiling the gnark circuit. Non-empty
 // wantCCSSHA256 / wantPKSHA256 values are verified against the file bytes in
@@ -115,7 +162,7 @@ func LoadWrapperFiles(sys *wiop.System, ccsPath, pkPath, wantCCSSHA256, wantPKSH
 	if err != nil {
 		return nil, err
 	}
-	return &Wrapper{circuit: allocate(sys), ccs: ccs, pk: pk}, nil
+	return NewWrapper(sys, ccs, pk), nil
 }
 
 // WriteAssets writes the compiled circuit, the proving key, the verifying key
@@ -220,7 +267,7 @@ func writeFile(path string, write func(io.Writer) error) (digest string, err err
 // is non-empty, every byte of path (including any trailing bytes) is hashed in
 // the same pass and a mismatch is reported with the offending file path.
 func readFile(path, wantSHA256 string, read func(io.Reader) error) (err error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) //nolint:gosec // G703: caller-supplied asset path
 	if err != nil {
 		return fmt.Errorf("gnark: opening %q: %w", path, err)
 	}

@@ -21,6 +21,7 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/profile"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursion/verifier"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/targets"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/targets/gnark"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/messagebus"
@@ -30,6 +31,7 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/util"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/bit"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm"
+	"github.com/consensys/gnark/backend/plonk"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/crypto/sha3"
 	"golang.org/x/sync/errgroup"
@@ -145,6 +147,9 @@ func New(cfg Config) (*Core, error) {
 	}
 	if !mode.Valid() {
 		return nil, fmt.Errorf("invalid prover mode %q", cfg.Mode)
+	}
+	if cfg.GnarkAssets != nil && (cfg.GnarkAssets.CCS == nil || cfg.GnarkAssets.PK == nil) {
+		return nil, fmt.Errorf("gnark assets require both CCS and PK")
 	}
 	// dev-mock runs no guest, so it compiles no circuit and loads no guest ELF.
 	if !mode.needsArtifacts() {
@@ -523,7 +528,7 @@ func (c *Core) proveDevZkVM(job Job) Result {
 		return failResult(job.ID, err)
 	}
 	vk := devProgramVK(job.GuestProgramID)
-	proofBytes, err := devmodeProof(job.Type, executedPublicInputs(out[:guestOutputHashSize], vk))
+	proofBytes, err := devmodeProof(job.Type, executedPublicInputs(out[:guestOutputHashSize], vk), c.cfg.GnarkAssets)
 	if err != nil {
 		return failResult(job.ID, err)
 	}
@@ -573,7 +578,7 @@ func (c *Core) proveDevPartial(ctx context.Context, job Job) Result {
 	if err != nil {
 		return failResult(job.ID, err)
 	}
-	proofBytes, err := devmodeProof(job.Type, pub, c.profile.Roots[targets.Zig]...)
+	proofBytes, err := devmodeProof(job.Type, pub, c.cfg.GnarkAssets, c.profile.Roots[targets.Zig]...)
 
 	if err != nil {
 		return failResult(job.ID, err)
@@ -659,13 +664,21 @@ func devProgramVK(programID [32]byte) field.Octuplet {
 // aggregation proof is read by L1, so it is a gnark (BN254 PLONK) proof in the
 // layout of the gnark Solidity verifier. The other proofs are read by the
 // guests, so they are the image of a wiop devmode proof, for the guest base.
-func devmodeProof(t ProofType, pub wiop.PublicInput, pcsOpts ...pcs.Option) ([]byte, error) {
+func devmodeProof(t ProofType, pub wiop.PublicInput, loaded *GnarkAssets, pcsOpts ...pcs.Option) ([]byte, error) {
 	target, err := t.Target()
 	if err != nil {
 		return nil, err
 	}
 	if target == targets.Gnark {
-		proof, err := devmode.GnarkProve(pub)
+		var (
+			proof plonk.Proof
+			err   error
+		)
+		if loaded != nil {
+			proof, err = devmode.GnarkProveWithKeys(loaded.CCS, loaded.PK, pub)
+		} else {
+			proof, err = devmode.GnarkProve(pub)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -835,6 +848,9 @@ func (c *Core) proveFull(ctx context.Context, job Job) Result {
 	if err != nil {
 		return failResult(job.ID, err)
 	}
+	if target == targets.Gnark && len(job.ShardIndexes) == 0 && c.cfg.GnarkAssets == nil {
+		return failResult(job.ID, fmt.Errorf("full %s proving requires loaded gnark assets (configure assets_dir)", job.Type))
+	}
 	inputs, err := c.buildInputs(job, g)
 	if err != nil {
 		return failResult(job.ID, fmt.Errorf("building inputs: %w", err))
@@ -849,6 +865,18 @@ func (c *Core) proveFull(ctx context.Context, job Job) Result {
 	if uint(len(node.Coverage)) != numShards {
 		return Result{JobID: job.ID, Status: ResultStatusNode, Node: &node, NumShards: numShards}
 	}
+	if target == targets.Gnark {
+		proofBytes, programVK, err := c.wrapGnarkRoot(node.Proof, node.Pub)
+		if err != nil {
+			return failResult(job.ID, fmt.Errorf("wrapping gnark proof: %w", err))
+		}
+		return Result{
+			JobID:      job.ID,
+			Status:     ResultStatusOK,
+			ProofBytes: proofBytes,
+			ProgramVK:  programVK,
+		}
+	}
 	//nolint (until SerializeProof implemented)
 	proofBytes, err := SerializeProof(node.Proof, node.Pub)
 	//nolint (whilst SerializeProof unimplemented)
@@ -862,6 +890,34 @@ func (c *Core) proveFull(ctx context.Context, job Job) Result {
 		ProofBytes: proofBytes,
 		ProgramVK:  c.programVK(node.Pub),
 	}
+}
+
+// wrapGnarkRoot wraps a finalized gnark-target root proof in BN254 PLONK using
+// pre-loaded .ccs and .pk (without compiling the gnark circuit) and verifies
+// the proof against the key's VK before encoding it for Solidity.
+func (c *Core) wrapGnarkRoot(proof wiop.Proof, pub wiop.PublicInput) ([]byte, [32]byte, error) {
+	if c.cfg.GnarkAssets == nil {
+		return nil, [32]byte{}, fmt.Errorf("loaded gnark assets required (configure assets_dir)")
+	}
+	root, err := c.rootFor(targets.Gnark)
+	if err != nil {
+		return nil, [32]byte{}, err
+	}
+	rr, ok := root.(*conglomeration.RecursionRoot)
+	if !ok {
+		return nil, [32]byte{}, fmt.Errorf("gnark root has unexpected type %T", root)
+	}
+	rootSys := rr.System()
+	w := gnark.NewWrapper(rootSys, c.cfg.GnarkAssets.CCS, c.cfg.GnarkAssets.PK)
+	plonkProof, err := w.Prove(proof, pub)
+	if err != nil {
+		return nil, [32]byte{}, err
+	}
+	encoded, err := gnark.EncodeSolidity(plonkProof)
+	if err != nil {
+		return nil, [32]byte{}, err
+	}
+	return encoded, field.OctupletToBytes(risc5.GetProgramVK(rootSys, pub)), nil
 }
 
 // buildInputs converts a Job's Payload into the guest and memory inputs ZkC
