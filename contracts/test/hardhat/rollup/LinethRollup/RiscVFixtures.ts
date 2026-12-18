@@ -69,7 +69,7 @@ type Finalization = {
     l1RollingHashMessageNumber: number;
     forcedTransactionNumber: number;
   };
-  response: { programVk: string; proof: string; publicInputs: PublicInputs };
+  response: { programVk: string; verifierHash: string; proof: string; publicInputs: PublicInputs };
   forcedTransactions: { number: number; rollingHash: string; blockNumberDeadline: number }[];
 };
 
@@ -104,7 +104,7 @@ describe("Lineth Rollup contract: RISC-V contract fixtures", () => {
         .readdirSync(dir)
         .filter((file) => /^\d+-.*\.json$/.test(file))
         .sort();
-      const { linethRollup, verifierHash, operator } = await deployForScenario(
+      const { linethRollup, operator } = await deployForScenario(
         readJson<Start>(path.join(dir, "start.json")),
         steps.map((step) => path.join(dir, step)),
       );
@@ -116,7 +116,7 @@ describe("Lineth Rollup contract: RISC-V contract fixtures", () => {
         } else if (step.endsWith("-submission-calldata.json")) {
           await submitCalldata(linethRollup.connect(operator), readJson<CalldataSubmission>(file));
         } else if (step.endsWith("-finalization.json")) {
-          await finalize(linethRollup, operator, verifierHash, readJson<Finalization>(file));
+          await finalize(linethRollup, operator, readJson<Finalization>(file));
         } else {
           expect.fail(`unknown step ${step} in ${scenario}`);
         }
@@ -126,8 +126,10 @@ describe("Lineth Rollup contract: RISC-V contract fixtures", () => {
 });
 
 // The rollup starts at the scenario's start state, with the generated dev verifier registered under its own
-// VERIFIER_HASH, as the Security Council would register it. The address filter holds every address a finalization
-// of the scenario reports as filtered. loadFixture reverts the chain to its snapshot, so it runs only here, first.
+// VERIFIER_HASH, as the Security Council would register it; finalizations then name it by the response's
+// verifierHash, as the Coordinator does, so a prover and verifier that disagree on it fail. The address filter
+// holds every address a finalization of the scenario reports as filtered. loadFixture reverts the chain to its
+// snapshot, so it runs only here, first.
 async function deployForScenario(start: Start, stepFiles: string[]) {
   const { securityCouncil, operator } = await loadFixture(getAccountsFixture);
   const roleAddresses = await loadFixture(getRoleAddressesFixture);
@@ -170,7 +172,7 @@ async function deployForScenario(start: Start, stepFiles: string[]) {
     },
   )) as unknown as TestLinethRollup;
 
-  return { linethRollup, verifierHash, operator };
+  return { linethRollup, operator };
 }
 
 async function submitBlobs(linethRollup: TestLinethRollup, submission: BlobSubmission) {
@@ -193,12 +195,7 @@ async function submitCalldata(linethRollup: TestLinethRollup, submission: Callda
   expect(await linethRollup.dataRollingHashExists(submission.storedDataRollingHash)).to.equal(1n);
 }
 
-async function finalize(
-  linethRollup: TestLinethRollup,
-  operator: SignerWithAddress,
-  verifierHash: string,
-  finalization: Finalization,
-) {
+async function finalize(linethRollup: TestLinethRollup, operator: SignerWithAddress, finalization: Finalization) {
   const { parent, response, forcedTransactions } = finalization;
   const pi = response.publicInputs;
 
@@ -214,7 +211,7 @@ async function finalize(
     await linethRollup.setForcedTransactionRollingHash(forcedTransaction.number, forcedTransaction.rollingHash);
   }
 
-  await linethRollup.connect(operator).finalizeBlocks(response.proof, verifierHash, {
+  await linethRollup.connect(operator).finalizeBlocks(response.proof, response.verifierHash, {
     parentBlockHash: pi.parentBlockHash,
     endBlockNumber: pi.endBlockNumber,
     lastFinalizedTimestamp: parent.blockTimestamp,
