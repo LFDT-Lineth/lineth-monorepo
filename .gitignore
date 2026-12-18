@@ -113,6 +113,9 @@ __pycache__/
 /contracts/lib/forge-std/
 /contracts/signer-ui/.next/
 /contracts/signer-ui/node_modules/
+# Written by prover-ray/cmd/contract-fixtures/autoupdate.sh on every run.
+/contracts/test/hardhat/_testData/riscv/
+/contracts/src/_testing/unit/verifiers/TestPlonkVerifierRiscVDev.sol
 
 /jvm-libs/**/linux-aarch64
 /jvm-libs/**/linux-x86-64

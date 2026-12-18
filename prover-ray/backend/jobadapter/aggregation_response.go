@@ -79,3 +79,11 @@ func aggregationPublicInputs(pi backend.AggregationPublicInputs) aggregationResp
 		L2MessagingBlocksOffsets: append([]uint16{}, pi.L2MessagingBlocksOffsets...),
 	}
 }
+
+// AggregationResponse returns the getZkRollupAggregationProofV1 success body
+// for result, exactly as the prover sends it to the coordinator.
+// prover-ray/cmd/contract-fixtures writes it as the finalization fixture, so
+// the contract tests read the real wire format.
+func AggregationResponse(result backend.Result, startBlockNumber uint64, proverVersion string) any {
+	return newAggregationResponse(result, startBlockNumber, proverVersion)
+}

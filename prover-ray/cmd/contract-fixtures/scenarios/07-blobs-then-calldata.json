@@ -1,0 +1,59 @@
+{
+  "description": "One finalization over a blob transaction and then a calldata transaction: mixed chunk kinds in one range.",
+  "seed": 7,
+  "chainConfig": {
+    "chainId": 59144,
+    "baseFee": 7,
+    "coinbase": "0x8f81e2e3f8b46467523463835f965ffe476e1c9e",
+    "l2MessageServiceAddress": "0x508ca82df566dcd1b0de8296e70a96332cd644ec",
+    "deposit": "0x00000000219ab540356cbb839cbe05303d7705fa",
+    "withdrawalRequest": "0x00000961ef480eb55e80d19ad83579a64c007002",
+    "consolidationRequest": "0x0000bbddc7ce488642fb579f8b00f3a590007251",
+    "builderDepositRequest": "0x0000000000000000000000000000000000000000",
+    "builderExitRequest": "0x0000000000000000000000000000000000000000"
+  },
+  "start": {
+    "blockNumber": 0,
+    "blockTimestamp": 1683325137,
+    "blockHash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+    "l1L2RollingHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "l1L2MessageNumber": 0,
+    "ftxRollingHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "processedFtxNumber": 0
+  },
+  "steps": [
+    {
+      "why": "One blob.",
+      "submitBlobs": {
+        "payloadSizes": [
+          4096
+        ]
+      }
+    },
+    {
+      "why": "Then 500 bytes of calldata.",
+      "submitCalldata": {
+        "payloadSize": 500
+      }
+    },
+    {
+      "why": "Finalize both, ending at the calldata transaction.",
+      "finalize": {
+        "finalCarryOverTailBytes": 0,
+        "l1L2Messages": 0,
+        "processedFtx": 0,
+        "rollups": [
+          {
+            "blocks": 25,
+            "l2L1Messages": 2,
+            "messagingBlocks": [
+              1,
+              25
+            ],
+            "filteredAddresses": 0
+          }
+        ]
+      }
+    }
+  ]
+}
