@@ -8,9 +8,9 @@
   "scripts": {
     "build": "TS_NODE_TRANSPILE_ONLY=1 hardhat compile",
     "test": "pnpm run autoupdate && hardhat test",
-    "test:reportgas": "REPORT_GAS=true hardhat test",
+    "test:reportgas": "pnpm run autoupdate && REPORT_GAS=true hardhat test",
     "coverage": "pnpm run autoupdate && SOLIDITY_COVERAGE=true hardhat coverage --solcoverjs ./.solcover.js",
-    "autoupdate": "cd ../prover && cmd/dev-tools/testcase-gen/compression-aggregation/autoupdate.sh && cd ../contracts",
+    "autoupdate": "cd ../prover && cmd/dev-tools/testcase-gen/compression-aggregation/autoupdate.sh && cd ../prover-ray && cmd/contract-fixtures/autoupdate.sh && cd ../contracts",
     "balance": "ts-node scripts/balanceOf.ts",
     "prettier:sol": "prettier -c '**/*.sol'",
     "prettier:sol:fix": "prettier -w '**/*.sol'",
