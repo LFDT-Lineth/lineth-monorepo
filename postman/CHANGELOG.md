@@ -18,6 +18,7 @@
 ### ⚙️ Miscellaneous Tasks
 
 - *(misc)* Use the LINETH prefix for env vars (#4722)
+- *(deps)* Bump node to 24.24.0 and pnpm to 12.29.0 (#4882)
 ## [1.0.3] - 2026-11-12
 
 ### 🐛 Bug Fixes
