@@ -13,6 +13,7 @@
 - *(riscv-guest)* Zkvm accel refactoring (#4670)
 - *(riscv-guest)* Upgrade Zig to 0.17.1 (#4675)
 - *(riscv-guest, e2e)* Make Osaka the default fork of the RISC-V stack (#4715)
+- *(riscv-guest, blob-libs)* Adjusted compressor settings. Single fr… (#4833)
 
 ### 🐛 Bug Fixes
 
