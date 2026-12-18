@@ -1,24 +1,16 @@
-# zkEVM -> RISC-V migration overrides for coordinator-config-v2.toml: the zkEVM pipeline runs up to the cutover and the
-# RISC-V one from it. The cutover timestamp is only known at stack start, so start-env-with-riscv-migration writes
-# conflation.riscv-starting-block-timestamp-inclusive, conflation.proof-aggregation.timestamp-based-hard-forks and
-# prover.new.switch-block-timestamp to a third config file.
+# zkEVM -> RISC-V migration overrides, loaded after coordinator-config-riscv.toml: the zkEVM pipeline runs up to the
+# cutover and the RISC-V one from it. The cutover timestamp is only known at stack start, so
+# start-env-with-riscv-migration writes conflation.riscv-starting-block-timestamp-inclusive,
+# conflation.proof-aggregation.timestamp-based-hard-forks and prover.new.switch-block-timestamp to a last config file.
 
 [conflation.proof-aggregation]
 # Required before the cutover: the RISC-V pipeline pauses at it until L1 has finalized every pre-RISC-V block.
 wait-target-block-l1-finalization = true
 
-[conflation.l2-executions]
-blocks-limit = 2
-
-[conflation.rollup]
-da-codec = "v0.1.0"
-conflations-limit = 5
-deadline = "PT10S"
-uncompressed-data-limit = 100000
-
-[conflation.rollup-aggregation]
-rollups-limit = 2
-deadline = "PT30S"
+# coordinator-config-riscv.toml makes RISC-V the current prover. Here zkEVM stays the current one and RISC-V is the
+# next: the same settings again under prover.new, as TOML cannot point one table at another.
+[prover]
+type = "pre_riscv"
 
 # Program IDs are set through Compose.
 [prover.new]
@@ -37,10 +29,3 @@ fs-responses-directory = "/data/prover/riscv/rollup/responses"
 program-id = "0x0000000000000000000000000000000000000000000000000000000000000000"
 fs-requests-directory = "/data/prover/riscv/aggregation/requests"
 fs-responses-directory = "/data/prover/riscv/aggregation/responses"
-
-[database]
-schema-version = 5
-
-# The coordinator does not start with forced transactions enabled before the cutover.
-[forced-transactions]
-disabled = true

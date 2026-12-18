@@ -81,6 +81,7 @@ class LocalStackConfigsParsingTest {
       listOf(
         Path.of("../../docker/config/coordinator/coordinator-config-v2.toml"),
         Path.of("../../docker/config/coordinator/coordinator-config-v2-override-local-dev.toml"),
+        Path.of("../../docker/config/coordinator/coordinator-config-riscv.toml"),
         Path.of("../../docker/config/coordinator/coordinator-config-riscv-migration.toml"),
         cutoverConfig,
       ),
