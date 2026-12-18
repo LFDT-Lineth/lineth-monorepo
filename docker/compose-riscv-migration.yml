@@ -1,0 +1,52 @@
+# zkEVM -> RISC-V migration overrides for the shared local stack in compose-tracing-v2.yml. The zkEVM services keep
+# running, and prover-ray takes over from the cutover that start-env-with-riscv-migration schedules.
+services:
+  sequencer:
+    command:
+      - --config-file=/var/lib/besu/sequencer.config.toml
+      - --node-private-key-file=/var/lib/besu/key
+      - --plugin-linea-rejected-tx-endpoint=http://transaction-exclusion-api:8080
+      - --plugin-linea-node-type=SEQUENCER
+      # The coordinator reads past-block witnesses from the cutover on, as in compose-riscv.yml.
+      - --data-storage-format=BONSAI
+      - --bonsai-historical-block-limit=4096
+
+  # The services compose-tracing-v2-ci-extension.yml adds for the zkEVM e2e suite, which runs before the cutover.
+  web3signer:
+    extends:
+      file: compose-spec-l2-services.yml
+      service: web3signer
+
+  shomei-frontend:
+    extends:
+      file: compose-spec-l2-services.yml
+      service: shomei-frontend
+
+  postman:
+    extends:
+      file: compose-spec-l2-services.yml
+      service: postman
+
+  transaction-exclusion-api:
+    extends:
+      file: compose-spec-l2-services.yml
+      service: transaction-exclusion-api
+
+  prover-ray:
+    extends:
+      file: compose-riscv.yml
+      service: prover-ray
+
+  coordinator:
+    image: ${LINETH_COORDINATOR_IMAGE_NAME:-consensys/linea-coordinator}:${LINETH_COORDINATOR_TAG:-3.6.0-20261218-ae136da}
+    # Started by start-env-with-riscv-migration once the L1 contract is deployed.
+    profiles: !override ["riscv"]
+    environment:
+      # The last file holds the cutover timestamp, written by start-env-with-riscv-migration.
+      COORDINATOR_CONFIG_FILES: config/coordinator-config.toml config/coordinator-config-riscv.toml config/coordinator-config-riscv-migration.toml /data/coordinator-config-riscv-migration-cutover.toml
+      config__override__prover__new__l2_execution__program_id: ${R5_L2_EXECUTION_PROGRAM_ID:-0x0000000000000000000000000000000000000000000000000000000000000000}
+      config__override__prover__new__rollup__program_id: ${R5_ROLLUP_PROGRAM_ID:-0x0000000000000000000000000000000000000000000000000000000000000000}
+      config__override__prover__new__rollup_aggregation__program_id: ${R5_ROLLUP_AGGREGATION_PROGRAM_ID:-0x0000000000000000000000000000000000000000000000000000000000000000}
+    volumes:
+      - ./config/coordinator/coordinator-config-riscv.toml:/opt/lineth/coordinator/config/coordinator-config-riscv.toml:ro
+      - ./config/coordinator/coordinator-config-riscv-migration.toml:/opt/lineth/coordinator/config/coordinator-config-riscv-migration.toml:ro

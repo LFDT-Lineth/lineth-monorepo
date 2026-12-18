@@ -29,7 +29,7 @@ clean-environment:
 		docker volume rm lineth-local-dev lineth-logs || true; # ignore failure if volumes do not exist already
 		docker image prune -f || true;
 
-.PHONY: start-env-with-riscv
+.PHONY: start-env-with-riscv start-env-with-riscv-migration
 
 LINETH_RISCV_PROVER_MODE ?= dev-zkvm
 export LINETH_RISCV_PROVER_MODE
@@ -40,7 +40,10 @@ LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS ?=
 LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS ?=
 # The same for the rollup-aggregation (finalization) guest.
 LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS ?=
-LINETH_RISCV_COMPOSE_FILE = docker/compose-tracing-v2.yml -f docker/compose-riscv.yml$(if $(OVERRIDE_COMPOSE_FILE), -f $(abspath $(OVERRIDE_COMPOSE_FILE)))
+# Set by start-env-with-riscv-migration: the stack starts as zkEVM on LinethRollup V8, and the coordinator switches to
+# RISC-V this many seconds after it starts.
+LINETH_RISCV_CUTOVER_DELAY_SECONDS ?=
+LINETH_RISCV_COMPOSE_FILE = docker/compose-tracing-v2.yml -f docker/compose-riscv$(if $(LINETH_RISCV_CUTOVER_DELAY_SECONDS),-migration).yml$(if $(OVERRIDE_COMPOSE_FILE), -f $(abspath $(OVERRIDE_COMPOSE_FILE)))
 
 start-env-with-riscv:
 	@test -f docker/config/prover-ray/prover-ray-config-$(LINETH_RISCV_PROVER_MODE).toml || \
@@ -60,13 +63,27 @@ start-env-with-riscv:
 		LINETH_ROLLUP_PROGRAM_KEYS=$$(prover-ray/scripts/dev-program-vk.sh $$R5_L2_EXECUTION_PROGRAM_ID $$R5_ROLLUP_PROGRAM_ID $$R5_ROLLUP_AGGREGATION_PROGRAM_ID) || exit 1; \
 		export R5_L2_EXECUTION_PROGRAM_ID R5_ROLLUP_PROGRAM_ID R5_ROLLUP_AGGREGATION_PROGRAM_ID; \
 	fi; \
-	$(MAKE) start-env CLEAN_PREVIOUS_ENV=false COMPOSE_FILE="$(LINETH_RISCV_COMPOSE_FILE)" L1_CONTRACT_VERSION=9 \
-		LINETH_ROLLUP_PROGRAM_KEYS=$$LINETH_ROLLUP_PROGRAM_KEYS && \
+	$(MAKE) start-env CLEAN_PREVIOUS_ENV=false COMPOSE_FILE="$(LINETH_RISCV_COMPOSE_FILE)" L1_CONTRACT_VERSION=$(if $(LINETH_RISCV_CUTOVER_DELAY_SECONDS),8,9) \
+		LINETH_ROLLUP_PROGRAM_KEYS=$$LINETH_ROLLUP_PROGRAM_KEYS || exit 1; \
+	if [ -n "$(LINETH_RISCV_CUTOVER_DELAY_SECONDS)" ]; then \
+		cutover=$$(( $$(date +%s) + $(LINETH_RISCV_CUTOVER_DELAY_SECONDS) )); \
+		printf '[conflation]\nriscv-starting-block-timestamp-inclusive = %s\n[conflation.proof-aggregation]\ntimestamp-based-hard-forks = [%s]\n[prover.new]\nswitch-block-timestamp = %s\n' \
+			$$cutover $$cutover $$cutover > tmp/local/coordinator-config-riscv-migration-cutover.toml; \
+		echo "$$LINETH_ROLLUP_PROGRAM_KEYS" > tmp/local/lineth-rollup-program-keys.txt; \
+	fi; \
 	COMPOSE_PROFILES=l1,l2,riscv docker compose -f $(LINETH_RISCV_COMPOSE_FILE) up -d --no-deps --wait --wait-timeout 600 prover-ray coordinator
+
+# The cutover leaves ten minutes for the zkEVM e2e suite to run first: it would stall on L1 finalization between the
+# cutover and the upgrade. The e2e migration test then upgrades LinethRollup to V9; it reads the cutover and the
+# program keys to allow from tmp/local. The coordinator options are those of start-env-with-tracing-v2-ci.
+start-env-with-riscv-migration:
+	$(MAKE) start-env-with-riscv LINETH_RISCV_CUTOVER_DELAY_SECONDS=500 \
+		LINETH_COORDINATOR_DISABLE_TYPE2_STATE_PROOF_PROVIDER=false LINETH_COORDINATOR_SIGNER_TYPE=web3signer
 
 ##
 ## CI e2e entry points, used by .github/actions/run-e2e-tests.
-## E2E_STACK selects the stack and suite: zkevm (default) or riscv.
+## E2E_STACK selects the stack and suite: zkevm (default), riscv, or riscv-migration (on demand: the zkEVM to RISC-V
+## switch).
 ##
 .PHONY: e2e-ci-detect-changes e2e-ci-load-images e2e-ci-pull-external-images e2e-ci-build-images \
 	e2e-ci-build-l2-execution-guest e2e-ci-build-rollup-guest e2e-ci-build-rollup-aggregation-guest \
@@ -78,10 +95,11 @@ E2E_ARTIFACT_DIR ?= tmp/artifacts
 E2E_BESU_PACKAGE_PROVIDED ?= false
 OVERRIDE_COMPOSE_FILE ?=
 
-ifeq ($(E2E_STACK),riscv)
-E2E_START_TARGET := start-env-with-riscv
-E2E_TEST_SCRIPT := test:riscv:local
-E2E_TEST_TIMEOUT := 40m
+ifneq ($(filter riscv%,$(E2E_STACK)),)
+E2E_START_TARGET := start-env-with-$(E2E_STACK)
+E2E_TEST_SCRIPT := test:$(E2E_STACK):local
+# The migration runs the zkEVM suite before the upgrade and the RISC-V suite after it.
+E2E_TEST_TIMEOUT := $(if $(filter riscv,$(E2E_STACK)),40m,80m)
 # Empty: keep the image tags pinned in docker/compose-riscv.yml.
 E2E_FALLBACK_IMAGE_TAG :=
 # CI always runs dev-zkvm with prover-ray and the guests built from this commit (see e2e-ci-build-images
@@ -100,7 +118,7 @@ E2E_TEST_SCRIPT := test:local
 E2E_TEST_TIMEOUT := 6m
 E2E_FALLBACK_IMAGE_TAG := develop
 else
-$(error Unsupported E2E_STACK=$(E2E_STACK) (expected zkevm or riscv))
+$(error Unsupported E2E_STACK=$(E2E_STACK) (expected zkevm, riscv or riscv-migration))
 endif
 
 e2e-ci-detect-changes:
@@ -120,7 +138,7 @@ else
 endif
 
 e2e-ci-build-images:
-ifeq ($(E2E_STACK),riscv)
+ifneq ($(filter riscv%,$(E2E_STACK)),)
 	$(MAKE) -C prover-ray docker-build IMAGE_TAG="$(E2E_IMAGE_TAG)"
 else
 	@echo "No local images to build for E2E_STACK=$(E2E_STACK)"
@@ -129,7 +147,7 @@ endif
 # Built natively, like start-env-with-riscv does, once here and outside tmp/local, which env
 # retries wipe. Cleared first: a stale Program-ID-named ELF would make staging ambiguous.
 e2e-ci-build-l2-execution-guest e2e-ci-build-rollup-guest e2e-ci-build-rollup-aggregation-guest: e2e-ci-build-%-guest:
-ifeq ($(E2E_STACK),riscv)
+ifneq ($(filter riscv%,$(E2E_STACK)),)
 	rm -rf "$(CURDIR)/$(call e2e_guest_artifacts,$*)"
 	$(MAKE) -C riscv-guests release-asset GUEST=$* RELEASE_VERSION=0.0.0-dev \
 		RELEASE_DIR="$(CURDIR)/$(call e2e_guest_artifacts,$*)"
