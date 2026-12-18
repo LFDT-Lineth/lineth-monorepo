@@ -52,7 +52,7 @@ func TestCheckPipeline_Accepts(t *testing.T) {
 		"aggregation in dev-zkvm":    {backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeDevZkVM}},
 		"aggregation in dev-partial": {backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeDevPartial}},
 		// full is not ready on any layer, but stays startable while it is built.
-		"aggregation in full":          {backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeFull, assetsDir: "/assets"}},
+		"aggregation in full": {backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeFull, assetsDir: "/assets"}},
 		"dev-partial, 10 shard workers": {
 			backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevPartial, shardWorkers: 10},
 		},
