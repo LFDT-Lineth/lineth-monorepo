@@ -33,17 +33,32 @@ var ZZRoundCells []string
 // ZZAfterAction, if set, runs after every prover action of [System.ProveTimed].
 var ZZAfterAction func(rt *Runtime)
 
+// ZZActionRange, if set, opens a range named after each prover action of
+// [System.ProveTimed] and returns the function that closes it (for NVTX).
+var ZZActionRange func(label string) func()
+
+func zzRange(label string) func() {
+	if ZZActionRange == nil {
+		return func() {}
+	}
+	return ZZActionRange(label)
+}
+
 func (sys *System) ProveTimed(assign func(rt *Runtime)) (assignDur time.Duration, acts []ActionTiming, advance []time.Duration, trim time.Duration) {
 	rt := NewRuntime(sys)
 	s := time.Now()
+	end := zzRange("assign")
 	pprof.Do(context.Background(), pprof.Labels("act", "assign"), func(context.Context) { assign(rt) })
+	end()
 	assignDur = time.Since(s)
 	for rt.currentRound.ID < len(sys.Rounds) {
 		for _, a := range rt.CurrentRound().ProverActions {
 			s, c := time.Now(), cpuNow()
 			name := strings.TrimPrefix(fmt.Sprintf("%T", a), "*")
 			lbl := fmt.Sprintf("r%d.%s", rt.currentRound.ID, name)
+			end := zzRange(lbl)
 			pprof.Do(context.Background(), pprof.Labels("act", lbl), func(context.Context) { a.Run(rt) })
+			end()
 			acts = append(acts, ActionTiming{rt.currentRound.ID, name, time.Since(s), cpuNow() - c})
 			if ZZAfterAction != nil {
 				ZZAfterAction(rt)
@@ -58,7 +73,9 @@ func (sys *System) ProveTimed(assign func(rt *Runtime)) (assignDur time.Duration
 			break
 		}
 		s := time.Now()
+		end := zzRange(fmt.Sprintf("r%d.AdvanceRound", rt.currentRound.ID))
 		pprof.Do(context.Background(), pprof.Labels("act", fmt.Sprintf("r%d.AdvanceRound", rt.currentRound.ID)), func(context.Context) { rt.AdvanceRound() })
+		end()
 		advance = append(advance, time.Since(s))
 	}
 	ZZRoundCells = ZZRoundCells[:0]
