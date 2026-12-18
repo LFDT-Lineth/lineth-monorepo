@@ -64,6 +64,26 @@ once on the CPU, then tracing and the fast pass.
 - **The last row is not comparable with the CPU column:** main's guest runs about 20% more instructions on the same
   block (206 shards against 171), and the CPU box has not run it.
 
+### One prove alone against one prove in the block
+
+The same CPU shard takes 4.55 s alone and about 27.3 s in the block run. The work is the same; the cores are not.
+
+- **Alone:** one prove has all 48 vCPU, about 4.55 s × 48 ≈ 220 vCPU-seconds of work, so it finishes in 4.55 s.
+- **In the block, 10 workers:** each worker traces a shard (12.8 s), then proves and verifies it (27.3 s), so about 7
+  shards are proving and 3 tracing at any moment. They share the 48 vCPU, so each prove gets roughly 7 vCPU and takes
+  about 27.3 s from start to finish (220 ÷ 7 ≈ 30 s; the ~7 vCPU is an estimate from the time split).
+- **Box time per shard is what sets the cost:** each shard takes about 40 s from start to finish, but 10 overlap, so the
+  box finishes one every (12.8 + 27.3) ÷ 10 ≈ 4.0 s (measured 695 s ÷ 171 = 4.06 s). That is close to the 4.55 s of one
+  prove alone, slightly better, because one prove cannot keep 48 vCPU busy and the other shards fill its idle cores.
+
+| CPU, r7i.12xlarge | vCPU per prove | One prove takes | Box finishes a shard every |
+|---|---|---|---|
+| One shard alone (prove and verify) | 48 | 4.55 s | 4.55 s |
+| 10 workers, trace and prove, full block | about 7 | about 27.3 s | 4.06 s |
+
+The GPU box works the same way: one prove and verify alone takes 1.48 s; in the block it took 2.2–2.5 s, including the
+wait for the GPU lock.
+
 ### Inside one prove: rounds in order, each step multi-threaded
 
 Each round's commit has to finish before the Fiat–Shamir challenge for the next round exists, so the rounds run in
