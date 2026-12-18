@@ -2,7 +2,6 @@ package zkcdriver
 
 import (
 	"sync"
-	"unsafe"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils/parallel"
@@ -173,13 +172,8 @@ func forEachShardColumn(
 						continue
 					}
 
-					// Use unsafe cast to avoid per-element Bytes()/SetBytes()
-					// round-trip.
 					plain := make([]field.Element, col.Len())
-					for i := range plain {
-						v := col.Get(uint(i))
-						plain[i] = *(*field.Element)(unsafe.Pointer(&v))
-					}
+					copyColumn(plain, col)
 
 					emit(wCol, &wiop.ConcreteVector{Plain: field.VecFromBase(plain)})
 				}
