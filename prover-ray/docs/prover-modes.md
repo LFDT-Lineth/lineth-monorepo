@@ -24,6 +24,8 @@ The guest is the RISC-V program whose run is proven: the `l2_execution` guest fo
 
 Each guest verifies the proof type of the layer below: a devmode proof below `dev-zkvm` and `dev-partial`, a real proof below `full`. In `dev-zkvm` and `dev-partial`, the rollup guest verifies the devmode proofs of the l2-execution responses, and the aggregation guest those of the rollup responses. The aggregation proof goes to L1, so in these two modes it is a gnark (BN254 PLONK) proof of the devmode statement; `dev-mock` sends marker bytes.
 
+In all three dev modes, the aggregation response's `verifierHash` is `keccak256("IntegrationTestTrueVerifier")`, the verifier hash under which the local deployments register their L1 verifier.
+
 `full` is not ready on any layer, but the prover still starts in it, as it is being built.
 
 ## Modes

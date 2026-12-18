@@ -9,6 +9,7 @@ import { ILinethRollupBase } from "./interfaces/ILinethRollupBase.sol";
 import { IProvideDataRollingHash } from "./dataAvailability/interfaces/IProvideDataRollingHash.sol";
 import { PermissionsManager } from "../security/access/PermissionsManager.sol";
 import { IPlonkVerifier } from "../verifiers/interfaces/IPlonkVerifier.sol";
+import { IPlonkVerifierRiscV } from "../verifiers/interfaces/IPlonkVerifierRiscV.sol";
 import { FinalizedStateHashing } from "../libraries/FinalizedStateHashing.sol";
 import { IAcceptForcedTransactions } from "./forcedTransactions/interfaces/IAcceptForcedTransactions.sol";
 import { IGenericErrors } from "../interfaces/IGenericErrors.sol";
@@ -183,7 +184,7 @@ abstract contract LinethRollupBase is
 
     __Permissions_init(_initializationData.roleAddresses);
 
-    verifiers[0] = _initializationData.defaultVerifier;
+    verifiers[uint256(_initializationData.defaultVerifierHash)] = _initializationData.defaultVerifier;
 
     ErrorUtils.revertIfZeroHash(_initializationData.initialBlockHash);
     currentL2BlockNumber = _initializationData.initialL2BlockNumber;
@@ -320,28 +321,39 @@ abstract contract LinethRollupBase is
   }
 
   /**
-   * @notice Adds or updates the verifier contract address for a proof type.
+   * @notice Adds or updates the verifier contract address for a verifier hash.
    * @dev VERIFIER_SETTER_ROLE is required to execute.
+   * @dev `_verifierHash` must equal the verifier's own `IPlonkVerifierRiscV.VERIFIER_HASH()`,
+   * so a verifier is only reachable under its hash.
    * @param _newVerifierAddress The address for the verifier contract.
-   * @param _proofType The proof type being set/updated.
+   * @param _verifierHash The verifier hash the verifier is mapped to.
    */
-  function setVerifierAddress(address _newVerifierAddress, uint256 _proofType) external onlyRole(VERIFIER_SETTER_ROLE) {
+  function setVerifierAddress(
+    address _newVerifierAddress,
+    bytes32 _verifierHash
+  ) external onlyRole(VERIFIER_SETTER_ROLE) {
     ErrorUtils.revertIfZeroAddress(_newVerifierAddress);
+    ErrorUtils.revertIfZeroHash(_verifierHash);
 
-    emit VerifierAddressChanged(_newVerifierAddress, _proofType, msg.sender, verifiers[_proofType]);
+    if (IPlonkVerifierRiscV(_newVerifierAddress).VERIFIER_HASH() != _verifierHash) {
+      revert VerifierHashMismatch(_verifierHash, IPlonkVerifierRiscV(_newVerifierAddress).VERIFIER_HASH());
+    }
 
-    verifiers[_proofType] = _newVerifierAddress;
+    emit VerifierAddressChangedV2(_newVerifierAddress, _verifierHash, msg.sender, verifiers[uint256(_verifierHash)]);
+
+    verifiers[uint256(_verifierHash)] = _newVerifierAddress;
   }
 
   /**
-   * @notice Unset the verifier contract address for a proof type.
+   * @notice Unsets the verifier contract address for a verifier hash.
    * @dev VERIFIER_UNSETTER_ROLE is required to execute.
-   * @param _proofType The proof type being set/updated.
+   * @dev Also removes legacy entries keyed by verifier hash, e.g. `bytes32(uint256(0))`.
+   * @param _verifierHash The verifier hash being unset.
    */
-  function unsetVerifierAddress(uint256 _proofType) external onlyRole(VERIFIER_UNSETTER_ROLE) {
-    emit VerifierAddressChanged(address(0), _proofType, msg.sender, verifiers[_proofType]);
+  function unsetVerifierAddress(bytes32 _verifierHash) external onlyRole(VERIFIER_UNSETTER_ROLE) {
+    emit VerifierAddressChangedV2(address(0), _verifierHash, msg.sender, verifiers[uint256(_verifierHash)]);
 
-    delete verifiers[_proofType];
+    delete verifiers[uint256(_verifierHash)];
   }
 
   /**
@@ -392,22 +404,22 @@ abstract contract LinethRollupBase is
    * @notice Finalize compressed blocks with proof.
    * @dev OPERATOR_ROLE is required to execute.
    * @param _aggregatedProof The aggregated proof.
-   * @param _proofType The proof type.
+   * @param _verifierHash The hash of the verifier to verify `_aggregatedProof` with.
    * @param _finalizationData The full finalization data.
    */
   function finalizeBlocks(
     bytes calldata _aggregatedProof,
-    uint256 _proofType,
+    bytes32 _verifierHash,
     FinalizationDataV5 calldata _finalizationData
   ) external virtual whenTypeAndGeneralNotPaused(PauseType.FINALIZATION) onlyRole(OPERATOR_ROLE) {
     if (_aggregatedProof.length == 0) {
       revert ProofIsEmpty();
     }
 
-    address verifier = verifiers[_proofType];
+    address verifier = verifiers[uint256(_verifierHash)];
 
     if (verifier == address(0)) {
-      revert InvalidProofType();
+      revert InvalidVerifierHash();
     }
 
     bytes32 l1RollingHash = _validateAndGetL1RollingHash(
@@ -424,13 +436,13 @@ abstract contract LinethRollupBase is
       revert MissingRollingHashForForcedTransactionNumber(_finalizationData.finalForcedTransactionNumber);
     }
 
-    _validateProgramKeys(_finalizationData.programKeys);
+    _validateProgramKeys(_finalizationData.programKeys, _finalizationData.aggregationProgramKey);
 
     _finalizeBlocks(_finalizationData, currentL2BlockNumber);
 
     /// @dev `lastFinalizedForcedTransactionNumber` was authenticated in `_finalizeBlocks`.
     _verifyProof(
-      _computePublicInput(
+      _computePublicInputs(
         _finalizationData,
         l1RollingHash,
         forcedTransactionRollingHashes[_finalizationData.lastFinalizedForcedTransactionNumber],
@@ -677,24 +689,27 @@ abstract contract LinethRollupBase is
 
   /**
    * @notice Internal function to validate that all program keys used in a finalization are in the allowed set.
-   * @dev Applies to execution and compression proofs. The aggregation verifier manages its own key constraints.
+   * @dev Applies to the execution, compression, and aggregation program keys.
    * @param _programKeysUsed The program keys used in the finalization batch.
+   * @param _aggregationProgramKey The program key of the aggregation guest that produced the proof.
    */
-  function _validateProgramKeys(bytes32[] calldata _programKeysUsed) internal view {
+  function _validateProgramKeys(bytes32[] calldata _programKeysUsed, bytes32 _aggregationProgramKey) internal view {
     for (uint256 i; i < _programKeysUsed.length; i++) {
       require(programKeys[_programKeysUsed[i]], ProgramKeyNotFound(_programKeysUsed[i]));
     }
+
+    require(programKeys[_aggregationProgramKey], ProgramKeyNotFound(_aggregationProgramKey));
   }
 
   /**
-   * @notice Compute the public input.
+   * @notice Compute the public inputs passed to the verifier.
    * @dev Assembly is cheaper gas wise; the dynamic-sized fields are placed last in `_finalizationData`
    *   to optimise hashing ranges.
    * @dev The layout MUST match the prover/circuit bit-for-bit (see
    *   `docs/workflows/operations/blobSubmissionAndFinalization.md`).
    * @dev The uint64 fields read here via `calldataload` are not range-checked by it; each is first read in Solidity
    *   (which does validate) by `finalizeBlocks` or `_finalizeBlocks`.
-   * @dev Computing the public input as the following:
+   * @dev Computing `publicInputs[0]` as the following:
    * keccak256(
    *  abi.encode(
    *     _finalizationData.parentBlockHash,
@@ -719,6 +734,8 @@ abstract contract LinethRollupBase is
    *     keccak256(abi.encodePacked(_finalizationData.l2MessagingBlocksOffsets))
    *   )
    * ) mod MODULO_R
+   * @dev `publicInputs[1]` is `_finalizationData.aggregationProgramKey mod MODULO_R`, binding the proof to the
+   *   aggregation guest that produced it.
    * Data is found at the following calldata offsets (relative to the start of `_finalizationData`):
    * 0x00    parentBlockHash
    * 0x20    endBlockNumber
@@ -734,10 +751,11 @@ abstract contract LinethRollupBase is
    * 0x160   endDataRollingHash
    * 0x180   parentDataTailTakeBytes
    * 0x1a0   finalDataTailDiscardBytes
-   * 0x1c0   l2MerkleRootsLengthLocation
-   * 0x1e0   filteredAddressesLengthLocation
-   * 0x200   programKeysLengthLocation
-   * 0x220   l2MessagingBlocksOffsetsLengthLocation
+   * 0x1c0   aggregationProgramKey
+   * 0x1e0   l2MerkleRootsLengthLocation
+   * 0x200   filteredAddressesLengthLocation
+   * 0x220   programKeysLengthLocation
+   * 0x240   l2MessagingBlocksOffsetsLengthLocation
    * Dynamic l2MerkleRootsLength
    * Dynamic l2MerkleRoots
    * Dynamic filteredAddressesLength
@@ -751,15 +769,15 @@ abstract contract LinethRollupBase is
    * @param _lastFinalizedForcedTransactionRollingHash The last finalized forced transaction's rolling hash.
    * @param _finalForcedTransactionRollingHash The final processed forced transactions's rolling hash.
    * @param _verifierChainConfiguration The verifier chain configuration.
-   * @return publicInput The computed public input.
+   * @return publicInputs The computed public inputs: the finalization hash and the aggregation program key.
    */
-  function _computePublicInput(
+  function _computePublicInputs(
     FinalizationDataV5 calldata _finalizationData,
     bytes32 _l1RollingHash,
     bytes32 _lastFinalizedForcedTransactionRollingHash,
     bytes32 _finalForcedTransactionRollingHash,
     bytes32 _verifierChainConfiguration
-  ) private pure returns (uint256 publicInput) {
+  ) private pure returns (uint256[] memory publicInputs) {
     bytes32 hashedL2MerkleRoots = keccak256(abi.encodePacked(_finalizationData.l2MerkleRoots));
     bytes32 hashedFilteredAddresses = keccak256(abi.encodePacked(_finalizationData.filteredAddresses));
     bytes32 hashedProgramKeys = keccak256(abi.encodePacked(_finalizationData.programKeys));
@@ -817,23 +835,27 @@ abstract contract LinethRollupBase is
       mstore(add(mPtr, 0x240), hashedProgramKeys)
       mstore(add(mPtr, 0x260), hashedL2MessagingBlocksOffsets)
 
-      publicInput := mod(keccak256(mPtr, 0x280), MODULO_R)
+      let publicInput0 := mod(keccak256(mPtr, 0x280), MODULO_R)
+      // _finalizationData.aggregationProgramKey
+      let publicInput1 := mod(calldataload(add(_finalizationData, 0x1c0)), MODULO_R)
+
+      publicInputs := mPtr
+      mstore(mPtr, 2)
+      mstore(add(mPtr, 0x20), publicInput0)
+      mstore(add(mPtr, 0x40), publicInput1)
+      mstore(0x40, add(mPtr, 0x60))
     }
   }
 
   /**
    * @notice Verifies the proof with locally computed public inputs.
-   * @dev If the verifier based on proof type is not found, it reverts with InvalidProofType.
-   * @param _publicInput The computed public input hash cast as uint256.
-   * @param _verifierAddress The address of the proof type verifier contract.
-   * @param _proof The proof to be verified with the proof type verifier contract.
+   * @param _publicInputs The computed public inputs.
+   * @param _verifierAddress The address of the verifier contract.
+   * @param _proof The proof to be verified with the verifier contract.
    */
-  function _verifyProof(uint256 _publicInput, address _verifierAddress, bytes calldata _proof) internal {
-    uint256[] memory publicInput = new uint256[](1);
-    publicInput[0] = _publicInput;
-
+  function _verifyProof(uint256[] memory _publicInputs, address _verifierAddress, bytes calldata _proof) internal {
     (bool callSuccess, bytes memory result) = _verifierAddress.call(
-      abi.encodeCall(IPlonkVerifier.Verify, (_proof, publicInput))
+      abi.encodeCall(IPlonkVerifier.Verify, (_proof, _publicInputs))
     );
 
     if (!callSuccess) {

@@ -131,6 +131,12 @@ type Result struct {
 	// of the proof on L1 ([wiop.WrapperCircuit]).
 	ProgramVK [32]byte
 
+	// VerifierHash is the VERIFIER_HASH() of the L1 verifier that checks the
+	// proof of an aggregation job, the response's verifierHash. The dev modes
+	// report [devVerifierHash]; full reports zero. It is zero for the other
+	// jobs, whose proofs are not verified on L1.
+	VerifierHash [32]byte
+
 	// Node is the non-root conglomeration node when Status is
 	// ResultStatusNode: the shard proof itself for a single requested shard,
 	// a merged node otherwise. NumShards is the trace's shard count, so that

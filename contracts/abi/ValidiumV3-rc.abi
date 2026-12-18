@@ -247,7 +247,7 @@
     },
     {
       "inputs": [],
-      "name": "InvalidProofType",
+      "name": "InvalidVerifierHash",
       "type": "error"
     },
     {
@@ -547,6 +547,22 @@
     {
       "inputs": [],
       "name": "ValueSentTooLow",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "expected",
+          "type": "bytes32"
+        },
+        {
+          "internalType": "bytes32",
+          "name": "actual",
+          "type": "bytes32"
+        }
+      ],
+      "name": "VerifierHashMismatch",
       "type": "error"
     },
     {
@@ -863,6 +879,11 @@
               "internalType": "address",
               "name": "defaultVerifier",
               "type": "address"
+            },
+            {
+              "internalType": "bytes32",
+              "name": "defaultVerifierHash",
+              "type": "bytes32"
             },
             {
               "internalType": "uint256",
@@ -1362,9 +1383,9 @@
         },
         {
           "indexed": true,
-          "internalType": "uint256",
-          "name": "proofType",
-          "type": "uint256"
+          "internalType": "bytes32",
+          "name": "verifierHash",
+          "type": "bytes32"
         },
         {
           "indexed": true,
@@ -1379,7 +1400,7 @@
           "type": "address"
         }
       ],
-      "name": "VerifierAddressChanged",
+      "name": "VerifierAddressChangedV2",
       "type": "event"
     },
     {
@@ -2070,9 +2091,9 @@
           "type": "bytes"
         },
         {
-          "internalType": "uint256",
-          "name": "_proofType",
-          "type": "uint256"
+          "internalType": "bytes32",
+          "name": "_verifierHash",
+          "type": "bytes32"
         },
         {
           "components": [
@@ -2145,6 +2166,11 @@
               "internalType": "uint256",
               "name": "finalDataTailDiscardBytes",
               "type": "uint256"
+            },
+            {
+              "internalType": "bytes32",
+              "name": "aggregationProgramKey",
+              "type": "bytes32"
             },
             {
               "internalType": "bytes32[]",
@@ -2375,6 +2401,11 @@
               "internalType": "address",
               "name": "defaultVerifier",
               "type": "address"
+            },
+            {
+              "internalType": "bytes32",
+              "name": "defaultVerifierHash",
+              "type": "bytes32"
             },
             {
               "internalType": "uint256",
@@ -2845,9 +2876,9 @@
           "type": "address"
         },
         {
-          "internalType": "uint256",
-          "name": "_proofType",
-          "type": "uint256"
+          "internalType": "bytes32",
+          "name": "_verifierHash",
+          "type": "bytes32"
         }
       ],
       "name": "setVerifierAddress",
@@ -2976,9 +3007,9 @@
     {
       "inputs": [
         {
-          "internalType": "uint256",
-          "name": "_proofType",
-          "type": "uint256"
+          "internalType": "bytes32",
+          "name": "_verifierHash",
+          "type": "bytes32"
         }
       ],
       "name": "unsetVerifierAddress",
@@ -3026,7 +3057,7 @@
       "inputs": [
         {
           "internalType": "uint256",
-          "name": "proofType",
+          "name": "verifierHash",
           "type": "uint256"
         }
       ],

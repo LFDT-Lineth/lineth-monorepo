@@ -32,6 +32,7 @@ import {
   FORCED_TRANSACTION_SENDER_ROLE,
 } from "../common/constants";
 import {
+  assertVerifierHash,
   deployContractFromArtifacts,
   getDeployNonceFromEnv,
   getInitializerData,
@@ -56,6 +57,7 @@ dotenv.config();
 async function main() {
   const networkName = getDeploymentNetworkName();
   const verifierName = getRequiredEnvVar("VERIFIER_CONTRACT_NAME");
+  const verifierHash = getRequiredEnvVar("VERIFIER_HASH");
   const linethRollupInitialBlockHash = getRequiredEnvVar("INITIAL_L2_BLOCK_HASH");
   const linethRollupInitialL2BlockNumber = getRequiredEnvVar("INITIAL_L2_BLOCK_NUMBER");
   const linethRollupSecurityCouncil = requireAddressFromRegistryOrEnv(
@@ -148,12 +150,15 @@ async function main() {
       addressFilter.getAddress(),
     ]);
 
+  await assertVerifierHash(verifier, verifierHash);
+
   const initializer = getInitializerData(LinethRollupV9Abi, "initialize", [
     {
       initialBlockHash: linethRollupInitialBlockHash,
       initialL2BlockNumber: linethRollupInitialL2BlockNumber,
       genesisTimestamp: linethRollupGenesisTimestamp,
       defaultVerifier: verifierAddress,
+      defaultVerifierHash: verifierHash,
       rateLimitPeriodInSeconds: linethRollupRateLimitPeriodInSeconds,
       rateLimitAmountInWei: linethRollupRateLimitAmountInWei,
       roleAddresses,

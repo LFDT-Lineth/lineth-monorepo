@@ -41,13 +41,13 @@ data class BlobsSubmissionV9(
 }
 
 /**
- * Arguments of `finalizeBlocks(bytes _aggregatedProof, uint256 _proofType, FinalizationDataV5 _finalizationData)`:
- * [aggregatedProof] and [proofType] followed by the fields of the contract `FinalizationDataV5` struct, in the same
+ * Arguments of `finalizeBlocks(bytes _aggregatedProof, bytes32 _verifierHash, FinalizationDataV5 _finalizationData)`:
+ * [aggregatedProof] and [verifierHash] followed by the fields of the contract `FinalizationDataV5` struct, in the same
  * order. The L1 rolling hashes and the forced transaction rolling hashes are not part of the struct: L1 looks them up.
  */
 data class FinalizationDataV5(
   val aggregatedProof: ByteArray,
-  val proofType: UInt,
+  val verifierHash: ByteArray,
   val parentBlockHash: ByteArray,
   val endBlockNumber: ULong,
   val lastFinalizedTimestamp: Instant,
@@ -62,6 +62,7 @@ data class FinalizationDataV5(
   val endDataRollingHash: ByteArray,
   val parentDataTailTakeBytes: ULong,
   val finalDataTailDiscardBytes: ULong,
+  val aggregationProgramKey: ByteArray,
   val l2MerkleRoots: List<ByteArray>,
   val filteredAddresses: List<ByteArray>,
   val programKeys: List<ByteArray>,
@@ -74,7 +75,7 @@ data class FinalizationDataV5(
     other as FinalizationDataV5
 
     if (!aggregatedProof.contentEquals(other.aggregatedProof)) return false
-    if (proofType != other.proofType) return false
+    if (!verifierHash.contentEquals(other.verifierHash)) return false
     if (!parentBlockHash.contentEquals(other.parentBlockHash)) return false
     if (endBlockNumber != other.endBlockNumber) return false
     if (lastFinalizedTimestamp != other.lastFinalizedTimestamp) return false
@@ -89,6 +90,7 @@ data class FinalizationDataV5(
     if (!endDataRollingHash.contentEquals(other.endDataRollingHash)) return false
     if (parentDataTailTakeBytes != other.parentDataTailTakeBytes) return false
     if (finalDataTailDiscardBytes != other.finalDataTailDiscardBytes) return false
+    if (!aggregationProgramKey.contentEquals(other.aggregationProgramKey)) return false
     if (!l2MerkleRoots.byteArrayListEquals(other.l2MerkleRoots)) return false
     if (!filteredAddresses.byteArrayListEquals(other.filteredAddresses)) return false
     if (!programKeys.byteArrayListEquals(other.programKeys)) return false
@@ -99,7 +101,7 @@ data class FinalizationDataV5(
 
   override fun hashCode(): Int {
     var result = aggregatedProof.contentHashCode()
-    result = 31 * result + proofType.hashCode()
+    result = 31 * result + verifierHash.contentHashCode()
     result = 31 * result + parentBlockHash.contentHashCode()
     result = 31 * result + endBlockNumber.hashCode()
     result = 31 * result + lastFinalizedTimestamp.hashCode()
@@ -114,6 +116,7 @@ data class FinalizationDataV5(
     result = 31 * result + endDataRollingHash.contentHashCode()
     result = 31 * result + parentDataTailTakeBytes.hashCode()
     result = 31 * result + finalDataTailDiscardBytes.hashCode()
+    result = 31 * result + aggregationProgramKey.contentHashCode()
     result = 31 * result + l2MerkleRoots.byteArrayListHashCode()
     result = 31 * result + filteredAddresses.byteArrayListHashCode()
     result = 31 * result + programKeys.byteArrayListHashCode()
@@ -124,7 +127,7 @@ data class FinalizationDataV5(
   override fun toString(): String {
     return "FinalizationDataV5(" +
       "aggregatedProof=${aggregatedProof.encodeHex()}, " +
-      "proofType=$proofType, " +
+      "verifierHash=${verifierHash.encodeHex()}, " +
       "parentBlockHash=${parentBlockHash.encodeHex()}, " +
       "endBlockNumber=$endBlockNumber, " +
       "lastFinalizedTimestamp=$lastFinalizedTimestamp, " +
@@ -139,6 +142,7 @@ data class FinalizationDataV5(
       "endDataRollingHash=${endDataRollingHash.encodeHex()}, " +
       "parentDataTailTakeBytes=$parentDataTailTakeBytes, " +
       "finalDataTailDiscardBytes=$finalDataTailDiscardBytes, " +
+      "aggregationProgramKey=${aggregationProgramKey.encodeHex()}, " +
       "l2MerkleRoots=$l2MerkleRoots, " +
       "filteredAddresses=$filteredAddresses, " +
       "programKeys=$programKeys, " +

@@ -166,7 +166,7 @@ sequenceDiagram
     participant Verifier as PlonkVerifier
 
     Prover-->>Coord: Aggregation proof response (file system)
-    Coord->>L1: finalizeBlocks(aggregatedProof, proofType, finalizationData)
+    Coord->>L1: finalizeBlocks(aggregatedProof, verifierHash, finalizationData)
     L1->>L1: Validate verifierKeys allowlist
     alt blockHashes parent empty
         L1->>L1: Migration path via stateRootHashes
@@ -176,7 +176,7 @@ sequenceDiagram
     L1->>L1: Look up L1 rolling hash by message number (L1→L2 message integrity)
     L1->>L1: Authenticate previous finalized state (compare with the three stored variables, temporary legacy-hash branch)
     L1->>L1: Anchor L2→L1 Merkle roots
-    L1->>Verifier: _verifyProof(publicInput, proof)
+    L1->>Verifier: _verifyProof([publicInput, aggregationProgramKey], proof)
     Verifier-->>L1: proof valid
     L1->>L1: Update blockHashes, currentFinalizedShnarf, currentFinalizedTimestamp/MessageNumber/ForcedTransactionNumber
     L1->>L1: Emit DataFinalizedV4
@@ -187,7 +187,7 @@ sequenceDiagram
 ```solidity
 function finalizeBlocks(
     bytes calldata _aggregatedProof,
-    uint256 _proofType,
+    bytes32 _verifierHash,                  // selects verifiers[_verifierHash], set under the verifier's VERIFIER_HASH()
     FinalizationDataV5 calldata _finalizationData
 ) external whenTypeAndGeneralNotPaused(PauseType.FINALIZATION) onlyRole(OPERATOR_ROLE);
 
@@ -206,6 +206,7 @@ struct FinalizationDataV5 {
     bytes32 endDataRollingHash;
     uint256 parentDataTailTakeBytes;
     uint256 finalDataTailDiscardBytes;
+    bytes32 aggregationProgramKey;          // must be allowed; second public input
     bytes32[] l2MerkleRoots;
     address[] filteredAddresses;
     bytes32[] programKeys;
@@ -217,7 +218,7 @@ The L1 rolling hash, the last finalized forced transaction rolling hash and the 
 
 ### Public Input Computation
 
-The verifier receives a single `uint256` public input derived from `_computePublicInput` in `LinethRollupBase` (field order abbreviated):
+The verifier receives two `uint256` public inputs from `_computePublicInputs` in `LinethRollupBase`: the finalization hash below, and `aggregationProgramKey mod MODULO_R`, which binds the proof to the aggregation guest that produced it. The finalization hash is (field order abbreviated):
 
 ```
 keccak256(
@@ -239,7 +240,7 @@ keccak256(
 
 20 words. The previous L1→L2 messaging values (`lastFinalizedL1RollingHash` and its message number) are not part of the public input; the previous forced transaction number and rolling hash are. `l1RollingHash`, `lastFinalizedForcedTransactionRollingHash` and `finalForcedTransactionRollingHash` are the looked-up values.
 
-`MODULO_R` is the BN254 scalar field order. `verifierChainConfiguration` comes from `IPlonkVerifier.getChainConfiguration()`. Guest-program `programKeys` used in the batch must be present in the on-chain allowlist.
+`MODULO_R` is the BN254 scalar field order. `verifierChainConfiguration` comes from `IPlonkVerifier.getChainConfiguration()`. Guest-program `programKeys` used in the batch and the `aggregationProgramKey` must be present in the on-chain allowlist.
 
 ### Rolling Hash Validation
 
@@ -278,7 +279,7 @@ If no finalization occurs for `SIX_MONTHS_IN_SECONDS` (182 days, due to Solidity
 |-------|-------------|
 | `DataSubmittedV4` | Blob/calldata accepted (`parentShnarf`, indexed `shnarf`, `finalBlockHash`) |
 | `DataFinalizedV4` | Blocks finalized (`start`/`end`, indexed `shnarf`, `parentBlockHash`, `finalBlockHash`) |
-| `VerifierAddressChanged` | Verifier contract updated |
+| `VerifierAddressChangedV2` | Verifier contract set or unset for a verifier hash |
 | `VerifierKeysSet` / `VerifierKeysUnset` | Guest-program verifier key allowlist changed |
 | `LineaRollupVersionChanged` | ABI string bump recorded on upgrade |
 

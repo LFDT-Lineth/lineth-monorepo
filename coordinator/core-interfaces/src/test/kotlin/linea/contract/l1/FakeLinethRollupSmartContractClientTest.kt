@@ -37,7 +37,7 @@ class FakeLinethRollupSmartContractClientTest {
     l1RollingHashMessageNumber: ULong = 9UL,
   ) = FinalizationDataV5(
     aggregatedProof = Random.nextBytes(64),
-    proofType = 1u,
+    verifierHash = Random.nextBytes(32),
     parentBlockHash = Random.nextBytes(32),
     endBlockNumber = endBlockNumber,
     lastFinalizedTimestamp = lastFinalizedTimestamp,
@@ -52,6 +52,7 @@ class FakeLinethRollupSmartContractClientTest {
     endDataRollingHash = endDataRollingHash,
     parentDataTailTakeBytes = 0UL,
     finalDataTailDiscardBytes = 1000UL,
+    aggregationProgramKey = Random.nextBytes(32),
     l2MerkleRoots = emptyList(),
     filteredAddresses = emptyList(),
     programKeys = emptyList(),

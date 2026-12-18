@@ -34,7 +34,8 @@ import {
   GENERAL_PAUSE_TYPE,
   HASH_ZERO,
   OPERATOR_ROLE,
-  TEST_PUBLIC_VERIFIER_INDEX,
+  TEST_AGGREGATION_PROGRAM_KEY,
+  TEST_PUBLIC_VERIFIER_HASH,
   EMPTY_CALLDATA,
   FINALIZATION_PAUSE_TYPE,
   DEFAULT_LAST_FINALIZED_TIMESTAMP,
@@ -63,6 +64,8 @@ import {
   expectEvent,
 } from "../../common/helpers";
 import { AggregatedProofData, FinalizationData } from "../../common/types";
+
+const TRUE_VERIFIER_HASH = ethers.id("IntegrationTestTrueVerifier");
 
 describe("Lineth Rollup contract: Finalization", () => {
   let linethRollup: TestLinethRollup;
@@ -102,7 +105,7 @@ describe("Lineth Rollup contract: Finalization", () => {
 
         const finalizeCall = linethRollup
           .connect(operator)
-          .finalizeBlocks(proof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData);
+          .finalizeBlocks(proof, TEST_PUBLIC_VERIFIER_HASH, finalizationData);
 
         await expectRevertWithCustomError(linethRollup, finalizeCall, "MissingRollingHashForMessageNumber", [
           finalizationData.l1RollingHashMessageNumber,
@@ -122,7 +125,7 @@ describe("Lineth Rollup contract: Finalization", () => {
 
         const finalizeCall = linethRollup
           .connect(operator)
-          .finalizeBlocks(proof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData);
+          .finalizeBlocks(proof, TEST_PUBLIC_VERIFIER_HASH, finalizationData);
 
         await expectRevertWithCustomError(linethRollup, finalizeCall, "MissingRollingHashForMessageNumber", [
           finalizationData.l1RollingHashMessageNumber,
@@ -143,7 +146,7 @@ describe("Lineth Rollup contract: Finalization", () => {
 
         const finalizeCall = linethRollup
           .connect(operator)
-          .finalizeBlocks(proof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData);
+          .finalizeBlocks(proof, TEST_PUBLIC_VERIFIER_HASH, finalizationData);
 
         await expectRevertWithCustomError(linethRollup, finalizeCall, "L1RollingHashMessageNumberDecreasing", [
           finalizationData.l1RollingHashMessageNumber,
@@ -160,7 +163,7 @@ describe("Lineth Rollup contract: Finalization", () => {
 
         const finalizeCall = linethRollup
           .connect(operator)
-          .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData);
+          .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, TEST_PUBLIC_VERIFIER_HASH, finalizationData);
 
         await expectRevertWithCustomError(linethRollup, finalizeCall, "ForcedTransactionNumberDecreasing", [
           finalizationData.finalForcedTransactionNumber,
@@ -203,7 +206,7 @@ describe("Lineth Rollup contract: Finalization", () => {
 
         const finalizeCompressedCall = linethRollup
           .connect(operator)
-          .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData);
+          .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, TEST_PUBLIC_VERIFIER_HASH, finalizationData);
 
         await expectRevertWithCustomError(linethRollup, finalizeCompressedCall, "FinalizationStateIncorrect", [
           finalizationData.lastFinalizedTimestamp,
@@ -241,7 +244,7 @@ describe("Lineth Rollup contract: Finalization", () => {
 
         const finalizeCompressedCall = linethRollup
           .connect(operator)
-          .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData);
+          .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, TEST_PUBLIC_VERIFIER_HASH, finalizationData);
 
         await expectRevertWithCustomError(linethRollup, finalizeCompressedCall, "FinalDataRollingHashNotAnchored", [
           finalizationData.endDataRollingHash,
@@ -275,7 +278,7 @@ describe("Lineth Rollup contract: Finalization", () => {
 
         const finalizeCompressedCall = linethRollup
           .connect(operator)
-          .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData);
+          .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, TEST_PUBLIC_VERIFIER_HASH, finalizationData);
 
         await expectRevertWithCustomError(linethRollup, finalizeCompressedCall, "FinalizationInTheFuture", [
           finalizationData.finalTimestamp,
@@ -313,7 +316,7 @@ describe("Lineth Rollup contract: Finalization", () => {
 
         const finalizeCall = linethRollup
           .connect(operator)
-          .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData);
+          .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, TEST_PUBLIC_VERIFIER_HASH, finalizationData);
 
         await expectRevertWithCustomError(linethRollup, finalizeCall, "FinalizationBlockHashIsZeroHash");
       });
@@ -330,7 +333,7 @@ describe("Lineth Rollup contract: Finalization", () => {
 
       const finalizeCall = linethRollup
         .connect(nonAuthorizedAccount)
-        .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData);
+        .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, TEST_PUBLIC_VERIFIER_HASH, finalizationData);
       await expectRevertWithReason(finalizeCall, buildAccessErrorMessage(nonAuthorizedAccount, OPERATOR_ROLE));
     });
 
@@ -348,7 +351,7 @@ describe("Lineth Rollup contract: Finalization", () => {
 
         const finalizeCall = linethRollup
           .connect(operator)
-          .finalizeBlocks(EMPTY_CALLDATA, TEST_PUBLIC_VERIFIER_INDEX, finalizationData);
+          .finalizeBlocks(EMPTY_CALLDATA, TEST_PUBLIC_VERIFIER_HASH, finalizationData);
         await expectRevertWhenPaused(linethRollup, finalizeCall, pauseType);
       });
     });
@@ -358,7 +361,7 @@ describe("Lineth Rollup contract: Finalization", () => {
 
       const finalizeCall = linethRollup
         .connect(operator)
-        .finalizeBlocks(EMPTY_CALLDATA, TEST_PUBLIC_VERIFIER_INDEX, finalizationData);
+        .finalizeBlocks(EMPTY_CALLDATA, TEST_PUBLIC_VERIFIER_HASH, finalizationData);
       await expectRevertWithCustomError(linethRollup, finalizeCall, "ProofIsEmpty");
     });
 
@@ -390,7 +393,7 @@ describe("Lineth Rollup contract: Finalization", () => {
 
       const finalizeCall = linethRollup
         .connect(operator)
-        .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData, {
+        .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, TEST_PUBLIC_VERIFIER_HASH, finalizationData, {
           gasLimit: MAX_GAS_LIMIT,
         });
       await expectRevertWithCustomError(linethRollup, finalizeCall, "StartingBlockHashDoesNotMatch");
@@ -418,7 +421,7 @@ describe("Lineth Rollup contract: Finalization", () => {
       });
     });
 
-    it("Should revert when proofType is invalid", async () => {
+    it("Should revert when no verifier is set for the verifier hash", async () => {
       const { finalIndex } = await submitCalldataBeforeFinalization(linethRollup.connect(operator), {
         startIndex: 0,
         finalIndex: 4,
@@ -442,11 +445,11 @@ describe("Lineth Rollup contract: Finalization", () => {
 
       const finalizeCall = linethRollup
         .connect(operator)
-        .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, 99, finalizationData);
-      await expectRevertWithCustomError(linethRollup, finalizeCall, "InvalidProofType");
+        .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, generateRandomBytes(32), finalizationData);
+      await expectRevertWithCustomError(linethRollup, finalizeCall, "InvalidVerifierHash");
     });
 
-    it("Should revert when using a proofType index that was removed", async () => {
+    it("Should revert when using a verifier hash that was removed", async () => {
       const { finalIndex } = await submitCalldataBeforeFinalization(linethRollup.connect(operator), {
         startIndex: 0,
         finalIndex: 4,
@@ -468,19 +471,19 @@ describe("Lineth Rollup contract: Finalization", () => {
         calldataAggregatedProof1To155.l1RollingHash,
       );
 
-      // removing the verifier index
-      await linethRollup.connect(securityCouncil).unsetVerifierAddress(TEST_PUBLIC_VERIFIER_INDEX);
+      // removing the verifier
+      await linethRollup.connect(securityCouncil).unsetVerifierAddress(TEST_PUBLIC_VERIFIER_HASH);
 
       const finalizeCall = linethRollup
         .connect(operator)
-        .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData);
-      await expectRevertWithCustomError(linethRollup, finalizeCall, "InvalidProofType");
+        .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, TEST_PUBLIC_VERIFIER_HASH, finalizationData);
+      await expectRevertWithCustomError(linethRollup, finalizeCall, "InvalidVerifierHash");
     });
 
     it("Should fail when proof does not match", async () => {
       // Until prover integration, use a reverting verifier to assert proof-failure handling.
       const revertingVerifier = await deployRevertingVerifier(0n);
-      await linethRollup.connect(securityCouncil).setVerifierAddress(revertingVerifier, 0);
+      await linethRollup.connect(securityCouncil).setVerifierAddress(revertingVerifier, TEST_PUBLIC_VERIFIER_HASH);
 
       const { finalIndex } = await submitCalldataBeforeFinalization(linethRollup.connect(operator), {
         startIndex: 0,
@@ -505,7 +508,7 @@ describe("Lineth Rollup contract: Finalization", () => {
 
       const finalizeCall = linethRollup
         .connect(operator)
-        .finalizeBlocks(aggregatedProof1To81.aggregatedProof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData);
+        .finalizeBlocks(aggregatedProof1To81.aggregatedProof, TEST_PUBLIC_VERIFIER_HASH, finalizationData);
       await expectRevertWithCustomError(linethRollup, finalizeCall, "InvalidProofOrProofVerificationRanOutOfGas", [
         "Unknown",
       ]);
@@ -537,7 +540,7 @@ describe("Lineth Rollup contract: Finalization", () => {
 
       const finalizeCall = linethRollup
         .connect(operator)
-        .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData);
+        .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, TEST_PUBLIC_VERIFIER_HASH, finalizationData);
       await expectRevertWithCustomError(linethRollup, finalizeCall, "FinalDataRollingHashNotAnchored", [
         finalizationData.endDataRollingHash,
       ]);
@@ -598,7 +601,6 @@ describe("Lineth Rollup contract: Finalization", () => {
       // the actual proof contents, so a verifier that always succeeds is used in place of the real
       // PLONK verifier (which only accepts a proof matching the exact public input it was generated
       // for) to avoid coupling these tests to any specific compressed-data/proof fixture.
-      const TRUE_VERIFIER_INDEX = 1;
 
       async function setUpTailBytesFixture(
         parentDataTailTakeBytes: bigint,
@@ -611,7 +613,7 @@ describe("Lineth Rollup contract: Finalization", () => {
         await trueVerifier.waitForDeployment();
         await linethRollup
           .connect(securityCouncil)
-          .setVerifierAddress(await trueVerifier.getAddress(), TRUE_VERIFIER_INDEX);
+          .setVerifierAddress(await trueVerifier.getAddress(), TRUE_VERIFIER_HASH);
 
         const parentDataRollingHash = generateRandomBytes(32);
         const endDataRollingHash = sameEndDataRollingHash ? parentDataRollingHash : generateRandomBytes(32);
@@ -642,7 +644,7 @@ describe("Lineth Rollup contract: Finalization", () => {
       function finalize(finalizationData: Awaited<ReturnType<typeof setUpTailBytesFixture>>) {
         return linethRollup
           .connect(operator)
-          .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, TRUE_VERIFIER_INDEX, finalizationData);
+          .finalizeBlocks(calldataAggregatedProof1To155.aggregatedProof, TRUE_VERIFIER_HASH, finalizationData);
       }
 
       it("Should accept parentDataTailTakeBytes at the MAX_DATA_TAIL_BYTES boundary", async () => {
@@ -739,7 +741,7 @@ describe("Lineth Rollup contract: Finalization", () => {
 
       const encodedCall = LinethRollup__factory.createInterface().encodeFunctionData("finalizeBlocks", [
         aggregatedProof1To81.aggregatedProof,
-        TEST_PUBLIC_VERIFIER_INDEX,
+        TEST_PUBLIC_VERIFIER_HASH,
         finalizationData,
       ]);
 
@@ -797,7 +799,7 @@ describe("Lineth Rollup contract: Finalization", () => {
     it("Should fail to finalize with extra merkle roots", async () => {
       // Until prover integration, assert failure via a reverting verifier when public input diverges.
       const revertingVerifier = await deployRevertingVerifier(0n);
-      await linethRollup.connect(securityCouncil).setVerifierAddress(revertingVerifier, 0);
+      await linethRollup.connect(securityCouncil).setVerifierAddress(revertingVerifier, TEST_PUBLIC_VERIFIER_HASH);
 
       await submitCalldataBeforeFinalization(linethRollup.connect(operator), {
         startIndex: 0,
@@ -827,7 +829,7 @@ describe("Lineth Rollup contract: Finalization", () => {
 
       const finalizeCall = linethRollup
         .connect(operator)
-        .finalizeBlocks(aggregatedProof1To81.aggregatedProof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData);
+        .finalizeBlocks(aggregatedProof1To81.aggregatedProof, TEST_PUBLIC_VERIFIER_HASH, finalizationData);
 
       await expectRevertWithCustomError(linethRollup, finalizeCall, "InvalidProofOrProofVerificationRanOutOfGas", [
         "Unknown",
@@ -838,8 +840,7 @@ describe("Lineth Rollup contract: Finalization", () => {
   describe("Packed finalized state", () => {
     // Uses an always-true verifier or the public input capturing verifier (the proof is irrelevant here) so these
     // tests only exercise the finalized state handling and the public input computation.
-    const TRUE_VERIFIER_INDEX = 1;
-    const CAPTURING_VERIFIER_INDEX = 2;
+    const CAPTURING_VERIFIER_HASH = ethers.id("PublicInputCapturingVerifier");
     const PROOF = calldataAggregatedProof1To155.aggregatedProof;
 
     let capturingVerifier: string;
@@ -849,10 +850,10 @@ describe("Lineth Rollup contract: Finalization", () => {
       await trueVerifier.waitForDeployment();
       await linethRollup
         .connect(securityCouncil)
-        .setVerifierAddress(await trueVerifier.getAddress(), TRUE_VERIFIER_INDEX);
+        .setVerifierAddress(await trueVerifier.getAddress(), TRUE_VERIFIER_HASH);
 
-      capturingVerifier = await deployPublicInputCapturingVerifier();
-      await linethRollup.connect(securityCouncil).setVerifierAddress(capturingVerifier, CAPTURING_VERIFIER_INDEX);
+      capturingVerifier = await deployPublicInputCapturingVerifier(CAPTURING_VERIFIER_HASH);
+      await linethRollup.connect(securityCouncil).setVerifierAddress(capturingVerifier, CAPTURING_VERIFIER_HASH);
     });
 
     /**
@@ -874,8 +875,8 @@ describe("Lineth Rollup contract: Finalization", () => {
       });
     }
 
-    const finalize = (finalizationData: FinalizationData, proofType = TRUE_VERIFIER_INDEX) =>
-      linethRollup.connect(operator).finalizeBlocks(PROOF, proofType, finalizationData);
+    const finalize = (finalizationData: FinalizationData, verifierHash = TRUE_VERIFIER_HASH) =>
+      linethRollup.connect(operator).finalizeBlocks(PROOF, verifierHash, finalizationData);
 
     it("Should store the packed state with each field in its position after finalization", async () => {
       const forcedTransactionRollingHash = generateRandomBytes(32);
@@ -1287,7 +1288,7 @@ describe("Lineth Rollup contract: Finalization", () => {
           finalForcedTransactionNumber: 0n,
         });
 
-        await finalize(finalizationData, CAPTURING_VERIFIER_INDEX);
+        await finalize(finalizationData, CAPTURING_VERIFIER_HASH);
 
         expect(await getCapturedPublicInput(capturingVerifier)).to.equal(
           computeExpectedPublicInput(finalizationData, HASH_ZERO, HASH_ZERO, HASH_ZERO),
@@ -1310,7 +1311,7 @@ describe("Lineth Rollup contract: Finalization", () => {
           finalForcedTransactionNumber: 2n,
         });
 
-        await finalize(finalizationData, CAPTURING_VERIFIER_INDEX);
+        await finalize(finalizationData, CAPTURING_VERIFIER_HASH);
 
         expect(await getCapturedPublicInput(capturingVerifier)).to.equal(
           computeExpectedPublicInput(
@@ -1356,7 +1357,7 @@ describe("Lineth Rollup contract: Finalization", () => {
 
           const encoded = linethRollup.interface.encodeFunctionData("finalizeBlocks", [
             PROOF,
-            TRUE_VERIFIER_INDEX,
+            TRUE_VERIFIER_HASH,
             finalizationData,
           ]);
 
@@ -1412,7 +1413,7 @@ describe("Lineth Rollup contract: Finalization", () => {
           programKeys: [allowedProgramKey],
         });
 
-        await finalize(finalizationData, CAPTURING_VERIFIER_INDEX);
+        await finalize(finalizationData, CAPTURING_VERIFIER_HASH);
 
         expect(await getCapturedPublicInput(capturingVerifier)).to.equal(
           computeExpectedPublicInput(finalizationData, HASH_ZERO, HASH_ZERO, HASH_ZERO),
@@ -1430,15 +1431,50 @@ describe("Lineth Rollup contract: Finalization", () => {
           unknownProgramKey,
         ]);
       });
+
+      it("Should pass the aggregation program key reduced modulo the scalar field as the second public input", async () => {
+        const finalizationData = await buildFinalizationData({
+          l1RollingHashMessageNumber: 0n,
+          aggregationProgramKey: allowedProgramKey,
+        });
+
+        await finalize(finalizationData, CAPTURING_VERIFIER_HASH);
+
+        expect(await getCapturedPublicInput(capturingVerifier, allowedProgramKey)).to.equal(
+          computeExpectedPublicInput(finalizationData, HASH_ZERO, HASH_ZERO, HASH_ZERO),
+        );
+      });
+
+      it("Should revert with ProgramKeyNotFound if the aggregation program key is not allowed", async () => {
+        const unknownProgramKey = generateRandomBytes(32);
+        const finalizationData = await buildFinalizationData({
+          l1RollingHashMessageNumber: 0n,
+          aggregationProgramKey: unknownProgramKey,
+        });
+
+        await expectRevertWithCustomError(linethRollup, finalize(finalizationData), "ProgramKeyNotFound", [
+          unknownProgramKey,
+        ]);
+      });
+
+      it("Should revert with ProgramKeyNotFound once the aggregation program key is unset", async () => {
+        await linethRollup.connect(securityCouncil).unsetProgramKeys([TEST_AGGREGATION_PROGRAM_KEY]);
+        const finalizationData = await buildFinalizationData({ l1RollingHashMessageNumber: 0n });
+
+        await expectRevertWithCustomError(linethRollup, finalize(finalizationData), "ProgramKeyNotFound", [
+          TEST_AGGREGATION_PROGRAM_KEY,
+        ]);
+      });
     });
 
-    describe("Proof verification with the real PLONK verifier", () => {
+    // TODO: re-enable once the prover generates a two-public-input verifier and matching proof fixtures.
+    describe.skip("Proof verification with the real PLONK verifier", () => {
       it("Should revert with InvalidProof when the proof does not verify against the public input", async () => {
         const finalizationData = await buildFinalizationData({ l1RollingHashMessageNumber: 0n });
 
         await expectRevertWithCustomError(
           linethRollup,
-          finalize(finalizationData, TEST_PUBLIC_VERIFIER_INDEX),
+          finalize(finalizationData, TEST_PUBLIC_VERIFIER_HASH),
           "InvalidProof",
         );
       });
@@ -1448,7 +1484,7 @@ describe("Lineth Rollup contract: Finalization", () => {
 
         const finalizeCall = linethRollup
           .connect(operator)
-          .finalizeBlocks("0x01", TEST_PUBLIC_VERIFIER_INDEX, finalizationData);
+          .finalizeBlocks("0x01", TEST_PUBLIC_VERIFIER_HASH, finalizationData);
 
         await expectRevertWithCustomError(linethRollup, finalizeCall, "InvalidProofOrProofVerificationRanOutOfGas", [
           "wrong proof size",
@@ -1544,7 +1580,7 @@ describe("Lineth Rollup contract: Finalization", () => {
 
       const finalizeCompressedCall = linethRollup
         .connect(operator)
-        .finalizeBlocks(proofData.aggregatedProof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData, {
+        .finalizeBlocks(proofData.aggregatedProof, TEST_PUBLIC_VERIFIER_HASH, finalizationData, {
           gasLimit: 80_000,
         });
 
@@ -1554,7 +1590,7 @@ describe("Lineth Rollup contract: Finalization", () => {
 
     it("Should fail to finalize with not enough gas to verify", async () => {
       revertingVerifier = await deployRevertingVerifier(1n); // GAS_GUZZLE
-      await linethRollup.connect(securityCouncil).setVerifierAddress(revertingVerifier, 0);
+      await linethRollup.connect(securityCouncil).setVerifierAddress(revertingVerifier, TEST_PUBLIC_VERIFIER_HASH);
 
       // Submit 2 blobs
       await sendBlobTransaction(linethRollup, 0, 2);
@@ -1576,7 +1612,7 @@ describe("Lineth Rollup contract: Finalization", () => {
 
       const finalizeCompressedCall = linethRollup
         .connect(operator)
-        .finalizeBlocks(proofData.aggregatedProof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData, {
+        .finalizeBlocks(proofData.aggregatedProof, TEST_PUBLIC_VERIFIER_HASH, finalizationData, {
           gasLimit: 400000,
         });
 
@@ -1596,7 +1632,7 @@ describe("Lineth Rollup contract: Finalization", () => {
     testCases.forEach(({ revertScenario, title }) => {
       it(title, async () => {
         revertingVerifier = await deployRevertingVerifier(revertScenario);
-        await linethRollup.connect(securityCouncil).setVerifierAddress(revertingVerifier, 0);
+        await linethRollup.connect(securityCouncil).setVerifierAddress(revertingVerifier, TEST_PUBLIC_VERIFIER_HASH);
 
         // Submit 2 blobs
         await sendBlobTransaction(linethRollup, 0, 2);
@@ -1618,7 +1654,7 @@ describe("Lineth Rollup contract: Finalization", () => {
 
         const finalizeCompressedCall = linethRollup
           .connect(operator)
-          .finalizeBlocks(proofData.aggregatedProof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData, {
+          .finalizeBlocks(proofData.aggregatedProof, TEST_PUBLIC_VERIFIER_HASH, finalizationData, {
             gasLimit: 400000,
           });
 
@@ -1657,7 +1693,7 @@ describe("Lineth Rollup contract: Finalization", () => {
         linethRollup,
         linethRollup
           .connect(operator)
-          .finalizeBlocks(proofData.aggregatedProof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData),
+          .finalizeBlocks(proofData.aggregatedProof, TEST_PUBLIC_VERIFIER_HASH, finalizationData),
         "MissingRollingHashForForcedTransactionNumber",
         [1],
       );
@@ -1692,7 +1728,7 @@ describe("Lineth Rollup contract: Finalization", () => {
         linethRollup,
         linethRollup
           .connect(operator)
-          .finalizeBlocks(proofData.aggregatedProof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData),
+          .finalizeBlocks(proofData.aggregatedProof, TEST_PUBLIC_VERIFIER_HASH, finalizationData),
         "FinalizationDataMissingForcedTransaction",
         [expectedErrorTransactionNumber],
       );

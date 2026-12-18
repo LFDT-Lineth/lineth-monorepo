@@ -56,7 +56,7 @@ def run_rollup_aggregation_guest(
 
     # §ProgramVK anchoring: emit ONE `program_vks` set as a CANONICAL sorted,
     # distinct list — L1 does not distinguish exec vs rollup VKs (single combined
-    # `verifierKeys` set). The set is the union of every rollup proof's bubbled
+    # `programKeys` set). The set is the union of every rollup proof's bubbled
     # `public_inputs.program_vks` (the exec VKs it verified) and each proof's own
     # `program_vk`.
     program_vk_set: Set[Hash32] = set()

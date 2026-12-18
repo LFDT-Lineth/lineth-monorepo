@@ -29,7 +29,6 @@ import kotlin.time.Instant
 
 class AggregationFinalizationCoordinatorV2Test {
   private val genesisTimestamp = Instant.parse("2026-01-01T00:00:00Z")
-  private val proofType = 7u
 
   // blocks 1..10 are finalized on L1; aggregation2 and aggregation3 are to finalize
   private val lastFinalizedState = LinethRollupFinalizedState(
@@ -94,7 +93,6 @@ class AggregationFinalizationCoordinatorV2Test {
       config = AggregationFinalizationCoordinatorV2.Config(
         pollingInterval = 100.milliseconds,
         proofSubmissionDelay = 0.seconds,
-        proofType = proofType,
       ),
       aggregationsRepository = aggregationsRepository,
       lineaSmartContractClient = lineaSmartContractClient,
@@ -126,7 +124,7 @@ class AggregationFinalizationCoordinatorV2Test {
     assertThat(finalizations()).containsExactly(
       FinalizationDataV5(
         aggregatedProof = aggregation2.proof,
-        proofType = proofType,
+        verifierHash = aggregation2.verifierHash,
         parentBlockHash = pi.parentBlockHash,
         endBlockNumber = 20UL,
         lastFinalizedTimestamp = lastFinalizedState.blockTimestamp,
@@ -141,6 +139,7 @@ class AggregationFinalizationCoordinatorV2Test {
         endDataRollingHash = pi.endDataRollingHash,
         parentDataTailTakeBytes = pi.parentSharedBlobCarryOverTailBytes.toULong(),
         finalDataTailDiscardBytes = pi.finalSharedBlobCarryOverTailBytes.toULong(),
+        aggregationProgramKey = aggregation2.programVk,
         l2MerkleRoots = pi.l2L1Roots,
         filteredAddresses = pi.filteredAddresses,
         programKeys = pi.programVks,
