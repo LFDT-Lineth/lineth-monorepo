@@ -18,6 +18,8 @@ pub const Error = error{
     NoBlocks,
     /// A block cannot be truncated; the `Rejection` says which and why.
     InvalidBlockRlp,
+    /// The conflation's payload outgrows the window of a single-segment frame.
+    PayloadTooLarge,
     /// libzstd failed in a way other than an exhausted allocator.
     CompressionFailed,
 };
@@ -43,7 +45,6 @@ pub const Compressor = struct {
     }
 
     pub fn deinit(self: Compressor) void {
-        self.encoder.deinit();
         self.allocator.free(self.dictionary);
     }
 
