@@ -141,7 +141,8 @@ func GenerateForProfile(prof profile.SystemProfile, target targets.Target, outpu
 		return Manifest{}, fmt.Errorf("encoding asset manifest: %w", err)
 	}
 	manifestPath := filepath.Join(outputDir, ManifestFileName(prof.Name, target))
-	if err := os.WriteFile(manifestPath, manifestBytes, 0o600); err != nil {
+	//nolint:gosec // G306: generated verifier assets are public, not secret
+	if err := os.WriteFile(manifestPath, manifestBytes, 0o644); err != nil {
 		return Manifest{}, fmt.Errorf("writing %q: %w", manifestPath, err)
 	}
 	return manifest, nil
@@ -176,7 +177,8 @@ func generateZig(prof profile.SystemProfile, provingSystem, systemDigest, output
 
 	name := ZigSystemFileName(prof.Name)
 	path := filepath.Join(outputDir, name)
-	if err := os.WriteFile(path, src, 0o600); err != nil {
+	//nolint:gosec // G306: generated verifier assets are public, not secret
+	if err := os.WriteFile(path, src, 0o644); err != nil {
 		return Manifest{}, fmt.Errorf("writing %q: %w", path, err)
 	}
 	sum := sha256.Sum256(src)
