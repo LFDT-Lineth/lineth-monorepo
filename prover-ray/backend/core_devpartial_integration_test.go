@@ -96,7 +96,12 @@ func realGuest(t *testing.T) (string, [32]byte) {
 func realGuestCore(t *testing.T) (*Core, [32]byte, []string) {
 	t.Helper()
 	dir, id := realGuest(t)
-	cfg := Config{Mode: ProverModeDevPartial, GuestsDir: dir}
+	cfg := Config{Mode: ProverModeDevPartial, GuestsDir: dir, ShardWorkers: 1, GoGen: true}
+	if s := os.Getenv("SHARD_WORKERS"); s != "" {
+		workers, err := strconv.Atoi(s)
+		require.NoError(t, err, "parsing SHARD_WORKERS")
+		cfg.ShardWorkers = workers
+	}
 	if s := os.Getenv("DEV_PARTIAL_SHARD_SIZE"); s != "" {
 		shardSize, err := strconv.ParseUint(s, 10, 64)
 		require.NoError(t, err, "parsing DEV_PARTIAL_SHARD_SIZE")
