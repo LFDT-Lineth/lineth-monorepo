@@ -31,24 +31,28 @@ all of it is new code.
 ## What can land for the CPU prover now
 
 Only one change on the branch helps the CPU prover today, and it does not depend on the GPU code: the trace column
-copy (PR 1 below).
+copy (PR 1 below). It is ready on the branch `perf/prover-ray-column-copy`, taken from `main` at `cf2d1ff36`.
 
 - **What it does:** `zkcdriver/column_copy.go` copies each zkc column by its storage type, instead of one `Get` per
   cell:
   - 8- and 16-bit values go through lookup tables;
-  - bit columns are unpacked;
+  - bit columns are unpacked eight cells at a time, through a table;
   - `StaticArray` columns are copied with `copy`.
-- **What it gains:** on real shard 5 the copy takes 222 ms on one goroutine instead of 2.03 s, and 69 ms on 16 cores
-  instead of 243 ms (9.1× less CPU).
-- **Checks:** every cell is equal to what `Get` returns, in `zz_column_copy_test.go`.
+- **What it gains:**
+  - On real shard 5, the branch's version took 222 ms on one goroutine instead of 2.03 s, and 69 ms on 16 cores
+    instead of 243 ms (9.1× less CPU).
+  - On 2^20 rows, the PR's version is 10–19× faster than `Get` for bit, 8-bit, 16-bit and field-element columns, and
+    1.6× for 32-bit ones.
+- **Checks:** `column_copy_test.go` builds every zkc layout, padded or not, and checks each cell against `Get`. It also
+  fails if a layout is not read directly, so a zkc release that changes one is caught.
 - **On the CPU path the copy runs inside the prove.** So the gain shows up directly in the prove time and in CPU left
   over for the tracers.
 
 Three other untagged pieces are not GPU code, but are not CPU speed-ups either:
 
 - **`PrepareShard` / `AssignPreparedShard`** split the copy from the assignment. This only pays when something is held
-  during the prove, such as the GPU lock; the CPU path has no such lock. It costs nothing to keep, so it ships with
-  PR 1.
+  during the prove, such as the GPU lock; the CPU path has no such lock. On `main` nothing would call it, so it ships
+  with PR 9, beside the lock.
 - **Shard dump and replay** (`wiop/zz_runtime_dump.go`, `backend/zz_shard_dump_test.go`) records a real shard once,
   then replays its prove and compares the proof with golden bytes. It is as useful for profiling and regression
   checks on the CPU prover as on the GPU. It can land, cleaned, as soon as reviewers want it (see the tooling PR).
@@ -85,7 +89,7 @@ The other ~6,000 only build with `-tags gpu`.
 ```mermaid
 flowchart LR
   subgraph untagged["Untagged: every build compiles"]
-    PR1["PR 1 · Column copy<br/>CPU speed-up · ~400"]
+    PR1["PR 1 · Column copy<br/>CPU speed-up · ~370"]
     PR2["PR 2 · FRI hooks<br/>~720"]
     PR3["PR 3 · Device columns<br/>~330"]
     PR4["PR 4 · Compiler hooks<br/>~330"]
@@ -96,7 +100,7 @@ flowchart LR
     PR7["PR 7 · GPU constraints<br/>~1,550"]
     PR8["PR 8 · GPU lookups<br/>~870"]
   end
-  PR9["PR 9 · Production<br/>~200"]
+  PR9["PR 9 · Production<br/>~300"]
   PR2 --> PR6
   PR5 --> PR6 --> PR7 --> PR8 --> PR9
   PR3 --> PR7
@@ -113,17 +117,18 @@ Arrows that other arrows already imply are left out: PR 7 also needs PR 5, and P
 
 Each PR must build and pass the CPU suite on its own. Untagged PRs must not change a single CPU proof byte.
 
-### PR 1: Fast trace column copy (CPU, ~400 lines)
+### PR 1: Fast trace column copy (CPU, ~370 lines)
+
+Ready: branch `perf/prover-ray-column-copy`, commit `9a6eb5ad2`, on `main` at `cf2d1ff36`.
 
 - **Contents:**
-  - `zkcdriver/column_copy.go` and `zkcdriver/zz_column_copy.go`;
-  - `PrepareShard` / `AssignPreparedShard`;
-  - `zz_column_copy_test.go`, renamed without `zz_`.
+  - `zkcdriver/column_copy.go`, called from `assignShardRound` in place of the loop over `Get`;
+  - `zkcdriver/column_copy_test.go`: every zkc layout against `Get`, a fallback test and a benchmark.
+- **Not in it:** `PrepareShard` / `AssignPreparedShard` (moved to PR 9), the measurement switch and report of
+  `zz_column_copy.go`.
 - **Why first:** it does not depend on anything else, and it speeds up the CPU prover now.
-- **Review focus:**
-  - The copy reads zkc's internal storage by reflection. Should a zkc `CopyTo` method replace that? (See Open
-    questions.)
-  - Lower the "column copy" log from Info to Debug.
+- **Review focus:** the copy reads zkc's internal storage by reflection. Should a zkc `CopyTo` method replace that?
+  (See Open questions.)
 
 ### PR 2: FRI and commitment backend hooks (untagged, ~720)
 
@@ -194,9 +199,11 @@ Each PR must build and pass the CPU suite on its own. Untagged PRs must not chan
   - `lookup.go` and `kbm.cu`.
 - **Review focus:** the hash-table sizing in `kbm.cu`, and the batch limits (`zBatchBytes`).
 
-### PR 9: Production integration (~200; needs 1, 6, 8)
+### PR 9: Production integration (~300; needs 1, 6, 8)
 
 - **Contents:**
+  - `zkcdriver`: `PrepareShard` / `AssignPreparedShard`, which copy and upload a shard's columns before the prove
+    (lower their "column copy" log from Info to Debug);
   - `backend/core.go`:
     - one GPU prove at a time, under `gpuProveMu`;
     - the out-of-memory fix;
@@ -259,4 +266,4 @@ GPU PR should paste its replay output and its median prove time.
    `init`, from the env.
 5. **1M shards:** `main` proves 1M shards. The device memory, `zBatchBytes` and the 3 GiB preload budget were all tuned
    at 2M, and need measuring again.
-6. **Logging:** is one Info line per shard for the column copy acceptable, or should it go to Debug?
+6. **Logging:** is one Info line per shard for the column copy (PR 9) acceptable, or should it go to Debug?
