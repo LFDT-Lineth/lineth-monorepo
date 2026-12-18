@@ -1,25 +1,12 @@
 import { describe, expect, it } from "@jest/globals";
 import { encodeFunctionCall } from "@lfdt-lineth/shared-utils";
 
-import { awaitUntil, estimateLineaGas, sendTransactionWithRetry } from "./common/utils";
+import { estimateLineaGas, sendTransactionWithRetry } from "./common/utils";
 import { L2RpcEndpoint } from "./config/clients/l2-client";
 import { createTestContext } from "./config/setup";
 
-import type { TransactionReceipt } from "viem";
-
 const context = createTestContext();
 const l2AccountManager = context.getL2AccountManager();
-
-// On RISC-V, each call's block must also be finalized on L1, which only happens once the guests have proven it.
-const expectFinalizedOnRiscv = async (receipt: TransactionReceipt) => {
-  if (!context.isRiscv()) return;
-  const linethRollup = context.l1Contracts.linethRollup(context.l1PublicClient());
-  await awaitUntil(
-    () => linethRollup.read.currentL2BlockNumber(),
-    (finalizedBlockNumber) => finalizedBlockNumber >= receipt.blockNumber,
-    { pollingIntervalMs: 1_000 },
-  );
-};
 
 describe("Opcodes test suite", () => {
   it.concurrent("Should be able to execute all opcodes", async () => {
@@ -43,7 +30,7 @@ describe("Opcodes test suite", () => {
     const estimatedGasFees = await estimateLineaGas(l2PublicClient, txEstimationParams);
     const nonce = await l2PublicClient.getTransactionCount({ address: account.address });
 
-    const { receipt } = await sendTransactionWithRetry(
+    await sendTransactionWithRetry(
       l2PublicClient,
       (fees) => opcodeTesterWrite.write.executeAllOpcodes({ nonce, ...estimatedGasFees, ...fees }),
       { abi: opcodeTesterWrite.abi },
@@ -55,7 +42,6 @@ describe("Opcodes test suite", () => {
     expect(valueBeforeExecution).not.toEqual(valueAfterExecution);
 
     logger.debug("All opcodes executed successfully");
-    await expectFinalizedOnRiscv(receipt);
   });
 
   it.concurrent("Should be able to execute precompiles (P256VERIFY, KZG)", async () => {
@@ -84,7 +70,6 @@ describe("Opcodes test suite", () => {
 
     expect(receipt.status).toBe("success");
     logger.debug("Precompiles executed successfully");
-    await expectFinalizedOnRiscv(receipt);
   });
 
   it.concurrent("Should be able to execute G1 BLS precompiles", async () => {
@@ -113,7 +98,6 @@ describe("Opcodes test suite", () => {
 
     expect(receipt.status).toBe("success");
     logger.debug("G1 BLS precompiles executed successfully");
-    await expectFinalizedOnRiscv(receipt);
   });
 
   it.concurrent("Should be able to execute G2 BLS precompiles", async () => {
@@ -142,7 +126,6 @@ describe("Opcodes test suite", () => {
 
     expect(receipt.status).toBe("success");
     logger.debug("G2 BLS precompiles executed successfully");
-    await expectFinalizedOnRiscv(receipt);
   });
 
   it.concurrent("Should be able to execute BLS pairing and map precompiles", async () => {
@@ -171,6 +154,5 @@ describe("Opcodes test suite", () => {
 
     expect(receipt.status).toBe("success");
     logger.debug("BLS pairing and map precompiles executed successfully");
-    await expectFinalizedOnRiscv(receipt);
   });
 });

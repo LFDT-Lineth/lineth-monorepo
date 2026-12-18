@@ -88,9 +88,4 @@ export default class TestSetupCore {
   isLocal(): boolean {
     return this.env === "local";
   }
-
-  /** Whether the stack is the local RISC-V one: no Shomei, and LinethRollup V9 finalizes L2 block hashes. */
-  isRiscv(): boolean {
-    return this.isLocal() && process.env.E2E_STACK === "riscv";
-  }
 }

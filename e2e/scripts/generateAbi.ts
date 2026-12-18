@@ -10,7 +10,6 @@ const ABI_INPUT_DIRS = [
 
 const INCLUDE_FILES: string[] = [
   "LinethRollupV8",
-  "LinethRollupV9",
   "L2MessageServiceV1",
   "TokenBridgeV1_1",
   "ProxyAdmin",

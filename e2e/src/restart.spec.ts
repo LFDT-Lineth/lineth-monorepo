@@ -2,7 +2,6 @@ import { describe, expect, it } from "@jest/globals";
 import { etherToWei, serialize } from "@lfdt-lineth/shared-utils";
 
 import { MINIMUM_FEE_IN_WEI } from "./common/constants";
-import { getLinethRollupDataEventNames, LINETH_ROLLUP_DATA_EVENTS_ABI } from "./common/test-helpers/lineth-rollup";
 import { sendL1ToL2Message } from "./common/test-helpers/messaging";
 import { awaitUntil, execDockerCommand, getEvents, waitForEvents, getMessageSentEventFromLogs } from "./common/utils";
 import { createTestContext } from "./config/setup";
@@ -77,9 +76,6 @@ const restartBarrier = createRestartBarrier(2);
 const context = createTestContext();
 const l1AccountManager = context.getL1AccountManager();
 
-const { dataSubmitted: DATA_SUBMITTED_EVENT, dataFinalized: DATA_FINALIZED_EVENT } =
-  getLinethRollupDataEventNames(context);
-
 describe("Coordinator restart test suite", () => {
   it.concurrent(
     "When the coordinator restarts it should resume blob submission and finalization",
@@ -95,18 +91,18 @@ describe("Coordinator restart test suite", () => {
       // Phase 1: Confirm coordinator was working before restart
       const [dataSubmittedEventsSnapshot, dataFinalizedEventsSnapshot] = await Promise.all([
         waitForEvents(l1PublicClient, {
-          abi: LINETH_ROLLUP_DATA_EVENTS_ABI,
+          abi: linethRollup.abi,
           address: linethRollup.address,
-          eventName: DATA_SUBMITTED_EVENT,
+          eventName: "DataSubmittedV3",
           fromBlock: 0n,
           toBlock: "latest",
           pollingIntervalMs: 1_000,
           strict: true,
         }),
         waitForEvents(l1PublicClient, {
-          abi: LINETH_ROLLUP_DATA_EVENTS_ABI,
+          abi: linethRollup.abi,
           address: linethRollup.address,
-          eventName: DATA_FINALIZED_EVENT,
+          eventName: "DataFinalizedV3",
           fromBlock: 0n,
           toBlock: "latest",
           pollingIntervalMs: 1_000,
@@ -120,8 +116,8 @@ describe("Coordinator restart test suite", () => {
       const [lastSubmittedSnapshot] = dataSubmittedEventsSnapshot.slice(-1);
       const [lastFinalizedSnapshot] = dataFinalizedEventsSnapshot.slice(-1);
 
-      logger.debug(`${DATA_SUBMITTED_EVENT} snapshot before restart. event=${serialize(lastSubmittedSnapshot)}`);
-      logger.debug(`${DATA_FINALIZED_EVENT} snapshot before restart. event=${serialize(lastFinalizedSnapshot)}`);
+      logger.debug(`DataSubmittedV3 snapshot before restart. event=${serialize(lastSubmittedSnapshot)}`);
+      logger.debug(`DataFinalizedV3 snapshot before restart. event=${serialize(lastFinalizedSnapshot)}`);
 
       expect(lastSubmittedSnapshot.blockNumber).toBeGreaterThan(0n);
       expect(lastFinalizedSnapshot.args.endBlockNumber).toBeGreaterThan(0n);
@@ -138,17 +134,17 @@ describe("Coordinator restart test suite", () => {
 
       const [submittedDelta, finalizedDelta] = await Promise.all([
         getEvents(l1PublicClient, {
-          abi: LINETH_ROLLUP_DATA_EVENTS_ABI,
+          abi: linethRollup.abi,
           address: linethRollup.address,
-          eventName: DATA_SUBMITTED_EVENT,
+          eventName: "DataSubmittedV3",
           fromBlock: lastSubmittedSnapshot.blockNumber + 1n,
           toBlock: baselineBlockNumber,
           strict: true,
         }),
         getEvents(l1PublicClient, {
-          abi: LINETH_ROLLUP_DATA_EVENTS_ABI,
+          abi: linethRollup.abi,
           address: linethRollup.address,
-          eventName: DATA_FINALIZED_EVENT,
+          eventName: "DataFinalizedV3",
           fromBlock: lastFinalizedSnapshot.blockNumber + 1n,
           toBlock: baselineBlockNumber,
           strict: true,
@@ -163,11 +159,11 @@ describe("Coordinator restart test suite", () => {
       );
 
       // Phase 4: Wait for new events produced after coordinator resumes
-      logger.debug(`Waiting for ${DATA_SUBMITTED_EVENT} event after coordinator restart...`);
-      const [dataSubmittedEventAfterRestart] = await waitForEvents(l1PublicClient, {
-        abi: LINETH_ROLLUP_DATA_EVENTS_ABI,
+      logger.debug("Waiting for DataSubmittedV3 event after coordinator restart...");
+      const [dataSubmittedV3EventAfterRestart] = await waitForEvents(l1PublicClient, {
+        abi: linethRollup.abi,
         address: linethRollup.address,
-        eventName: DATA_SUBMITTED_EVENT,
+        eventName: "DataSubmittedV3",
         fromBlock: baselineBlockNumber,
         toBlock: "latest",
         pollingIntervalMs: 1_000,
@@ -175,17 +171,17 @@ describe("Coordinator restart test suite", () => {
         criteria: async (events) => events.filter((e) => e.blockNumber > lastSubmittedBeforeResume.blockNumber),
       });
 
-      expect(dataSubmittedEventAfterRestart).toBeDefined();
+      expect(dataSubmittedV3EventAfterRestart).toBeDefined();
 
       logger.debug(
-        `${DATA_SUBMITTED_EVENT} event after coordinator restart found. event=${serialize(dataSubmittedEventAfterRestart)}`,
+        `DataSubmittedV3 event after coordinator restart found. event=${serialize(dataSubmittedV3EventAfterRestart)}`,
       );
 
-      logger.debug(`Waiting for ${DATA_FINALIZED_EVENT} event after coordinator restart...`);
+      logger.debug("Waiting for DataFinalizedV3 event after coordinator restart...");
       const [dataFinalizedEventAfterRestart] = await waitForEvents(l1PublicClient, {
-        abi: LINETH_ROLLUP_DATA_EVENTS_ABI,
+        abi: linethRollup.abi,
         address: linethRollup.address,
-        eventName: DATA_FINALIZED_EVENT,
+        eventName: "DataFinalizedV3",
         fromBlock: baselineBlockNumber,
         toBlock: "latest",
         pollingIntervalMs: 1_000,
@@ -197,7 +193,7 @@ describe("Coordinator restart test suite", () => {
       expect(dataFinalizedEventAfterRestart).toBeDefined();
 
       logger.debug(
-        `${DATA_FINALIZED_EVENT} event after coordinator restart found. event=${serialize(dataFinalizedEventAfterRestart)}`,
+        `DataFinalizedV3 event after coordinator restart found. event=${serialize(dataFinalizedEventAfterRestart)}`,
       );
 
       expect(dataFinalizedEventAfterRestart.args.endBlockNumber).toBeGreaterThan(

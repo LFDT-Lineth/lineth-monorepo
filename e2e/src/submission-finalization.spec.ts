@@ -1,15 +1,13 @@
 import { describe, expect, it } from "@jest/globals";
 
-import { getLinethRollupDataEventNames, LINETH_ROLLUP_DATA_EVENTS_ABI } from "./common/test-helpers/lineth-rollup";
 import { waitForEvents, awaitUntil, getBlockByNumberOrBlockTag } from "./common/utils";
 import { L2RpcEndpoint } from "./config/clients/l2-client";
 import { createTestContext } from "./config/setup";
 
 const context = createTestContext();
-const { dataSubmitted, dataFinalized } = getLinethRollupDataEventNames(context);
 
 describe("Submission and finalization test suite", () => {
-  describe("LinethRollup", () => {
+  describe("Contracts v8", () => {
     it.concurrent(
       "Check L1 data submission and finalization",
       async () => {
@@ -17,11 +15,11 @@ describe("Submission and finalization test suite", () => {
         const l1PublicClient = context.l1PublicClient();
         const currentL2BlockNumber = await linethRollup.read.currentL2BlockNumber();
 
-        logger.debug(`Waiting for ${dataSubmitted} used to finalize with proof...`);
+        logger.debug("Waiting for DataSubmittedV3 used to finalize with proof...");
         const [dataSubmittedEvent] = await waitForEvents(l1PublicClient, {
-          abi: LINETH_ROLLUP_DATA_EVENTS_ABI,
+          abi: linethRollup.abi,
           address: linethRollup.address,
-          eventName: dataSubmitted,
+          eventName: "DataSubmittedV3",
           fromBlock: 0n,
           toBlock: "latest",
           pollingIntervalMs: 1_000,
@@ -30,11 +28,11 @@ describe("Submission and finalization test suite", () => {
 
         expect(dataSubmittedEvent).toBeDefined();
 
-        logger.debug(`Waiting for ${dataFinalized} event with proof...`);
+        logger.debug("Waiting for DataFinalizedV3 event with proof...");
         const [dataFinalizedEvent] = await waitForEvents(l1PublicClient, {
-          abi: LINETH_ROLLUP_DATA_EVENTS_ABI,
+          abi: linethRollup.abi,
           address: linethRollup.address,
-          eventName: dataFinalized,
+          eventName: "DataFinalizedV3",
           fromBlock: 0n,
           toBlock: "latest",
           args: {
@@ -46,29 +44,16 @@ describe("Submission and finalization test suite", () => {
 
         expect(dataFinalizedEvent).toBeDefined();
 
-        const lastBlockFinalized = await linethRollup.read.currentL2BlockNumber();
-        expect(lastBlockFinalized).toBeGreaterThanOrEqual(dataFinalizedEvent.args.endBlockNumber);
+        const [lastBlockFinalized, newStateRootHash] = await Promise.all([
+          linethRollup.read.currentL2BlockNumber(),
+          linethRollup.read.stateRootHashes([dataFinalizedEvent.args.endBlockNumber]),
+        ]);
 
-        if (dataFinalizedEvent.eventName === "DataFinalizedV4") {
-          // V9 finalizes L2 block hashes, chained from the last finalized one.
-          const { endBlockNumber, parentBlockHash, finalBlockHash } = dataFinalizedEvent.args;
-          const l2PublicClient = context.l2PublicClient({ type: L2RpcEndpoint.BesuNode });
-          const [storedBlockHash, parentBlock, endBlock] = await Promise.all([
-            context.l1Contracts.linethRollupV9(l1PublicClient).read.blockHashes([endBlockNumber]),
-            l2PublicClient.getBlock({ blockNumber: currentL2BlockNumber }),
-            l2PublicClient.getBlock({ blockNumber: endBlockNumber }),
-          ]);
-          expect(storedBlockHash).toEqual(finalBlockHash);
-          expect(parentBlockHash).toEqual(parentBlock.hash);
-          expect(finalBlockHash).toEqual(endBlock.hash);
-        } else {
-          const newStateRootHash = await linethRollup.read.stateRootHashes([dataFinalizedEvent.args.endBlockNumber]);
-          expect(newStateRootHash).toEqual(dataFinalizedEvent.args.finalStateRootHash);
-        }
+        expect(lastBlockFinalized).toBeGreaterThanOrEqual(dataFinalizedEvent.args.endBlockNumber);
+        expect(newStateRootHash).toEqual(dataFinalizedEvent.args.finalStateRootHash);
 
         logger.debug(`Finalization with proof done. lastFinalizedBlockNumber=${lastBlockFinalized}`);
       },
-      // A submission, then its finalization.
       250_000,
     );
 
