@@ -1,6 +1,8 @@
 package gnark_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"math/big"
 	"os"
@@ -236,4 +238,78 @@ func TestEncodeSolidity_WrongCurve(t *testing.T) {
 	assert.EqualError(t, err,
 		fmt.Sprintf("gnark: EncodeSolidity: got a %T, want a BN254 PLONK proof", proof),
 		"a non-BN254 proof must be rejected")
+}
+
+// TestStreamingAssetIO checks that path-based writers return the exact file
+// SHA-256 and that path-based readers verify hashes in a single pass,
+// including catching trailing bytes and corrupted files by filename.
+func TestStreamingAssetIO(t *testing.T) {
+	ccs, pk, vk, err := devmode.GnarkSetup()
+	require.NoError(t, err)
+
+	dir := t.TempDir()
+	ccsPath := filepath.Join(dir, "dev-partial_gnark.ccs")
+	pkPath := filepath.Join(dir, "dev-partial_gnark.pk")
+	vkPath := filepath.Join(dir, "dev-partial_gnark.vk")
+	solPath := filepath.Join(dir, "dev-partial_gnark_verifier.sol")
+
+	ccsHash, err := gnark.WriteCircuit(ccsPath, ccs)
+	require.NoError(t, err)
+	pkHash, err := gnark.WriteProvingKey(pkPath, pk)
+	require.NoError(t, err)
+	vkHash, err := gnark.WriteVerifyingKey(vkPath, vk)
+	require.NoError(t, err)
+	solHash, err := gnark.WriteSolidityVerifier(solPath, vk)
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		path string
+		want string
+	}{
+		{ccsPath, ccsHash},
+		{pkPath, pkHash},
+		{vkPath, vkHash},
+		{solPath, solHash},
+	} {
+		raw, err := os.ReadFile(tc.path)
+		require.NoError(t, err)
+		sum := sha256.Sum256(raw)
+		assert.Equal(t, tc.want, hex.EncodeToString(sum[:]), "streaming hash must match file contents for %s", tc.path)
+	}
+
+	gotCCS, err := gnark.ReadCircuit(ccsPath, ccsHash)
+	require.NoError(t, err)
+	assert.Equal(t, ccs.GetNbConstraints(), gotCCS.GetNbConstraints())
+
+	_, err = gnark.ReadProvingKey(pkPath, pkHash)
+	require.NoError(t, err)
+
+	_, err = gnark.ReadVerifyingKey(vkPath, vkHash)
+	require.NoError(t, err)
+
+	t.Run("hash mismatch on wrong expected digest", func(t *testing.T) {
+		_, err := gnark.ReadCircuit(ccsPath, "0000")
+		require.ErrorContains(t, err, "sha256 mismatch")
+		require.ErrorContains(t, err, ccsPath)
+	})
+
+	t.Run("hash mismatch catches trailing bytes", func(t *testing.T) {
+		tamperedPath := filepath.Join(dir, "trailing.vk")
+		raw, err := os.ReadFile(vkPath)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(tamperedPath, append(raw, 0x42), 0o600)) //nolint:gosec // G703: test-controlled path
+
+		_, err = gnark.ReadVerifyingKey(tamperedPath, vkHash)
+		require.ErrorContains(t, err, "sha256 mismatch")
+		require.ErrorContains(t, err, tamperedPath)
+	})
+
+	t.Run("hash mismatch reported even when file is truncated", func(t *testing.T) {
+		corruptPath := filepath.Join(dir, "corrupt.pk")
+		require.NoError(t, os.WriteFile(corruptPath, []byte("corrupt"), 0o600))
+
+		_, err := gnark.ReadProvingKey(corruptPath, pkHash)
+		require.ErrorContains(t, err, "sha256 mismatch")
+		require.ErrorContains(t, err, corruptPath)
+	})
 }
