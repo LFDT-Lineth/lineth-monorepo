@@ -1,6 +1,6 @@
 # GPU proving for prover-ray: summary
 
-Status 2026-12-17, branch `exp/root-blowup-wrap` (last GPU change `30ee25bb2`).
+Status 2026-12-18, branch `exp/root-blowup-wrap` (last GPU change `7807632cf`).
 
 - **GPU:** g6e.4xlarge, 1× L40S, PCIe gen4 x8 link, 16 vCPU (AMD EPYC 7R13), $3.00/h on-demand.
 - **CPU:** r7i.12xlarge, Xeon Platinum 8488C (Sapphire Rapids), 48 vCPU, ~$3.18/h on-demand.
@@ -8,10 +8,12 @@ Status 2026-12-17, branch `exp/root-blowup-wrap` (last GPU change `30ee25bb2`).
 - **Workload:** the same full-size shard for the per-shard numbers, `mixed-shard0`: 500,000 instructions from the public
   mixed-loop guest. The block numbers use a real 2M block (171 shards), and the GPU block was re-run after merging
   main (gogen fast pass, main's guest: 206 shards; see "The 2M block after merging main"). The section "A 2M block end
-  to end, CPU and GPU" also keeps earlier runs on other boxes (r7i.8xlarge and g6e.2xlarge, Dec 15).
+  to end, CPU and GPU" also keeps earlier runs on other boxes (r7i.8xlarge and g6e.2xlarge, Dec 15). The Dec 18
+  profile uses `real2M-shard5`, shard 5 of the 2M block after merging main (265.8M cells; see "A real shard, profiled").
 
 Tests used for the numbers: `backend/zz_shard_dump_test.go` (dump and replay a shard), `backend/zz_cells_test.go` and
-`backend/zz_cols_test.go` (committed cells, module columns and lookups).
+`backend/zz_cols_test.go` (committed cells, module columns and lookups), `backend/zz_nsys_gpu_test.go` (a replayed
+prove under Nsight Systems) and `backend/zz_column_copy_test.go` (the trace column copy).
 
 ## Status
 
@@ -22,6 +24,8 @@ Tests used for the numbers: `backend/zz_shard_dump_test.go` (dump and replay a s
   - the evaluations and the opening: LagrangeEval, DEEP, FRI folds.
 - **Kept on the device between steps:** FRI layers, commit trees, quotient shares and Z columns. The PCIe round trips
   that dominated on Dec 3 are gone.
+- **Done before the GPU is held** (`zkcdriver.PrepareShard`): the copy of a shard's trace columns into the prover and,
+  since Dec 18, their upload to the device. A prove now uploads 32 MB instead of 1.1 GB.
 - **Still on the CPU:**
   - Fiat–Shamir and small verifier-side steps: about 7 ms per shard;
   - **tracing:** about 10 s per shard on one thread of the g6e.4xlarge (9.52 s for the shard, plus 0.47 s of fast
@@ -55,14 +59,17 @@ once on the CPU, then tracing and the fast pass.
 | Prove throughput, real block (CPU: 4 shards at once on 12 vCPU each) | 0.277 shards/s, $0.0032 per shard | 0.68 shards/s, $0.0012 per shard | 2.5× faster, 2.7× cheaper |
 | **The whole 2M block, end to end** (fast pass, then 10 workers trace and prove) | **819 s, $0.72 per block, $0.0042 per shard** | **449 s, $0.37 per block, $0.0022 per shard** | **1.8× faster, 1.9× cheaper** |
 | The 2M block after merging main (gogen fast pass, main's guest, 206 shards) | not run | 392 s, $0.33 per block, $0.0016 per shard | — |
+| One prove, whole box (real 2M shard 5 replay, after merging main, prove only, columns copied and uploaded before the prove; Dec 18) | not run | 0.65 s | — |
+| The same 2M block, Dec 18 (column copy per storage type, LogUp Z and multiplicities batched, trace uploaded before the GPU lock) | not run | **361 s, $0.30 per block, $0.0015 per shard** | — |
 
 - **Real shards:** a real EVM shard has more cells than `mixed-shard0`, and its verification (about 0.2 s) runs on the
   CPU on both boxes.
 - **Parallel proves:** one CPU prove cannot keep 48 vCPU busy, so several at once give the CPU 26–37% more throughput.
   The L40S proves one shard at a time, so it gains nothing.
 - **The whole block:** tracing and the fast pass run on the CPU on both boxes, and they hold the GPU box back (below).
-- **The last row is not comparable with the CPU column:** main's guest runs about 20% more instructions on the same
-  block (206 shards against 171), and the CPU box has not run it.
+- **The last three rows are not comparable with the CPU column:** main's guest runs about 20% more instructions on the
+  same block (206 shards against 171), and the CPU box has not run it. The Dec 18 prove changes only touch the GPU path;
+  the 0.65 s is not comparable with the 0.74 s of `mixed-shard0` either, as the old dump does not load after the merge.
 
 ### One prove alone against one prove in the block
 
@@ -120,6 +127,67 @@ order. The parallelism is inside each step: up to about 46 cores on the CPU, tho
   (`PROF_MIN_ACT=0s`; the default hides actions under 5 ms). Proof bytes equal the golden ones on both. On the GPU, Fiat–Shamir takes 3 ms and the other
   CPU-side actions about 4 ms; the GPU steps keep 1–2 cores busy while they run.
 
+### A real shard, profiled, and its waits removed (Dec 18)
+
+Shard 5 of the 2M block after merging main (265.8M cells, `real2M-shard5`), replayed on the g6e.4xlarge with its
+columns copied before each timed prove. Before Dec 18 it proved in 0.79 s (median of 5), 7% more than `mixed-shard0`:
+real shards are not much heavier. The 1.48 s of the block runs also counted the column copy inside the prove, the
+0.2 s verification and the contention with the tracers.
+
+**Nsight Systems showed the L40S idle 31% of the prove** (`TestZZShardNsys`, one prove of 824 ms traced): busy 567 ms,
+kernels 456 ms. The idle time was not slow kernels but the host waiting on the device, in small steps:
+
+- 14,925 stream syncs, 10,002 copies (6,256 of them under 64 KiB) and 4,866 kernel launches in one prove;
+- LogUp Z: 267 columns, each waiting about 20 times, 7 of them to read back a single word; idle 64% of the step;
+- the multiplicities: a blocking upload per fragment descriptor (16–40 bytes) and per trace column read (about 1,430
+  columns, 700 of them 4 rows), and a blocking download per M column;
+- the 1.1 GB trace upload, inside the prove, at 13.3 GB/s: **the L40S is on a PCIe Gen4 x8 link**, so the upload alone
+  costs about 85 ms per shard.
+
+Four changes, each with the same proof bytes:
+
+| Commit | Change | Effect on real shard 5 |
+|---|---|---|
+| `b52743fb4` | The trace columns are copied per storage type: 8- and 16-bit values through tables, bits unpacked, `StaticArray` by `copy`, instead of one `Get` per cell | Copy before the lock: 2.03 s → 222 ms on one goroutine, 243 → 69 ms on 16 cores; every cell equal to `Get` |
+| `254cfd4eb` | LogUp Z columns in one batch: one upload of the programs, one read of their flags and totals, one upload of the averages | 68 waits instead of 5,378 |
+| `f35489d4c` | Multiplicities: descriptors in one upload, the M columns in one download, the column uploads pipelined through pinned staging | 56 waits instead of 3,569 |
+| `7807632cf` | The trace is uploaded before the GPU lock, on a stream of its own, and handed to the commit through the stash | The prove uploads 32 MB instead of 1,096 MB |
+
+| Step (mean of 7 reps; before: mean of 5) | Before Dec 18's changes | After |
+|---|---|---|
+| r4 global quotient | 201 ms | 199 ms |
+| r1 lookup multiplicities | 155 ms | **60 ms** |
+| r1 commit | 106 ms | **91 ms** |
+| r4 commit | 100 ms | 104 ms |
+| r6 opening | 76 ms | 79 ms |
+| r3 LogUp Z columns | 71 ms | **39 ms** |
+| r3 commit | 64 ms | 67 ms |
+| r5 evaluations | 30 ms | 30 ms |
+| r0 commit | 7 ms | 3 ms |
+| **Prove, median** | **793 ms** | **650 ms** (643–752 ms) |
+
+- **The GPU is still idle 25% of the prove** (traced again: busy 503 of 670 ms, 4,502 syncs). The most idle steps
+  left are the opening (48 of 77 ms idle) and the evaluations (19 of 33 ms), which wait on the device in small steps
+  like LogUp Z did, then the r4, r1 and r3 commits (about 13–24 ms each).
+- **The kernels take 455 ms**, of which the NTT passes 168 ms (790 launches), constraint evaluation 76 ms and the
+  Merkle leaf hashing 75 ms. Beyond the idle time, a faster prove needs kernel work.
+- **Preloads are bounded:** those not yet handed to a prove hold at most 3 GiB of device memory, so workers waiting
+  for the GPU do not fill it.
+- **Two reps in seven take about 750 ms** instead of 650 ms, before and after these changes: an r1 commit download is
+  then about 25 ms slower, and some other steps too.
+- **Profiling a Go program with nsys:** it records CUDA only up to `cudaProfilerStop()`, as Go exits without the C exit
+  handlers; `TestZZShardNsys` brackets each prove with start/stop and uses NVTX start/end ranges (push/pop ranges are
+  per OS thread, and a goroutine changes thread). Nsight Systems 2025.6 warns that it does not support the CUDA 13.2
+  driver and falls back to 13.1; its traces are consistent with the untraced times (824 against 793 ms).
+
+```
+cd prover-ray/backend
+go test -tags gpu -c -o replay.test .
+PROVER_ACCEL=gpu DUMP_DIR=/home/ubuntu/gpu-proving/shards DUMP_NAME=real2M-shard5 PROF_REPS=3 \
+  nsys profile -t cuda,nvtx -s none --cpuctxsw=none -c cudaProfilerApi --capture-range-end=repeat-shutdown:3 \
+  -o real5 ./replay.test -test.run 'TestZZShardNsys$' -test.v -test.timeout 0
+```
+
 ### Throughput and cost
 
 A CPU box can prove several shards at once, so the fair comparison is shards per second and dollars per shard, not the
@@ -158,21 +226,24 @@ The GPU block re-run on the g6e.4xlarge on Dec 17, after merging main into this 
 `32102b7bf`): zkc v1.2.38, the fast pass with gogen (#4717), the amsterdam guest built from main, 500k shards as before,
 10 workers, every shard proved and verified.
 
-| | Dec 15 (old guest) | Dec 17 (after merging main) |
-|---|---|---|
-| Shards | 171 | 206 |
-| Execute | 1.5 s | 1.6 s |
-| Fast pass (1 thread) | 122 s | **12.9 s** (gogen, 9.5× faster) |
-| Shards: trace, then prove and verify | 324 s, 1.9 s per shard | 376 s, **1.83 s per shard** |
-| **Block** | **449 s, $0.37** | **392 s, $0.33** |
-| Per shard | $0.0022 | **$0.0016** |
-| Mean trace per shard (10 in flight) | 16.1 s | 15.6 s |
-| Mean copy, prove and verify per shard, with the wait for the GPU | 2.5 s | 2.2 s |
-| Peak host memory | | 44.5 GB |
+| | Dec 15 (old guest) | Dec 17 (after merging main) | Dec 18 (Dec 18's prove changes) |
+|---|---|---|---|
+| Shards | 171 | 206 | 206 |
+| Execute | 1.5 s | 1.6 s | 1.6 s |
+| Fast pass (1 thread) | 122 s | **12.9 s** (gogen, 9.5× faster) | 12.8 s |
+| Shards: trace, then prove and verify | 324 s, 1.9 s per shard | 376 s, 1.83 s per shard | 345.5 s, **1.68 s per shard** |
+| **Block** | **449 s, $0.37** | **392 s, $0.33** | **361 s, $0.30** |
+| Per shard | $0.0022 | $0.0016 | **$0.0015** |
+| Mean trace per shard (10 in flight) | 16.1 s | 15.6 s | 14.8 s |
+| Mean copy, prove and verify per shard, with the wait for the GPU | 2.5 s | 2.2 s | 1.61 s (median 1.22 s) |
+| Peak host memory | | 44.5 GB | 45.7 GB |
 
 - **The fast pass is no longer a cost that matters:** 3% of the block, against 28% before.
-- **Tracing still sets the pace:** each worker traces for 15.6 s, then copies, proves and verifies for 2.2 s, so 10
-  workers finish a shard about every 1.8 s, as measured. The run did not record GPU busy time.
+- **Tracing still sets the pace:** on Dec 18 each worker traces for 14.8 s, then copies, uploads, proves and verifies
+  for 1.61 s, so 10 workers finish a shard about every 1.64 s (1.68 s measured). The run did not record GPU busy time;
+  at about 0.65 s per prove the L40S is busy roughly 40% of the block (an estimate from the replayed shard).
+- **Dec 18 is 8% faster than Dec 17 per shard** with the four changes of "A real shard, profiled": the GPU is held
+  less, and the cheaper column copy leaves more CPU to the tracers (14.8 s against 15.6 s per trace).
 - **The block is not like for like with Dec 15:** main's guest runs about 20% more instructions on the same block.
   Compare per shard.
 - **On main the first shard is 1 instruction and production shards are 1M**; this run kept 500k
@@ -200,7 +271,9 @@ Measured on r7i.8xlarge on the mixed guest (`mixed:40000`, mean of 5):
 | Copy of the trace columns into the prover (GPU path: before the prove; CPU path: inside it) | 0.10 s | parallel |
 
 On one thread of the g6e.4xlarge's EPYC 7R13 the same shard traces in 9.52 s, plus 0.47 s of fast pass. The column
-copy takes 0.26–1.4 s there (mean 0.85 s) when 6 tracers share the cores (`TestZZFullProve`, below).
+copy took 0.26–1.4 s there (mean 0.85 s) when 6 tracers shared the cores (`TestZZFullProve`, below), copying one `Get`
+per cell; since `b52743fb4` it copies per storage type, 9.1× less CPU (real shard 5: 222 ms on one goroutine instead
+of 2.03 s, 69 ms on 16 idle cores).
 
 The g6e.4xlarge (8 physical cores with 2 threads each) scales tracing well only up to its physical cores (`mixed`
 shards, each worker on a different shard, Dec 16):
@@ -225,11 +298,14 @@ Where the 7.85 s goes (CPU profile, zkc v1.2.37):
 
 - **The fast pass, solved by gogen:** it took 124 s of the 449 s GPU block (28%), on one thread, before any shard
   starts. With gogen (merged from main) it takes 12.9 s, 3% of the block.
-- **Tracing, on the GPU box:** in the block, the 16 vCPU deliver a traced real shard about every 1.8–1.9 s, while the
-  L40S needs about 1.5 s. The L40S waits for traced shards about 14% of the block.
-- **Real shards prove slower than `mixed-shard0`:** 1.48 s to prove and verify on the GPU (mean of shards 1–19 of the
-  2M block, with the copy inside the prove), against 0.95 s to prove `mixed-shard0` the same way (0.74 s with the
-  copy before it). Shard 0 takes about 7.5 s.
+- **Tracing, on the GPU box:** in the Dec 18 block, the 16 vCPU deliver a traced real shard about every 1.7 s, while
+  the L40S proves one in about 0.65 s. The L40S waits for traced shards most of the block; faster proving no longer
+  shortens it on this box, faster tracing does.
+- **Real shards prove only a little slower than `mixed-shard0`:** 0.79 s against 0.74 s with the copy before the prove
+  (Dec 18, before that day's changes; 0.65 s after). The 1.48 s to prove and verify shards 1–19 of the 2M block
+  (Dec 16) also counted the copy inside the prove and the verification. Shard 0 takes about 7.5 s.
+- **The trace upload is bounded by the PCIe link:** the g6e.4xlarge's L40S runs at Gen4 x8, 13.3 GB/s, about 85 ms
+  for a real shard's 1.1 GB. Since `7807632cf` it runs before the GPU lock, beside another shard's prove.
 - **The prove's own host work is small:** Fiat–Shamir takes 3 ms per shard and the other CPU-side actions about 4 ms.
 - **Copying the trace columns before the GPU lock frees the GPU sooner but does not speed up this box yet.**
   `TestZZFullProve` (8 `mixed` shards, 6 tracing workers, g6e.4xlarge, Dec 17, one run each; the test was at
@@ -248,13 +324,14 @@ Where the 7.85 s goes (CPU profile, zkc v1.2.37):
     the 3% difference is not significant).
   - It pays once tracing keeps up with the GPU: about 30% more proves per L40S.
   - A copied shard waits for the lock with its columns in prover vectors: about 1.8 GB more peak memory here.
-  - The 2M block numbers below and above were measured with the copy inside the prove; not re-run since.
+  - The Dec 15–17 block numbers were measured with the copy inside the prove; the Dec 18 block run copies (per storage
+    type) and uploads before the lock.
 
 ### More GPUs per box helps only once tracing is cheaper
 
-A second L40S on the g6e.4xlarge would not cut the 1.9 s per shard: the 16 vCPU trace too slowly to keep even one L40S
-busy (it works about 1.0 s of each 1.9 s). Box time per shard is the larger of the tracing time per shard ÷ tracing
-workers and the prove time ÷ GPUs.
+A second L40S on the g6e.4xlarge would not cut the 1.7 s per shard: the 16 vCPU trace too slowly to keep even one L40S
+busy (since Dec 18 it proves about 0.65 s of each 1.7 s). Box time per shard is the larger of the tracing time per
+shard ÷ tracing workers and the prove time ÷ GPUs.
 
 - **Once gogen cuts the tracing cost,** we could consider a box with more GPUs and proportionally more vCPU, for example
   4 L40S with about 128 vCPU: it would cut the time per shard by roughly the GPU count.
@@ -415,7 +492,13 @@ For the GPU, add `PROVER_ACCEL=gpu` and `-tags gpu`.
    - Then decide on SP1's row layout and on LogUp-GKR.
 2. **Build the trace/prove pipeline** (design note below), on a box with enough cores for tracing.
 3. **Optional kernel work:** fused constraint evaluation and 64-bit Poseidon2 accumulation, after the cell cuts change
-   the shapes.
+   the shapes. The NTT passes are the largest kernel time (168 of 455 ms on real shard 5).
+4. **The GPU idle time left in a prove** (25%): batch the opening's and the evaluations' small device round trips as
+   LogUp Z's were, and gather LogUp Z's totals with one kernel instead of 1,602 one-word copies.
+5. **A bulk read in zkc** (`CopyTo` on its arrays) would let the column copy drop its reflection on zkc's unexported
+   fields; today an unknown layout falls back to `Get`, slower but exact.
+6. **Check the PCIe link** of other GPU boxes: the g6e.4xlarge's L40S is at Gen4 x8; an x16 link would halve the
+   1.1 GB trace upload, which now overlaps another shard's prove.
 
 ## Pipeline design note (not built)
 
@@ -424,7 +507,8 @@ For the GPU, add `PROVER_ACCEL=gpu` and `-tags gpu`.
   - **prove stage:** one worker per GPU runs `sys.Prove`.
 - **Backpressure:**
   - a traced shard holds about 1–2 GB of host memory, so bound the channel at about 2 shards per GPU;
-  - device memory is about 12 GB per shard: one in flight per GPU, plus the next one's r1 upload, fits in 46 GB.
+  - device memory is about 12 GB per shard: one in flight per GPU, plus the next one's r1 upload, fits in 46 GB. The
+    upload ahead of the lock exists since `7807632cf` (`gpu.PreloadBase`, at most 3 GiB not yet handed to a prove).
 - **CPU-side steps** of a prove (Fiat–Shamir, small verifier actions) run on the prove worker's goroutine. With 2 shards
   in flight per GPU, they overlap with the other shard's GPU work.
 - **A first step exists:** with `PROVER_ACCEL=gpu`, `Core.proveShard` already lets one prove at a time onto the GPU
