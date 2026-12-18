@@ -7,6 +7,7 @@ import {
   L2MessageServiceV1Abi,
   LinethRollupV8Abi,
   LineaSequencerUptimeFeedAbi,
+  OpcodeOsakaTesterAbi,
   OpcodeTesterAbi,
   ProxyAdminAbi,
   SparseMerkleProofAbi,
@@ -35,6 +36,7 @@ export const getL2MessageServiceContract = createContractGetter(L2MessageService
 export const getSparseMerkleProofContract = createContractGetter(SparseMerkleProofAbi);
 export const getLineaSequencerUpTimeFeedContract = createContractGetter(LineaSequencerUptimeFeedAbi);
 export const getOpcodeTesterContract = createContractGetter(OpcodeTesterAbi);
+export const getOpcodeOsakaTesterContract = createContractGetter(OpcodeOsakaTesterAbi);
 export const getTestContract = createContractGetter(TestContractAbi);
 export const getBridgedTokenContract = createContractGetter(BridgedTokenAbi);
 // The e2e stack deploys the V8 contracts (deploy-lineth-rollup-v8), whose gateway is the legacy Mimc-linked build:

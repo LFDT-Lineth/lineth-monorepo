@@ -51,7 +51,7 @@ Run these commands from the monorepo root.
 
 | Command                                                       | Description                                                      |
 |---------------------------------------------------------------|------------------------------------------------------------------|
-| `pnpm -F e2e run test:local`                                 | All tests (excludes liveness, then runs liveness)     |
+| `pnpm -F e2e run test:local`                                 | All tests (excludes liveness and the RISC-V-only `opcodes-osaka-riscv.spec.ts`, then runs liveness) |
 | `pnpm -F e2e run test:local:run "<file.spec.ts>"`            | Run one test suite                                               |
 | `pnpm -F e2e run test:local:run "<file.spec.ts>" -t "<test name>"` | Run one test                                              |
 | `pnpm -F e2e run test:liveness:local`                        | Sequencer liveness tests                                         |
@@ -88,6 +88,8 @@ LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS=$PWD/tmp/rollup-guest make start-env-with-ri
 ```
 
 `LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS` and `LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS` do the same for the l2-execution and rollup-aggregation guests.
+
+`opcodes-osaka-riscv.spec.ts` runs only here. It sends the `OpcodeOsakaTester` transactions that call the RIPEMD-160 (`0x03`) and BLAKE2f (`0x09`) precompiles. Their zkEVM tracer limits are 0 (`docker/config/common/traces-limits-v5.toml`), so the zkEVM sequencer never includes a transaction that calls them.
 
 To run prover-ray from the checkout, build its image and set `LINETH_PROVER_RAY_TAG`:
 
