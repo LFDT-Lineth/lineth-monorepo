@@ -3,6 +3,7 @@
 //	prover --config <toml>                                 watch the queues, prove each request
 //	prover prove --config <toml> --in <req> --out <resp>   prove one request, exit with a code
 //	prover program-id --elf <guest ELF>                    print the guest Program ID
+//	prover system-info [--mode full|dev-partial | --machine-info]
 //
 // Config is a TOML file (--config or CONFIG_FILE). The queue adapter runs each
 // request in a "prover prove" child. --in and --out also accept "-" for stdin
@@ -26,10 +27,26 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/jobadapter"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/jobadapter/filesystem"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/jobadapter/subprocess"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/sysinfo"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/config"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/sys/unix"
 )
+
+// version and commit are stamped by the release build via:
+//
+//	-ldflags "-X main.version=releases/prover-ray/vX.Y.Z -X main.commit=<40-hex>"
+//
+// When empty (plain `go build`), [sysinfo.CurrentBuildInfo] falls back to Go's
+// embedded build info.
+var (
+	version string
+	commit  string
+)
+
+func init() {
+	sysinfo.SetBuildInfo(version, commit)
+}
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -38,11 +55,15 @@ func main() {
 }
 
 func run(args []string) error {
-	if len(args) > 0 && args[0] == "prove" {
-		return runProve(args[1:])
-	}
-	if len(args) > 0 && args[0] == "program-id" {
-		return runProgramID(args[1:], os.Stdout)
+	if len(args) > 0 {
+		switch args[0] {
+		case "prove":
+			return runProve(args[1:])
+		case "program-id":
+			return runProgramID(args[1:], os.Stdout)
+		case "system-info":
+			return runSystemInfo(args[1:], os.Stdout)
+		}
 	}
 	return runAdapter(args)
 }
@@ -418,5 +439,43 @@ func runProgramID(args []string, out io.Writer) error {
 	}
 	id := guests.ProgramID(elf)
 	_, err = fmt.Fprintf(out, "0x%x\n", id[:])
+	return err
+}
+
+// runSystemInfo prints either the proving system JSON (lineth.prover.system/v1)
+// for --mode, or host machine info (lineth.prover.machine/v1) for --machine-info.
+// It reads no config file.
+func runSystemInfo(args []string, out io.Writer) error {
+	fs := flag.NewFlagSet("prover system-info", flag.ContinueOnError)
+	mode := fs.String("mode", string(backend.ProverModeFull), "prover mode: full or dev-partial")
+	machineInfo := fs.Bool("machine-info", false, "print host machine info instead of proving system info")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected arguments: %v", fs.Args())
+	}
+	modeSet := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "mode" {
+			modeSet = true
+		}
+	})
+	if *machineInfo {
+		if modeSet {
+			return fmt.Errorf("--machine-info cannot be combined with --mode")
+		}
+		data, err := sysinfo.MachineInfo(context.Background())
+		if err != nil {
+			return err
+		}
+		_, err = out.Write(data)
+		return err
+	}
+	data, err := sysinfo.SystemInfo(*mode)
+	if err != nil {
+		return err
+	}
+	_, err = out.Write(data)
 	return err
 }
