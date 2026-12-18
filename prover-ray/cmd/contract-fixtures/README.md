@@ -25,7 +25,7 @@ scenarios/NN-name.json ──► contract-fixtures (Go) ──► contracts/test
   hash, calldata chunk hash, and the data rolling hash. Each formula is checked against
   vectors made by the spec's own code (`testdata/generate.py`).
 - **Finalizations** come from the production rollup-aggregation guest, run on made-up
-  rollup proofs (`internal/aggregation`, PR 1). Their public-input hash, roots, offsets and
+  rollup proofs (`internal/aggregation`, [PR#4858](https://github.com/LFDT-Lineth/lineth-monorepo/pull/4858)). Their public-input hash, roots, offsets and
   program VKs are the guest's, not a Go copy of the spec.
 - `seed` in each scenario fixes every random value, so every byte except the proof is the
   same on every run.

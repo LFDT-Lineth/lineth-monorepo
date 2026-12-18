@@ -1,5 +1,13 @@
 package main
 
+// This file sets how the tool's byte values appear in JSON. By default,
+// encoding/json writes a [32]byte as an array of 32 numbers and a []byte as
+// base64; the Hardhat tests and the prover responses expect 0x-prefixed hex.
+// hash32, address and hexBytes implement json.Marshaler (and, for the two
+// fixed-size types, json.Unmarshaler, which also checks the length). They are
+// used throughout the tool: the generator's state, the fixture files it
+// writes, and the hex in its log lines (hexOf).
+
 import (
 	"encoding/hex"
 	"encoding/json"

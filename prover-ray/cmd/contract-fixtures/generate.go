@@ -111,16 +111,23 @@ type anchor struct {
 	lastIsBlob     bool
 }
 
-// state is the last finalized state.
+// state is the last finalized state: where the previous finalization ended.
+// The next finalization starts from it as its parent.
 type state struct {
+	// The last L2 block finalized: its number, timestamp and hash.
 	blockNumber, blockTimestamp uint64
 	blockHash                   hash32
-	position                    position
-	anchor                      int // index in anchors, -1 at genesis
-	l1L2RollingHash             hash32
-	l1L2MessageNumber           uint64
-	ftxRollingHash              hash32
-	ftxNumber                   uint64
+	// Where data reading stopped: the anchor's data rolling hash and the
+	// bytes left unread at its end (the tail).
+	position position
+	anchor   int // index in anchors, -1 at genesis
+	// The L1→L2 message rolling hash and number last processed.
+	l1L2RollingHash   hash32
+	l1L2MessageNumber uint64
+	// The forced-transaction rolling hash and number last processed; the
+	// next forced transaction is ftxNumber + 1.
+	ftxRollingHash hash32
+	ftxNumber      uint64
 }
 
 type generator struct {
@@ -215,11 +222,16 @@ func (g *generator) submitCalldata(step int, s SubmitCalldata) calldataSubmissio
 	return sub
 }
 
-// endPosition returns where f ends and the index of its anchor, refusing an
-// end the contract would reject (L1 finalizeBlocks, PR #4446): a tail on a
-// calldata chunk or as long as its blob's payload, or, at the parent's own
-// transaction, a tail that does not shrink (no new data). It always ends in
-// the latest submission transaction.
+// endPosition returns where finalization f stops reading data: it always
+// stops in the latest submission, and it returns that submission's anchor
+// index and the bytes left at its end for the next finalization (the tail).
+// It refuses a stop that L1 finalizeBlocks (PR #4446) would reject:
+//   - a tail on calldata: only a blob is shared between finalizations, so
+//     calldata must be used up;
+//   - a tail as long as the blob's payload or longer: f would use none of
+//     the blob;
+//   - at the parent's own submission, a tail that does not shrink: f would
+//     use no new data.
 func (g *generator) endPosition(f Finalize) (position, int, error) {
 	if len(g.anchors) == 0 {
 		return position{}, 0, fmt.Errorf("%w: nothing submitted yet", errPosition)
@@ -309,9 +321,18 @@ func (g *generator) finalize(ctx context.Context, step int, f Finalize) (finaliz
 		return finalization{}, fmt.Errorf("%w: zero end block hash", errPosition)
 	}
 
+	// Every key the contract must approve before this finalization; start
+	// writes them as programKeys. The inner guests' keys come from the public
+	// inputs: the aggregation guest lists each rollup's own key
+	// (rollupProgramVK) and the execution keys it reports (executionProgramVK),
+	// and the contract checks each against its approved set
+	// (_validateProgramKeys).
 	for _, k := range pi.ProgramVKs {
 		g.keys[k] = true
 	}
+	// The aggregation guest's own key is not in the public inputs: it is the
+	// proof's second public input. It is derived from the guest's ELF, so it is
+	// taken from the run, not hard-coded.
 	g.keys[out.ProgramVK] = true
 	g.finalized = state{
 		blockNumber: pi.EndBlockNumber, blockTimestamp: pi.EndBlockTimestamp, blockHash: pi.EndBlockHash,
