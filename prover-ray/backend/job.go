@@ -133,8 +133,8 @@ type Result struct {
 
 	// VerifierHash is the VERIFIER_HASH() of the L1 verifier that checks the
 	// proof of an aggregation job, the response's verifierHash. The dev modes
-	// report [devVerifierHash]. It is zero for the other jobs, whose proofs are
-	// not verified on L1.
+	// report [devVerifierHash]; full reports zero. It is zero for the other
+	// jobs, whose proofs are not verified on L1.
 	VerifierHash [32]byte
 
 	// Node is the non-root conglomeration node when Status is
