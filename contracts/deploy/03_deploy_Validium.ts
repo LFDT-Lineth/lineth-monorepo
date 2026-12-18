@@ -1,4 +1,4 @@
-import { network } from "hardhat";
+import { ethers, network } from "hardhat";
 import { DeployFunction } from "hardhat-deploy/types";
 
 import {
@@ -10,6 +10,7 @@ import {
   ADDRESS_ZERO,
 } from "../common/constants";
 import {
+  assertVerifierHash,
   generateRoleAssignments,
   getEnvVarOrDefault,
   getOptionalEnvVarList,
@@ -28,6 +29,8 @@ const func: DeployFunction = withSignerUiSession("03_deploy_Validium.ts", async 
   // Validium DEPLOYED AS UPGRADEABLE PROXY
   const verifierAddress = requireAddressFromRegistryOrEnv(network.name, "PlonkVerifier", "VERIFIER_ADDRESS");
   const verifierHash = getRequiredEnvVar("VERIFIER_HASH");
+  // Initialization does not check the hash. Also reverts for a verifier without VERIFIER_HASH(), such as a legacy one.
+  await assertVerifierHash(await ethers.getContractAt("IPlonkVerifierRiscV", verifierAddress), verifierHash);
   const validiumInitialBlockHash = getRequiredEnvVar("INITIAL_L2_BLOCK_HASH");
   const validiumInitialL2BlockNumber = getRequiredEnvVar("INITIAL_L2_BLOCK_NUMBER");
   const validiumSecurityCouncil = requireAddressFromRegistryOrEnv(

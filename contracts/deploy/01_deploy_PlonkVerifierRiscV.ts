@@ -4,6 +4,7 @@ import { HardhatRuntimeEnvironment } from "hardhat/types";
 import { DeployFunction } from "hardhat-deploy/types";
 
 import {
+  assertVerifierHash,
   getRequiredEnvVar,
   requireAddressFromRegistryOrEnv,
   setHandoffAddress,
@@ -65,6 +66,8 @@ const func: DeployFunction = withSignerUiSession(
 
     await LogContractDeployment(contractName, contract);
     const contractAddress = await contract.getAddress();
+
+    await assertVerifierHash(contract, verifierHash);
 
     setHandoffAddress("VERIFIER_ADDRESS", contractAddress);
 

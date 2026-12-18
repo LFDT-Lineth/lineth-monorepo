@@ -1,4 +1,4 @@
-import { network } from "hardhat";
+import { ethers, network } from "hardhat";
 import { DeployFunction } from "hardhat-deploy/types";
 
 import {
@@ -10,6 +10,7 @@ import {
   ADDRESS_ZERO,
 } from "../common/constants";
 import {
+  assertVerifierHash,
   generateRoleAssignments,
   getEnvVarOrDefault,
   getOptionalEnvVarList,
@@ -29,6 +30,8 @@ const func: DeployFunction = withSignerUiSession("03_deploy_LinethRollup.ts", as
   // implementation and/or ProxyAdmin from `.openzeppelin/` for this network, so you might sign fewer than three txs.
   const verifierAddress = requireAddressFromRegistryOrEnv(network.name, "PlonkVerifier", "VERIFIER_ADDRESS");
   const verifierHash = getRequiredEnvVar("VERIFIER_HASH");
+  // Initialization does not check the hash. Also reverts for a verifier without VERIFIER_HASH(), such as a legacy one.
+  await assertVerifierHash(await ethers.getContractAt("IPlonkVerifierRiscV", verifierAddress), verifierHash);
   const linethRollupInitialBlockHash = getRequiredEnvVar("INITIAL_L2_BLOCK_HASH");
   const linethRollupInitialL2BlockNumber = getRequiredEnvVar("INITIAL_L2_BLOCK_NUMBER");
   const linethRollupSecurityCouncil = requireAddressFromRegistryOrEnv(

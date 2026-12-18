@@ -1269,6 +1269,8 @@ contract LinethRollupTest is Test {
 
     address newVerifier = address(new RecordingVerifier());
 
+    // The verifier hash is read once when it matches.
+    vm.expectCall(newVerifier, abi.encodeWithSignature("VERIFIER_HASH()"), 1);
     vm.expectEmit(true, true, true, true);
     emit ILinethRollupBase.VerifierAddressChangedV2(newVerifier, RECORDING_VERIFIER_HASH, defaultAdmin, address(0));
     vm.prank(defaultAdmin);

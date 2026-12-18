@@ -15,7 +15,7 @@ Parameters that should be filled either in .env or passed as CLI arguments:
 | \**BLOCK_EXPLORER_API_KEY*  | false     | key | Network-specific Block Explorer API Key used for verifying deployed contracts. |
 | INFURA_API_KEY     | true     | key | Infura API Key. This is required only when deploying contracts to a live network, not required when deploying on a local dev network.|
 | VERIFIER_ADDRESS | registry\|env | address | PlonkVerifier contract address. Read from registry on stable networks; env var used as fallback. |
-| VERIFIER_HASH | true | bytes32 | Verifier hash the default verifier is mapped to. Use the verifier's `VERIFIER_HASH()`; it is not checked at initialization. |
+| VERIFIER_HASH | true | bytes32 | Verifier hash the default verifier is mapped to. The script fails before deploying if it differs from the verifier's `VERIFIER_HASH()`. |
 | INITIAL_L2_BLOCK_HASH   | true      | bytes32 | Initial L2 block hash at genesis (shared base); passed as `initialBlockHash` on-chain. |
 | INITIAL_L2_BLOCK_NUMBER   | true      | uint256 | Initial L2 Block Number (shared base) |
 | L2_GENESIS_TIMESTAMP | true | uint256 | Genesis timestamp (shared base) |

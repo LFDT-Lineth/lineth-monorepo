@@ -335,10 +335,9 @@ abstract contract LinethRollupBase is
     ErrorUtils.revertIfZeroAddress(_newVerifierAddress);
     ErrorUtils.revertIfZeroHash(_verifierHash);
 
-    require(
-      IPlonkVerifierRiscV(_newVerifierAddress).VERIFIER_HASH() == _verifierHash,
-      VerifierHashMismatch(_verifierHash, IPlonkVerifierRiscV(_newVerifierAddress).VERIFIER_HASH())
-    );
+    if (IPlonkVerifierRiscV(_newVerifierAddress).VERIFIER_HASH() != _verifierHash) {
+      revert VerifierHashMismatch(_verifierHash, IPlonkVerifierRiscV(_newVerifierAddress).VERIFIER_HASH());
+    }
 
     emit VerifierAddressChangedV2(_newVerifierAddress, _verifierHash, msg.sender, verifiers[uint256(_verifierHash)]);
 

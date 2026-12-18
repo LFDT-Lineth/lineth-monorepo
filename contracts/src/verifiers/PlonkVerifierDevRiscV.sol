@@ -80,7 +80,9 @@ contract PlonkVerifierDevRiscV is IPlonkVerifierRiscV {
   uint256 private constant VK_INDEX_COMMIT_API_0 = 5;
   uint256 private constant VK_NB_CUSTOM_GATES = 1;
 
-  /// @notice The verifier hash: keccak256 of the abi.encode-d `VK_*` constants above, in declaration order.
+  /// @notice The verifier hash the rollup maps this verifier under.
+  /// @dev Placeholder: keccak256 of the abi.encode-d `VK_*` constants above, in declaration order. A verifier
+  ///   exported by gnark carries its verifying key hash instead (rollup_spec/Readme.md, 5.6 Verifier Registry).
   bytes32 public constant VERIFIER_HASH = 0x720893c9578f7c9e050ed84828352beb15587ef74e8fe10c67fa65518d3e5944;
 
   // ------------------------------------------------

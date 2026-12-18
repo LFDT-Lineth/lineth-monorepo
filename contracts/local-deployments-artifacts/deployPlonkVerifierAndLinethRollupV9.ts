@@ -32,6 +32,7 @@ import {
   FORCED_TRANSACTION_SENDER_ROLE,
 } from "../common/constants";
 import {
+  assertVerifierHash,
   deployContractFromArtifacts,
   getDeployNonceFromEnv,
   getInitializerData,
@@ -148,6 +149,8 @@ async function main() {
       linethRollupImplementation.getAddress(),
       addressFilter.getAddress(),
     ]);
+
+  await assertVerifierHash(verifier, verifierHash);
 
   const initializer = getInitializerData(LinethRollupV9Abi, "initialize", [
     {

@@ -1,5 +1,6 @@
 import { task } from "hardhat/config";
 
+import { assertVerifierHash } from "../../../common/helpers/deployments";
 import { getTaskCliOrEnvValue } from "../../../common/helpers/environmentHelper";
 import { getUiSigner, runWithSignerUiSession } from "../../../scripts/hardhat/signer-ui-bridge";
 
@@ -52,6 +53,8 @@ task("setVerifierAddress", "Sets the verifier address on a Message Service contr
       if (!verifierHash) {
         throw "Please specify a verifierHash";
       }
+
+      await assertVerifierHash(await ethers.getContractAt("IPlonkVerifierRiscV", verifierAddress), verifierHash);
 
       const signer = await getUiSigner(hre);
       const LinethRollup = await ethers.getContractAt("LinethRollup", LinethRollupAddress, signer);

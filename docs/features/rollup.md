@@ -218,7 +218,7 @@ The L1 rolling hash, the last finalized forced transaction rolling hash and the 
 
 ### Public Input Computation
 
-The verifier receives two `uint256` public inputs from `_computePublicInput` in `LinethRollupBase`: the finalization hash below, and `aggregationProgramKey mod MODULO_R`, which binds the proof to the aggregation guest that produced it. The finalization hash is (field order abbreviated):
+The verifier receives two `uint256` public inputs from `_computePublicInputs` in `LinethRollupBase`: the finalization hash below, and `aggregationProgramKey mod MODULO_R`, which binds the proof to the aggregation guest that produced it. The finalization hash is (field order abbreviated):
 
 ```
 keccak256(

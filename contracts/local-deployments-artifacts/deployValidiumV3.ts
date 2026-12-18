@@ -32,6 +32,7 @@ import {
   FORCED_TRANSACTION_SENDER_ROLE,
 } from "../common/constants";
 import {
+  assertVerifierHash,
   deployContractFromArtifacts,
   getDeployNonceFromEnv,
   getInitializerData,
@@ -134,6 +135,8 @@ async function main() {
     validiumImplementation.getAddress(),
     addressFilter.getAddress(),
   ]);
+
+  await assertVerifierHash(verifier, verifierHash);
 
   const initializer = getInitializerData(ValidiumV3Abi, "initialize", [
     {

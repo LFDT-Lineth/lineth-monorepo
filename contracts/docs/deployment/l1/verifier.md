@@ -73,7 +73,7 @@ Parameters:
 | Parameter name             | Required | Input Value | Description |
 | -------------------------- | -------- | ---------- | ----------- |
 | VERIFIER_CONTRACT_NAME | true  | string | One of `PlonkVerifierDevRiscV`, `PlonkVerifierForDataAggregationRiscV`, `PlonkVerifierFullRiscV`. Any other name is rejected. |
-| VERIFIER_HASH | true  | bytes32 | The verifier hash the verifier should be mapped to (its `VERIFIER_HASH()`) |
+| VERIFIER_HASH | true  | bytes32 | The verifier hash the verifier should be mapped to. The script fails after the deployment if it differs from the verifier's `VERIFIER_HASH()` |
 | VERIFIER_CHAIN_ID | true  | uint256 | L2 chain ID |
 | VERIFIER_COINBASE | true  | address | L2 coinbase address |
 | L2_MESSAGE_SERVICE_ADDRESS | registry\|env | address | L2 Message Service address. Read from registry on stable networks; env var used as fallback. |
