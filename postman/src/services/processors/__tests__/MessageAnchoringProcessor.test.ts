@@ -74,6 +74,8 @@ describe("TestMessageAnchoringProcessor", () => {
       expect(loggerInfoSpy).toHaveBeenCalledTimes(1);
       expect(loggerInfoSpy).toHaveBeenCalledWith("Message has been anchored.", {
         messageHash: message.messageHash,
+        fromStatus: MessageStatus.SENT,
+        toStatus: MessageStatus.ANCHORED,
       });
       expect(messageEditSpy).toHaveBeenCalledTimes(1);
       expect(messageEditSpy).toHaveBeenCalledWith({ status: MessageStatus.ANCHORED });
@@ -94,6 +96,8 @@ describe("TestMessageAnchoringProcessor", () => {
       expect(loggerInfoSpy).toHaveBeenCalledTimes(1);
       expect(loggerInfoSpy).toHaveBeenCalledWith("Message has already been claimed.", {
         messageHash: message.messageHash,
+        fromStatus: MessageStatus.SENT,
+        toStatus: MessageStatus.CLAIMED_SUCCESS,
       });
       expect(messageEditSpy).toHaveBeenCalledTimes(1);
       expect(messageEditSpy).toHaveBeenCalledWith({ status: MessageStatus.CLAIMED_SUCCESS });

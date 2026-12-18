@@ -100,9 +100,11 @@ describe("TransactionLifecycleManager", () => {
       messageServiceContract.getMessageStatus.mockResolvedValue(OnChainMessageStatus.UNKNOWN);
       transactionRetrier.retryWithHigherFee.mockResolvedValue(submission);
       receiptPoller.poll.mockResolvedValue(receipt);
+      const loggerInfoSpy = jest.spyOn(TestLogger.prototype, "info") as jest.Mock;
 
       const result = await manager.retryWithBump(message);
 
+      expect(loggerInfoSpy).toHaveBeenCalledWith("Bumping fee for claim transaction.", expect.anything());
       expect(transactionRetrier.retryWithHigherFee).toHaveBeenCalledWith(TEST_TRANSACTION_HASH, 3); // claimNumberOfRetry+1
       expect(messageRepository.updateMessage).toHaveBeenCalledTimes(1);
       expect(message.claimTxHash).toBe(BUMP_TX_HASH);
@@ -215,9 +217,17 @@ describe("TransactionLifecycleManager", () => {
       messageServiceContract.getMessageStatus.mockResolvedValue(OnChainMessageStatus.UNKNOWN);
       transactionRetrier.cancelTransaction.mockResolvedValue(CANCEL_TX_HASH);
       receiptPoller.poll.mockResolvedValue(generateReceipt({ hash: CANCEL_TX_HASH }));
+      const loggerInfoSpy = jest.spyOn(TestLogger.prototype, "info") as jest.Mock;
+      const stuckClaimTxHash = message.claimTxHash;
 
       const result = await manager.cancelAndResetMessage(message);
 
+      expect(loggerInfoSpy).toHaveBeenCalledWith("Cancel transaction submitted.", {
+        messageHash: message.messageHash,
+        claimTxHash: stuckClaimTxHash,
+        claimTxNonce: 42,
+        cancelTxHash: CANCEL_TX_HASH,
+      });
       expect(transactionRetrier.cancelTransaction).toHaveBeenCalledWith(42, {
         maxFeePerGas: 100_000_000_000n,
         maxPriorityFeePerGas: 1_000_000_000n,

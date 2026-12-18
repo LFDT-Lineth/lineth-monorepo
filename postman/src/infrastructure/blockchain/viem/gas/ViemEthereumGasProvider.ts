@@ -36,8 +36,8 @@ export class ViemEthereumGasProvider implements IEthereumGasProvider {
 
     if (maxPriorityFeePerGas > this.config.maxFeePerGasCap) {
       this.logger.warn("Estimated miner tip exceeds configured max fee per gas.", {
-        estimatedMaxPriorityFeePerGas: maxPriorityFeePerGas.toString(),
-        maxFeePerGasCap: this.config.maxFeePerGasCap.toString(),
+        estimatedMaxPriorityFeePerGas: maxPriorityFeePerGas,
+        maxFeePerGasCap: this.config.maxFeePerGasCap,
       });
       throw new BaseError(
         `Estimated miner tip of ${maxPriorityFeePerGas} exceeds configured max fee per gas of ${this.config.maxFeePerGasCap}!`,
@@ -46,9 +46,9 @@ export class ViemEthereumGasProvider implements IEthereumGasProvider {
 
     this.updateCache(currentBlockNumber, feeHistory.baseFeePerGas, maxPriorityFeePerGas);
     this.logger.debug("Gas fees updated from fee history.", {
-      maxFeePerGas: this.gasFeesCache.maxFeePerGas.toString(),
-      maxPriorityFeePerGas: this.gasFeesCache.maxPriorityFeePerGas.toString(),
-      blockNumber: currentBlockNumber.toString(),
+      maxFeePerGas: this.gasFeesCache.maxFeePerGas,
+      maxPriorityFeePerGas: this.gasFeesCache.maxPriorityFeePerGas,
+      blockNumber: currentBlockNumber,
     });
     return this.gasFeesCache;
   }
