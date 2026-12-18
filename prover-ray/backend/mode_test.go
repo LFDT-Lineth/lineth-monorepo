@@ -2,6 +2,7 @@ package backend
 
 import (
 	"context"
+	"encoding/hex"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -54,6 +55,21 @@ func TestProve_DevMock_AggregationEndBlock(t *testing.T) {
 	require.NoError(t, result.Err)
 	assert.Equal(t, AggregationPublicInputs{EndBlockNumber: 18}, result.AggregationPublicInputs,
 		"only the end block is set; other public inputs stay zero")
+}
+
+func TestProve_DevMock_VerifierHash(t *testing.T) {
+	c, err := New(Config{Mode: ProverModeDevMock})
+	require.NoError(t, err)
+
+	aggregation := c.Prove(context.Background(),
+		Job{ID: "verifier-hash", Type: ProofTypeRollupAggregation, StartBlock: 10, EndBlock: 18})
+	require.NoError(t, aggregation.Err)
+	assert.Equal(t, "3237efc3aaad595f60e11f44d1c7316fd4c7281fd509045eecacf1cdf131ff46",
+		hex.EncodeToString(aggregation.VerifierHash[:]), `keccak256("IntegrationTestTrueVerifier")`)
+
+	execution := c.Prove(context.Background(), Job{ID: "execution", Type: ProofTypeL2Execution})
+	require.NoError(t, execution.Err)
+	assert.Zero(t, execution.VerifierHash, "only an aggregation proof is verified on L1")
 }
 
 func TestProverMode_Helpers(t *testing.T) {

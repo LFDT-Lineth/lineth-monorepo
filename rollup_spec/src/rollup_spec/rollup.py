@@ -446,7 +446,7 @@ class RollupPublicInput:
     boundaries. The final count is derived from parsed segments.
 
     `program_vks` is the set of ALL guest program VKs verified beneath this proof
-    (§ProgramVK anchoring), checked against L1's single combined `verifierKeys`
+    (§ProgramVK anchoring), checked against L1's single combined `programKeys`
     set. It is semantically a SET, encoded as a distinct list sorted ascending by
     byte value, so the guest and L1 agree by canonicalizing rather than relying on
     incidental order. L1 does not distinguish exec vs rollup VKs, so the PI

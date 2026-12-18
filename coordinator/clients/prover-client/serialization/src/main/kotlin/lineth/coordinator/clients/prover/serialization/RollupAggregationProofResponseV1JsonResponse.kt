@@ -13,7 +13,7 @@ import kotlin.time.Instant
  * finalization public inputs, as stored in the `aggregations.aggregation_proof` column. The RISC-V counterpart of
  * [ProofToFinalizeJsonResponse].
  *
- * Flat: [startBlockNumber], [programVk] and [proof], then the [FinalizationPublicInputs] fields under their domain names.
+ * Flat: [startBlockNumber], [programVk], [verifierHash] and [proof], then the [FinalizationPublicInputs] fields under their domain names.
  * [endBlockNumber] is stored once and restores both `RollupAggregationProofResponseV1.endBlockNumber` and
  * `publicInputs.endBlockNumber`, which [RollupAggregationProofResponseV1] requires to be equal.
  */
@@ -23,6 +23,9 @@ data class RollupAggregationProofResponseV1JsonResponse(
   @JsonSerialize(using = ByteArraySerializer::class)
   @JsonDeserialize(using = ByteArrayDeserializer::class)
   val programVk: ByteArray,
+  @JsonSerialize(using = ByteArraySerializer::class)
+  @JsonDeserialize(using = ByteArrayDeserializer::class)
+  val verifierHash: ByteArray,
   @JsonSerialize(using = ByteArraySerializer::class)
   @JsonDeserialize(using = ByteArrayDeserializer::class)
   val proof: ByteArray,
@@ -74,6 +77,7 @@ data class RollupAggregationProofResponseV1JsonResponse(
       startBlockNumber = startBlockNumber.toULong(),
       endBlockNumber = endBlockNumber.toULong(),
       programVk = programVk,
+      verifierHash = verifierHash,
       proof = proof,
       publicInputs = FinalizationPublicInputs(
         endBlockNumber = endBlockNumber.toULong(),
@@ -113,6 +117,7 @@ data class RollupAggregationProofResponseV1JsonResponse(
     if (startBlockNumber != other.startBlockNumber) return false
     if (endBlockNumber != other.endBlockNumber) return false
     if (!programVk.contentEquals(other.programVk)) return false
+    if (!verifierHash.contentEquals(other.verifierHash)) return false
     if (!proof.contentEquals(other.proof)) return false
     if (endBlockTimestamp != other.endBlockTimestamp) return false
     if (!endL1L2BridgeMessageRollingHash.contentEquals(other.endL1L2BridgeMessageRollingHash)) return false
@@ -141,6 +146,7 @@ data class RollupAggregationProofResponseV1JsonResponse(
     var result = startBlockNumber.hashCode()
     result = 31 * result + endBlockNumber.hashCode()
     result = 31 * result + programVk.contentHashCode()
+    result = 31 * result + verifierHash.contentHashCode()
     result = 31 * result + proof.contentHashCode()
     result = 31 * result + endBlockTimestamp.hashCode()
     result = 31 * result + endL1L2BridgeMessageRollingHash.contentHashCode()
@@ -178,6 +184,7 @@ data class RollupAggregationProofResponseV1JsonResponse(
         startBlockNumber = response.startBlockNumber.toLong(),
         endBlockNumber = response.endBlockNumber.toLong(),
         programVk = response.programVk,
+        verifierHash = response.verifierHash,
         proof = response.proof,
         endBlockTimestamp = pi.endBlockTimestamp.epochSeconds,
         endL1L2BridgeMessageRollingHash = pi.endL1L2BridgeMessageRollingHash,

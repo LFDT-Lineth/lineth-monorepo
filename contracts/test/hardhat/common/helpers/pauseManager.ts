@@ -313,7 +313,7 @@ export interface PauseTypeTestConfig {
  *   ],
  *   () => linethRollup,
  *   () => linethRollup.connect(securityCouncil),
- *   async () => linethRollup.connect(operator).finalizeBlocks(proof, 0, finalizationData),
+ *   async () => linethRollup.connect(operator).finalizeBlocks(proof, TEST_PUBLIC_VERIFIER_HASH, finalizationData),
  * );
  * ```
  *
