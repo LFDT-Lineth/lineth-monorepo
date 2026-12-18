@@ -37,40 +37,29 @@ func ExpExt(api frontend.API, x koalagnark.Ext, n int) koalagnark.Ext {
 		return x
 	}
 
-	// Squaring is done with MulExt(x, x): in the emulated (outer) setting
-	// it is markedly cheaper than SquareExt (measured ~286 vs ~725 constraints).
-	sq := func(v koalagnark.Ext) koalagnark.Ext { return koalaAPI.MulExt(v, v) }
-
 	// Fast path: if n is a power of two, use only repeated squaring
 	// This is common in FFT-related computations where n = 2^k
 	if bits.OnesCount(uint(n)) == 1 {
+		// n = 2^k, so we just need k squarings
 		res := x
 		for n > 1 {
-			res = sq(res)
+			res = koalaAPI.SquareExt(res)
 			n >>= 1
 		}
 		return res
 	}
 
-	// General case: right-to-left square-and-multiply. The accumulator is
-	// initialised with the first selected power instead of One to avoid a
-	// useless multiplication, and no squaring is done after the last bit.
+	// General case: square-and-multiply
 	acc := x
-	var res koalagnark.Ext
-	started := false
-	for {
+	res := koalaAPI.OneExt()
+
+	// right-to-left
+	for n != 0 {
 		if n&1 == 1 {
-			if started {
-				res = koalaAPI.MulExt(res, acc)
-			} else {
-				res, started = acc, true
-			}
+			res = koalaAPI.MulExt(res, acc)
 		}
+		acc = koalaAPI.SquareExt(acc)
 		n >>= 1
-		if n == 0 {
-			break
-		}
-		acc = sq(acc)
 	}
 	return res
 }

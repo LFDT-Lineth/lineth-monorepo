@@ -24,14 +24,6 @@ type Element struct {
 	// EV is used when KoalaBear is emulated in another field.
 	// Exported for gnark witness serialization.
 	EV emulated.Element[emulated.KoalaBear]
-
-	// bnd, when non-zero, is a compile-time bound 0 <= EV.Limbs[0] < 2^bnd
-	// set by the lazy emulated arithmetic (see lazy.go). Zero means unknown
-	// (witness or foreign variable), which gets range-checked on first use.
-	bnd int
-	// lzapi is the API that produced a lazy element, used to reduce it when
-	// its native representation is requested.
-	lzapi *API
 }
 
 // Octuplet is an array of 8 Var elements.
@@ -81,10 +73,6 @@ func (v *Element) Native() frontend.Variable {
 		return v.V
 	}
 	if len(v.EV.Limbs) == 1 {
-		if v.lzapi != nil && v.bnd > redBits {
-			// lazily-reduced value: hand out a reduced representative
-			return v.lzapi.lzReduce(lz{v: v.EV.Limbs[0], b: v.bnd}).v
-		}
 		return v.EV.Limbs[0]
 	}
 	utils.Panic("unexpected shape for Var: %++v", v)
@@ -139,12 +127,16 @@ func (api *API) IsConstantZero(v Element) bool {
 		return f.Sign() == 0
 	}
 
-	if len(v.EV.Limbs) != 1 {
-		return false
+	for i := range v.EV.Limbs {
+		g, ok := api.nativeAPI.Compiler().ConstantValue(v.EV.Limbs[i])
+		if !ok {
+			return false
+		}
+
+		if g.Sign() != 0 {
+			return false
+		}
 	}
-	g, ok := api.nativeAPI.Compiler().ConstantValue(v.EV.Limbs[0])
-	if !ok {
-		return false
-	}
-	return new(big.Int).Mod(g, koalabearModulus).Sign() == 0
+
+	return true
 }
