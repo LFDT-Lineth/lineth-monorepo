@@ -41,8 +41,8 @@ func MakeProof(
 	return circuits.ProveCheck(
 		setup,
 		assignment,
-		emPlonk.GetNativeProverOptions(ecc.BN254.ScalarField(), setup.Circuit.Field()),
-		emPlonk.GetNativeVerifierOptions(ecc.BN254.ScalarField(), setup.Circuit.Field()),
+		emPlonk.GetNativeProverOptions(ecc.BLS12_381.ScalarField(), setup.Circuit.Field()),
+		emPlonk.GetNativeVerifierOptions(ecc.BLS12_381.ScalarField(), setup.Circuit.Field()),
 	)
 }
 
