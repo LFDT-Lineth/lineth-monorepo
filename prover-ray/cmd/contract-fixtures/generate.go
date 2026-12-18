@@ -356,7 +356,8 @@ func (g *generator) finalize(ctx context.Context, step int, f Finalize) (finaliz
 			L1RollingHashMessageNumber: parent.l1L2MessageNumber, ForcedTransactionNumber: parent.ftxNumber,
 		},
 		Response: jobadapter.AggregationResponse(backend.Result{
-			ProofBytes: out.Proof, ProgramVK: out.ProgramVK, AggregationPublicInputs: pi,
+			ProofBytes: out.Proof, ProgramVK: out.ProgramVK, VerifierHash: out.VerifierHash,
+			AggregationPublicInputs: pi,
 		}, parent.blockNumber+1, proverVersion),
 		SnarkPublicInputs: [2]string{modR(h), modR(out.ProgramVK)},
 	}, nil

@@ -57,15 +57,15 @@ One folder per scenario, one file per step, numbered by step:
 | `start.json` | Finalized block, block hash, L1→L2 and forced-transaction state, data position (genesis), chain configuration and its hash, `programKeys` (every VK the guest reported, plus the aggregation VK) | initialize the contract |
 | `NN-submission-blobs.json` | `parentDataRollingHash`, `storedDataRollingHash`, and per blob: `blob`, `kzgCommitment`, `kzgProof`, `versionedHash` | send a blob transaction to `submitBlobs` |
 | `NN-submission-calldata.json` | `compressedData`, `parentDataRollingHash`, `storedDataRollingHash`, `chunkHash` | call `submitDataAsCalldata` |
-| `NN-finalization.json` | `parent` (the last finalized block the call names), `response` (the prover's real `getZkRollupAggregationProofV1` response: proof, `programVk`, public inputs), `forcedTransactions` (to store first), `snarkPublicInputs` (the two numbers the verifier gets) | call `finalizeBlocks` |
+| `NN-finalization.json` | `parent` (the last finalized block the call names), `response` (the prover's real `getZkRollupAggregationProofV1` response: proof, `programVk`, `verifierHash`, public inputs), `forcedTransactions` (to store first), `snarkPublicInputs` (the two numbers the verifier gets) | call `finalizeBlocks` |
 
 `snarkPublicInputs` are `[public-input hash mod r, aggregation program VK mod r]`, in
 decimal, with `r` the BN254 scalar field order.
 
-The verifier also declares `VERIFIER_HASH`, the key L1 registers a verifier under in the
-two-input design (open PR #4859, `IPlonkVerifierRiscV`): `keccak256("IntegrationTestTrueVerifier")`,
-the value prover-ray's dev modes report as the response's `verifierHash` (PR #4881) and the
-hash e2e deploys with. It is a label, not a fingerprint of the verifying key as real
+The verifier implements `IPlonkVerifierRiscV`, so it declares `VERIFIER_HASH`, the key L1
+registers a verifier under: `keccak256("IntegrationTestTrueVerifier")`, the value prover-ray's
+dev modes report as the response's `verifierHash` and the hash e2e deploys with. The tool
+copies that `verifierHash` into each finalization's `response`. It is a label, not a fingerprint of the verifying key as real
 verifiers' hashes are.
 
 ## Scenarios

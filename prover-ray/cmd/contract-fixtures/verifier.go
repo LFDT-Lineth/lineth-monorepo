@@ -15,7 +15,7 @@ import (
 const (
 	solidityPragmaVersion = "0.8.39"
 
-	verifierImport = `import { IPlonkVerifier } from "../../../verifiers/interfaces/IPlonkVerifier.sol";`
+	verifierImport = `import { IPlonkVerifierRiscV } from "../../../verifiers/interfaces/IPlonkVerifierRiscV.sol";`
 
 	// VERIFIER_HASH is the key L1 registers a verifier under, and every
 	// party must say the same 32 bytes: the verifier, its registration
@@ -69,14 +69,13 @@ const (
 )
 
 // devVerifierSolidity exports the verifying key of the devmode gnark circuit
-// as a Solidity contract named name, implementing IPlonkVerifier. It accepts
+// as a Solidity contract named name, implementing IPlonkVerifierRiscV. It accepts
 // the proofs of [devmode.GnarkProve], with two public inputs: the
 // public-input hash and the aggregation program VK, each mod r. It must never
 // be deployed outside tests: anyone can forge those proofs.
 //
-// It also declares VERIFIER_HASH, the key L1 registers a verifier under in
-// issue #4830's verifier-input design (open PR #4859, which adds it to the
-// interface as IPlonkVerifierRiscV).
+// IPlonkVerifierRiscV requires VERIFIER_HASH, the key L1 registers a
+// verifier under.
 func devVerifierSolidity(name string) ([]byte, error) {
 	_, _, vk, err := devmode.GnarkSetup()
 	if err != nil {
@@ -86,7 +85,7 @@ func devVerifierSolidity(name string) ([]byte, error) {
 	err = vk.ExportSolidity(&buf,
 		solidity.WithPragmaVersion(solidityPragmaVersion),
 		solidity.WithImport(strings.NewReader(verifierImport)),
-		solidity.WithInterface(strings.NewReader("IPlonkVerifier")),
+		solidity.WithInterface(strings.NewReader("IPlonkVerifierRiscV")),
 		solidity.WithConstants(strings.NewReader(verifierConstants)),
 		solidity.WithConstructor(strings.NewReader(verifierConstructor)),
 		solidity.WithFunctions(strings.NewReader(verifierFunctions)),

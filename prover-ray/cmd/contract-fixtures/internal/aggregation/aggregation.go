@@ -70,6 +70,9 @@ func FindGuest(dir string) (Guest, error) {
 
 // Output is what one aggregation run gives a finalization fixture.
 type Output struct {
+	// VerifierHash is the VERIFIER_HASH() of the L1 verifier the prover says
+	// checks Proof, the response's verifierHash.
+	VerifierHash [32]byte
 	// PublicInputs are the guest's public inputs, decoded by prover-ray.
 	PublicInputs backend.AggregationPublicInputs
 	// GuestOutput is the guest's raw output: the output hash, then its frame.
@@ -116,5 +119,6 @@ func Run(ctx context.Context, g Guest, request []byte) (Output, error) {
 		GuestOutput:  res.GuestOutput,
 		Proof:        res.ProofBytes,
 		ProgramVK:    res.ProgramVK,
+		VerifierHash: res.VerifierHash,
 	}, nil
 }
