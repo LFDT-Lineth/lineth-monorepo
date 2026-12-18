@@ -47,6 +47,7 @@ import lineth.coordinator.config.v2.PreRiscvProverConfig
 import lineth.coordinator.config.v2.ProverConfig
 import lineth.coordinator.config.v2.TracesConfig.ClientApiConfig
 import lineth.encoding.BlockRLPEncoder
+import lineth.metrics.ConflationMetrics
 import lineth.persistence.DisabledForcedTransactionsDao
 import net.consensys.linea.jsonrpc.client.VertxHttpJsonRpcClientFactory
 import net.consensys.linea.metrics.MetricsFacade
@@ -65,6 +66,7 @@ class ConflationBacktestingApp(
   val metricsFacade: MetricsFacade,
   val clock: Clock = Clock.System,
 ) : LongRunningService {
+  private val conflationMetrics = ConflationMetrics(metricsFacade)
 
   init {
     require(mainCoordinatorConfig.conflation.backtestingDirectory != null) {
@@ -192,7 +194,7 @@ class ConflationBacktestingApp(
       ethApiBlockClient = l2EthClient,
       blocksToFinalization = 0UL,
     ),
-    metricsFacade = metricsFacade,
+    conflationMetrics = conflationMetrics,
     clock = this.clock,
   )
 
@@ -200,7 +202,7 @@ class ConflationBacktestingApp(
     ConflationServiceImpl(
       calculator = conflationCalculators.blockConflationCalculator,
       safeBlockNumberProvider = AlwaysSafeBlockNumberProvider(),
-      metricsFacade = metricsFacade,
+      conflationMetrics = conflationMetrics,
       log = log,
     )
 
@@ -263,7 +265,7 @@ class ConflationBacktestingApp(
         executionProofPollingInterval = 100.seconds,
       ),
       log = log,
-      metricsFacade = metricsFacade,
+      conflationMetrics = conflationMetrics,
     )
   }
 
@@ -317,7 +319,7 @@ class ConflationBacktestingApp(
         progressTracker.recordCompressionRequestEndBlock(blobRecord.endBlockNumber)
       },
       log = log,
-      metricsFacade = metricsFacade,
+      conflationMetrics = conflationMetrics,
     )
     blobCompressionProofCoordinator
   }
@@ -365,7 +367,7 @@ class ConflationBacktestingApp(
     ),
     consecutiveProvenBlobsProvider = inMemoryProvenBlobsTracker,
     proofAggregationClient = preRiscvProverClientFactory.preRiscvProofAggregationProverClient(),
-    metricsFacade = metricsFacade,
+    conflationMetrics = conflationMetrics,
   )
 
   private val blockToBatchSubmissionCoordinator = BlockToBatchSubmissionCoordinator(

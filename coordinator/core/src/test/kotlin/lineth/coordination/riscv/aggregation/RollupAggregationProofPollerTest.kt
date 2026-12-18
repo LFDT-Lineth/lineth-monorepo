@@ -6,6 +6,7 @@ import linea.clients.FakeRollupAggregationProverClient
 import linea.clients.RollupAggregationProofResponseV1
 import linea.clients.dummyRollupAggregationProofResponse
 import linea.domain.BlockIntervalProofIndex
+import lineth.metrics.ConflationMetrics
 import lineth.vertx.vertxTestOptions
 import net.consensys.linea.async.get
 import net.consensys.linea.metrics.micrometer.MicrometerMetricsFacade
@@ -37,7 +38,7 @@ class RollupAggregationProofPollerTest {
     },
     vertx = vertx,
     config = RollupAggregationProofPoller.Config(pollingInterval = 1.seconds),
-    metricsFacade = MicrometerMetricsFacade(meterRegistry, "test"),
+    conflationMetrics = ConflationMetrics(MicrometerMetricsFacade(meterRegistry, "test")),
   )
 
   @AfterEach
@@ -67,7 +68,7 @@ class RollupAggregationProofPollerTest {
     }
 
   private val pendingProofs: Double
-    get() = meterRegistry.get("test.aggregation.prover.riscv.aggregation.pendingproofs").gauge().value()
+    get() = meterRegistry.get("test.aggregation.prover.pendingproofs").gauge().value()
 
   @Test
   fun `ready proofs are handled in request order`() {

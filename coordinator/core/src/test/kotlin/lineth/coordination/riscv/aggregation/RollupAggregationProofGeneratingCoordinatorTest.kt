@@ -17,6 +17,7 @@ import linea.kotlin.ByteArrayExt
 import lineth.conflation.SafeBlockProvider
 import lineth.conflation.calculators.CalculatorsFactory
 import lineth.conflation.calculators.RiscvAggregationCalculators
+import lineth.metrics.ConflationMetrics
 import lineth.persistence.FakeAggregationsRepositoryV2
 import lineth.persistence.FakeRiscvRollupsDao
 import lineth.persistence.RiscvRollupsDao
@@ -94,7 +95,7 @@ class RollupAggregationProofGeneratingCoordinatorTest {
     proofHandler = RollupAggregationProofPersistenceHandler(aggregationsRepository),
     vertx = vertx,
     config = RollupAggregationProofPoller.Config(pollingInterval = 1.seconds),
-    metricsFacade = MicrometerMetricsFacade(SimpleMeterRegistry()),
+    conflationMetrics = ConflationMetrics(MicrometerMetricsFacade(SimpleMeterRegistry())),
   )
 
   @AfterEach
@@ -155,7 +156,7 @@ class RollupAggregationProofGeneratingCoordinatorTest {
           deadlineNoL2ActivityTimeout = deadlineNoL2ActivityTimeout,
           safeBlockProvider = safeBlockProvider,
           clock = clock,
-          metricsFacade = MicrometerMetricsFacade(SimpleMeterRegistry()),
+          conflationMetrics = ConflationMetrics(MicrometerMetricsFacade(SimpleMeterRegistry())),
         ).also(adjustCalculators)
       },
       proofPoller = poller,

@@ -16,9 +16,8 @@ import linea.timer.TimerSchedule
 import linea.timer.VertxPeriodicPollingService
 import lineth.conflation.calculators.AggregationCalculator
 import lineth.conflation.calculators.AggregationHandler
-import lineth.metrics.LineaMetricsCategory
+import lineth.metrics.ConflationMetrics
 import net.consensys.linea.async.AsyncRetryer
-import net.consensys.linea.metrics.MetricsFacade
 import org.apache.logging.log4j.LogManager
 import org.apache.logging.log4j.Logger
 import tech.pegasys.teku.infrastructure.async.SafeFuture
@@ -30,7 +29,7 @@ import kotlin.time.Instant
 class ProofAggregationCoordinatorService(
   private val vertx: Vertx,
   private val config: Config,
-  private val metricsFacade: MetricsFacade,
+  conflationMetrics: ConflationMetrics,
   private var nextBlockNumberToPoll: Long,
   private val aggregationCalculator: AggregationCalculator<BlobCounters>,
   private val aggregationProofHandler: AggregationProofHandler,
@@ -60,24 +59,9 @@ class ProofAggregationCoordinatorService(
   )
 
   private val pendingBlobs = ConcurrentLinkedQueue<BlobAndBatchCounters>()
-  private val aggregationSizeInBlocksHistogram =
-    metricsFacade.createHistogram(
-      category = LineaMetricsCategory.AGGREGATION,
-      name = "blocks.size",
-      description = "Number of blocks in each aggregation",
-    )
-  private val aggregationSizeInBatchesHistogram =
-    metricsFacade.createHistogram(
-      category = LineaMetricsCategory.AGGREGATION,
-      name = "batches.size",
-      description = "Number of batches in each aggregation",
-    )
-  private val aggregationSizeInBlobsHistogram =
-    metricsFacade.createHistogram(
-      category = LineaMetricsCategory.AGGREGATION,
-      name = "blobs.size",
-      description = "Number of blobs in each aggregation",
-    )
+  private val aggregationSizeInBlocksHistogram = conflationMetrics.aggregation.blocksSize
+  private val aggregationSizeInBatchesHistogram = conflationMetrics.aggregation.batchesSize
+  private val aggregationSizeInBlobsHistogram = conflationMetrics.aggregation.blobsSize
 
   init {
     aggregationCalculator.onAggregation(this)
@@ -282,7 +266,7 @@ class ProofAggregationCoordinatorService(
       aggregationL2StateProvider: AggregationL2StateProvider,
       consecutiveProvenBlobsProvider: ConsecutiveProvenBlobsProvider,
       proofAggregationClient: ProofAggregationProverClientV2,
-      metricsFacade: MetricsFacade,
+      conflationMetrics: ConflationMetrics,
     ): LongRunningService {
       val proofAggregationService =
         ProofAggregationCoordinatorService(
@@ -292,7 +276,7 @@ class ProofAggregationCoordinatorService(
             pollingInterval = aggregationCoordinatorPollingInterval,
             proofGenerationRetryBackoffDelay = 5.seconds,
           ),
-          metricsFacade = metricsFacade,
+          conflationMetrics = conflationMetrics,
           nextBlockNumberToPoll = startBlockNumberInclusive.toLong(),
           aggregationCalculator = aggregationCalculator,
           aggregationProofHandler = aggregationProofHandler,
