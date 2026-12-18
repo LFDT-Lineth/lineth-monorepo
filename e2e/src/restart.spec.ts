@@ -89,38 +89,23 @@ describe("Coordinator restart test suite", () => {
       const linethRollup = context.l1Contracts.linethRollup(l1PublicClient);
 
       // Phase 1: Confirm coordinator was working before restart
-      const [dataSubmittedEventsSnapshot, dataFinalizedEventsSnapshot] = await Promise.all([
-        waitForEvents(l1PublicClient, {
-          abi: linethRollup.abi,
-          address: linethRollup.address,
-          eventName: "DataSubmittedV3",
-          fromBlock: 0n,
-          toBlock: "latest",
-          pollingIntervalMs: 1_000,
-          strict: true,
-        }),
-        waitForEvents(l1PublicClient, {
-          abi: linethRollup.abi,
-          address: linethRollup.address,
-          eventName: "DataFinalizedV3",
-          fromBlock: 0n,
-          toBlock: "latest",
-          pollingIntervalMs: 1_000,
-          strict: true,
-        }),
-      ]);
+      const finalizedEventsSnapshot = await waitForEvents(l1PublicClient, {
+        abi: linethRollup.abi,
+        address: linethRollup.address,
+        eventName: "FinalizedStateUpdated",
+        fromBlock: 0n,
+        toBlock: "latest",
+        pollingIntervalMs: 1_000,
+        strict: true,
+      });
 
-      expect(dataSubmittedEventsSnapshot.length).toBeGreaterThan(0);
-      expect(dataFinalizedEventsSnapshot.length).toBeGreaterThan(0);
+      expect(finalizedEventsSnapshot.length).toBeGreaterThan(0);
 
-      const [lastSubmittedSnapshot] = dataSubmittedEventsSnapshot.slice(-1);
-      const [lastFinalizedSnapshot] = dataFinalizedEventsSnapshot.slice(-1);
+      const [lastFinalizedSnapshot] = finalizedEventsSnapshot.slice(-1);
 
-      logger.debug(`DataSubmittedV3 snapshot before restart. event=${serialize(lastSubmittedSnapshot)}`);
-      logger.debug(`DataFinalizedV3 snapshot before restart. event=${serialize(lastFinalizedSnapshot)}`);
+      logger.debug(`FinalizedStateUpdated snapshot before restart. event=${serialize(lastFinalizedSnapshot)}`);
 
-      expect(lastSubmittedSnapshot.blockNumber).toBeGreaterThan(0n);
-      expect(lastFinalizedSnapshot.args.endBlockNumber).toBeGreaterThan(0n);
+      expect(lastFinalizedSnapshot.args.blockNumber).toBeGreaterThan(0n);
 
       // Phase 2: Restart coordinator
       await restartBarrier.arrive(logger);
@@ -129,76 +114,42 @@ describe("Coordinator restart test suite", () => {
       // The coordinator just restarted, so the L1 chain state reflects everything
       // that happened up to (and including) the restart window.
       // Re-fetch from the last known event block to baselineBlockNumber.
-      // Guaranteed to find at least the snapshot event, so waitForEvents resolves immediately.
       const baselineBlockNumber = await l1PublicClient.getBlockNumber();
 
-      const [submittedDelta, finalizedDelta] = await Promise.all([
-        getEvents(l1PublicClient, {
-          abi: linethRollup.abi,
-          address: linethRollup.address,
-          eventName: "DataSubmittedV3",
-          fromBlock: lastSubmittedSnapshot.blockNumber + 1n,
-          toBlock: baselineBlockNumber,
-          strict: true,
-        }),
-        getEvents(l1PublicClient, {
-          abi: linethRollup.abi,
-          address: linethRollup.address,
-          eventName: "DataFinalizedV3",
-          fromBlock: lastFinalizedSnapshot.blockNumber + 1n,
-          toBlock: baselineBlockNumber,
-          strict: true,
-        }),
-      ]);
-
-      const lastSubmittedBeforeResume = submittedDelta.length > 0 ? submittedDelta.slice(-1)[0] : lastSubmittedSnapshot;
-      const lastFinalizedBeforeResume = finalizedDelta.length > 0 ? finalizedDelta.slice(-1)[0] : lastFinalizedSnapshot;
-
-      logger.debug(
-        `True baseline after restart. lastSubmitted=${serialize(lastSubmittedBeforeResume)} lastFinalized=${serialize(lastFinalizedBeforeResume)}`,
-      );
-
-      // Phase 4: Wait for new events produced after coordinator resumes
-      logger.debug("Waiting for DataSubmittedV3 event after coordinator restart...");
-      const [dataSubmittedV3EventAfterRestart] = await waitForEvents(l1PublicClient, {
+      const finalizedDelta = await getEvents(l1PublicClient, {
         abi: linethRollup.abi,
         address: linethRollup.address,
-        eventName: "DataSubmittedV3",
-        fromBlock: baselineBlockNumber,
-        toBlock: "latest",
-        pollingIntervalMs: 1_000,
+        eventName: "FinalizedStateUpdated",
+        fromBlock: lastFinalizedSnapshot.blockNumber + 1n,
+        toBlock: baselineBlockNumber,
         strict: true,
-        criteria: async (events) => events.filter((e) => e.blockNumber > lastSubmittedBeforeResume.blockNumber),
       });
 
-      expect(dataSubmittedV3EventAfterRestart).toBeDefined();
+      const lastFinalizedBeforeResume = finalizedDelta.length > 0 ? finalizedDelta.slice(-1)[0] : lastFinalizedSnapshot;
 
-      logger.debug(
-        `DataSubmittedV3 event after coordinator restart found. event=${serialize(dataSubmittedV3EventAfterRestart)}`,
-      );
+      logger.debug(`True baseline after restart. lastFinalized=${serialize(lastFinalizedBeforeResume)}`);
 
-      logger.debug("Waiting for DataFinalizedV3 event after coordinator restart...");
-      const [dataFinalizedEventAfterRestart] = await waitForEvents(l1PublicClient, {
+      // Phase 4: Wait for a finalization after the coordinator resumes, which needs its data submitted first
+      logger.debug("Waiting for FinalizedStateUpdated event after coordinator restart...");
+      const [finalizedEventAfterRestart] = await waitForEvents(l1PublicClient, {
         abi: linethRollup.abi,
         address: linethRollup.address,
-        eventName: "DataFinalizedV3",
+        eventName: "FinalizedStateUpdated",
         fromBlock: baselineBlockNumber,
         toBlock: "latest",
         pollingIntervalMs: 1_000,
         strict: true,
         criteria: async (events) =>
-          events.filter((e) => e.args.endBlockNumber > lastFinalizedBeforeResume.args.endBlockNumber),
+          events.filter((e) => e.args.blockNumber > lastFinalizedBeforeResume.args.blockNumber),
       });
 
-      expect(dataFinalizedEventAfterRestart).toBeDefined();
+      expect(finalizedEventAfterRestart).toBeDefined();
 
       logger.debug(
-        `DataFinalizedV3 event after coordinator restart found. event=${serialize(dataFinalizedEventAfterRestart)}`,
+        `FinalizedStateUpdated event after coordinator restart found. event=${serialize(finalizedEventAfterRestart)}`,
       );
 
-      expect(dataFinalizedEventAfterRestart.args.endBlockNumber).toBeGreaterThan(
-        lastFinalizedBeforeResume.args.endBlockNumber,
-      );
+      expect(finalizedEventAfterRestart.args.blockNumber).toBeGreaterThan(lastFinalizedBeforeResume.args.blockNumber);
     },
     200_000,
   );
