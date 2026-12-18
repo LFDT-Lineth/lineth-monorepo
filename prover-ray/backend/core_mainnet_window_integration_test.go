@@ -60,7 +60,7 @@ func checkMainnetWindowOutput(t *testing.T, out []byte) {
 func TestMainnetWindow_DevZkVM(t *testing.T) {
 	dir, id := realGuest(t)
 	window := mainnetWindow(t)
-	core, err := New(Config{Mode: ProverModeDevZkVM, GuestsDir: dir})
+	core, err := New(Config{Mode: ProverModeDevZkVM, GuestsDir: dir, GoGen: true})
 	require.NoError(t, err, "building dev-zkvm core")
 
 	start := time.Now()
@@ -85,7 +85,7 @@ func TestMainnetWindow_DevZkVM(t *testing.T) {
 func TestMainnetWindow_DevPartial(t *testing.T) {
 	dir, id := realGuest(t)
 	window := mainnetWindow(t)
-	cfg := Config{Mode: ProverModeDevPartial, GuestsDir: dir, ShardWorkers: 1}
+	cfg := Config{Mode: ProverModeDevPartial, GuestsDir: dir, ShardWorkers: 1, GoGen: true}
 	if s := os.Getenv("SHARD_WORKERS"); s != "" {
 		workers, err := strconv.Atoi(s)
 		require.NoError(t, err, "parsing SHARD_WORKERS")
