@@ -1,8 +1,9 @@
-"""Write the first K blocks of an extended (0x0002) l2-execution input.
+"""Write block ranges of an extended (0x0002) l2-execution input.
 
-usage: window_prefix.py IN.ssz OUT_DIR K [K ...]
-Writes OUT_DIR/window_<K>.ssz for each K. The chain config and parent ftx
-fields are copied unchanged; the payload list keeps its first K payloads.
+usage: window_prefix.py IN.ssz OUT_DIR RANGE [RANGE ...]
+RANGE is K (the first K blocks, written to window_<K>.ssz) or A-B (blocks A
+to B of the input, 1-based and inclusive, written to window_<A>-<B>.ssz). The
+chain config and parent ftx fields are copied unchanged.
 """
 import struct, sys
 from pathlib import Path
@@ -32,17 +33,23 @@ def join(head, payloads):
     return b"\x00\x02" + head + bytes(out)
 
 def main():
-    src, out_dir, ks = Path(sys.argv[1]), Path(sys.argv[2]), [int(k) for k in sys.argv[3:]]
+    src, out_dir, ranges = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3:]
     data = src.read_bytes()
     head, payloads = split(data)
     assert join(head, payloads) == data, "re-encoding does not round-trip"
     print(f"{src}: {len(payloads)} payloads")
     out_dir.mkdir(parents=True, exist_ok=True)
-    for k in ks:
-        assert 1 <= k <= len(payloads)
-        p = out_dir / f"window_{k}.ssz"
-        p.write_bytes(join(head, payloads[:k]))
-        print(f"{p}: {k} blocks, {p.stat().st_size} bytes")
+    for r in ranges:
+        if "-" in r:
+            a, b = (int(x) for x in r.split("-"))
+            name = f"window_{a}-{b}.ssz"
+        else:
+            a, b = 1, int(r)
+            name = f"window_{b}.ssz"
+        assert 1 <= a <= b <= len(payloads), r
+        p = out_dir / name
+        p.write_bytes(join(head, payloads[a - 1:b]))
+        print(f"{p}: blocks {a}-{b} ({b - a + 1} blocks), {p.stat().st_size} bytes")
 
 if __name__ == "__main__":
     main()

@@ -43,19 +43,25 @@ func mainnetWindow(t *testing.T) []byte {
 }
 
 // checkMainnetWindowOutput checks the block count and end block number of a
-// guest output of the window, or of its first MAINNET_WINDOW_BLOCKS blocks,
-// and the end block hash against mainnet for the whole window.
+// guest output of the window, or of MAINNET_WINDOW_BLOCKS blocks starting at
+// block MAINNET_WINDOW_FIRST of the window (1-based, default 1), and the end
+// block hash against mainnet for the whole window.
 func checkMainnetWindowOutput(t *testing.T, out []byte) {
 	t.Helper()
-	blocks := uint64(mainnetWindowBlockCount)
+	blocks, first := uint64(mainnetWindowBlockCount), uint64(1)
 	if s := os.Getenv("MAINNET_WINDOW_BLOCKS"); s != "" {
 		n, err := strconv.ParseUint(s, 10, 64)
 		require.NoError(t, err, "parsing MAINNET_WINDOW_BLOCKS")
 		blocks = n
 	}
+	if s := os.Getenv("MAINNET_WINDOW_FIRST"); s != "" {
+		n, err := strconv.ParseUint(s, 10, 64)
+		require.NoError(t, err, "parsing MAINNET_WINDOW_FIRST")
+		first = n
+	}
 	pi := out[guestOutputHashSize+guestOutputSchemaIDSize:]
 	assert.Equal(t, blocks, binary.LittleEndian.Uint64(pi[l2ExecutionBlockCountPos:]), "block count")
-	assert.Equal(t, uint64(mainnetWindowEndBlockNumber)-mainnetWindowBlockCount+blocks,
+	assert.Equal(t, uint64(mainnetWindowEndBlockNumber)-mainnetWindowBlockCount+first-1+blocks,
 		binary.LittleEndian.Uint64(pi[l2ExecutionEndBlockNumberPos:]), "end block number")
 	if blocks == mainnetWindowBlockCount {
 		assert.Equal(t, mainnetWindowEndBlockHash, hex.EncodeToString(pi[l2ExecutionEndBlockHashPos:l2ExecutionEndBlockHashPos+32]), "end block hash")
