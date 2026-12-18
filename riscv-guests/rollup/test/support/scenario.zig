@@ -482,7 +482,6 @@ pub const Request = struct {
 /// The request is for the chain of the first conflation.
 pub fn build(a: Allocator, conflations_in: []const Conflation, options: Options) !Request {
     const encoder = try zstd_encoder.Encoder.init(a, dictionary);
-    defer encoder.deinit();
 
     const segments = try a.alloc([]const u8, conflations_in.len);
     const segment_ends = try a.alloc(usize, conflations_in.len);

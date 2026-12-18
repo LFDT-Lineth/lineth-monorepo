@@ -66,7 +66,7 @@ pub const Error = error{
 
     /// A segment's bytes are other than one frame the decoder accepts for the conflation's canonical
     /// payload: a complete frame whose header declares the payload's length as its content size and
-    /// the dictionary's ID, with no content checksum and a window within the bound.
+    /// the dictionary's ID, with no content checksum, single-segment and within the window bound.
     InvalidFrame,
     /// A frame decompresses to bytes other than its conflation's canonical payload.
     PayloadMismatch,
