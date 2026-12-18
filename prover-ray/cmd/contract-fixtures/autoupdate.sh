@@ -19,8 +19,10 @@ trap 'rm -r "$GUEST_DIR"' EXIT
 GUEST=rollup-aggregation ./scripts/stage-guest.sh "$GUEST_DIR" ${LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS:+"$LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS"}
 
 mkdir -p "$OUT"
-# Remove only what this tool writes, so a deleted scenario leaves no fixtures.
+# Remove only what this tool writes, so a deleted or renamed scenario leaves
+# no fixtures, nor an empty directory the contract test would take for one.
 find "$OUT" -name '*.json' -delete
+find "$OUT" -mindepth 1 -type d -empty -delete
 
 go run ./cmd/contract-fixtures -guest-dir "$GUEST_DIR" -out "$OUT" -verifier-dir "$VERIFIER_DIR" \
 	./cmd/contract-fixtures/scenarios/*.json
