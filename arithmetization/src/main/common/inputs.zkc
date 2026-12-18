@@ -20,7 +20,7 @@ pub input blobs_offset_and_size(i:u32) -> (blob_offset:Address, blob_size:Length
 // -- PREDECODING PROOF SECTION END-- 
 
 // Concatenated bytes for all sparse memory blobs, in blob order
-pub input blobs_data(i:u32) -> (byte:u8)
+pub input blobs_data(i:u32) -> (word:Word)
 
 // Lowest executable instruction address (4-aligned). Used to convert a pc into
 // an index into the pre-decoded instruction tables below: index = (pc - base) >> 2

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -190,4 +191,70 @@ func mustDecodeHex(t *testing.T, value string) bit.Array {
 		t.Fatal(err)
 	}
 	return predecoding.BitArrayFromBytes(decoded...)
+}
+
+func TestPadLastBlob(t *testing.T) {
+	tests := []struct {
+		name       string
+		executable bool
+		data       []byte
+		want       []byte
+	}{
+		{name: "executable gets NOP bytes", executable: true, data: []byte{1, 2, 3, 4, 5}, want: []byte{1, 2, 3, 4, 5, 0x13, 0x00, 0x00}},
+		{name: "data gets zeros", data: []byte{1, 2, 3}, want: []byte{1, 2, 3, 0}},
+		{name: "aligned is unchanged", executable: true, data: []byte{1, 2, 3, 4}, want: []byte{1, 2, 3, 4}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			first := []byte{9, 9}
+			data := slices.Clone(test.data)
+			blobs := []predecoding.Blob{
+				{Address: 0x2000, Data: data, Executable: test.executable},
+				{Address: 0x1000, Data: first},
+			}
+			got := padLastBlob(blobs)
+			if got[0].Address != 0x2000 || !bytes.Equal(got[0].Data, test.want) {
+				t.Fatalf("last blob = %#x %x, want %#x %x", got[0].Address, got[0].Data, 0x2000, test.want)
+			}
+			if got[1].Address != 0x1000 || !bytes.Equal(got[1].Data, first) {
+				t.Fatalf("other blob = %#x %x, want unchanged", got[1].Address, got[1].Data)
+			}
+			if !bytes.Equal(blobs[0].Data, test.data) {
+				t.Fatalf("input blob modified: %x", blobs[0].Data)
+			}
+		})
+	}
+	if got := padLastBlob(nil); len(got) != 0 {
+		t.Fatalf("padLastBlob(nil) = %#v, want empty", got)
+	}
+}
+
+func TestPadInputKeepsLengthPrefix(t *testing.T) {
+	blobs, err := inputBlobs(0x1000, inputBytes{
+		data:    []byte{1, 2, 3},
+		options: []predecoding.DataOption{predecoding.WithLengthPrefix()},
+	})
+	if err != nil {
+		t.Fatalf("inputBlobs() error = %v", err)
+	}
+	blobs = padLastBlob(blobs)
+	if !bytes.Equal(blobs[0].Data, []byte{3, 0, 0, 0, 0, 0, 0, 0}) {
+		t.Fatalf("length prefix = %x, want original length 3", blobs[0].Data)
+	}
+	if !bytes.Equal(blobs[1].Data, []byte{1, 2, 3, 0}) {
+		t.Fatalf("payload = %x, want zero padding", blobs[1].Data)
+	}
+	if err := checkWordSizedBlobs(blobs); err != nil {
+		t.Fatalf("checkWordSizedBlobs() error = %v", err)
+	}
+}
+
+func TestCheckWordSizedBlobsRejectsUnalignedBlob(t *testing.T) {
+	err := checkWordSizedBlobs(
+		[]predecoding.Blob{{Address: 0x1000, Data: []byte{1, 2}, Name: ".rodata"}},
+		[]predecoding.Blob{{Address: 0x2000, Data: []byte{1, 2, 3, 4}}},
+	)
+	if err == nil || !strings.Contains(err.Error(), ".rodata") {
+		t.Fatalf("checkWordSizedBlobs() error = %v, want .rodata size error", err)
+	}
 }
