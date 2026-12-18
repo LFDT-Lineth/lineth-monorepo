@@ -139,6 +139,8 @@ type deviceColumns struct {
 	// full holds the columns uploaded as they are assigned (full-size), for
 	// the stash; the others are padded copies.
 	full map[*wiop.Column][]field.Element
+	// stashed holds the columns read from the stash, which keeps them.
+	stashed map[*wiop.Column]gpu.Buf
 	// The uploads queued by get, run by upload.
 	dsts []gpu.Buf
 	srcs [][]field.Element
@@ -156,7 +158,7 @@ func (d *deviceColumns) upload() {
 }
 
 func newDeviceColumns(rt *wiop.Runtime) *deviceColumns {
-	return &deviceColumns{rt: rt, bufs: map[*wiop.Column]gpu.Buf{}, full: map[*wiop.Column][]field.Element{}}
+	return &deviceColumns{rt: rt, bufs: map[*wiop.Column]gpu.Buf{}, full: map[*wiop.Column][]field.Element{}, stashed: map[*wiop.Column]gpu.Buf{}}
 }
 
 // get returns the column of cv over n rows, as [columnReader] reads it.
@@ -164,8 +166,18 @@ func (d *deviceColumns) get(cv *wiop.ColumnView, n int) gpu.LookupCol {
 	col := cv.Column
 	buf, ok := d.bufs[col]
 	if !ok {
+		buf, ok = d.stashed[col]
+	}
+	if !ok {
 		a := d.rt.GetColumnAssignment(col)
 		plain := a.Plain.AsBase()
+		if len(plain) == n {
+			// Uploaded ahead of the prove (see gpu.PreloadBase): the stash's.
+			if sb, ok := gpu.StashedBase(plain); ok {
+				d.stashed[col] = sb
+				return gpu.LookupCol{Buf: sb, N: n, Shift: ((cv.ShiftingOffset % n) + n) % n}
+			}
+		}
 		buf = gpu.Alloc(n)
 		if len(plain) == n {
 			d.queue(buf, plain)

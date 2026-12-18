@@ -82,7 +82,7 @@ func (ws *Workspace) Commit(table fri.MultiSizeTable) (root field.Octuplet, err 
 		for _, copies := range ws.stashed {
 			for i := range copies {
 				if copies[i].owned {
-					copies[i].src.Free()
+					copies[i].src.freeIdle() // the stream was waited for above
 				} else if copies[i].taken != nil {
 					copies[i].taken()
 				}

@@ -95,6 +95,10 @@ func assignShardRound(
 // or modify what it is assigned.
 type PreparedShard struct {
 	cols map[*wiop.Round][]preparedColumn
+	// The device copies of the columns of each round, uploaded ahead of the
+	// prove under the GPU prover (see [wiop.DevicePreload]), stashed for the
+	// round's commit once assigned.
+	stash, release map[*wiop.Round]func()
 }
 
 type preparedColumn struct {
@@ -111,7 +115,27 @@ func prepareShard(sys *wiop.System, shard Shard, schema air.Schema[koalabear.Ele
 		p.cols[col.Round()] = append(p.cols[col.Round()], preparedColumn{col, v})
 		mu.Unlock()
 	})
+	if wiop.DevicePreload != nil {
+		p.stash, p.release = map[*wiop.Round]func(){}, map[*wiop.Round]func(){}
+		for round, cols := range p.cols {
+			var base [][]field.Element
+			for _, c := range cols {
+				if c.v.Plain.IsBase() {
+					base = append(base, c.v.Plain.AsBase())
+				}
+			}
+			p.stash[round], p.release[round] = wiop.DevicePreload(base)
+		}
+	}
 	return p
+}
+
+// Release frees the device copies of the rounds a prove did not assign.
+func (p *PreparedShard) Release() {
+	for round, release := range p.release {
+		release()
+		delete(p.release, round)
+	}
 }
 
 // assignRound assigns the prepared columns of the given round, and lets them
@@ -119,6 +143,11 @@ func prepareShard(sys *wiop.System, shard Shard, schema air.Schema[koalabear.Ele
 func (p *PreparedShard) assignRound(run *wiop.Runtime, round *wiop.Round) {
 	for _, c := range p.cols[round] {
 		run.AssignColumn(c.col, c.v)
+	}
+	if stash := p.stash[round]; stash != nil {
+		stash()
+		delete(p.stash, round)
+		delete(p.release, round)
 	}
 	delete(p.cols, round)
 }

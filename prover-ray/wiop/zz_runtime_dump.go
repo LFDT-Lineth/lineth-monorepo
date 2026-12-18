@@ -197,6 +197,44 @@ func ZZPrepareReplay(sys *System) {
 		}()
 	}
 	wg.Wait()
+	if DevicePreload == nil {
+		return
+	}
+	// The device copies, by round, as zkcdriver.PrepareShard makes them.
+	byRound := map[*Round][][]field.Element{}
+	for _, c := range cols {
+		if c.pre.Plain.IsBase() {
+			byRound[c.col.Round()] = append(byRound[c.col.Round()], c.pre.Plain.AsBase())
+		}
+	}
+	zzPreloadsMu.Lock()
+	defer zzPreloadsMu.Unlock()
+	for round, base := range byRound {
+		if release := zzPreloads[round].release; release != nil {
+			release()
+		}
+		stash, release := DevicePreload(base)
+		zzPreloads[round] = zzPreload{stash, release}
+	}
+}
+
+// zzPreloads holds the device copies made by [ZZPrepareReplay], by round,
+// stashed when the replay assigns the round.
+var (
+	zzPreloadsMu sync.Mutex
+	zzPreloads   = map[*Round]zzPreload{}
+)
+
+type zzPreload struct{ stash, release func() }
+
+func zzStashPreload(round *Round) {
+	zzPreloadsMu.Lock()
+	p, ok := zzPreloads[round]
+	delete(zzPreloads, round)
+	zzPreloadsMu.Unlock()
+	if ok {
+		p.stash()
+	}
 }
 
 // zzReplayAction replaces an input action of a replayed system: it assigns
@@ -206,6 +244,9 @@ type zzReplayAction struct{ cols []*zzColAssign }
 func (a *zzReplayAction) Run(rt *Runtime) {
 	for _, c := range a.cols {
 		c.assign(rt)
+	}
+	if len(a.cols) > 0 {
+		zzStashPreload(a.cols[0].col.Round())
 	}
 }
 
@@ -313,6 +354,9 @@ func ZZLoadAssign(sys *System, input ZZInputAction, r io.Reader) (func(rt *Runti
 	return func(rt *Runtime) {
 		for _, c := range byRound[0] {
 			c.assign(rt)
+		}
+		if len(byRound[0]) > 0 {
+			zzStashPreload(byRound[0][0].col.Round())
 		}
 		for _, c := range cells {
 			rt.AssignCell(c.cell, c.v)

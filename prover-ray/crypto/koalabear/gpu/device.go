@@ -120,6 +120,15 @@ func (b *Buf) Free() {
 	b.ptr = nil
 }
 
+// freeIdle is [Buf.Free] for a buffer whose queued work is known done (the
+// caller waited for it): it does not wait again.
+func (b *Buf) freeIdle() {
+	if b.owned && b.ptr != nil {
+		poolPut(b.ptr, sizeClass(4*max(b.words, 1)))
+	}
+	b.ptr = nil
+}
+
 // Zero queues the zeroing of b.
 func (b Buf) Zero() {
 	if b.words > 0 {
