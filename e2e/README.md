@@ -98,3 +98,24 @@ LINETH_PROVER_RAY_TAG=local make start-env-with-riscv
 
 CI runs this suite on pull requests and pushes to `main` that change what it covers, in dev-zkvm with prover-ray and the guests built from the commit.
 Each guest ELF is cached by its inputs (`riscv-guests/`, plus `verifier-ray/` and its generated devmode system for the rollup and rollup-aggregation guests), so commits that leave a guest alone reuse the last build.
+
+### zkEVM to RISC-V migration
+
+```bash
+make start-env-with-riscv-migration
+pnpm -F e2e run test:riscv-migration:local
+```
+
+The stack starts as zkEVM on LinethRollup V8, with prover-ray in dev-zkvm next to the zkEVM prover.
+The coordinator switches to RISC-V at a cutover ten minutes after it starts.
+
+The run has three steps:
+
+1. `test:local`, on zkEVM. Start it as soon as the stack is up: L1 finalization pauses from the cutover until the upgrade, so the specs must finish before the cutover.
+2. The migration test. It waits for L1 to finalize the last pre-RISC-V block, upgrades the proxy to V9 with `reinitializeLineaRollupV10`, sets the verifier and the guests' program keys as the security council, and checks that the first RISC-V blocks finalize.
+3. `test:riscv:local`, on the upgraded stack.
+
+A stack migrates once, so start a fresh one for each run.
+`make start-env-with-riscv-migration` takes the same guest variables as `make start-env-with-riscv`, and needs prover-ray in dev-zkvm, the default.
+
+CI runs it on demand only, before releases: dispatch the "Reusable: Run E2E Tests" workflow with the `riscv-migration` stack.
