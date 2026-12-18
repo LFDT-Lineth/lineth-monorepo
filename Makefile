@@ -77,7 +77,7 @@ start-env-with-riscv:
 # cutover and the upgrade. The e2e migration test then upgrades LinethRollup to V9; it reads the cutover and the
 # program keys to allow from tmp/local. The coordinator options are those of start-env-with-tracing-v2-ci.
 start-env-with-riscv-migration:
-	$(MAKE) start-env-with-riscv LINETH_RISCV_CUTOVER_DELAY_SECONDS=600 \
+	$(MAKE) start-env-with-riscv LINETH_RISCV_CUTOVER_DELAY_SECONDS=500 \
 		LINETH_COORDINATOR_DISABLE_TYPE2_STATE_PROOF_PROVIDER=false LINETH_COORDINATOR_SIGNER_TYPE=web3signer
 
 ##

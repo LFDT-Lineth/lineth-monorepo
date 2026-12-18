@@ -6,7 +6,7 @@ import { encodeFunctionData, getContract, keccak256, toHex, zeroHash, type Hex }
 import { DEPLOYER_ACCOUNT_INDEX } from "./common/constants";
 import { deployContract } from "./common/deployments";
 import { getL1SecurityCouncilAccount } from "./common/test-helpers/address-filter";
-import { awaitUntil, expectSuccessfulTransaction, waitForEvents } from "./common/utils";
+import { expectSuccessfulTransaction, waitForEvents } from "./common/utils";
 import { createTestContext } from "./config/setup";
 import { LinethRollupV9Abi, LinethRollupV9AbiBytecode } from "./generated";
 
@@ -37,20 +37,28 @@ describe("zkEVM to RISC-V migration test suite", () => {
       expect(await rollupV8.read.CONTRACT_VERSION()).toEqual("8.0");
       const cutoverTimestamp = BigInt(/inclusive = (\d+)/.exec(readFileSync(CUTOVER_CONFIG_FILE, "utf8"))![1]);
 
-      // The coordinator's own switch condition: the block after the last finalized one is at or past the cutover.
-      // Upgrading earlier would break the zkEVM submissions still to come.
-      ({ finalizedBlock: lastPreRiscvBlock } = await awaitUntil(
-        async () => {
-          const finalizedBlock = await rollupV8.read.currentL2BlockNumber();
-          const nextBlock = await l2PublicClient.getBlock({ blockNumber: finalizedBlock + 1n });
-          return { finalizedBlock, nextBlockTimestamp: nextBlock.timestamp };
+      const [lastZkevmFinalization] = await waitForEvents(l1PublicClient, {
+        abi: rollupV8.abi,
+        address: rollupV8.address,
+        eventName: "DataFinalizedV3",
+        fromBlock: "earliest",
+        toBlock: "latest",
+        strict: true,
+        pollingIntervalMs: 2_000,
+        timeoutMs: 10 * MINUTE_MS,
+        // The coordinator's own switch condition: the block after the last finalized one is at or past the cutover.
+        // Upgrading earlier would break the zkEVM submissions still to come.
+        criteria: async (events) => {
+          const latest = events.at(-1);
+          if (!latest) return [];
+          const nextBlock = await l2PublicClient.getBlock({ blockNumber: latest.args.endBlockNumber + 1n });
+          return nextBlock.timestamp >= cutoverTimestamp ? [latest] : [];
         },
-        ({ nextBlockTimestamp }) => nextBlockTimestamp >= cutoverTimestamp,
-        { pollingIntervalMs: 2_000, timeoutMs: 15 * MINUTE_MS },
-      ));
+      });
+      lastPreRiscvBlock = lastZkevmFinalization.args.endBlockNumber;
       logger.debug(`Last pre-RISC-V block finalized on V8. lastPreRiscvBlock=${lastPreRiscvBlock}`);
     },
-    16 * MINUTE_MS,
+    11 * MINUTE_MS,
   );
 
   it("Upgrades LinethRollup to V9 and migrates the legacy shnarf", async () => {
