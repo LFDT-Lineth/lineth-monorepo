@@ -80,7 +80,7 @@ func TestMainnetWindow_DevZkVM(t *testing.T) {
 // size (default the dev-partial profile's).
 //
 //	make -C riscv-guests/l2_execution compile
-//	REAL_GUEST_TESTS=1 MAINNET_WINDOW=<path> SHARD_WORKERS=10 \
+//	REAL_GUEST_TESTS=1 MAINNET_WINDOW=<path> SHARD_WORKERS=20 \
 //		go test ./backend -run TestMainnetWindow_DevPartial -v -timeout 0
 func TestMainnetWindow_DevPartial(t *testing.T) {
 	dir, id := realGuest(t)
