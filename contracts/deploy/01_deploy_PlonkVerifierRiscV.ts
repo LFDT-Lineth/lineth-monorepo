@@ -4,6 +4,7 @@ import { HardhatRuntimeEnvironment } from "hardhat/types";
 import { DeployFunction } from "hardhat-deploy/types";
 
 import {
+  assertVerifierHash,
   getRequiredEnvVar,
   requireAddressFromRegistryOrEnv,
   setHandoffAddress,
@@ -39,7 +40,7 @@ const func: DeployFunction = withSignerUiSession(
       );
     }
 
-    const verifierIndex = getRequiredEnvVar("VERIFIER_PROOF_TYPE");
+    const verifierHash = getRequiredEnvVar("VERIFIER_HASH");
     const chainId = getRequiredEnvVar("VERIFIER_CHAIN_ID");
     const baseFee = getRequiredEnvVar("VERIFIER_BASE_FEE");
     const coinbase = getRequiredEnvVar("VERIFIER_COINBASE");
@@ -66,11 +67,13 @@ const func: DeployFunction = withSignerUiSession(
     await LogContractDeployment(contractName, contract);
     const contractAddress = await contract.getAddress();
 
+    await assertVerifierHash(contract, verifierHash);
+
     setHandoffAddress("VERIFIER_ADDRESS", contractAddress);
 
     const setVerifierAddress = ethers.concat([
-      "0xc2116974",
-      ethers.AbiCoder.defaultAbiCoder().encode(["address", "uint256"], [contractAddress, verifierIndex]),
+      "0x39689817",
+      ethers.AbiCoder.defaultAbiCoder().encode(["address", "bytes32"], [contractAddress, verifierHash]),
     ]);
 
     console.log("setVerifierAddress calldata:", setVerifierAddress);

@@ -202,7 +202,7 @@ class FinalizationFunctionBuildersTest {
   // parentDataRollingHash vs endDataRollingHash, ...) changes the encoding or fails an assertion.
   private fun distinctlyPopulatedFinalizationV5() = FinalizationDataV5(
     aggregatedProof = ByteArray(8) { 0x01 },
-    proofType = 3u,
+    verifierHash = ByteArray(32) { 0x11 },
     parentBlockHash = ByteArray(32) { 0x02 },
     endBlockNumber = 200UL,
     lastFinalizedTimestamp = Instant.fromEpochSeconds(1_000),
@@ -217,6 +217,7 @@ class FinalizationFunctionBuildersTest {
     endDataRollingHash = ByteArray(32) { 0x08 },
     parentDataTailTakeBytes = 14UL,
     finalDataTailDiscardBytes = 15UL,
+    aggregationProgramKey = ByteArray(32) { 0x10 },
     l2MerkleRoots = listOf(ByteArray(32) { 0x09 }, ByteArray(32) { 0x0a }),
     filteredAddresses = listOf(ByteArray(20) { 0x0b }),
     programKeys = listOf(ByteArray(32) { 0x0c }, ByteArray(32) { 0x0d }),
@@ -244,6 +245,7 @@ class FinalizationFunctionBuildersTest {
     assertThat(struct.endDataRollingHash).isEqualTo(finalization.endDataRollingHash)
     assertThat(struct.parentDataTailTakeBytes).isEqualTo(BigInteger.valueOf(14))
     assertThat(struct.finalDataTailDiscardBytes).isEqualTo(BigInteger.valueOf(15))
+    assertThat(struct.aggregationProgramKey).isEqualTo(finalization.aggregationProgramKey)
     assertThat(struct.l2MerkleRoots).containsExactlyElementsOf(finalization.l2MerkleRoots)
     assertThat(struct.filteredAddresses).containsExactly("0x" + "0b".repeat(20))
     assertThat(struct.programKeys).containsExactlyElementsOf(finalization.programKeys)
@@ -253,7 +255,7 @@ class FinalizationFunctionBuildersTest {
     // encodeFunctionCall builds the calldata without a connection.
     val zeroAddress = "0x0000000000000000000000000000000000000000"
     val reference = LinethRollupV9.load(zeroAddress, null, null as TransactionManager?, null)
-      .finalizeBlocks(finalization.aggregatedProof, BigInteger.valueOf(3), struct)
+      .finalizeBlocks(finalization.aggregatedProof, finalization.verifierHash, struct)
       .encodeFunctionCall()
     assertThat(FunctionEncoder.encode(function)).isEqualTo(reference)
   }

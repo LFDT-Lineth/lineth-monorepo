@@ -7,6 +7,8 @@ class GasPriceCapProviderForFinalization(
   config: Config,
   gasPriceCapProvider: GasPriceCapProvider,
   metricsFacade: MetricsFacade,
+  gauges: GasPriceCapsGauges =
+    GasPriceCapsGauges(metricsFacade, metricsPrefix = "l1.finalization", withBlobGasCap = false),
 ) : GasPriceCapProvider by GasPriceCapProviderWithHardCaps(
   config = GasPriceCapProviderWithHardCaps.Config(
     maxPriorityFeePerGasCap = config.maxPriorityFeePerGasCap,
@@ -17,6 +19,7 @@ class GasPriceCapProviderForFinalization(
   ),
   delegate = gasPriceCapProvider,
   metricsFacade = metricsFacade,
+  gauges = gauges,
 ) {
   data class Config(
     val maxPriorityFeePerGasCap: ULong,

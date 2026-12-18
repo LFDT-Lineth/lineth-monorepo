@@ -4,11 +4,12 @@ Business-oriented tests for L1 finalization (`l1_rollup.finalize_rollup`).
 These assert observable finalization behavior — whether a finalization is
 accepted or reverted, and the resulting on-chain state — not internal wiring.
 The program-VK approval rules under test: L1 keeps a single combined
-`approved_program_vks` set for the inner guests, and `finalize_rollup` reverts
-any finalization whose committed VKs (the one combined
-`public_inputs.program_vks` list, order bound to the proof) are not all
-approved. The aggregation guest's own VK is the second public input of the
-proof, and must be in the separate `approved_aggregation_program_vks` set. The DA boundary is the plain
+`approved_program_vks` set, and `finalize_rollup` reverts any finalization
+whose committed VKs (the one combined `public_inputs.program_vks` list, order
+bound to the proof) are not all approved. The aggregation guest's own VK is the
+second public input of the proof, and must be in the same set. The proof is
+checked with the verifier mapped under the submitted verifier hash; a hash with
+no verifier is rejected. The DA boundary is the plain
 `(current_data_rolling_hash, current_data_tail_bytes)` pair and must match the
 PI's `(parent_data_rolling_hash, parent_shared_blob_carry_over_tail_bytes)` exactly.
 
@@ -34,7 +35,9 @@ from rollup_spec.l1_rollup import (
     finalize_rollup,
     reinitialize_linea_rollup_v10,
     seed_genesis_position,
+    set_verifier_address,
     snark_public_inputs,
+    unset_verifier_address,
 )
 from rollup_spec.l2_execution import ZERO_HASH
 
@@ -60,6 +63,7 @@ _PARENT_BLOCK_HASH = Hash32(bytes([0x46]) * 32)
 _END_BLOCK_HASH = Hash32(bytes([0x9A]) * 32)
 _FTX_ROLLING_HASH = Hash32(bytes([0x44]) * 32)
 _CHAIN_CONFIG_HASH = Hash32(bytes([0xC0]) * 32)
+_VERIFIER_HASH = Hash32(bytes([0x5E]) * 32)
 _LEGACY_SHNARF = Hash32(bytes([0x71]) * 32)
 _ZERO_HASH = Hash32(b"\x00" * 32)
 
@@ -68,7 +72,7 @@ def _base_state(approved_program_vks, current_data_tail_bytes: int = 0) -> Linet
     """
     An L1 state whose continuity anchors exactly match `_base_submission()`'s
     public inputs, so all other finalization checks pass. `approved_program_vks` is the
-    main knob the tests vary.
+    main knob the tests vary; the aggregation guest's VK is always approved with them.
     """
     return LinethRollupState(
         current_data_rolling_hash=_PARENT_DATA_ROLLING_HASH,
@@ -80,10 +84,11 @@ def _base_state(approved_program_vks, current_data_tail_bytes: int = 0) -> Linet
         current_finalized_l1_l2_bridge_rolling_hash_message_number=U64(0),
         current_finalized_ftx_rolling_hash=_FTX_ROLLING_HASH,
         current_finalized_processed_ftx_number=U64(7),
-        verifier=PlonkVerifier(chain_configuration_hash=_CHAIN_CONFIG_HASH),
+        verifiers={
+            _VERIFIER_HASH: PlonkVerifier(chain_configuration_hash=_CHAIN_CONFIG_HASH, verifier_hash=_VERIFIER_HASH)
+        },
         anchored_data_rolling_hashes={_END_DATA_ROLLING_HASH},
-        approved_program_vks=set(approved_program_vks),
-        approved_aggregation_program_vks={_AGGREGATION_VK},
+        approved_program_vks=set(approved_program_vks) | {_AGGREGATION_VK},
     )
 
 
@@ -123,14 +128,14 @@ def _base_submission(program_vks, parent_shared_blob_carry_over_tail_bytes: int 
 
 
 def _finalize(state: LinethRollupState, submission: FinalizationSubmission) -> None:
-    finalize_rollup(state, submission, _AGGREGATION_VK)
+    finalize_rollup(state, submission, _VERIFIER_HASH, _AGGREGATION_VK)
 
 
 def test_finalization_emits_exact_proven_messaging_offsets() -> None:
     state = _base_state(approved_program_vks=set())
     submission = _base_submission(program_vks=[])
     submission.public_inputs.l2_messaging_blocks_offsets = [1, 7, 20]
-    assert finalize_rollup(state, submission, _AGGREGATION_VK) == b"\x00\x01\x00\x07\x00\x14"
+    assert finalize_rollup(state, submission, _VERIFIER_HASH, _AGGREGATION_VK) == b"\x00\x01\x00\x07\x00\x14"
 
 
 def test_finalization_rejects_out_of_range_or_repeated_messaging_offsets() -> None:
@@ -143,15 +148,64 @@ def test_finalization_rejects_out_of_range_or_repeated_messaging_offsets() -> No
 
 
 def test_finalize_rollup_rejects_unapproved_aggregation_program_vk() -> None:
-    # The final proof must come from an approved aggregation guest. An inner guest's VK does not
-    # qualify, even though it is approved for its own role.
-    for aggregation_vk in (Hash32(bytes([0xCD]) * 32), _ROLLUP_VK):
-        state = _base_state(approved_program_vks={_EXEC_VK_A, _ROLLUP_VK})
-        initial_data_rolling_hash = state.current_data_rolling_hash
-        submission = _base_submission(program_vks=[_EXEC_VK_A, _ROLLUP_VK])
-        with pytest.raises(Exception, match="aggregation program VK is not approved"):
-            finalize_rollup(state, submission, aggregation_vk)
-        assert state.current_data_rolling_hash == initial_data_rolling_hash
+    # The final proof must come from an approved aggregation guest. The allowlist is shared with the
+    # inner guests, so only a VK outside it is rejected here: an approved inner guest's VK passes
+    # this check, and such a proof is rejected by the verifier, which this reference stubs.
+    state = _base_state(approved_program_vks={_EXEC_VK_A, _ROLLUP_VK})
+    initial_data_rolling_hash = state.current_data_rolling_hash
+    submission = _base_submission(program_vks=[_EXEC_VK_A, _ROLLUP_VK])
+    with pytest.raises(Exception, match="aggregation program VK is not approved"):
+        finalize_rollup(state, submission, _VERIFIER_HASH, Hash32(bytes([0xCD]) * 32))
+    assert state.current_data_rolling_hash == initial_data_rolling_hash
+
+
+def test_finalize_rollup_rejects_a_verifier_hash_with_no_verifier() -> None:
+    # Both a hash that was never set and one that was unset select no verifier.
+    state = _base_state(approved_program_vks={_EXEC_VK_A, _ROLLUP_VK})
+    initial_data_rolling_hash = state.current_data_rolling_hash
+    submission = _base_submission(program_vks=[_EXEC_VK_A, _ROLLUP_VK])
+    with pytest.raises(Exception, match="InvalidVerifierHash"):
+        finalize_rollup(state, submission, Hash32(bytes([0x5F]) * 32), _AGGREGATION_VK)
+    unset_verifier_address(state, _VERIFIER_HASH)
+    with pytest.raises(Exception, match="InvalidVerifierHash"):
+        _finalize(state, submission)
+    assert state.current_data_rolling_hash == initial_data_rolling_hash
+
+
+def test_set_verifier_address_rejects_a_hash_that_is_not_the_verifiers_own() -> None:
+    state = _base_state(approved_program_vks=set())
+    other_hash = Hash32(bytes([0x5F]) * 32)
+    verifier = PlonkVerifier(chain_configuration_hash=_CHAIN_CONFIG_HASH, verifier_hash=other_hash)
+    with pytest.raises(Exception, match="VerifierHashMismatch"):
+        set_verifier_address(state, verifier, _VERIFIER_HASH)
+    assert state.verifiers[_VERIFIER_HASH].verifier_hash == _VERIFIER_HASH
+    set_verifier_address(state, verifier, other_hash)
+    assert state.verifiers[other_hash] is verifier
+
+
+def test_set_verifier_address_rejects_the_zero_hash() -> None:
+    # Rejected even when it is the verifier's own hash.
+    state = _base_state(approved_program_vks=set())
+    verifier = PlonkVerifier(chain_configuration_hash=_CHAIN_CONFIG_HASH, verifier_hash=_ZERO_HASH)
+    with pytest.raises(Exception, match="ZeroHashNotAllowed"):
+        set_verifier_address(state, verifier, _ZERO_HASH)
+    assert _ZERO_HASH not in state.verifiers
+
+
+def test_finalize_rollup_checks_the_chain_configuration_of_the_selected_verifier() -> None:
+    # Two verifiers are set. The proof's chain configuration matches only the first, so the same
+    # submission finalizes with the first verifier's hash and is rejected with the second's.
+    other_hash = Hash32(bytes([0x5F]) * 32)
+    state = _base_state(approved_program_vks={_EXEC_VK_A, _ROLLUP_VK})
+    set_verifier_address(
+        state,
+        PlonkVerifier(chain_configuration_hash=Hash32(bytes([0xC1]) * 32), verifier_hash=other_hash),
+        other_hash,
+    )
+    submission = _base_submission(program_vks=[_EXEC_VK_A, _ROLLUP_VK])
+    with pytest.raises(Exception, match="dynamic chain config hash mismatch"):
+        finalize_rollup(state, submission, other_hash, _AGGREGATION_VK)
+    _finalize(state, submission)  # must not raise
 
 
 def test_snark_public_inputs_are_the_hash_then_the_aggregation_program_vk_reduced() -> None:
@@ -219,27 +273,39 @@ def test_finalize_rollup_rejects_nonmatching_parent_data_rolling_hash() -> None:
         _finalize(state, _base_submission(program_vks=[]))
 
 
-def test_finalize_rollup_migration_path_accepts_empty_parent_block_hash() -> None:
-    # State-root → block-hash migration path: `block_hashes` has no entry for the last
-    # finalized block (the parent was committed under the old state-root model), so
-    # finalization requires `parent_block_hash == EMPTY_HASH` and proceeds on that signal
-    # alone — there is no parent block hash to soft-check against.
+def test_finalize_rollup_migration_path_accepts_calldata_parent_block_hash() -> None:
+    # State-root → block-hash migration path: the legacy finalized state hash is still stored
+    # and `block_hashes` has no entry for the last finalized block, so the continuity check is
+    # skipped and the non-zero calldata `parent_block_hash` is accepted.
+    state = _base_state(approved_program_vks={_EXEC_VK_A, _ROLLUP_VK})
+    state.block_hashes.clear()
+    state.legacy_finalized_state_hash_pending = True
+    submission = _base_submission(program_vks=[_EXEC_VK_A, _ROLLUP_VK])
+    assert submission.public_inputs.parent_block_hash != _ZERO_HASH
+    _finalize(state, submission)
+    # The migration anchors the new block hash and clears the legacy marker, moving the next
+    # round onto the new path.
+    assert state.block_hashes[U64(1000520)] == _END_BLOCK_HASH
+    assert not state.legacy_finalized_state_hash_pending
+
+
+def test_finalize_rollup_rejects_nonzero_parent_block_hash_without_legacy_state() -> None:
+    # No block hash stored but no legacy state either: not the migration path, so the
+    # calldata parent must equal the absent (EMPTY_HASH) entry.
     state = _base_state(approved_program_vks={_EXEC_VK_A, _ROLLUP_VK})
     state.block_hashes.clear()
     submission = _base_submission(program_vks=[_EXEC_VK_A, _ROLLUP_VK])
-    submission.public_inputs.parent_block_hash = _ZERO_HASH
-    _finalize(state, submission)
-    # The migration anchors the new block hash, moving the next round onto the new path.
-    assert state.block_hashes[U64(1000520)] == _END_BLOCK_HASH
+    with pytest.raises(Exception, match="parentBlockHash does not match"):
+        _finalize(state, submission)
 
 
-def test_finalize_rollup_migration_rejects_nonempty_parent_block_hash() -> None:
-    # Migration path requires `parent_block_hash == EMPTY_HASH`; a non-zero value must revert
+def test_finalize_rollup_rejects_nonmatching_parent_block_hash() -> None:
+    # Block hash stored for the last finalized block: the calldata parent must match it
     # (`StartingBlockHashDoesNotMatch` on-chain).
     state = _base_state(approved_program_vks={_EXEC_VK_A, _ROLLUP_VK})
-    state.block_hashes.clear()
     submission = _base_submission(program_vks=[_EXEC_VK_A, _ROLLUP_VK])
-    with pytest.raises(Exception, match="EMPTY_HASH on the migration path"):
+    submission.public_inputs.parent_block_hash = Hash32(bytes([0x01]) * 32)
+    with pytest.raises(Exception, match="parentBlockHash does not match"):
         _finalize(state, submission)
 
 

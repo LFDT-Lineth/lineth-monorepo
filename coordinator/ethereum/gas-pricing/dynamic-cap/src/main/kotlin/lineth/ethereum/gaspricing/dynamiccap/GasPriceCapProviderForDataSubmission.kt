@@ -7,6 +7,8 @@ class GasPriceCapProviderForDataSubmission(
   config: Config,
   gasPriceCapProvider: GasPriceCapProvider,
   metricsFacade: MetricsFacade,
+  gauges: GasPriceCapsGauges =
+    GasPriceCapsGauges(metricsFacade, metricsPrefix = "l1.blobsubmission", withBlobGasCap = true),
 ) : GasPriceCapProvider by GasPriceCapProviderWithHardCaps(
   config = GasPriceCapProviderWithHardCaps.Config(
     maxPriorityFeePerGasCap = config.maxPriorityFeePerGasCap,
@@ -16,6 +18,7 @@ class GasPriceCapProviderForDataSubmission(
   ),
   delegate = gasPriceCapProvider,
   metricsFacade = metricsFacade,
+  gauges = gauges,
 ) {
   data class Config(
     val maxPriorityFeePerGasCap: ULong,

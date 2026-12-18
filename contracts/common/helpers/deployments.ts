@@ -264,3 +264,13 @@ export async function deployProxyAdminAndProxy(
     proxyAdminAddress: finalProxyAdminAddress,
   };
 }
+
+/** Throws unless `expectedVerifierHash` is the `VERIFIER_HASH()` of `verifier`. */
+export async function assertVerifierHash(verifier: BaseContract, expectedVerifierHash: string): Promise<void> {
+  const verifierHash: string = await verifier.getFunction("VERIFIER_HASH")();
+  if (verifierHash.toLowerCase() !== expectedVerifierHash.toLowerCase()) {
+    throw new Error(
+      `VERIFIER_HASH=${expectedVerifierHash} does not match VERIFIER_HASH()=${verifierHash} of the verifier at ${await verifier.getAddress()}.`,
+    );
+  }
+}

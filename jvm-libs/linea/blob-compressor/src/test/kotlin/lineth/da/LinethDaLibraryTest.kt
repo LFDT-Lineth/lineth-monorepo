@@ -1,7 +1,7 @@
 package lineth.da
 
+import linea.jvm.offsetOf
 import org.assertj.core.api.Assertions.assertThat
-import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.nio.file.Path
 
@@ -33,27 +33,26 @@ class LinethDaLibraryTest {
 
   @Test
   fun `the bundled library has the ABI version of the binding`() {
-    val library = LinethDaLibrary.load(ZigDaFactory.bundledLibrary(DaCodecVersion.V1))
+    nativeCodecVersions.forEach { version ->
+      val library = LinethDaLibrary.load(LinethDaLibrary.bundle.libraryFile(version))
 
-    assertThat(library.abiVersion()).isEqualTo(LinethDaLibrary.ABI_VERSION)
+      assertThat(library.abiVersion()).isEqualTo(LinethDaLibrary.ABI_VERSION)
+    }
   }
 
   @Test
   fun `a library of another ABI version is refused at load`() {
-    val bundled = ZigDaFactory.bundledLibrary(DaCodecVersion.V1)
+    val bundled = LinethDaLibrary.bundle.libraryFile(DaCodecVersion.V1)
 
-    assertThatThrownBy { LinethDaLibrary.load(bundled, abiVersion = LinethDaLibrary.ABI_VERSION + 1) }
-      .isInstanceOfSatisfying(DaStreamException::class.java) {
-        assertThat(it.errorType).isEqualTo(DaStreamErrorType.INTERNAL)
-        assertThat(it).hasMessageContaining("ABI version ${LinethDaLibrary.ABI_VERSION}")
-      }
+    expectError(DaStreamErrorType.INTERNAL, "ABI version ${LinethDaLibrary.ABI_VERSION}") {
+      LinethDaLibrary.load(bundled, abiVersion = LinethDaLibrary.ABI_VERSION + 1)
+    }
   }
 
   @Test
   fun `a path that holds no library is refused at load`() {
-    assertThatThrownBy { LinethDaLibrary.load(Path.of("/no/such/liblineth_da.so")) }
-      .isInstanceOfSatisfying(DaStreamException::class.java) {
-        assertThat(it.errorType).isEqualTo(DaStreamErrorType.INTERNAL)
-      }
+    expectError(DaStreamErrorType.INTERNAL, "cannot load the library") {
+      LinethDaLibrary.load(Path.of("/no/such/liblineth_da.so"))
+    }
   }
 }

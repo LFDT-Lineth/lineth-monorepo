@@ -28,8 +28,9 @@ abstract contract ZkEvmV2 is AccessControlUpgradeable, L1MessageServiceBase, IZk
    */
   mapping(uint256 blockNumber => bytes32 stateRootHash) public stateRootHashes;
 
-  /// @notice The verifier address to use for a proof type when proving.
-  mapping(uint256 proofType => address verifierAddress) public verifiers;
+  /// @notice The verifier address to use for a verifier hash (as uint256) when proving.
+  /// @dev Keyed by verifier hash (as uint256) before verifier hashes; legacy entries can be removed with `unsetVerifierAddress`.
+  mapping(uint256 verifierHash => address verifierAddress) public verifiers;
 
   /// @dev Total contract storage is 54 slots with the gap below.
   /// @dev Keep 50 free storage slots for future implementation updates to avoid storage collision.

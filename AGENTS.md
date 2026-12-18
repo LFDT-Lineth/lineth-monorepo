@@ -58,8 +58,8 @@ Lineth zkEVM monorepo — the principal repository for [Linea](https://linea.bui
 
 | Tool | Version | Notes |
 |------|---------|-------|
-| Node.js | >= 24.22.3 | See `.nvmrc` |
-| pnpm | >= 12.17.0 | Enforced via `preinstall` |
+| Node.js | >= 24.24.0 | See `.nvmrc` |
+| pnpm | >= 12.29.0 | Enforced via `preinstall` |
 | JDK | 25 | Coordinator, Besu plugins, transaction-exclusion-api — enforced by Gradle; JDK 25+ required |
 | Gradle | 9.6+ | use the root ./gradlew <task> (single wrapper for all JVM projects) |
 | Go | 1.25.7 | Prover |

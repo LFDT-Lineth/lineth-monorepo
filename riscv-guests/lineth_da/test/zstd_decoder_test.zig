@@ -11,7 +11,6 @@ const gpa = std.testing.allocator;
 /// The frame the package's encoder writes.
 fn encode(payload: []const u8) ![]u8 {
     const encoder = try zstd_encoder.Encoder.init(gpa, dictionary);
-    defer encoder.deinit();
     return encoder.compress(gpa, payload);
 }
 
@@ -75,27 +74,42 @@ test "a frame that breaks a rule of the form is rejected under that rule" {
     try std.testing.expectError(error.ChecksumPresent, decoder.decompress(checksummed, &out));
 }
 
-test "a frame declares a window of up to 2^27 bytes" {
+test "a frame is single-segment: its window is its content size" {
     const decoder = try zstd_decoder.Decoder.init(gpa, dictionary);
     defer decoder.deinit();
 
-    // A content beyond the 2 MiB window of level 3, so that the header carries a window descriptor.
-    const bytes = try randomBytes(3 << 20, 5);
+    // A content beyond a 1 KiB window, so that the header carries a window descriptor.
+    const bytes = try randomBytes(8 << 10, 5);
     defer gpa.free(bytes);
-    const frame = try encode(bytes);
+    const frame = try variant(bytes, .{ .dictionary = dictionary, .window_log = 10 });
     defer gpa.free(frame);
     const out = try gpa.alloc(u8, bytes.len);
     defer gpa.free(out);
-    try std.testing.expectEqual(@as(u64, 1 << 21), (try zstd_frames.header(frame)).window);
+    try std.testing.expect(!(try zstd_frames.header(frame)).single_segment);
+    try std.testing.expectEqual(@as(u64, 1 << 10), (try zstd_frames.header(frame)).window);
+    try std.testing.expectError(error.WindowDescriptorPresent, decoder.decompress(frame, out));
 
     zstd_frames.patchWindowDescriptor(frame, 0x88);
     try std.testing.expectEqual(@as(u64, 1 << 27), (try zstd_frames.header(frame)).window);
-    try decoder.decompress(frame, out);
-    try std.testing.expectEqualSlices(u8, bytes, out);
+    try std.testing.expectError(error.WindowDescriptorPresent, decoder.decompress(frame, out));
+}
 
-    zstd_frames.patchWindowDescriptor(frame, 0x90);
-    try std.testing.expectEqual(@as(u64, 1 << 28), (try zstd_frames.header(frame)).window);
-    try std.testing.expectError(error.WindowTooLarge, decoder.decompress(frame, out));
+test "a frame holds at most 2^27 + 1 bytes" {
+    const decoder = try zstd_decoder.Decoder.init(gpa, dictionary);
+    defer decoder.deinit();
+
+    // A single-segment header with an 8-byte content size and a 4-byte dictionary ID.
+    var frame: [17]u8 = undefined;
+    frame[0..5].* = .{ 0x28, 0xb5, 0x2f, 0xfd, 0xe3 };
+    frame[5..9].* = dictionary[4..8].*;
+    std.mem.writeInt(u64, frame[9..17], zstd_decoder.max_content_size + 1, .little);
+    try std.testing.expect((try zstd_frames.header(&frame)).single_segment);
+    try std.testing.expectEqual(zstd_decoder.max_content_size + 1, (try zstd_frames.header(&frame)).window);
+
+    // The decoder rejects the header before it writes to `out`, so its pages are never touched.
+    const out = try std.heap.page_allocator.alloc(u8, zstd_decoder.max_content_size + 1);
+    defer std.heap.page_allocator.free(out);
+    try std.testing.expectError(error.ContentTooLarge, decoder.decompress(&frame, out));
 }
 
 test "the input has to be exactly one complete frame" {

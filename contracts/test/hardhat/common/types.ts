@@ -47,6 +47,7 @@ export type FinalizationData = {
   endDataRollingHash: string;
   parentDataTailTakeBytes: bigint;
   finalDataTailDiscardBytes: bigint;
+  aggregationProgramKey: string;
   programKeys: string[];
 };
 
@@ -103,6 +104,7 @@ export type LinethRollupInitializationData = {
   initialL2BlockNumber: bigint;
   genesisTimestamp: bigint;
   defaultVerifier: string;
+  defaultVerifierHash: string;
   rateLimitPeriodInSeconds: bigint;
   rateLimitAmountInWei: bigint;
   roleAddresses: RoleAddress[];

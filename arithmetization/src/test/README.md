@@ -234,7 +234,7 @@ riscv-test compile <name>.<ext> VERIFY_ELF=true
 | `PROGRAM_ORIGIN`             | `SP`                                                                                   | Program start address                                                                                                                         |
 | `IN_ORIGIN`                  | `PROGRAM_ORIGIN + 0x08000000`                                                          | Input region start address; `_in_start` is generated from this value                                                                          |
 | `HEAP_ORIGIN`                | `IN_ORIGIN + 0x40000000`                                                               | Heap start address; `_heap_start` is generated from this value                                                                                |
-| `HEAP_LENGTH`                | `0x10000000`                                                                           | Heap size, matching the guests' `GUEST_HEAP_SIZE`; `_heap_end` is generated from it and the linker asserts `_heap_end <= 2^32`                |
+| `HEAP_LENGTH`                | `0x30000000`                                                                           | Heap size, matching the guests' `GUEST_HEAP_SIZE`; `_heap_end` is generated from it and the linker asserts `_heap_end <= 2^32`                |
 | `OBJDUMP`                    | `false`                                                                                | Set to `true` to generate an objdump file for each compiled ELF                                                                               |
 | `VERIFY_ELF`                 | `false`                                                                                | Set to `true` to verify ELF entry point, origins, lengths, stack and heap symbols match default ones                                          |
 | `ACT4_BUILD_MODE`            | `host`                                                                                 | Build ACT4 ELFs with `host` or `docker`                                                                                                       |
@@ -359,8 +359,8 @@ ___________________________________________ 0x00800000 ≡ SP * = _stack_start =
 ___________________________________________ 0x08800000 ≡ _program_end = IN_ORIGIN * = _in_start
  IN:      ↓ 1 GiB: IN_LENGTH
 ___________________________________________ 0x48800000 ≡ _in_end = HEAP_ORIGIN * = _heap_start
- HEAP:    ↓ 256 MiB HEAP_LENGTH *
-___________________________________________ 0x58800000 ≡ _heap_end
+ HEAP:    ↓ 768 MiB HEAP_LENGTH *
+___________________________________________ 0x78800000 ≡ _heap_end
  (unused)
 ___________________________________________ 0x100000000 = 2^32, end of the guest address space
 
@@ -383,8 +383,8 @@ contract for guest toolchains, not only a property of the default layout:
 - The linker script asserts `_heap_end <= 2^32`, so a layout change that pushes the heap past 4 GiB fails at
   link time.
 - The guests use the `medium` (`medany`) code model, which reaches a linked symbol only within ±2 GiB of the
-  code that references it. With code at `0x00800000`, symbols such as `_heap_start` must therefore lie
-  below about 2 GiB. Memory above that is only reachable through pointers computed at run time.
+  code that references it. With code at `0x00800000`, symbols such as `_heap_start` and `_heap_end` must
+  therefore lie below about 2 GiB. Memory above that is only reachable through pointers computed at run time.
 
 `HEAP_LENGTH` must match the guests' `GUEST_HEAP_SIZE`: the guest allocator owns that buffer, and an
 allocation beyond it fails inside the guest rather than touching a higher address.

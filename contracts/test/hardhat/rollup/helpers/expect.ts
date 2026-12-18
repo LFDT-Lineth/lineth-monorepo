@@ -5,7 +5,7 @@ import { ethers } from "hardhat";
 import { getWalletForIndex } from "./";
 import { deployPublicInputCapturingVerifier, getCapturedPublicInput } from "./deploy";
 import { FailedFinalizeParams, SucceedFinalizeParams, SucceedFinalizeParamsCallForwardingProxy } from "./type";
-import { TEST_PUBLIC_VERIFIER_INDEX } from "../../common/constants";
+import { TEST_PUBLIC_VERIFIER_HASH } from "../../common/constants";
 import {
   expectEvent,
   expectEventDirectFromReceiptData,
@@ -156,19 +156,19 @@ export function computeExpectedPublicInput(
 }
 
 type VerifierSetter = {
-  connect(runner: unknown): { setVerifierAddress(verifier: string, proofType: number): Promise<unknown> };
+  connect(runner: unknown): { setVerifierAddress(verifier: string, verifierHash: string): Promise<unknown> };
 };
 
 /**
- * The pre-generated proof fixtures were produced for an older public input layout, so the real PLONK verifier
- * can no longer accept them. Swap in a verifier mock that accepts any proof and records the public input, so the
- * rollup-computed public input can be asserted against `computeExpectedPublicInput`.
+ * The real PLONK verifier takes one public input, so it cannot accept any finalization. Swap in, under the default
+ * verifier hash, a verifier mock that accepts any proof and records the public inputs, so the rollup-computed public
+ * input can be asserted against `computeExpectedPublicInput`.
  */
 export async function installCapturingVerifier(contract: VerifierSetter): Promise<string> {
   // Not `loadFixture(getAccountsFixture)`: that would revert the chain to the fixture snapshot mid-test.
   const { securityCouncil } = await getAccountsFixture();
   const verifier = await deployPublicInputCapturingVerifier();
-  await contract.connect(securityCouncil).setVerifierAddress(verifier, TEST_PUBLIC_VERIFIER_INDEX);
+  await contract.connect(securityCouncil).setVerifierAddress(verifier, TEST_PUBLIC_VERIFIER_HASH);
   return verifier;
 }
 
@@ -204,7 +204,7 @@ export async function expectSuccessfulFinalize(params: SucceedFinalizeParams) {
 
   const finalizeCompressedCall = linethRollup
     .connect(operator)
-    .finalizeBlocks(proofData.aggregatedProof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData);
+    .finalizeBlocks(proofData.aggregatedProof, TEST_PUBLIC_VERIFIER_HASH, finalizationData);
 
   await expectEvent(linethRollup, finalizeCompressedCall, "FinalizedStateUpdated", [
     finalizationData.endBlockNumber,
@@ -249,7 +249,7 @@ export async function expectFailedCustomErrorFinalize(params: FailedFinalizePara
 
   const finalizeCompressedCall = linethRollup
     .connect(operator)
-    .finalizeBlocks(proofData.aggregatedProof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData);
+    .finalizeBlocks(proofData.aggregatedProof, TEST_PUBLIC_VERIFIER_HASH, finalizationData);
 
   await expectRevertWithCustomError(linethRollup, finalizeCompressedCall, expectedError.name, expectedError.args ?? []);
 }
@@ -272,7 +272,7 @@ export async function expectSuccessfulFinalizeViaCallForwarder(params: SucceedFi
 
   const txData = [
     proofData.aggregatedProof,
-    0,
+    TEST_PUBLIC_VERIFIER_HASH,
     [
       finalizationData.parentBlockHash,
       BigInt(finalizationData.endBlockNumber),
@@ -288,6 +288,7 @@ export async function expectSuccessfulFinalizeViaCallForwarder(params: SucceedFi
       finalizationData.endDataRollingHash,
       finalizationData.parentDataTailTakeBytes,
       finalizationData.finalDataTailDiscardBytes,
+      finalizationData.aggregationProgramKey,
       finalizationData.l2MerkleRoots,
       finalizationData.filteredAddresses,
       finalizationData.programKeys,

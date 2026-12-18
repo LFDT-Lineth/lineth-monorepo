@@ -205,8 +205,7 @@ func shippedConfigs(t *testing.T) []string {
 	var paths []string
 	for _, pattern := range []string{
 		"*.toml",
-		"../../docker/config/prover/riscv/prover-ray-config.*.toml",
-		"../../docker/config/prover-ray/prover-ray-config.toml",
+		"../../docker/config/prover-ray/prover-ray-config-*.toml",
 	} {
 		matches, err := filepath.Glob(pattern)
 		require.NoError(t, err)

@@ -11,6 +11,8 @@ import { ethers } from "hardhat";
 
 import {
   deployValidiumFixture,
+  deployPublicInputCapturingVerifier,
+  deployTrueVerifier,
   expectFinalizedState,
   getAccountsFixture,
   getValidiumRoleAddressesFixture,
@@ -34,6 +36,7 @@ import {
   INITIALIZED_ALREADY_MESSAGE,
   VALIDIUM_INITIALIZE_SIGNATURE,
   MAX_GAS_LIMIT,
+  TEST_PUBLIC_VERIFIER_HASH,
 } from "../common/constants";
 import { deployUpgradableFromFactory, reinitializeUpgradeableProxy } from "../common/deployment";
 import {
@@ -97,6 +100,7 @@ describe("Validium contract", () => {
       initialL2BlockNumber: INITIAL_MIGRATION_BLOCK,
       genesisTimestamp: GENESIS_L2_TIMESTAMP,
       defaultVerifier: verifier,
+      defaultVerifierHash: TEST_PUBLIC_VERIFIER_HASH,
       rateLimitPeriodInSeconds: ONE_DAY_IN_SECONDS,
       rateLimitAmountInWei: INITIAL_WITHDRAW_LIMIT,
       roleAddresses: [...roleAddresses.slice(1)],
@@ -147,7 +151,8 @@ describe("Validium contract", () => {
 
     it("Should store verifier address in storage", async () => {
       ({ verifier, validium } = await loadFixture(deployValidiumFixture));
-      expect(await validium.verifiers(0)).to.be.equal(verifier);
+      expect(await validium.verifiers(TEST_PUBLIC_VERIFIER_HASH)).to.be.equal(verifier);
+      expect(await validium.verifiers(0)).to.be.equal(ADDRESS_ZERO);
     });
 
     it("Should assign the OPERATOR_ROLE to operator addresses", async () => {
@@ -171,6 +176,7 @@ describe("Validium contract", () => {
         initialL2BlockNumber: INITIAL_MIGRATION_BLOCK,
         genesisTimestamp: GENESIS_L2_TIMESTAMP,
         defaultVerifier: verifier,
+        defaultVerifierHash: TEST_PUBLIC_VERIFIER_HASH,
         rateLimitPeriodInSeconds: ONE_DAY_IN_SECONDS,
         rateLimitAmountInWei: INITIAL_WITHDRAW_LIMIT,
         roleAddresses,
@@ -196,6 +202,7 @@ describe("Validium contract", () => {
         initialL2BlockNumber: INITIAL_MIGRATION_BLOCK,
         genesisTimestamp: GENESIS_L2_TIMESTAMP,
         defaultVerifier: verifier,
+        defaultVerifierHash: TEST_PUBLIC_VERIFIER_HASH,
         rateLimitPeriodInSeconds: ONE_DAY_IN_SECONDS,
         rateLimitAmountInWei: INITIAL_WITHDRAW_LIMIT,
         roleAddresses: [...roleAddresses, { addressWithRole: operator.address, role: VERIFIER_SETTER_ROLE }],
@@ -222,6 +229,7 @@ describe("Validium contract", () => {
         initialL2BlockNumber: INITIAL_MIGRATION_BLOCK,
         genesisTimestamp: GENESIS_L2_TIMESTAMP,
         defaultVerifier: verifier,
+        defaultVerifierHash: TEST_PUBLIC_VERIFIER_HASH,
         rateLimitPeriodInSeconds: ONE_DAY_IN_SECONDS,
         rateLimitAmountInWei: INITIAL_WITHDRAW_LIMIT,
         roleAddresses: [...roleAddresses, { addressWithRole: operator.address, role: VERIFIER_SETTER_ROLE }],
@@ -247,6 +255,7 @@ describe("Validium contract", () => {
         initialL2BlockNumber: INITIAL_MIGRATION_BLOCK,
         genesisTimestamp: GENESIS_L2_TIMESTAMP,
         defaultVerifier: verifier,
+        defaultVerifierHash: TEST_PUBLIC_VERIFIER_HASH,
         rateLimitPeriodInSeconds: ONE_DAY_IN_SECONDS,
         rateLimitAmountInWei: INITIAL_WITHDRAW_LIMIT,
         roleAddresses: [...roleAddresses, { addressWithRole: operator.address, role: VERIFIER_SETTER_ROLE }],
@@ -285,6 +294,7 @@ describe("Validium contract", () => {
         initialL2BlockNumber: INITIAL_MIGRATION_BLOCK,
         genesisTimestamp: GENESIS_L2_TIMESTAMP,
         defaultVerifier: verifier,
+        defaultVerifierHash: TEST_PUBLIC_VERIFIER_HASH,
         rateLimitPeriodInSeconds: ONE_DAY_IN_SECONDS,
         rateLimitAmountInWei: INITIAL_WITHDRAW_LIMIT,
         roleAddresses,
@@ -309,6 +319,7 @@ describe("Validium contract", () => {
         initialL2BlockNumber: INITIAL_MIGRATION_BLOCK,
         genesisTimestamp: GENESIS_L2_TIMESTAMP,
         defaultVerifier: verifier,
+        defaultVerifierHash: TEST_PUBLIC_VERIFIER_HASH,
         rateLimitPeriodInSeconds: ONE_DAY_IN_SECONDS,
         rateLimitAmountInWei: INITIAL_WITHDRAW_LIMIT,
         roleAddresses,
@@ -393,7 +404,9 @@ describe("Validium contract", () => {
 
   describe("Change verifier address", () => {
     it("Should revert if the caller has not the VERIFIER_SETTER_ROLE", async () => {
-      const setVerifierCall = validium.connect(nonAuthorizedAccount).setVerifierAddress(verifier, 2);
+      const setVerifierCall = validium
+        .connect(nonAuthorizedAccount)
+        .setVerifierAddress(verifier, TEST_PUBLIC_VERIFIER_HASH);
 
       await expectRevertWithReason(
         setVerifierCall,
@@ -404,29 +417,58 @@ describe("Validium contract", () => {
     it("Should revert if the address being set is the zero address", async () => {
       await validium.connect(securityCouncil).grantRole(VERIFIER_SETTER_ROLE, securityCouncil.address);
 
-      const setVerifierCall = validium.connect(securityCouncil).setVerifierAddress(ADDRESS_ZERO, 2);
+      const setVerifierCall = validium
+        .connect(securityCouncil)
+        .setVerifierAddress(ADDRESS_ZERO, TEST_PUBLIC_VERIFIER_HASH);
       await expectRevertWithCustomError(validium, setVerifierCall, "ZeroAddressNotAllowed");
+    });
+
+    it("Should revert if the verifier hash being set is the zero hash", async () => {
+      await validium.connect(securityCouncil).grantRole(VERIFIER_SETTER_ROLE, securityCouncil.address);
+      // The verifier reports the zero hash itself, so only the zero hash check can reject it.
+      const zeroHashVerifier = await deployPublicInputCapturingVerifier(HASH_ZERO);
+
+      await expectRevertWithCustomError(
+        validium,
+        validium.connect(securityCouncil).setVerifierAddress(zeroHashVerifier, HASH_ZERO),
+        "ZeroHashNotAllowed",
+      );
     });
 
     it("Should set the new verifier address", async () => {
       await validium.connect(securityCouncil).grantRole(VERIFIER_SETTER_ROLE, securityCouncil.address);
 
-      await validium.connect(securityCouncil).setVerifierAddress(verifier, 2);
-      expect(await validium.verifiers(2)).to.be.equal(verifier);
+      const newVerifier = await deployTrueVerifier();
+      const newVerifierHash = ethers.id("IntegrationTestTrueVerifier");
+
+      await validium.connect(securityCouncil).setVerifierAddress(newVerifier, newVerifierHash);
+      expect(await validium.verifiers(newVerifierHash)).to.be.equal(newVerifier);
+    });
+
+    it("Should revert if the verifier hash does not match the verifier's VERIFIER_HASH", async () => {
+      await validium.connect(securityCouncil).grantRole(VERIFIER_SETTER_ROLE, securityCouncil.address);
+      const wrongVerifierHash = generateRandomBytes(32);
+
+      await expectRevertWithCustomError(
+        validium,
+        validium.connect(securityCouncil).setVerifierAddress(verifier, wrongVerifierHash),
+        "VerifierHashMismatch",
+        [wrongVerifierHash, TEST_PUBLIC_VERIFIER_HASH],
+      );
     });
 
     it("Should remove verifier address in storage ", async () => {
       ({ verifier, validium } = await loadFixture(deployValidiumFixture));
-      await validium.connect(securityCouncil).unsetVerifierAddress(0);
+      await validium.connect(securityCouncil).unsetVerifierAddress(TEST_PUBLIC_VERIFIER_HASH);
 
-      expect(await validium.verifiers(0)).to.be.equal(ADDRESS_ZERO);
+      expect(await validium.verifiers(TEST_PUBLIC_VERIFIER_HASH)).to.be.equal(ADDRESS_ZERO);
     });
 
     it("Should revert when removing verifier address if the caller has not the VERIFIER_UNSETTER_ROLE ", async () => {
       ({ verifier, validium } = await loadFixture(deployValidiumFixture));
 
       await expectRevertWithReason(
-        validium.connect(nonAuthorizedAccount).unsetVerifierAddress(0),
+        validium.connect(nonAuthorizedAccount).unsetVerifierAddress(TEST_PUBLIC_VERIFIER_HASH),
         buildAccessErrorMessage(nonAuthorizedAccount, VERIFIER_UNSETTER_ROLE),
       );
     });
@@ -434,19 +476,19 @@ describe("Validium contract", () => {
     it("Should emit the correct event", async () => {
       await validium.connect(securityCouncil).grantRole(VERIFIER_SETTER_ROLE, securityCouncil.address);
 
-      const oldVerifierAddress = await validium.verifiers(2);
+      const oldVerifierAddress = await validium.verifiers(TEST_PUBLIC_VERIFIER_HASH);
 
-      const setVerifierCall = validium.connect(securityCouncil).setVerifierAddress(verifier, 2);
-      let expectedArgs = [verifier, 2, securityCouncil.address, oldVerifierAddress];
+      const setVerifierCall = validium.connect(securityCouncil).setVerifierAddress(verifier, TEST_PUBLIC_VERIFIER_HASH);
+      let expectedArgs = [verifier, TEST_PUBLIC_VERIFIER_HASH, securityCouncil.address, oldVerifierAddress];
 
-      await expectEvent(validium, setVerifierCall, "VerifierAddressChanged", expectedArgs);
+      await expectEvent(validium, setVerifierCall, "VerifierAddressChangedV2", expectedArgs);
 
-      await validium.connect(securityCouncil).unsetVerifierAddress(2);
+      await validium.connect(securityCouncil).unsetVerifierAddress(TEST_PUBLIC_VERIFIER_HASH);
 
-      const unsetVerifierCall = validium.connect(securityCouncil).unsetVerifierAddress(2);
-      expectedArgs = [ADDRESS_ZERO, 2, securityCouncil.address, oldVerifierAddress];
+      const unsetVerifierCall = validium.connect(securityCouncil).unsetVerifierAddress(TEST_PUBLIC_VERIFIER_HASH);
+      expectedArgs = [ADDRESS_ZERO, TEST_PUBLIC_VERIFIER_HASH, securityCouncil.address, ADDRESS_ZERO];
 
-      await expectEvent(validium, unsetVerifierCall, "VerifierAddressChanged", expectedArgs);
+      await expectEvent(validium, unsetVerifierCall, "VerifierAddressChangedV2", expectedArgs);
     });
   });
 
