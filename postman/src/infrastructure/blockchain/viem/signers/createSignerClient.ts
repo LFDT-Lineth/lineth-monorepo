@@ -27,15 +27,7 @@ export async function createSignerClient(
       return new ViemWalletSignerClientAdapter(logger, rpcUrl, config.privateKey, chain);
 
     case "web3signer":
-      return new Web3SignerClientAdapter(
-        logger,
-        config.endpoint,
-        config.publicKey,
-        config.tls?.keyStorePath ?? "",
-        config.tls?.keyStorePassword ?? "",
-        config.tls?.trustStorePath ?? "",
-        config.tls?.trustStorePassword ?? "",
-      );
+      return new Web3SignerClientAdapter(logger, config.endpoint, config.publicKey, config.tls);
 
     case "aws-kms":
       return AwsKmsSignerClientAdapter.create(

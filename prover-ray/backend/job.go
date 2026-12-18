@@ -1,5 +1,7 @@
 package backend
 
+import "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/conglomeration"
+
 // ProofType identifies which guest program to use for a proof request.
 type ProofType string
 
@@ -23,11 +25,17 @@ type Job struct {
 	// ID is an opaque identifier used to correlate the Result.
 	ID string
 
-	// Type selects the guest ELF and any proof-type-specific processing.
+	// Type selects any proof-type-specific processing.
 	Type ProofType
 
+	// GuestProgramID is the Program ID (keccak256 of the guest ELF) of the guest
+	// to run, from the request's guestProgramId.
+	GuestProgramID [32]byte
+
 	// StartBlock and EndBlock identify the block range covered by Payload.
-	// Single-block jobs set both to the same block number.
+	// Single-block jobs set both to the same block number. Rollup and
+	// aggregation jobs set only StartBlock, except a dev-mock aggregation job,
+	// whose EndBlock comes from the request metadata.
 	StartBlock uint64
 	EndBlock   uint64
 
@@ -37,20 +45,19 @@ type Job struct {
 	// _in_start. Callers supply the guest bytes only and must not add the length
 	// prefix themselves.
 	//
-	// For L2 execution jobs today, Payload is the framed StatelessInput: the
+	// For L2 execution jobs, Payload is the framed StatelessInput in full: the
 	// 0x0001 schema id followed by the SSZ StatelessInput, exactly the output of
-	// utils/ssz.EncodeStatelessInput.
-	//
-	// Multi-block conflation encoding is not yet decided; [Core.Prove] rejects
-	// jobs spanning more than one block.
+	// utils/ssz.EncodeStatelessInput. full rejects jobs spanning more than one
+	// block. dev-zkvm and dev-partial take the whole extended (0x0002) input of
+	// utils/ssz.EncodeExtendedInput, and the guest runs the block range.
 	Payload []byte
 
 	// ShardIndexes lists the trace shards this prover proves, in any order;
-	// empty proves them all. Without sharding ([Config.ShardSize] zero) only
+	// empty proves them all. Without sharding only
 	// shard 0 exists. The shard count depends on the guest input and is only
 	// known after the job's fast-mode pass, so an index past the end fails the
-	// job. Conglomerating the shard proofs into one proof is not implemented
-	// yet: in full mode, a sharded job fails with [ErrNotImplemented].
+	// job. A strict subset of the shards yields [ResultStatusNode], not a final
+	// proof.
 	ShardIndexes []uint
 }
 
@@ -60,19 +67,18 @@ type ResultStatus string
 const (
 	ResultStatusOK     ResultStatus = "ok"
 	ResultStatusFailed ResultStatus = "failed"
+	// ResultStatusNode is a proof of a strict subset of the trace's shards: a
+	// conglomeration node to be merged elsewhere, not a final proof.
+	// ProofBytes is empty; Node and NumShards are set.
+	ResultStatusNode ResultStatus = "node"
 )
 
-// PublicInputs carries the 16 public output fields of the coordinator
-// response. Some are read from the guest's 105-byte
-// SszStatelessValidationResult; the rest are computed by the Lineth wrapper
-// (run_l2_execution_guest). Which columns of RISCV-ZKC.bin carry each field,
-// and which come from the wrapper, is not yet established; see
-// zkcdriver/risc5.RegisterPublicInputs.
-//
-// Count and field names follow the getZkL2ExecutionProofV1 response schema.
-type PublicInputs struct {
-	ParentBlockHash                       [32]byte
-	EndBlockHash                          [32]byte
+// AggregationPublicInputs are the rollup-aggregation guest's public inputs
+// (0x0007 output), named as in the getZkRollupAggregationProofV1 response, in
+// SSZ order. ProgramVKs are the program VKs of the proofs verified beneath the
+// aggregation proof; the VK of the aggregation guest itself is
+// [Result.ProgramVK].
+type AggregationPublicInputs struct {
 	EndBlockNumber                        uint64
 	EndBlockTimestamp                     uint64
 	EndL1L2BridgeRollingHash              [32]byte
@@ -82,11 +88,17 @@ type PublicInputs struct {
 	ParentFtxNumber                       uint64
 	EndFtxRollingHash                     [32]byte
 	EndProcessedFtxNumber                 uint64
+	ParentDataRollingHash                 [32]byte
+	EndDataRollingHash                    [32]byte
+	ParentBlockHash                       [32]byte
+	EndBlockHash                          [32]byte
+	ParentSharedBlobCarryOverTailBytes    uint64
+	FinalSharedBlobCarryOverTailBytes     uint64
+	L2L1TreeDepth                         uint64
+	L2L1Roots                             [][32]byte
 	FilteredAddresses                     [][20]byte
-	TxFromsHash                           [32]byte
-	BlockCount                            uint64
+	ProgramVKs                            [][32]byte
 	L2MessagingBlocksOffsets              []uint16
-	L2L1Messages                          [][32]byte
 }
 
 // Result is the backend's response for a completed [Job].
@@ -95,12 +107,36 @@ type Result struct {
 	Status ResultStatus
 
 	// ProofBytes is the proof output for the mode. For full it is the serialized
-	// wiop.Proof (wire format not yet decided); for dev-zkvm it is the guest's
-	// 0x0003 output from the ZkC Execute run, which the runner cross-checks
-	// against the native runner. nil when Status is ResultStatusFailed.
+	// wiop.Proof (wire format not yet decided); for dev-zkvm and dev-partial it
+	// is a devmode proof of the guest output hash: a gnark PLONK proof in the
+	// Solidity layout for an aggregation job, the image of a wiop devmode proof
+	// otherwise; for dev-mock it is the mode's marker. nil when Status is not
+	// ResultStatusOK.
 	ProofBytes []byte
 
-	PublicInputs PublicInputs
+	// AggregationPublicInputs are the public inputs of an aggregation job. The
+	// other jobs carry theirs in GuestOutput only.
+	AggregationPublicInputs AggregationPublicInputs
+
+	// GuestOutput is the guest's output (hash || frame) in dev-zkvm and
+	// dev-partial, for the response. nil in the other modes.
+	GuestOutput []byte
+
+	// ProgramVK is the program VK in the statement of the proof, the response's
+	// programVk: 8 KoalaBear limbs, 4 big-endian canonical bytes each. The
+	// devmode proofs of dev-zkvm and dev-partial commit nothing, so they carry
+	// a VK derived from the Program ID ([devProgramVK]); it is zero in dev-mock,
+	// which has no proof. For an aggregation job these
+	// bytes, read as one big-endian number mod r, are the second public input
+	// of the proof on L1 ([wiop.WrapperCircuit]).
+	ProgramVK [32]byte
+
+	// Node is the non-root conglomeration node when Status is
+	// ResultStatusNode: the shard proof itself for a single requested shard,
+	// a merged node otherwise. NumShards is the trace's shard count, so that
+	// the party merging the nodes can tell when their coverage is complete.
+	Node      *conglomeration.Node
+	NumShards uint
 
 	// Err is non-nil when Status is ResultStatusFailed.
 	Err error

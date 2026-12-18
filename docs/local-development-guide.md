@@ -6,12 +6,12 @@ This guide provides instructions for setting up and running Lineth services loca
 
 Before you start, make sure you have the following installed:
 
-- Node.js >= 24.22.1 (see `.nvmrc`)
+- Node.js >= 24.22.3 (see `.nvmrc`)
 - Docker v24 or higher
   - Docker should have ~16 GB of Memory and 4+ CPUs to run the entire stack
 - Docker Compose version v2.19+
 - Make v3.81+
-- Pnpm >= 12.6.0 (https://pnpm.io/installation)
+- Pnpm >= 12.17.0 (https://pnpm.io/installation)
 - Java Development Kit (JDK) 25 (required for building the coordinator)
 - Gradle 9.4+ (for building Java-based services)
 
@@ -68,7 +68,7 @@ The recommended way to run the coordinator is as part of the complete Lineth sta
 
 ```bash
 # Start the entire stack with tracing v2 using your local coordinator image
-LINEA_COORDINATOR_TAG=local make start-env-with-tracing-v2
+LINETH_COORDINATOR_TAG=local make start-env-with-tracing-v2
 ```
 
 This command:
@@ -141,7 +141,7 @@ If the coordinator has trouble connecting to other services:
 
 2. Verify network connectivity between containers:
    ```bash
-   docker run --rm -it --network=docker_linea weibeld/ubuntu-networking bash
+   docker run --rm -it --network=lineth_lineth weibeld/ubuntu-networking bash
    ping coordinator
    ping postgres
    ping l1-el-node

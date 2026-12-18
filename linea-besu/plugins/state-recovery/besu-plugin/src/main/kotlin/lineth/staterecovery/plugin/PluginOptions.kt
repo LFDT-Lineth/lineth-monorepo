@@ -44,7 +44,7 @@ class PluginCliOptions {
     description = ["Lineth sequencer beneficiary address"],
     required = true,
     converter = [AddressConverter::class],
-    defaultValue = "\${env:LINEA_SEQUENCER_BENEFICIARY_ADDRESS}",
+    defaultValue = "\${env:LINETH_SEQUENCER_BENEFICIARY_ADDRESS}",
   )
   lateinit var lineaSequencerBeneficiaryAddress: Address
 
@@ -52,7 +52,7 @@ class PluginCliOptions {
     names = ["--$cliOptionsPrefix-linea-block-gas-limit"],
     description = ["Lineth block gas limit. Default 2B (2_000_000_000)"],
     required = false,
-    defaultValue = "\${env:LINEA_BLOCK_GAS_LIMIT}",
+    defaultValue = "\${env:LINETH_BLOCK_GAS_LIMIT}",
   )
   var lineaBlockGasLimit: Long = 2_000_000_000L
 
@@ -60,7 +60,7 @@ class PluginCliOptions {
     names = ["--$cliOptionsPrefix-linea-block-difficulty"],
     description = ["Lineth block difficulty. Default 2"],
     required = false,
-    defaultValue = "\${env:LINEA_BLOCK_DIFFICULTY}",
+    defaultValue = "\${env:LINETH_BLOCK_DIFFICULTY}",
   )
   var lineaBlockDifficulty: Long = 2
 

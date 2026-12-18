@@ -22,7 +22,7 @@ export fn main() noreturn {
     var output_hash: lineth_accel.zkvm_keccak256_hash = undefined;
     const output: [*c]lineth_accel.zkvm_keccak256_hash = &output_hash;
 
-    if (zkvm_keccak256(data, msg_len, output) != .ZKVM_EOK) {
+    if (zkvm_keccak256(data, msg_len, output) != lineth_accel.ZKVM_EOK) {
         lineth_accel.zkvm_exit(1);
     }
 

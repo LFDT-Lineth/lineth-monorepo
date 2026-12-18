@@ -1,11 +1,13 @@
 package lineth.contract.l1
 
+import linea.EthLogsSearcher
 import linea.contract.ValidiumV1
 import linea.contract.l1.BlockAndNonce
-import linea.contract.l1.FinalizationDataV9
+import linea.contract.l1.FinalizationDataV5
 import linea.contract.l1.LineaValidiumSmartContractClient
 import linea.contract.l1.Web3JLineaValidiumSmartContractClientReadOnly
 import linea.domain.BlobRecord
+import linea.domain.BlockParameter
 import linea.domain.ProofToFinalize
 import linea.domain.gas.GasPriceCaps
 import linea.domain.toBlockParameter
@@ -25,7 +27,15 @@ class Web3JLineaValidiumSmartContractClient(
   private val transactionManager: AsyncFriendlyTransactionManager,
   private val web3jContractHelper: Web3JContractAsyncHelper,
   private val web3jLineaClient: ValidiumV1,
-) : Web3JLineaValidiumSmartContractClientReadOnly(web3j, contractAddress), LineaValidiumSmartContractClient {
+  ethLogsSearcher: EthLogsSearcher,
+  finalizedStateSearchInitialBlockParameter: BlockParameter = BlockParameter.Tag.EARLIEST,
+) : Web3JLineaValidiumSmartContractClientReadOnly(
+  web3j = web3j,
+  contractAddress = contractAddress,
+  ethLogsSearcher = ethLogsSearcher,
+  finalizedStateSearchInitialBlockParameter = finalizedStateSearchInitialBlockParameter,
+),
+  LineaValidiumSmartContractClient {
   companion object {
     fun load(
       contractAddress: String,
@@ -33,7 +43,9 @@ class Web3JLineaValidiumSmartContractClient(
       transactionManager: AsyncFriendlyTransactionManager,
       contractGasProvider: ContractGasProvider,
       smartContractErrors: SmartContractErrors,
+      ethLogsSearcher: EthLogsSearcher,
       useEthEstimateGas: Boolean,
+      finalizedStateSearchInitialBlockParameter: BlockParameter = BlockParameter.Tag.EARLIEST,
     ): Web3JLineaValidiumSmartContractClient {
       val web3JContractAsyncHelper =
         Web3JContractAsyncHelper(
@@ -58,6 +70,8 @@ class Web3JLineaValidiumSmartContractClient(
         transactionManager = transactionManager,
         web3jContractHelper = web3JContractAsyncHelper,
         web3jLineaClient = lineaValidiumEnhancedWrapper,
+        ethLogsSearcher = ethLogsSearcher,
+        finalizedStateSearchInitialBlockParameter = finalizedStateSearchInitialBlockParameter,
       )
     }
   }
@@ -177,13 +191,13 @@ class Web3JLineaValidiumSmartContractClient(
   }
 
   override fun finalizeBlocksV9(
-    data: FinalizationDataV9,
+    data: FinalizationDataV5,
     gasPriceCaps: GasPriceCaps?,
     preflightWithEthCall: Boolean,
   ): SafeFuture<String> {
     return getVersion()
       .thenApply { version ->
-        Web3JLineaValidiumFunctionBuilders.buildFinalizeBlocksFunctionV9(version, data)
+        Web3JLineaValidiumFunctionBuilders.buildFinalizeBlocksFunctionV3(version, data)
       }
       .thenCompose { function ->
         if (preflightWithEthCall) {

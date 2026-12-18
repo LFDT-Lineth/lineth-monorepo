@@ -37,12 +37,12 @@
     "tsx": "catalog:"
   },
   "dependencies": {
-    "@aws-sdk/client-kms": "3.1156.0",
+    "@aws-sdk/client-kms": "3.1187.0",
     "asn1js": "3.1.0",
     "axios": "catalog:",
     "express": "catalog:",
     "neverthrow": "catalog:",
-    "node-forge": "1.4.0",
+    "node-forge": "1.4.4",
     "prom-client": "catalog:",
     "viem": "catalog:",
     "winston": "catalog:"

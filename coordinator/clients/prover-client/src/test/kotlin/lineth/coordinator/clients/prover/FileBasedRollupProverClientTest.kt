@@ -90,7 +90,7 @@ class FileBasedRollupProverClientTest {
       hash = ByteArray(32) { 0x1a },
       startBlockTimestamp = Instant.fromEpochSeconds(1763000457),
     )
-    val responseDto = rollupProofResponseDto(1000501L, 1000520L)
+    val responseDto = rollupProofResponseDto(startBlockNumber = 1000501L)
     val responseFile = saveResponseFile(RollupProofFileNameProvider.getFileName(proofIndex), responseDto)
     assertThat(responseFile).exists()
 

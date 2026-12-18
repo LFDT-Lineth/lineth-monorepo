@@ -1,51 +1,59 @@
 export type BlobSubmission = {
-  dataEvaluationClaim: string;
-  kzgCommitment: string;
-  kzgProof: string;
-  finalStateRootHash: string;
-  snarkHash: string;
+  /** EIP-4844 versioned blob hash (blobhash(i)); folded into the dataRollingHash on-chain. */
+  dataHash: string;
+  compressedData: string;
+  /** Kept for fixture/debug; not sent on-chain. */
+  kzgCommitment?: string;
 };
 
-export type ParentAndExpectedShnarf = {
-  parentShnarf: string;
-  expectedShnarf: string;
+/** A single chunk in the DA stream, tracking the running dataRollingHash accumulator. */
+export type DataRollingChainEntry = {
+  compressedData: string;
+  /** Chunk hash folded into the accumulator (keccak256(compressedData) for calldata, blobhash(i) for blobs). */
+  chunkHash: string;
+  /** Accumulator value before folding this chunk. */
+  parentDataRollingHash: string;
+  /** Accumulator value after folding this chunk. */
+  dataRollingHash: string;
+  /** Byte length of compressedData (used to derive stream offsets). */
+  byteLength: number;
 };
 
-export type ShnarfData = {
-  parentShnarf: string;
-  snarkHash: string;
-  finalStateRootHash: string;
-  dataEvaluationPoint: string;
-  dataEvaluationClaim: string;
+export type ParentAndStoredDataRollingHash = {
+  parentDataRollingHash: string;
+  storedDataRollingHash: string;
 };
 
 export type CalldataSubmissionData = {
-  finalStateRootHash: string;
-  snarkHash: string;
   compressedData: string;
 };
 
 export type FinalizationData = {
   aggregatedProof: string;
   endBlockNumber: bigint;
-  shnarfData: ShnarfData;
-  parentStateRootHash: string;
+  parentBlockHash: string;
   lastFinalizedTimestamp: bigint;
   finalTimestamp: bigint;
-  l1RollingHash: string;
   l1RollingHashMessageNumber: bigint;
   l2MerkleRoots: string[];
   filteredAddresses: string[];
   l2MerkleTreesDepth: bigint;
   l2MessagingBlocksOffsets: string;
-  lastFinalizedL1RollingHash: string;
   lastFinalizedL1RollingHashMessageNumber: bigint;
   lastFinalizedForcedTransactionNumber: bigint;
   finalForcedTransactionNumber: bigint;
-  lastFinalizedForcedTransactionRollingHash: string;
+  finalBlockHash: string;
+  parentDataRollingHash: string;
+  endDataRollingHash: string;
+  parentDataTailTakeBytes: bigint;
+  finalDataTailDiscardBytes: bigint;
+  programKeys: string[];
 };
 
-export type ShnarfDataGenerator = (blobParentShnarfIndex: number, isMultiple?: boolean) => ShnarfData;
+export type ShnarfDataGenerator = (
+  blobParentShnarfIndex: number,
+  isMultiple?: boolean,
+) => ParentAndStoredDataRollingHash;
 
 export type Eip1559Transaction = {
   nonce: bigint;
@@ -61,6 +69,9 @@ export type Eip1559Transaction = {
   s: bigint;
 };
 
+/** The gateway's forced transaction struct: access lists are not supported and are always encoded empty. */
+export type ForcedTransaction = Omit<Eip1559Transaction, "accessList">;
+
 export type AccessList = {
   contractAddress: string;
   storageKeys: string[];
@@ -74,9 +85,7 @@ export type AccessListEntryInput = {
 export type LastFinalizedState = {
   timestamp: bigint;
   messageNumber: bigint;
-  messageRollingHash: string;
   forcedTransactionNumber: bigint;
-  forcedTransactionRollingHash: string;
 };
 
 export type RoleAddress = {
@@ -90,7 +99,7 @@ export type PauseTypeRole = {
 };
 
 export type LinethRollupInitializationData = {
-  initialStateRootHash: string;
+  initialBlockHash: string;
   initialL2BlockNumber: bigint;
   genesisTimestamp: bigint;
   defaultVerifier: string;
@@ -99,8 +108,9 @@ export type LinethRollupInitializationData = {
   roleAddresses: RoleAddress[];
   pauseTypeRoles: PauseTypeRole[];
   unpauseTypeRoles: PauseTypeRole[];
+  programKeys: string[];
   defaultAdmin: string;
-  shnarfProvider: string;
+  dataRollingHashProvider: string;
   addressFilter: string;
 };
 

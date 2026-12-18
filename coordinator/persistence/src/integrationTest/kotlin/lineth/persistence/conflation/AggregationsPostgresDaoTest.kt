@@ -48,13 +48,16 @@ class AggregationsPostgresDaoTest : CleanDbTestSuiteParallel() {
   private var fakeClockTime = Instant.parse("2023-12-11T00:00:00.000Z")
   private var fakeClock = FakeFixedClock(fakeClockTime)
 
+  // Differs from the clock, so the tests show the row stores the aggregation's own first block timestamp.
+  private val aggregationStartBlockTimestamp = Instant.parse("2023-12-01T00:00:00Z")
+
   private lateinit var aggregationsPostgresDaoImpl: PostgresAggregationsDao
   private lateinit var blobsPostgresDaoImpl: BlobsPostgresDao
   private lateinit var batchesPostgresDaoImpl: BatchesPostgresDao
 
   @BeforeEach
   fun beforeEach() {
-    aggregationsPostgresDaoImpl = PostgresAggregationsDao(sqlClient, fakeClock)
+    aggregationsPostgresDaoImpl = PostgresAggregationsDao(sqlClient)
     blobsPostgresDaoImpl = BlobsPostgresDao(
       BlobsPostgresDao.Config(maxBlobReturnLimit),
       sqlClient,
@@ -74,6 +77,7 @@ class AggregationsPostgresDaoTest : CleanDbTestSuiteParallel() {
     val aggregation1 = Aggregation(
       startBlockNumber = 1UL,
       endBlockNumber = 10UL,
+      startBlockTimestamp = aggregationStartBlockTimestamp,
       batchCount = 5UL,
       aggregationProof = sampleResponse,
     )
@@ -84,6 +88,7 @@ class AggregationsPostgresDaoTest : CleanDbTestSuiteParallel() {
     val aggregation2 = Aggregation(
       startBlockNumber = 11UL,
       endBlockNumber = 12UL,
+      startBlockTimestamp = aggregationStartBlockTimestamp,
       batchCount = 51UL,
       aggregationProof = sampleResponse,
     )
@@ -97,6 +102,7 @@ class AggregationsPostgresDaoTest : CleanDbTestSuiteParallel() {
     val aggregation = Aggregation(
       startBlockNumber = 1UL,
       endBlockNumber = 10UL,
+      startBlockTimestamp = aggregationStartBlockTimestamp,
       batchCount = 5UL,
       aggregationProof = sampleResponse,
     )
@@ -278,6 +284,7 @@ class AggregationsPostgresDaoTest : CleanDbTestSuiteParallel() {
     val aggregation1 = Aggregation(
       startBlockNumber = 1UL,
       endBlockNumber = 10UL,
+      startBlockTimestamp = aggregationStartBlockTimestamp,
       batchCount = 5UL,
       aggregationProof = aggregationProof1,
     )
@@ -294,6 +301,7 @@ class AggregationsPostgresDaoTest : CleanDbTestSuiteParallel() {
     val aggregation2 = Aggregation(
       startBlockNumber = 11UL,
       endBlockNumber = 20UL,
+      startBlockTimestamp = aggregationStartBlockTimestamp,
       batchCount = 5UL,
       aggregationProof = aggregationProof2,
     )
@@ -338,6 +346,7 @@ class AggregationsPostgresDaoTest : CleanDbTestSuiteParallel() {
     val aggregation1 = Aggregation(
       startBlockNumber = 1UL,
       endBlockNumber = 10UL,
+      startBlockTimestamp = aggregationStartBlockTimestamp,
       batchCount = 5UL,
       aggregationProof = aggregationProof1,
     )
@@ -354,6 +363,7 @@ class AggregationsPostgresDaoTest : CleanDbTestSuiteParallel() {
     val aggregation2 = Aggregation(
       startBlockNumber = 11UL,
       endBlockNumber = 20UL,
+      startBlockTimestamp = aggregationStartBlockTimestamp,
       batchCount = 5UL,
       aggregationProof = aggregationProof2,
     )
@@ -370,6 +380,7 @@ class AggregationsPostgresDaoTest : CleanDbTestSuiteParallel() {
     val aggregation3 = Aggregation(
       startBlockNumber = 31UL,
       endBlockNumber = 39UL,
+      startBlockTimestamp = aggregationStartBlockTimestamp,
       batchCount = 5UL,
       aggregationProof = aggregationProof3,
     )
@@ -386,6 +397,7 @@ class AggregationsPostgresDaoTest : CleanDbTestSuiteParallel() {
     val aggregation4 = Aggregation(
       startBlockNumber = 40UL,
       endBlockNumber = 50UL,
+      startBlockTimestamp = aggregationStartBlockTimestamp,
       batchCount = 5UL,
       aggregationProof = aggregationProof4,
     )
@@ -423,6 +435,7 @@ class AggregationsPostgresDaoTest : CleanDbTestSuiteParallel() {
     val aggregation1 = Aggregation(
       startBlockNumber = 11UL,
       endBlockNumber = 20UL,
+      startBlockTimestamp = aggregationStartBlockTimestamp,
       batchCount = 5UL,
       aggregationProof = aggregationProof1,
     )
@@ -439,6 +452,7 @@ class AggregationsPostgresDaoTest : CleanDbTestSuiteParallel() {
     val aggregation2 = Aggregation(
       startBlockNumber = 21UL,
       endBlockNumber = 30UL,
+      startBlockTimestamp = aggregationStartBlockTimestamp,
       batchCount = 5UL,
       aggregationProof = aggregationProof2,
     )
@@ -460,6 +474,7 @@ class AggregationsPostgresDaoTest : CleanDbTestSuiteParallel() {
     val aggregation1 = Aggregation(
       startBlockNumber = 1UL,
       endBlockNumber = 20UL,
+      startBlockTimestamp = aggregationStartBlockTimestamp,
       batchCount = 10UL,
       aggregationProof = null, // proof can be omitted here as not the focus of the test
     )
@@ -470,6 +485,7 @@ class AggregationsPostgresDaoTest : CleanDbTestSuiteParallel() {
     val aggregation2 = Aggregation(
       startBlockNumber = 31UL,
       endBlockNumber = 39UL,
+      startBlockTimestamp = aggregationStartBlockTimestamp,
       batchCount = 5UL,
       aggregationProof = null, // proof can be omitted here as not the focus of the test
     )
@@ -479,6 +495,7 @@ class AggregationsPostgresDaoTest : CleanDbTestSuiteParallel() {
     val aggregation3 = Aggregation(
       startBlockNumber = 40UL,
       endBlockNumber = 50UL,
+      startBlockTimestamp = aggregationStartBlockTimestamp,
       batchCount = 5UL,
       aggregationProof = null, // proof can be omitted here as not the focus of the test
     )
@@ -532,6 +549,7 @@ class AggregationsPostgresDaoTest : CleanDbTestSuiteParallel() {
     val aggregation1 = Aggregation(
       startBlockNumber = 1UL,
       endBlockNumber = 10UL,
+      startBlockTimestamp = aggregationStartBlockTimestamp,
       batchCount = 5UL,
       aggregationProof = aggregationProof1,
     )
@@ -548,6 +566,7 @@ class AggregationsPostgresDaoTest : CleanDbTestSuiteParallel() {
     val aggregation2 = Aggregation(
       startBlockNumber = 11UL,
       endBlockNumber = 20UL,
+      startBlockTimestamp = aggregationStartBlockTimestamp,
       batchCount = 5UL,
       aggregationProof = aggregationProof2,
     )
@@ -564,6 +583,7 @@ class AggregationsPostgresDaoTest : CleanDbTestSuiteParallel() {
     val aggregation3 = Aggregation(
       startBlockNumber = 21UL,
       endBlockNumber = 30UL,
+      startBlockTimestamp = aggregationStartBlockTimestamp,
       batchCount = 5UL,
       aggregationProof = aggregationProof3,
     )
@@ -592,6 +612,7 @@ class AggregationsPostgresDaoTest : CleanDbTestSuiteParallel() {
     val aggregation1 = Aggregation(
       startBlockNumber = 1UL,
       endBlockNumber = 10UL,
+      startBlockTimestamp = aggregationStartBlockTimestamp,
       batchCount = 5UL,
       aggregationProof = aggregationProof1,
     )
@@ -608,6 +629,7 @@ class AggregationsPostgresDaoTest : CleanDbTestSuiteParallel() {
     val aggregation2 = Aggregation(
       startBlockNumber = 11UL,
       endBlockNumber = 20UL,
+      startBlockTimestamp = aggregationStartBlockTimestamp,
       batchCount = 5UL,
       aggregationProof = aggregationProof2,
     )
@@ -624,6 +646,7 @@ class AggregationsPostgresDaoTest : CleanDbTestSuiteParallel() {
     val aggregation3 = Aggregation(
       startBlockNumber = 21UL,
       endBlockNumber = 30UL,
+      startBlockTimestamp = aggregationStartBlockTimestamp,
       batchCount = 5UL,
       aggregationProof = aggregationProof3,
     )
@@ -762,6 +785,8 @@ class AggregationsPostgresDaoTest : CleanDbTestSuiteParallel() {
       .isEqualTo(PostgresAggregationsDaoG.aggregationStatusToDbValue(Aggregation.Status.Proven))
     assertThat(newlyInsertedRow.getLong("batch_count"))
       .isEqualTo(aggregation.batchCount.toLong())
+    assertThat(newlyInsertedRow.getLong("start_block_timestamp"))
+      .isEqualTo(aggregation.startBlockTimestamp.toEpochMilliseconds())
     return dbContent
   }
 

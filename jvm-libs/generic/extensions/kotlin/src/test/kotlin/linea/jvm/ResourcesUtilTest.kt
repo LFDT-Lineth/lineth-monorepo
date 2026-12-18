@@ -4,6 +4,7 @@ import linea.jvm.ResourcesUtil.copyResourceToTmpDir
 import org.assertj.core.api.AssertionsForClassTypes.assertThat
 import org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import java.net.URLClassLoader
 import java.nio.file.Files
 
 class ResourcesUtilTest {
@@ -48,5 +49,37 @@ class ResourcesUtilTest {
         tmpDirPrefix = "testing-resources-",
       )
     }.hasMessageContaining("Resource not found: not-present-resource.txt")
+  }
+
+  @Test
+  fun `nativeLibraryResource names the library file of the running platform`() {
+    val resource = ResourcesUtil.nativeLibraryResource("example")
+
+    assertThat(resource).matches("(linux|darwin)-(x86-64|aarch64)/libexample\\.(so|dylib)")
+  }
+
+  @Test
+  fun `copyNativeLibraryToTmpDir copies the library of the running platform`() {
+    val root = Files.createTempDirectory("testing-resources-")
+    val library = root.resolve(ResourcesUtil.nativeLibraryResource("example")!!)
+    Files.createDirectories(library.parent)
+    Files.writeString(library, "example library")
+
+    URLClassLoader(arrayOf(root.toUri().toURL()), null).use { jar ->
+      val file = ResourcesUtil.copyNativeLibraryToTmpDir(
+        "example",
+        jar,
+        "testing-resources-",
+      ) { IllegalStateException(it) }
+
+      assertThat(Files.readString(file)).isEqualTo("example library")
+    }
+  }
+
+  @Test
+  fun `copyNativeLibraryToTmpDir reports where it looked for an absent library`() {
+    assertThatThrownBy {
+      ResourcesUtil.copyNativeLibraryToTmpDir("absent", classLoader, "testing-resources-") { IllegalStateException(it) }
+    }.hasMessage(ResourcesUtil.nativeLibraryResource("absent"))
   }
 }

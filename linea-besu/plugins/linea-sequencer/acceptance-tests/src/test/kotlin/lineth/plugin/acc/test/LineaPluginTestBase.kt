@@ -39,6 +39,7 @@ import org.awaitility.Awaitility.await
 import org.hyperledger.besu.consensus.clique.CliqueExtraData
 import org.hyperledger.besu.datatypes.Hash
 import org.hyperledger.besu.ethereum.core.ImmutableMiningConfiguration
+import org.hyperledger.besu.ethereum.core.MiningConfiguration
 import org.hyperledger.besu.ethereum.eth.transactions.ImmutableTransactionPoolConfiguration
 import org.hyperledger.besu.ethereum.eth.transactions.TransactionPoolConfiguration
 import org.hyperledger.besu.metrics.prometheus.MetricsConfiguration
@@ -157,6 +158,14 @@ abstract class LineaPluginTestBase : AcceptanceTestBase() {
    */
   protected open fun getBlockTxsSelectionMaxTimeMillis(): Int = getBlockPeriodSeconds() * 1000
 
+  /**
+   * Milliseconds Besu may keep building one PoS payload, across all its selection iterations.
+   * Besu stops building once this elapses, so an iteration still running then is lost. Tests that
+   * build a block with a long window over expensive transactions should raise it.
+   */
+  protected open fun getPosBlockCreationMaxTimeMillis(): Long =
+    MiningConfiguration.Unstable.DEFAULT_POS_BLOCK_CREATION_MAX_TIME
+
   @AfterEach
   protected open fun stop() {
     cluster.stop()
@@ -201,6 +210,11 @@ abstract class LineaPluginTestBase : AcceptanceTestBase() {
             PositiveNumber.fromInt(getBlockTxsSelectionMaxTimeMillis()),
           )
           .pluginBlockTxsSelectionMaxTime(PositiveNumber.fromInt(2))
+          .unstable(
+            ImmutableMiningConfiguration.Unstable.builder()
+              .posBlockCreationMaxTime(getPosBlockCreationMaxTimeMillis())
+              .build(),
+          )
           .mutableInitValues(
             ImmutableMiningConfiguration.MutableInitValues.builder()
               .isMiningEnabled(true)

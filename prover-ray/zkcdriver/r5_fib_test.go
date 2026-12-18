@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/embedded"
 	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/predecoding"
@@ -41,7 +42,7 @@ func BenchmarkR5Fibonacci(b *testing.B) {
 		// Each shard covers 250K interpreter() invocations = 250K executed
 		// RISC-V instructions (see r5_benchmark_test.go's fixture comment).
 		tracingConfig = vm.DEFAULT_TRACE_CONFIG.
-				WithSharding(vm.NewShardingStrategy("interpreter", instrPerShard)).
+				WithSharding(vm.NewStaticShardingStrategy("interpreter", instrPerShard, instrPerShard)).
 				WithParallelism(true)
 	)
 
@@ -157,9 +158,13 @@ func BenchmarkR5Fibonacci(b *testing.B) {
 		if len(errs) > 0 {
 			b.Fatalf("shard %d failed to trace: %v", i, errors.Join(errs...))
 		}
+		proveStart := time.Now()
 		proof, pub := system.Prove(func(rt *wiop.Runtime) {
 			driver.AssignTraceShard(rt, shard.Unwrap(), placeholderSharedRandomness)
 		})
+		proveTime := time.Since(proveStart)
+		b.Logf("shard %d: proved in %v", i, proveTime)
+		b.ReportMetric(proveTime.Seconds(), fmt.Sprintf("shard_%d/prove-s", i))
 		sizeBytes := proofserialization.Measure(system, proof, pub).Total
 		if err := system.Verify(proof, pub); err != nil {
 			// Cross-shard consistency is not yet wired (messagebus shared

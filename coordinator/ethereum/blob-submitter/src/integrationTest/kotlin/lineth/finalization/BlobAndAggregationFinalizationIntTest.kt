@@ -92,7 +92,7 @@ class BlobAndAggregationFinalizationIntTest : CleanDbTestSuiteParallel() {
         clock = fakeClock,
       ),
     )
-    aggregationsRepository = AggregationsRepositoryImpl(PostgresAggregationsDao(sqlClient, fakeClock))
+    aggregationsRepository = AggregationsRepositoryImpl(PostgresAggregationsDao(sqlClient))
 
     val linethRollupContractForDataSubmissionV6 = rollupDeploymentResult.rollupOperatorClient
 

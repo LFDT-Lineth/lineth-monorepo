@@ -9,7 +9,7 @@ import (
 )
 
 func TestNew_DevMock_NeedsNoArtifacts(t *testing.T) {
-	// dev-mock must construct with neither a circuit bin nor a guest ELF.
+	// dev-mock must construct with neither a circuit nor a guest ELF.
 	c, err := New(Config{Mode: ProverModeDevMock})
 	require.NoError(t, err)
 	require.NotNil(t, c)
@@ -24,10 +24,10 @@ func TestNew_InvalidMode(t *testing.T) {
 }
 
 func TestNew_EmptyModeDefaultsToFull(t *testing.T) {
-	// Empty mode resolves to full, which fails opening the empty circuit bin path.
+	// Empty mode resolves to full, which needs a guests folder.
 	_, err := New(Config{})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "circuit bin")
+	assert.Contains(t, err.Error(), `prover mode "full"`)
 }
 
 func TestProve_DevMock_ReturnsPlaceholder(t *testing.T) {
@@ -39,26 +39,30 @@ func TestProve_DevMock_ReturnsPlaceholder(t *testing.T) {
 	assert.Equal(t, "job-1", result.JobID)
 	require.NoError(t, result.Err)
 	assert.Equal(t, []byte("dev-proof:dev-mock"), result.ProofBytes)
-	assert.Equal(t, PublicInputs{EndBlockNumber: 14}, result.PublicInputs,
-		"only the batch end block is set; other public inputs stay zero")
+	assert.Nil(t, result.GuestOutput, "dev-mock runs no guest")
 }
 
-func TestProve_UnwiredModes_ReturnBlockerError(t *testing.T) {
-	// dev-zkvm's Core.Prove runs the guest under Execute, so it is not here.
-	for _, mode := range []ProverMode{ProverModePartial} {
-		c := &Core{mode: mode}
-		result := c.Prove(context.Background(), Job{ID: "job"})
-		assert.Equal(t, ResultStatusFailed, result.Status, mode)
-		require.Error(t, result.Err, mode)
-		assert.ErrorIs(t, result.Err, ErrNotImplemented, mode)
-	}
+// TestProve_DevMock_AggregationEndBlock checks that dev-mock sets the end block
+// of an aggregation job in the aggregation public inputs, which an aggregation
+// response carries.
+func TestProve_DevMock_AggregationEndBlock(t *testing.T) {
+	c, err := New(Config{Mode: ProverModeDevMock})
+	require.NoError(t, err)
+
+	result := c.Prove(context.Background(),
+		Job{ID: "aggregation", Type: ProofTypeRollupAggregation, StartBlock: 10, EndBlock: 18})
+	require.NoError(t, result.Err)
+	assert.Equal(t, AggregationPublicInputs{EndBlockNumber: 18}, result.AggregationPublicInputs,
+		"only the end block is set; other public inputs stay zero")
 }
 
 func TestProverMode_Helpers(t *testing.T) {
 	assert.True(t, ProverModeDevMock.IsDev())
 	assert.True(t, ProverModeDevZkVM.IsDev())
 	assert.False(t, ProverModeFull.IsDev())
-	assert.False(t, ProverModePartial.IsDev())
+	assert.True(t, ProverModeDevPartial.IsDev(), "dev-partial returns a devmode proof, not a real one")
+	assert.Equal(t, "dev-partial", string(ProverModeDevPartial))
+	assert.False(t, ProverMode("partial").Valid(), "partial is now dev-partial")
 
 	assert.False(t, ProverModeDevMock.needsArtifacts())
 	assert.True(t, ProverModeFull.needsArtifacts())

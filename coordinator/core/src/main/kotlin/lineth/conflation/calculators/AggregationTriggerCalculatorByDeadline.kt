@@ -1,8 +1,8 @@
 package lineth.conflation.calculators
 
 import linea.LongRunningService
-import linea.domain.BlobCounters
-import linea.domain.BlobsToAggregate
+import linea.domain.AggregationInterval
+import linea.domain.AggregationUnit
 import linea.timer.Timer
 import linea.timer.TimerFactory
 import linea.timer.TimerSchedule
@@ -20,7 +20,7 @@ class AggregationTriggerCalculatorByDeadline(
   private val config: Config,
   private val clock: Clock = Clock.System,
   private val latestBlockProvider: SafeBlockProvider,
-) : DeferredAggregationTriggerCalculator {
+) : DeferredAggregationTriggerCalculator<AggregationUnit> {
   data class Config(
     val aggregationDeadline: Duration,
     val noL2ActivityTimeout: Duration,
@@ -29,7 +29,7 @@ class AggregationTriggerCalculatorByDeadline(
 
   data class InFlightAggregation(
     val aggregationStartTimeStamp: Instant,
-    val blobsToAggregate: BlobsToAggregate,
+    val aggregation: AggregationInterval,
   )
 
   private var inFlightAggregation: InFlightAggregation? = null
@@ -58,26 +58,28 @@ class AggregationTriggerCalculatorByDeadline(
       return SafeFuture.completedFuture(true)
     }
 
-    // we need to check for NO L2 activity
-    return latestBlockProvider.getLatestSafeBlockHeader().whenException { th ->
+    // we need to check for NO L2 activity. A failed safe block request only means "not reached yet": the next check
+    // retries it, and a failed check then only comes from handling the trigger.
+    return latestBlockProvider.getLatestSafeBlockHeader().thenApply {
+      val noActivityOnL2 = clock.now().minus(config.noL2ActivityTimeout) > it.timestamp
+      log.debug(
+        "Aggregation deadline checking trigger criteria lastBlockNumber={} latestL2SafeBlock={} noActivityOnL2={}",
+        inFlightAggregation.aggregation.endBlockNumber,
+        it.number,
+        noActivityOnL2,
+      )
+      if (it.number == inFlightAggregation.aggregation.endBlockNumber && noActivityOnL2) {
+        true
+      } else {
+        false
+      }
+    }.exceptionally { th ->
       log.warn(
         "SafeBlock request failed. Will retry aggregation deadline on next tick errorMessage={}",
         th.message,
         th,
       )
-    }.thenApply {
-      val noActivityOnL2 = clock.now().minus(config.noL2ActivityTimeout) > it.timestamp
-      log.debug(
-        "Aggregation deadline checking trigger criteria lastBlockNumber={} latestL2SafeBlock={} noActivityOnL2={}",
-        inFlightAggregation.blobsToAggregate.endBlockNumber,
-        it.number,
-        noActivityOnL2,
-      )
-      if (it.number == inFlightAggregation.blobsToAggregate.endBlockNumber && noActivityOnL2) {
-        true
-      } else {
-        false
-      }
+      false
     }
   }
 
@@ -88,12 +90,16 @@ class AggregationTriggerCalculatorByDeadline(
       .thenApply { deadlineTigger ->
         // inFlightAggregation can be updated while we were waiting for the latest safe block
         // trigger blob/proof limiting if criteria met
-        if (deadlineTigger && this.inFlightAggregation == inFlightAggregationBeforeCheck) {
-          log.info("aggregation deadline reached at block={}", inFlightAggregation!!.blobsToAggregate.endBlockNumber)
+        if (deadlineTigger &&
+          inFlightAggregationBeforeCheck != null &&
+          this.inFlightAggregation == inFlightAggregationBeforeCheck
+        ) {
+          val aggregation = inFlightAggregationBeforeCheck.aggregation
+          log.info("aggregation deadline reached at block={}", aggregation.endBlockNumber)
           aggregationTriggerHandler.onAggregationTrigger(
             AggregationTrigger(
               aggregationTriggerType = AggregationTriggerType.TIME_LIMIT,
-              aggregation = inFlightAggregation!!.blobsToAggregate,
+              aggregation = aggregation,
             ),
           )
         }
@@ -101,22 +107,22 @@ class AggregationTriggerCalculatorByDeadline(
   }
 
   @Synchronized
-  override fun newBlob(blobCounters: BlobCounters) {
+  override fun newUnit(unit: AggregationUnit) {
     if (inFlightAggregation == null) {
       inFlightAggregation =
         InFlightAggregation(
-          aggregationStartTimeStamp = blobCounters.startBlockTimestamp,
-          blobsToAggregate = BlobsToAggregate(blobCounters.startBlockNumber, blobCounters.endBlockNumber),
+          aggregationStartTimeStamp = unit.startBlockTimestamp,
+          aggregation = AggregationInterval(unit.startBlockNumber, unit.endBlockNumber),
         )
     } else {
       val current = checkNotNull(inFlightAggregation)
       inFlightAggregation =
         InFlightAggregation(
           aggregationStartTimeStamp = current.aggregationStartTimeStamp,
-          blobsToAggregate =
-          BlobsToAggregate(
-            current.blobsToAggregate.startBlockNumber,
-            blobCounters.endBlockNumber,
+          aggregation =
+          AggregationInterval(
+            current.aggregation.startBlockNumber,
+            unit.endBlockNumber,
           ),
         )
     }
@@ -137,7 +143,7 @@ class AggregationTriggerCalculatorByDeadlineRunner(
   private val timerFactory: TimerFactory,
   private val deadlineCheckInterval: Duration,
   private val aggregationTriggerByDeadline: AggregationTriggerCalculatorByDeadline,
-) : DeferredAggregationTriggerCalculator by aggregationTriggerByDeadline, LongRunningService {
+) : DeferredAggregationTriggerCalculator<AggregationUnit> by aggregationTriggerByDeadline, LongRunningService {
   private val log: Logger = LogManager.getLogger(this::class.java)
 
   private var timer: Timer? = null

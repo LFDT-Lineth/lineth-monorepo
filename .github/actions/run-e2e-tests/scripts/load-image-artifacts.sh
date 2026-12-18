@@ -10,7 +10,7 @@ artifact_dir="${1:?usage: $0 <artifact-dir>}"
 image_tag="${E2E_IMAGE_TAG:-}"
 fallback_tag="${E2E_FALLBACK_IMAGE_TAG:-}"
 besu_package_provided="false"
-[ -n "${LINEA_BESU_PACKAGE_TAG:-}" ] && besu_package_provided="true"
+[ -n "${LINETH_BESU_PACKAGE_TAG:-}" ] && besu_package_provided="true"
 
 loaded_images="$(mktemp)"
 trap 'rm -f "$loaded_images"' EXIT
@@ -32,7 +32,7 @@ echo "BESU_PACKAGE_IMAGE_NAME=consensys/linea-besu-package"
 while read -r env_var image; do
   if [ -n "$image_tag" ] && grep -Fqx "${image}:${image_tag}" "$loaded_images"; then
     selected_tag="$image_tag"
-    [ "$env_var" = "LINEA_BESU_PACKAGE_TAG" ] && besu_package_provided="true"
+    [ "$env_var" = "LINETH_BESU_PACKAGE_TAG" ] && besu_package_provided="true"
   elif [ -n "${!env_var:-}" ]; then
     selected_tag="${!env_var}"
   elif [ -n "$fallback_tag" ]; then
@@ -42,11 +42,11 @@ while read -r env_var image; do
   fi
   echo "${env_var}=${selected_tag}"
 done <<'EOF'
-LINEA_BESU_PACKAGE_TAG consensys/linea-besu-package
-LINEA_COORDINATOR_TAG consensys/linea-coordinator
-LINEA_POSTMAN_TAG consensys/linea-postman
-LINEA_PROVER_TAG consensys/linea-prover
-LINEA_TRANSACTION_EXCLUSION_API_TAG consensys/linea-transaction-exclusion-api
+LINETH_BESU_PACKAGE_TAG consensys/linea-besu-package
+LINETH_COORDINATOR_TAG consensys/linea-coordinator
+LINETH_POSTMAN_TAG consensys/linea-postman
+LINETH_PROVER_TAG consensys/linea-prover
+LINETH_TRANSACTION_EXCLUSION_API_TAG consensys/linea-transaction-exclusion-api
 MARU_TAG consensys/maru
 EOF
 

@@ -147,7 +147,7 @@ func TestModuleGroupsConflictsWithConsumedCompile(t *testing.T) {
 	grouped := newModuleGroupsSystem(false)
 	require.NoError(t, Configure(grouped.sys, WithModuleGroups()))
 	Compile(grouped.sys)
-	require.True(t, configOf(grouped.sys).moduleGroups, "a preconfigured selection must reach Compile")
+	require.True(t, configOf(grouped.sys).ModuleGroups, "a preconfigured selection must reach Compile")
 }
 
 // TestModuleGroupsRejectsSizeDependentOptions checks that module groups cannot

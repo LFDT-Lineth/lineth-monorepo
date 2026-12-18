@@ -75,13 +75,18 @@ func (m *Machine) Table(cells []int) Table {
 	return Table{tag: len(m.tables) - 1, n: len(cells)}
 }
 
+// checkTable panics if t is not a table of the machine.
+func (m *Machine) checkTable(t Table) {
+	if t.tag < 0 || t.tag >= len(m.tables) || len(m.tables[t.tag].src) != t.n {
+		panic("unknown table")
+	}
+}
+
 // Lookup returns a cell holding the entry idx of the table t, for a scalar
 // cell idx. Executing it fails if idx is not below the table's length (and a
 // proof of such a read does not verify).
 func (m *Machine) Lookup(t Table, idx int) int {
-	if t.tag < 0 || t.tag >= len(m.tables) || len(m.tables[t.tag].src) != t.n {
-		panic("Lookup: unknown table")
-	}
+	m.checkTable(t)
 	in := lookupInst{tag: t.tag, idx: m.rd(idx).addr, out: m.wr()}
 	m.lookups = append(m.lookups, in)
 	m.record(instrLookup, len(m.lookups)-1)
@@ -151,8 +156,7 @@ func (c tableChip) define(m *module, bus *Bus) error {
 
 // trace fills the values and counts the reads of every entry.
 func (c tableChip) trace(cs *cols, r *Run) error {
-	cs.declare(tableCnt)
-	cs.declareLanes(tableV, CellWidth)
+	cnt, v := cs.get(tableCnt), cs.lanes(tableV, CellWidth)
 	counts := make([][]uint64, len(c.m.tables))
 	for k, t := range c.m.tables {
 		counts[k] = make([]uint64, len(t.src))
@@ -164,11 +168,16 @@ func (c tableChip) trace(cs *cols, r *Run) error {
 		}
 		counts[l.tag][i]++
 	}
+	for tag, reads := range r.tableReads {
+		for i, n := range reads {
+			counts[tag][i] += n
+		}
+	}
 	row := 0
 	for k, t := range c.m.tables {
 		for i, src := range t.src {
-			cs.setCell(tableV, row, r.values[src])
-			cs.set(tableCnt, row, counts[k][i])
+			v.setCell(row, r.values[src])
+			cnt[row].SetUint64(counts[k][i])
 			row++
 		}
 	}
@@ -208,11 +217,14 @@ func (c lookupChip) define(m *module, bus *Bus) error {
 }
 
 func (c lookupChip) trace(cs *cols, r *Run) error {
-	cs.declare(lookupIdx)
-	cs.declareLanes(lookupV, CellWidth)
-	for row, l := range c.m.lookups {
-		cs.setElem(lookupIdx, row, r.values[l.idx][0])
-		cs.setCell(lookupV, row, r.values[l.out.addr])
-	}
+	idx, v := cs.get(lookupIdx), cs.lanes(lookupV, CellWidth)
+	lookups := c.m.lookups
+	cs.forEach(len(lookups), len(lookups), func(start, stop int) {
+		for row := start; row < stop; row++ {
+			l := lookups[row]
+			idx[row] = r.values[l.idx][0]
+			v.setCell(row, r.values[l.out.addr])
+		}
+	})
 	return nil
 }

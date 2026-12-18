@@ -3,12 +3,12 @@ package main
 import (
 	"bytes"
 	"encoding/hex"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/elfmapping"
 	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/predecoding"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/bit"
 )
@@ -106,9 +106,9 @@ func TestParseInput(t *testing.T) {
 func TestInputBlobsUsesOptionalLengthPrefix(t *testing.T) {
 	blobs, err := inputBlobs(0x1000, inputBytes{
 		data: []byte{1, 2},
-		options: []elfmapping.DataOption{
-			elfmapping.WithName("ssz"),
-			elfmapping.WithLengthPrefix(),
+		options: []predecoding.DataOption{
+			predecoding.WithName("ssz"),
+			predecoding.WithLengthPrefix(),
 		},
 	})
 	if err != nil {
@@ -132,8 +132,8 @@ func TestParseInputOffset(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseInputOffset(default) error = %v", err)
 	}
-	if got != elfmapping.DefaultInputOrigin {
-		t.Fatalf("parseInputOffset(default) = %#x, want %#x", got, elfmapping.DefaultInputOrigin)
+	if got != predecoding.DefaultInputOrigin {
+		t.Fatalf("parseInputOffset(default) = %#x, want %#x", got, predecoding.DefaultInputOrigin)
 	}
 	got, err = parseInputOffset([]string{"guest.elf", "input", "0x1234"})
 	if err != nil {
@@ -156,30 +156,30 @@ func TestBoolEnv(t *testing.T) {
 	}
 }
 
-func TestWriteJSONLegacyLayout(t *testing.T) {
+func TestWriteJSONPreservesPartialByte(t *testing.T) {
 	inputs := map[string]bit.Array{
-		elfmapping.EntryPointAndBlobsCountInput: mustDecodeHex(t, "0080000000000002"),
-		elfmapping.BlobsOffsetAndSizeInput: mustDecodeHex(t, "0080000000000004"+
+		predecoding.EntryPointAndBlobsCountInput: mustDecodeHex(t, "0080000000000002"),
+		predecoding.BlobsOffsetAndSizeInput: mustDecodeHex(t, "0080000000000004"+
 			"0880000000000001"),
-		elfmapping.BlobsExecutableInput:  elfmapping.BitArrayFromBytes(0x80),
-		elfmapping.BlobsDataInput:        elfmapping.BitArrayFromBytes(1, 2, 3, 4, 5),
+		predecoding.BlobsExecutableInput: predecoding.BitArrayFromBytes(0x80),
+		predecoding.BlobsDataInput:       predecoding.BitArrayFromBytes(1, 2, 3, 4, 5),
 		predecoding.InstructionBaseInput: mustDecodeHex(t, "00800000"),
-		predecoding.DecodedInput:         elfmapping.BitArrayFromBytes(0xaa, 0xbb),
+		predecoding.DecodedInput:         bit.NewArray([]byte{0xaa, 0xba}, 15, bit.BigEndian),
 	}
 	var output bytes.Buffer
 	if err := writeJSON(&output, inputs); err != nil {
 		t.Fatalf("writeJSON() error = %v", err)
 	}
-	want := "{\n" +
-		"\t\"entry_point_and_blobs_count\": \"0x00800000_00000002\",\n" +
-		"\t\"blobs_offset_and_size\": \"0x00800000_00000004____08800000_00000001\",\n" +
-		"\t\"blobs_executable\": \"0x80\",\n" +
-		"\t\"blobs_data\": \"0x01020304____05\",\n" +
-		"\t\"instruction_base\": \"0x00800000\",\n" +
-		"\t\"decoded\": \"0xaabb\"\n" +
-		"}\n"
-	if output.String() != want {
-		t.Fatalf("writeJSON():\n%s\nwant:\n%s", output.String(), want)
+	var encoded map[string]string
+	if err := json.Unmarshal(output.Bytes(), &encoded); err != nil {
+		t.Fatalf("invalid JSON: %v", err)
+	}
+	decoded, err := bit.ParseArray(strings.TrimPrefix(encoded[predecoding.DecodedInput], "0x"))
+	if err != nil {
+		t.Fatalf("invalid decoded input: %v", err)
+	}
+	if !decoded.Equals(inputs[predecoding.DecodedInput]) {
+		t.Fatalf("decoded input lost bits or bit length: %s", decoded.String())
 	}
 }
 
@@ -189,5 +189,5 @@ func mustDecodeHex(t *testing.T, value string) bit.Array {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return elfmapping.BitArrayFromBytes(decoded...)
+	return predecoding.BitArrayFromBytes(decoded...)
 }

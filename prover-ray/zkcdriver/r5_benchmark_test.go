@@ -15,7 +15,6 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/proofserialization"
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/wioptest"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver"
 	minimalelf "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/minimal-elf"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/bit"
@@ -53,7 +52,7 @@ func loadR5BenchmarkFixture(b *testing.B) *r5BenchmarkFixture {
 		// shard is expected to be bigger under this simplistic strategy, since
 		// it will also include the initialisation phase of the interpreter
 		// (i.e. loading inputs into RAM).
-		shardingStrategy = vm.NewShardingStrategy("interpreter", 500000)
+		shardingStrategy = vm.NewStaticShardingStrategy("interpreter", 500000, 500000)
 		// Specificy tracing options
 		tracingConfig = vm.DEFAULT_TRACE_CONFIG.WithSharding(shardingStrategy).
 			// Indicate shards should be traced in parallel after an initial
@@ -129,7 +128,7 @@ func compileR5BenchmarkSystem(b *testing.B, serialized []byte, opts ...compilers
 	return system, driver
 }
 
-// runR5BlowupBenchmarks runs body once per [wioptest.RSBlowupBenchConfigs]
+// runR5BlowupBenchmarks runs body once per [pcs.StandardRSParams]
 // entry as a sub-benchmark, on a System compiled at that blowup and query
 // count. prove proves the first shard. Configurations whose row limit is below
 // the first shard's tallest module are skipped.
@@ -137,10 +136,11 @@ func runR5BlowupBenchmarks(b *testing.B, body func(b *testing.B, system *wiop.Sy
 	b.Helper()
 	fixture := loadR5BenchmarkFixture(b)
 	inputs := &zkcdriver.PreReadInputs{Inputs: fixture.inputs}
-	for _, cfg := range wioptest.RSBlowupBenchConfigs() {
+	for _, cfg := range pcs.StandardRSParams() {
 		b.Run(cfg.Name(), func(b *testing.B) {
-			system, driver := compileR5BenchmarkSystem(b, fixture.serialized, cfg.CompileOptions()...)
+			system, driver := compileR5BenchmarkSystem(b, fixture.serialized, compilers.ConfigurePCS(cfg.Option()))
 			shard := traceSingleShard(b, driver, inputs)
+
 			if tallest, limit := maxModuleHeightLog2(shard), int(pcs.FRIMaxCommittableSizeLog2(system)); tallest > limit {
 				b.Skipf("first shard has a 2^%d-row module, above the 2^%d row limit at RS blowup %d",
 					tallest, limit, cfg.Blowup)

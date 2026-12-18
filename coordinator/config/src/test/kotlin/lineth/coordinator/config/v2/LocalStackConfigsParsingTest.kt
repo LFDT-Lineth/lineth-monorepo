@@ -43,16 +43,18 @@ class LocalStackConfigsParsingTest {
       ),
       enforceStrict = true,
     ).also { configs ->
-      assertThat(configs.protocol.l1.contractAddress).isEqualTo("0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9")
+      assertThat(configs.protocol.l1.contractAddress).isEqualTo("0xDc64a140Aa3E981100a9becA4E685f962f0cF6C9")
       assertThat(configs.conflation.riscvStartingBlockTimestampInclusive).isEqualTo(Instant.fromEpochSeconds(0))
+      // the batch uncompressed data limit is not set: it falls back to the one of conflation.rollup
+      assertThat(configs.conflation.l2Executions)
+        .isEqualTo(ConflationConfig.L2Executions(blocksLimit = 2u, uncompressedDataLimit = 100_000UL))
+      assertThat(configs.conflation.rollup?.uncompressedDataLimit).isEqualTo(100_000UL)
       assertThat(configs.proversConfig.currentProver.preRiscvConfig).isNull()
       configs.proversConfig.currentProver.riscvConfig!!.l2Execution.also { execution ->
-        assertThat(execution.forkName).isEqualTo("Amsterdam")
+        assertThat(execution.forkName).isEqualTo("Osaka")
         assertThat(execution.fileBased!!.requestsDirectory)
           .isEqualTo(Path.of("/data/prover/riscv/execution/requests"))
       }
-      assertThat(configs.l1Submission.disabled).isTrue()
-      assertThat(configs.messageAnchoring?.disabled).isTrue()
       assertThat(configs.forcedTransactions?.disabled).isTrue()
     }
   }

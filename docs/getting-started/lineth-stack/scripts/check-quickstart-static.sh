@@ -918,7 +918,7 @@ check_runtime_config_and_validium_guardrails() {
   render_postman_env="$STACK/scripts/services/render-postman-config.sh"
   runtime_finalize="$STACK/scripts/phases/05-render-postdeploy-configs.sh"
   coordinator_template="$STACK/config/services/coordinator/coordinator-config.toml.template"
-  validium_assignment='LINEA_COORDINATOR_DATA_AVAILABILITY=VAL''IDIUM'
+  validium_assignment='LINETH_COORDINATOR_DATA_AVAILABILITY=VAL''IDIUM'
 
   bad_private_keys="$(grep -n 'private-key = "0x' "$coordinator_template" \
     | grep -v 'private-key = "0x0000000000000000000000000000000000000000000000000000000000000000"' || true)"
@@ -928,7 +928,7 @@ check_runtime_config_and_validium_guardrails() {
     fail "coordinator template must not contain real-looking web3j private keys: $(printf '%s' "$bad_private_keys" | tr '\n' ' ')"
   fi
 
-  if grep -q 'LINEA_COORDINATOR_DATA_AVAILABILITY: ${LINEA_COORDINATOR_DATA_AVAILABILITY:-ROLLUP}' "$compose" \
+  if grep -q 'LINETH_COORDINATOR_DATA_AVAILABILITY: ${LINETH_COORDINATOR_DATA_AVAILABILITY:-ROLLUP}' "$compose" \
     && grep -q 'is not supported by this quickstart; use ROLLUP' "$config_render" \
     && grep -q 'is not supported by this quickstart; use ROLLUP' "$deploy_contracts" \
     && grep -q 'data availability mode' "$coordinator_entrypoint" \
@@ -1034,7 +1034,7 @@ check_reuse_guardrails() {
     fail "deploy-contracts must not reuse host node_modules or throw away the Hardhat cache"
   fi
 
-  if grep -q 'corepack prepare pnpm@12.6.0 --activate' "$ensure_demo_erc20_sh" \
+  if grep -q 'corepack prepare pnpm@12.17.0 --activate' "$ensure_demo_erc20_sh" \
     && grep -q 'LINETH_ACCOUNTS_DIR' "$ensure_demo_erc20_sh" \
     && grep -q 'resolveL1DeployerConfig' "$ensure_demo_erc20" \
     && ! grep -q ': "${L1_DEPLOYER_PRIVATE_KEY' "$ensure_demo_erc20_sh"; then
@@ -1043,7 +1043,7 @@ check_reuse_guardrails() {
     fail "on-demand ERC20 deploy helper must prepare pnpm and export generated runtime keys before invoking TypeScript"
   fi
 
-  if grep -q 'corepack prepare pnpm@12.6.0 --activate' "$traffic_account_sh"; then
+  if grep -q 'corepack prepare pnpm@12.17.0 --activate' "$traffic_account_sh"; then
     pass "traffic account helper prepares pnpm before invoking TypeScript"
   else
     fail "traffic account helper must prepare pnpm before invoking TypeScript"
@@ -1072,7 +1072,7 @@ check_reuse_guardrails() {
     && grep -q 'Runtime funding: L2 batch' "$fund_runtime_accounts" \
     && grep -q 'getTransactionCount(.*"pending"' "$fund_runtime_accounts" \
     && grep -q 'Promise.all' "$fund_runtime_accounts" \
-    && grep -q 'gasLimit: 21000n' "$fund_runtime_accounts" \
+    && grep -q 'params.provider.estimateGas' "$fund_runtime_accounts" \
     && grep -q 'buildSepoliaPolicyConfig' "$fund_runtime_accounts" \
     && grep -q 'l2GasPriceWei' "$fund_runtime_accounts" \
     && grep -q 'fund-runtime-accounts.ts' "$deploy_contracts" \
@@ -1566,7 +1566,7 @@ check_pinned_utility_images_and_docs() {
     && grep -q '00-prepare-deploy-tools.sh' "$compose" \
     && grep -q 'FOUNDRY_TAG: ${FOUNDRY_TAG:' "$compose" \
     && grep -q 'Foundry binaries missing' "$deploy_contracts" \
-    && grep -q 'corepack prepare pnpm@12.6.0' "$deploy_contracts" \
+    && grep -q 'corepack prepare pnpm@12.17.0' "$deploy_contracts" \
     && ! grep -q 'pnpm@latest' "$deploy_contracts" \
     && ! grep -q 'foundryup\|foundry.paradigm.xyz' "$deploy_contracts"; then
     pass "deploy-contracts uses pinned cached Foundry and pnpm tooling"

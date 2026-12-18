@@ -108,7 +108,7 @@ abstract contract LinethRollupYieldExtension is LinethRollupBase, ILinethRollupY
     if (msg.sender != yieldManager()) {
       revert CallerIsNotYieldManager();
     }
-    require(_l2YieldRecipient != address(0), ZeroAddressNotAllowed());
+    ErrorUtils.revertIfZeroAddress(_l2YieldRecipient);
 
     uint256 messageNumber = nextMessageNumber++;
     bytes32 messageHash = MessageHashing._hashMessageWithEmptyCalldata(

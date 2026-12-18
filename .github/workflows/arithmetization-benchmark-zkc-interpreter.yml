@@ -43,8 +43,8 @@ on:
       - 'arithmetization/**'
       - '.github/actions/setup-arithmetization-riscv/**'
       - '.github/actions/setup-zig/**'
+      - 'riscv-guests/.zigversion'
       - '.github/workflows/arithmetization-benchmark-zkc-interpreter.yml'
-      - '.github/workflows/arithmetization-*.yml'
   push:
     branches:
       - main
@@ -52,8 +52,8 @@ on:
       - 'arithmetization/**'
       - '.github/actions/setup-arithmetization-riscv/**'
       - '.github/actions/setup-zig/**'
+      - 'riscv-guests/.zigversion'
       - '.github/workflows/arithmetization-benchmark-zkc-interpreter.yml'
-      - '.github/workflows/arithmetization-*.yml'
   workflow_dispatch:
     inputs:
       base_ref:
@@ -122,7 +122,7 @@ jobs:
       - name: Setup Environment
         uses: ./.github/actions/setup-arithmetization-riscv
         with:
-          cache-save: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+          cache-save: auto
 
       - name: Build zkc binaries via go install
         run: |

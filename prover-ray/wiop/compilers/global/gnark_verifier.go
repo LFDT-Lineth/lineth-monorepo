@@ -109,6 +109,13 @@ func evalExprAtPointGnark(
 				return leaf.EvaluateOutOfDomainGnark(run, r), true
 			}
 			return leaf.EvaluateOutOfDomainGnarkAt(run.API(), r, rPowN), true
+		case *wiop.Constant:
+			// A vector constant repeats one value on every row, so its
+			// interpolant is that constant polynomial; scalar constants are
+			// left to the runtime evaluator.
+			if leaf.IsMultiValued() {
+				return run.API().ConstExt(field.Lift(leaf.Value)), true
+			}
 		}
 		return circuit.Ext{}, false
 	})
@@ -123,7 +130,7 @@ func cancellationRoots(cancelled []int, n int) []field.Element {
 		if k < 0 {
 			k = n + pos
 		}
-		field.ExpToInt(&roots[i], omega, k)
+		roots[i].ExpInt64(omega, int64(k))
 	}
 	return roots
 }

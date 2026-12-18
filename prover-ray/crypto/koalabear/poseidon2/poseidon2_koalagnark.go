@@ -15,7 +15,6 @@ import (
 // This implementation uses circuit.Element and circuit.KoalaBearAPI, so KoalaBear
 // arithmetic is emulated in the circuit's field (e.g., BN254).
 type KoalagnarkMDHasher struct {
-	api      frontend.API
 	koalaAPI *circuit.KoalaBearAPI
 
 	// Sponge construction state
@@ -32,7 +31,6 @@ func NewKoalagnarkMDHasher(api frontend.API) *KoalagnarkMDHasher {
 	for i := 0; i < 8; i++ {
 		res.state[i] = koalaAPI.Zero()
 	}
-	res.api = api
 	res.koalaAPI = koalaAPI
 	return &res
 }
@@ -163,10 +161,8 @@ func NewKoalagnarkPermutation() koalagnarkPermutation {
 
 // sBox applies the sBox on buffer[index]
 func (p *koalagnarkPermutation) sBox(api *circuit.KoalaBearAPI, index int, input []circuit.Element) {
-	// sbox degree is 3: x^3
-	tmp := input[index]
-	input[index] = api.Mul(input[index], input[index])
-	input[index] = api.Mul(tmp, input[index])
+	// sbox degree is 3: x^3, with one reduction (see KoalaBearAPI.Cube)
+	input[index] = api.Cube(input[index])
 }
 
 // matMulM4InPlace computes s <- M4*s

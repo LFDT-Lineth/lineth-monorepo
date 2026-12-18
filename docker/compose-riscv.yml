@@ -10,7 +10,7 @@ services:
     environment:
       LINETH_USE_MARU_OVERRIDE_CONFIG: "false"
     volumes:
-      - ./config/maru/sequencer.riscv.config.overrides.toml:/opt/consensys/maru/configs/config.stack.toml:ro
+      - ./config/maru/sequencer.riscv.config.overrides.toml:/opt/lineth/maru/configs/config.stack.toml:ro
 
   sequencer:
     command:
@@ -18,13 +18,33 @@ services:
       - --node-private-key-file=/var/lib/besu/key
       - --plugin-linea-node-type=SEQUENCER
       - --data-storage-format=BONSAI
+      # Coordinator reads past-block witnesses; must stay below --bonsai-trie-logs-pruning-window-size (5000).
+      - --bonsai-historical-block-limit=4096
       - --plugin-linea-tracing-end-timestamp=0
-      # The RISC-V local deployment does not include the liveness contract.
-      - --plugin-linea-liveness-enabled=false
+
+  # The RPC node, without the tracer and Shomei features that only the zkEVM flow uses.
+  l2-node-besu:
+    command:
+      - --config-file=/var/lib/besu/l2-node-besu.config.toml
+      - --genesis-file=/initialization/genesis-besu.json
+      - --plugin-linea-node-type=RPC
+      - --plugin-linea-tracing-end-timestamp=0
+      - --bootnodes=enode://14408801a444dafc44afbccce2eb755f902aed3b5743fed787b3c790e021fef28b8c827ed896aa4e8fb46e22bd67c39f994a73768b4b382f8597b0d44370e15d@11.11.11.101:30303
+    volumes:
+      - ./config/l2-node-besu/l2-node-besu-config-basic.toml:/var/lib/besu/l2-node-besu.config.toml:ro
+
+  # The liveness signer and the L2 -> L1 message claims.
+  web3signer:
+    extends:
+      file: compose-spec-l2-services.yml
+      service: web3signer
+
+  postman:
+    extends:
+      file: compose-spec-l2-services.yml
+      service: postman
 
   # These zkEVM-only services are not used by the RISC-V execution flow.
-  l2-node-besu:
-    profiles: !override ["zkevm"]
   prover-v3:
     profiles: !override ["zkevm"]
   shomei:
@@ -33,31 +53,23 @@ services:
   prover-ray:
     container_name: prover-ray
     hostname: prover-ray
-    image: consensys/lineth-prover-ray:${LINEA_PROVER_RAY_TAG:-0.2.0-20261028-abcdec9}
-    platform: linux/amd64
+    image: consensys/lineth-prover-ray:${LINETH_PROVER_RAY_TAG:-1.5.0-20261217-842d639}
     profiles: ["riscv"]
     environment:
-      CONFIG_FILE: /opt/linea/prover-ray/config/config.toml
+      CONFIG_FILE: /opt/lineth/prover-ray/config/config.toml
       WORKER_ID: prover-ray-0
     volumes:
-      - ./config/prover/riscv/prover-ray-config.${RISCV_PROVER_MODE:-dev-mock}.toml:/opt/linea/prover-ray/config/config.toml:ro
+      - ./config/prover-ray/prover-ray-config-${LINETH_RISCV_PROVER_MODE:-dev-zkvm}.toml:/opt/lineth/prover-ray/config/config.toml:ro
       - ../tmp/local/prover/riscv:/data/prover/riscv
+      # Guest ELFs by Program ID; dev-zkvm stages them (see start-env-with-riscv).
+      - ../tmp/local/prover-ray/guests:/opt/lineth/prover-ray/guests:ro
     networks:
-      - linea
+      - lineth
 
   coordinator:
-    # First release whose prover requests match prover-ray 0.2.0.
-    image: ${LINEA_COORDINATOR_IMAGE_NAME:-consensys/linea-coordinator}:${LINEA_COORDINATOR_TAG:-2.3.0-20261028-9bfcca4}
+    image: ${LINETH_COORDINATOR_IMAGE_NAME:-consensys/linea-coordinator}:${LINETH_COORDINATOR_TAG:-3.5.0-20261217-842d639}
     # Started by start-env-with-riscv once the L1 contract is deployed.
     profiles: !override ["riscv"]
-    # The coordinator image has no curl, so the base healthcheck never passes.
-    healthcheck:
-      test:
-        - CMD-SHELL
-        - >-
-          bash -ec 'exec 3<>/dev/tcp/127.0.0.1/9545;
-          printf "GET /health HTTP/1.0\r\n\r\n" >&3;
-          grep -q "200 OK" <&3'
     depends_on: !override
       l2-genesis-initialization:
         condition: service_completed_successfully
@@ -70,5 +82,9 @@ services:
     environment:
       COORDINATOR_CONFIG_FILES: config/coordinator-config.toml config/coordinator-config-riscv.toml
       config__override__prover__l2_execution__program_id: *riscv-execution-program-id
+      # Set by start-env-with-riscv in dev-zkvm, where the rollup guest needs real blobs.
+      config__override__prover__rollup__program_id: ${R5_ROLLUP_PROGRAM_ID:-0x0000000000000000000000000000000000000000000000000000000000000000}
+      # Set by start-env-with-riscv in dev-zkvm.
+      config__override__prover__rollup_aggregation__program_id: ${R5_ROLLUP_AGGREGATION_PROGRAM_ID:-0x0000000000000000000000000000000000000000000000000000000000000000}
     volumes:
-      - ./config/coordinator/coordinator-config-riscv.toml:/opt/consensys/linea/coordinator/config/coordinator-config-riscv.toml:ro
+      - ./config/coordinator/coordinator-config-riscv.toml:/opt/lineth/coordinator/config/coordinator-config-riscv.toml:ro

@@ -89,7 +89,6 @@ func arithmetizationSourceFiles(rootFs fs.FS) []source.File {
 type compileCfg struct {
 	config      *codegen.Config
 	metadata    []byte
-	attributes  []constraints.Attribute
 	rootfs      fs.FS
 	validateAir bool
 }
@@ -134,20 +133,6 @@ func WithMetadata(metadata []byte) CompileOption {
 	}
 }
 
-// WithAttributes sets the attributes for the compiled binary file.
-// If the attributes are already set, it returns an error.
-//
-// If not set explicitly, the attributes will be nil.
-func WithAttributes(attributes []constraints.Attribute) CompileOption {
-	return func(c *compileCfg) error {
-		if c.attributes != nil {
-			return errors.New("attributes already set")
-		}
-		c.attributes = attributes
-		return nil
-	}
-}
-
 // WithRootFS sets the root filesystem for the compilation.
 // If the root filesystem is already set, it returns an error.
 //
@@ -177,8 +162,18 @@ func WithAirValidation() CompileOption {
 	}
 }
 
-// CompiledBinaryFile compiles the embedded R5 interpreter source files into a
-// binary file.
+// CompiledBinaryFile compiles the embedded R5 interpreter for the KoalaBear
+// field and a [vm.Uint32] tracing word. It is [CompileBinaryFile] instantiated
+// with [koalabear.Element] and [vm.Uint32].
+func CompiledBinaryFile(opts ...CompileOption) (*BinaryFile, error) {
+	return CompileBinaryFile[koalabear.Element, vm.Uint32](opts...)
+}
+
+// CompileBinaryFile compiles the embedded R5 interpreter source files into a
+// binary file for field element F and tracing word W. W must be wide enough to
+// hold elements of F. The field configuration used while compiling is the one
+// in the codegen config, which is KoalaBear unless [WithConfig] replaces it,
+// and it must be the configuration for F.
 //
 // It returns the compiled binary file, or an error if the compilation fails.
 //
@@ -188,7 +183,7 @@ func WithAirValidation() CompileOption {
 //   - The embedded R5 interpreter source files as the root filesystem.
 //   - No metadata or attributes for the compiled binary file.
 //   - No AIR validation.
-func CompiledBinaryFile(opts ...CompileOption) (binfile *BinaryFile, err error) {
+func CompileBinaryFile[F field.Element[F], W vm.Word[W]](opts ...CompileOption) (binfile *constraints.BinaryFile[F, W], err error) {
 	cfg := new(compileCfg)
 	for _, opt := range opts {
 		if err := opt(cfg); err != nil {
@@ -203,7 +198,7 @@ func CompiledBinaryFile(opts ...CompileOption) (binfile *BinaryFile, err error) 
 		}
 	}()
 	srcFiles := arithmetizationSourceFiles(cfg.rootfs)
-	macroProgram, _, sErrs := compiler.Compile(field.KOALABEAR_16, cfg.config.GetMaxStaticHeight(), srcFiles...)
+	macroProgram, _, sErrs := compiler.Compile(cfg.config.GetField(), cfg.config.GetMaxStaticHeight(), srcFiles...)
 	if len(sErrs) > 0 {
 		errs := make([]error, len(sErrs))
 		for i := range sErrs {
@@ -219,7 +214,7 @@ func CompiledBinaryFile(opts ...CompileOption) (binfile *BinaryFile, err error) 
 		}
 		return nil, errors.Join(errs...)
 	}
-	binfile = constraints.NewBinaryFile[koalabear.Element, vm.Uint32](cfg.metadata, cfg.attributes, ir)
+	binfile = constraints.NewBinaryFile[F, W](ir, cfg.metadata...)
 	if cfg.validateAir {
 		air := binfile.AirConstraints()
 		errs := constraints.Validate(air)

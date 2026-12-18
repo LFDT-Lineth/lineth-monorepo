@@ -14,12 +14,13 @@ fun createRollupAggregationProofResponseV1(
   endBlockTimestamp: Instant = startBlockTime.plus((2L * (endBlockNumber - startBlockNumber).toLong()).seconds),
   l2L1Roots: List<ByteArray> = listOf(Random.nextBytes(32)),
   filteredAddresses: List<ByteArray> = emptyList(),
-  programIds: List<ByteArray> = listOf(Random.nextBytes(32)),
+  programVks: List<ByteArray> = listOf(Random.nextBytes(32)),
   l2MessagingBlocksOffsets: List<ULong> = emptyList(),
 ): RollupAggregationProofResponseV1 {
   return RollupAggregationProofResponseV1(
     startBlockNumber = startBlockNumber,
     endBlockNumber = endBlockNumber,
+    programVk = Random.nextBytes(32),
     proof = Random.nextBytes(64),
     publicInputs = FinalizationPublicInputs(
       endBlockNumber = endBlockNumber,
@@ -35,12 +36,12 @@ fun createRollupAggregationProofResponseV1(
       endDataRollingHash = Random.nextBytes(32),
       parentBlockHash = Random.nextBytes(32),
       endBlockHash = Random.nextBytes(32),
-      parentDataTailTakeBytes = 0,
-      finalDataTailDiscardBytes = 1000,
+      parentSharedBlobCarryOverTailBytes = 0,
+      finalSharedBlobCarryOverTailBytes = 1000,
       l2L1Roots = l2L1Roots,
       l2L1TreeDepth = 5UL,
       filteredAddresses = filteredAddresses,
-      programIds = programIds,
+      programVks = programVks,
       l2MessagingBlocksOffsets = l2MessagingBlocksOffsets,
     ),
   )

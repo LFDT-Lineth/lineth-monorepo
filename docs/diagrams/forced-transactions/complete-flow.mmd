@@ -14,8 +14,7 @@ sequenceDiagram
     Note over User,Explorer: Phase 1: Data Gathering
     User->>Explorer: Get latest finalization
     Explorer-->>User: FinalizedStateUpdated event data
-    User->>Rollup: Read rolling hashes
-    Rollup-->>User: Complete LastFinalizedState
+    User->>User: Build LastFinalizedState (timestamp, messageNumber, forcedTxNumber)
     
     Note over User,Gateway: Phase 2: Transaction Preparation
     User->>User: Create & sign EIP-1559 L2 tx
@@ -48,6 +47,6 @@ sequenceDiagram
     Prover->>Rollup: finalizeBlocks(proof, finalizationData)
     Rollup->>Rollup: Verify proof
     Rollup->>Rollup: Check forced tx deadlines
-    Rollup->>Rollup: Verify rolling hash matches
-    Rollup->>Rollup: Update currentFinalizedState
+    Rollup->>Rollup: Look up rolling hashes by number (bound into public input)
+    Rollup->>Rollup: Update currentFinalizedTimestamp / MessageNumber / ForcedTransactionNumber
     Rollup-->>User: DataFinalizedV3 + FinalizedStateUpdated events

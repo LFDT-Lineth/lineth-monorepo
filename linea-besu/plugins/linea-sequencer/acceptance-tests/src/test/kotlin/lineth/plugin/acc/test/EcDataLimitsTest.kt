@@ -16,6 +16,7 @@ import org.web3j.utils.Numeric
 import java.math.BigInteger
 import java.util.function.BiFunction
 import java.util.stream.Stream
+import kotlin.time.Duration.Companion.seconds
 
 class EcDataLimitsTest : LineaPluginPoSTestBase() {
 
@@ -33,6 +34,11 @@ class EcDataLimitsTest : LineaPluginPoSTestBase() {
     // due to EcPairing sometimes taking all the selection time before all pending txs
     // have been evaluated
     BLOCK_PERIOD_SECONDS + 2
+
+  // Let one selection pass use the whole ECPAIRING_BLOCK_BUILDING_TIME window, the most getPayload allows anyway.
+  override fun getBlockTxsSelectionMaxTimeMillis(): Int = ECPAIRING_BLOCK_BUILDING_TIME.inWholeMilliseconds.toInt()
+
+  override fun getPosBlockCreationMaxTimeMillis(): Long = ECPAIRING_BLOCK_BUILDING_TIME.inWholeMilliseconds
 
   /**
    * Tests the EcPairing limits, that are the number of times a certain circuit may be invoked in a
@@ -70,9 +76,15 @@ class EcDataLimitsTest : LineaPluginPoSTestBase() {
     // Verify that the transaction for transferring funds was successful
     minerNode.verify(eth.expectSuccessfulTransactionReceipt(fundTxHash))
 
+    // EcPairing txs are slow to trace (~0.4s to over 1s each, depending on the CI runner), so a
+    // slot-length build window cannot be relied on to evaluate the whole batch in one selection
+    // pass: when getPayload interrupts the pass, the batch gets split across blocks. Build the
+    // blocks below explicitly instead, with a window long enough on any runner.
+    stopBackgroundBlockBuilding()
+
     val txHashes = Array<String?>(nTransactions) { null }
     for (i in 0 until nTransactions) {
-      // With decreasing nonce we force the transactions to be included in the same block
+      // Decreasing nonces keep the batch unexecutable until its last tx (nonce 0) arrives
       // i     = 0                , 1                , ..., nTransactions - 1
       // nonce = nTransactions - 1, nTransactions - 2, ..., 0
       val nonce = nTransactions - 1 - i
@@ -93,7 +105,7 @@ class EcDataLimitsTest : LineaPluginPoSTestBase() {
       txHashes[nonce] = resp.transactionHash
     }
 
-    // Transfer used as sentry to ensure a new block is mined
+    // Transfer used as sentry, mined with the fitting transactions
     val transferTxHash = accountTransactions
       .createTransfer(
         accounts.primaryBenefactor,
@@ -102,7 +114,10 @@ class EcDataLimitsTest : LineaPluginPoSTestBase() {
         BigInteger.ONE, // nonce is 1 as primary benefactor also deploys the contract
       )
       .execute(minerNode.nodeRequests())
-    // Wait for the sentry to be mined
+
+    // One block for the fitting transactions, then a slot-length one for the lone overflowing transaction
+    buildNewBlockAndWait(ECPAIRING_BLOCK_BUILDING_TIME)
+    buildNewBlockAndWait(getBlockPeriodSeconds().seconds)
     minerNode.verify(eth.expectSuccessfulTransactionReceipt(transferTxHash.bytes.toHexString()))
 
     // Assert the limit semantics: the fitting transactions were mined together, the overflowing
@@ -389,6 +404,8 @@ class EcDataLimitsTest : LineaPluginPoSTestBase() {
   }
 
   companion object {
+    private val ECPAIRING_BLOCK_BUILDING_TIME = 20.seconds
+
     @JvmStatic
     fun ecPairingLimitsTestSource(): Stream<Arguments> {
       val moduleLimits = ModuleLineCountValidator.createLimitModules(getResourcePath("/moduleLimits.toml"))
