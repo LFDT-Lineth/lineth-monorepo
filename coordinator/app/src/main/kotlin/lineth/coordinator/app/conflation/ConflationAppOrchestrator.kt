@@ -435,6 +435,7 @@ class ConflationAppOrchestrator(
         conflationMetrics = conflationMetrics,
         proverClientFactory = proverClientFactory,
         lastProvenBlockNumberProvider = lastProvenBlockNumberProvider,
+        latestL1FinalizedBlockProvider = lastProvenBlockNumberProvider,
         targetCheckpointPauseController = targetCheckpointPauseControllerV2,
         lastProcessedBlocks = lastProcessedBlocks,
         rollupStageDependencies = rollupStageDependencies,

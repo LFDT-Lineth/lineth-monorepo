@@ -17,6 +17,7 @@ import linea.kotlin.toInstantFromEpochSeconds
 import linea.timer.TimerSchedule
 import linea.timer.VertxPeriodicPollingService
 import lineth.conflation.ConflationHandler
+import lineth.conflation.calculators.BlobEvent
 import lineth.conflation.calculators.BlobTriggerCalculator
 import lineth.conflation.calculators.GlobalBlobCalculator
 import lineth.conflation.calculators.GlobalRollupCalculator
@@ -31,6 +32,7 @@ import lineth.da.DaCompressorFactory
 import lineth.da.DaStream
 import lineth.da.DaStreamFactory
 import lineth.encoding.BlockEncoder
+import lineth.metrics.ConflationMetrics
 import lineth.persistence.BatchesRepository
 import net.consensys.linea.traces.TracesCountersV5
 import org.apache.logging.log4j.LogManager
@@ -38,6 +40,7 @@ import org.apache.logging.log4j.Logger
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 import java.util.concurrent.CompletionException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedDeque
 import kotlin.time.Clock
 import kotlin.time.Duration
 
@@ -64,6 +67,8 @@ fun interface L2BlocksFetcher {
  *
  * All DA stream and calculator calls run under this object's monitor, and ticks never overlap (fixed-delay timer).
  * An error from the DA stream or the calculators leaves them in an unknown state, so the rollup stage stops there.
+ *
+ * Records the `rollup.*` metrics of each rollup cut, and the `blob.*` ones of each sealed blob.
  */
 class RollupProofGeneratingCoordinator(
   private val rollupProverClient: RollupProverClientV1,
@@ -78,6 +83,7 @@ class RollupProofGeneratingCoordinator(
   private val blockEncoder: BlockEncoder,
   private val config: Config,
   private val vertx: Vertx,
+  private val conflationMetrics: ConflationMetrics,
   private val clock: Clock = Clock.System,
   private val log: Logger = LogManager.getLogger(RollupProofGeneratingCoordinator::class.java),
 ) : ConflationHandler,
@@ -113,7 +119,13 @@ class RollupProofGeneratingCoordinator(
 
   @Volatile
   private var lastFedBlockNumber: ULong = 0UL
-  private val pendingRollups = ArrayDeque<Rollup>()
+
+  // Read by the queue size gauge from another thread.
+  private val pendingRollups = ConcurrentLinkedDeque<Rollup>()
+
+  // The last block of the highest rollup cut, from the resume point on.
+  @Volatile
+  private var highestRollupEndBlockNumber: ULong = 0UL
   private val conflationCache = ConcurrentHashMap<Pair<ULong, ULong>, BlocksConflation>()
 
   /** Number of cached conflations, for tests. */
@@ -127,9 +139,33 @@ class RollupProofGeneratingCoordinator(
     return SafeFuture.completedFuture(Unit)
   }
 
-  /** Called by the rollup calculator while [feed] holds the monitor: only enqueues. */
+  init {
+    conflationMetrics.rollup.queueSize.addReporter { pendingRollups.size }
+    conflationMetrics.rollup.highestBlockNumber.addReporter { highestRollupEndBlockNumber.toLong() }
+  }
+
+  /** Called by the rollup calculator while [feed] holds the monitor: only enqueues and records the rollup's metrics. */
   override fun onRollup(rollup: Rollup) {
     pendingRollups.addLast(rollup)
+    highestRollupEndBlockNumber = rollup.endBlockNumber
+    with(conflationMetrics.rollup) {
+      counter.increment()
+      blocksSize.record(rollup.conflations.sumOf { it.blocks.size }.toDouble())
+      batchesSize.record(rollup.conflations.size.toDouble())
+      gas.record(rollup.conflations.sumOf { conflation -> conflation.blocks.sumOf { it.gasUsed } }.toDouble())
+      uncompressedDataSize.record(rollup.uncompressedDataSize.toDouble())
+      compressedDataSize.record(rollup.compressedDataSize.toDouble())
+    }
+  }
+
+  /** Records a sealed blob's metrics, then passes it on to the rollup calculator. */
+  private fun onBlob(event: BlobEvent, rollupCalculator: GlobalRollupCalculator) {
+    with(conflationMetrics.blob) {
+      counter.increment()
+      compressedDataSize.record(event.blob.payloadBytes.toDouble())
+      if (event.flushed) flushed.increment()
+    }
+    rollupCalculator.onBlob(event)
   }
 
   override fun action(): SafeFuture<*> {
@@ -195,12 +231,13 @@ class RollupProofGeneratingCoordinator(
       daStream = daStream,
       triggers = blobTriggers,
       blockEncoder = blockEncoder,
-      handler = rollupCalculator,
+      handler = { event -> onBlob(event, rollupCalculator) },
       blobDeadline = config.blobDeadline,
       sharedBlobCarryOverTailBytes = position.sharedBlobCarryOverTailBytes,
     )
     pipeline = DaPipeline(compressor, daStream, blobCalculator, rollupCalculator)
     lastFedBlockNumber = resumePoint.lastConflationEndBlock
+    highestRollupEndBlockNumber = resumePoint.lastConflationEndBlock
     log.info("rollup stage resumed: lastConflationEndBlock={} daPosition={}", lastFedBlockNumber, position)
   }
 
@@ -278,7 +315,7 @@ class RollupProofGeneratingCoordinator(
   }
 
   private fun submitPendingRollups(): SafeFuture<Unit> {
-    val next = synchronized(this) { pendingRollups.firstOrNull() } ?: return SafeFuture.completedFuture(Unit)
+    val next = pendingRollups.peekFirst() ?: return SafeFuture.completedFuture(Unit)
     return submitRollup(next).handleComposed { _, error ->
       if (error != null) {
         // Logged here and retried on the next tick, before the rollups after it.
@@ -290,7 +327,7 @@ class RollupProofGeneratingCoordinator(
         )
         SafeFuture.completedFuture(Unit)
       } else {
-        synchronized(this) { check(pendingRollups.removeFirst() === next) }
+        check(pendingRollups.removeFirst() === next)
         submitPendingRollups()
       }
     }

@@ -87,6 +87,7 @@ class ConflationMetrics(private val metricsFacade: MetricsFacade) {
   inner class BlobMetrics {
     private val category = LineaMetricsCategory.BLOB
     val counter by counter(category, "counter", "New blobs arriving to blob compression proof coordinator")
+    val flushed by counter(category, "flushed", "Blobs sealed before they were full")
     val blocksSize by histogram(category, "blocks.size", "Number of blocks in each blob")
     val batchesSize by histogram(category, "batches.size", "Number of batches in each blob")
     val gas by histogram(category, "gas", "Total gas in each blob")
@@ -132,6 +133,39 @@ class ConflationMetrics(private val metricsFacade: MetricsFacade) {
       category,
       "prover.pendingproofs",
       "Number of rollup proof requests waiting for responses",
+    )
+    val counter by counter(category, "counter", "New rollups cut")
+    val blocksSize by histogram(category, "blocks.size", "Number of blocks in each rollup")
+    val batchesSize by histogram(category, "batches.size", "Number of batches in each rollup")
+    val gas by histogram(category, "gas", "Total gas in each rollup")
+    val uncompressedDataSize by histogram(
+      category,
+      "uncompressed.data.size",
+      "Uncompressed L2 data size in bytes of each rollup",
+    )
+    val compressedDataSize by histogram(
+      category,
+      "compressed.data.size",
+      "Compressed L2 data size in bytes of each rollup",
+    )
+    val queueSize by gauge(category, "queue.size", "Number of rollups cut and waiting for their proof request")
+    val highestBlockNumber by gauge(
+      category,
+      "highest.block.number",
+      "Last block of the highest rollup cut",
+      Combine.MAX,
+    )
+    val provenHighestBlockNumber by gauge(
+      category,
+      "proven.highest.block.number",
+      "Highest proven rollup block number",
+      Combine.MAX,
+    )
+    val provenHighestConsecutiveBlockNumber by gauge(
+      category,
+      "proven.highest.consecutive.block.number",
+      "Highest consecutive proven rollup block number",
+      Combine.MAX,
     )
   }
 

@@ -41,7 +41,7 @@ class GlobalRollupCalculator(
     openRollup.addBlob(event.blob)
     event.conflations.forEachIndexed { i, sealed ->
       val current = sealed.conflation
-      openRollup.addConflation(current.conflation)
+      openRollup.addConflation(current)
       triggers.forEach { it.appendConflation(current) }
       val next = event.conflations.getOrNull(i + 1)?.conflation ?: event.next
       val endHere = (event.flushed && i == event.conflations.lastIndex) ||

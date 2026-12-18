@@ -1,5 +1,6 @@
 package lineth.coordination.riscv.rollup
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.vertx.core.Vertx
 import linea.clients.FakeRollupProverClient
 import linea.clients.RollupProofRequestV1
@@ -33,6 +34,7 @@ import lineth.persistence.FakeBatchesRepository
 import lineth.vertx.vertxTestOptions
 import net.consensys.FakeFixedClock
 import net.consensys.linea.async.get
+import net.consensys.linea.metrics.micrometer.MicrometerMetricsFacade
 import net.consensys.linea.traces.TracesCountersV5
 import org.apache.logging.log4j.LogManager
 import org.apache.logging.log4j.Logger
@@ -86,6 +88,8 @@ class RollupProofGeneratingCoordinatorTest {
 
   private lateinit var vertx: Vertx
   private lateinit var rollupProofPoller: RollupProofPoller
+  private val meterRegistry = SimpleMeterRegistry()
+  private val conflationMetrics = ConflationMetrics(MicrometerMetricsFacade(meterRegistry, "test"))
 
   @BeforeEach
   fun setUp() {
@@ -163,6 +167,7 @@ class RollupProofGeneratingCoordinatorTest {
         rollupDeadline = rollupDeadline,
       ),
       vertx = vertx,
+      conflationMetrics = conflationMetrics,
       clock = clock,
       log = log,
     )
@@ -298,10 +303,42 @@ class RollupProofGeneratingCoordinatorTest {
 
     coordinator.action().get()
     assertThat(requests).isEmpty()
+    assertThat(meterRegistry.get("test.rollup.queue.size").gauge().value()).isEqualTo(1.0)
 
     coordinator.action().get()
     coordinator.action().get()
     assertThat(requests.map { it.endBlockNumber }).containsExactly(1UL)
+    assertThat(meterRegistry.get("test.rollup.queue.size").gauge().value()).isEqualTo(0.0)
+  }
+
+  @Test
+  fun `each rollup cut and sealed blob is recorded in the metrics`() {
+    val coordinator = createCoordinator(blobTriggers = listOf(BlobTriggerCalculatorByTargetBlockNumbers(setOf(5UL))))
+    val conflations = listOf(a, b, c, d, e)
+    conflations.forEach { coordinator.handleConflatedBatch(it).get() }
+    prove(a, b, c, d, e)
+    assertThat(meterRegistry.get("test.rollup.highest.block.number").gauge().value()).isEqualTo(0.0)
+
+    coordinator.action().get()
+
+    val (request1, request2) = requests
+    fun histogram(name: String) = meterRegistry.get("test.$name").summary()
+    assertThat(meterRegistry.get("test.rollup.counter").counter().count()).isEqualTo(2.0)
+    assertThat(histogram("rollup.batches.size").totalAmount()).isEqualTo(5.0)
+    assertThat(histogram("rollup.blocks.size").totalAmount())
+      .isEqualTo(conflations.sumOf { it.blocks.size }.toDouble())
+    assertThat(histogram("rollup.gas").totalAmount())
+      .isEqualTo(conflations.sumOf { conflation -> conflation.blocks.sumOf { it.gasUsed } }.toDouble())
+    assertThat(histogram("rollup.uncompressed.data.size").totalAmount())
+      .isEqualTo(conflations.sumOf { c -> c.blocks.sumOf { DaTestConflations.encoder.encode(it).size } }.toDouble())
+    assertThat(histogram("rollup.compressed.data.size").totalAmount()).isGreaterThan(0.0)
+    assertThat(meterRegistry.get("test.rollup.highest.block.number").gauge().value()).isEqualTo(5.0)
+    assertThat(meterRegistry.get("test.rollup.queue.size").gauge().value()).isEqualTo(0.0)
+    // The two rollups share one blob; only the last one, cut at the target block, is flushed.
+    val blobs = request1.chunks.size + request2.chunks.size - 1
+    assertThat(meterRegistry.get("test.blob.counter").counter().count()).isEqualTo(blobs.toDouble())
+    assertThat(histogram("blob.compressed.data.size").count()).isEqualTo(blobs.toLong())
+    assertThat(meterRegistry.get("test.blob.flushed").counter().count()).isEqualTo(1.0)
   }
 
   @Test

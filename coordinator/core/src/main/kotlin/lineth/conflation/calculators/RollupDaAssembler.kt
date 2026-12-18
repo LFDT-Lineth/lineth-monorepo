@@ -62,10 +62,18 @@ class RollupDaWitness(
   }
 }
 
-/** A rollup cut by a [RollupCalculator]: its conflations, in order, and its DA witness. */
+/**
+ * A rollup cut by a [RollupCalculator]: its conflations, in order, and its DA witness.
+ *
+ * @property uncompressedDataSize the summed RLP bytes of the rollup's blocks
+ * @property compressedDataSize the summed compressed frame bytes of the rollup's conflations, without the DA segment
+ *   length prefixes: not the size of its blobs, which can be shared with the neighbouring rollups
+ */
 data class Rollup(
   val conflations: List<BlocksConflation>,
   val da: RollupDaWitness,
+  val uncompressedDataSize: ULong,
+  val compressedDataSize: ULong,
 ) {
   init {
     require(conflations.isNotEmpty()) { "a rollup must have at least one conflation" }
@@ -85,6 +93,8 @@ data class Rollup(
 class RollupDaAssembler(start: DaStreamPosition) {
   private val conflations = mutableListOf<BlocksConflation>()
   private val blobs = mutableListOf<SealedBlob>()
+  private var uncompressedDataSize = 0UL
+  private var compressedDataSize = 0UL
 
   // Start values of the open rollup.
   private var parentCarryOver = start.sharedBlobCarryOverTailBytes
@@ -122,8 +132,10 @@ class RollupDaAssembler(start: DaStreamPosition) {
     blobs += blob
   }
 
-  fun addConflation(conflation: BlocksConflation) {
-    conflations += conflation
+  fun addConflation(conflation: CompressedBlocksConflation) {
+    conflations += conflation.conflation
+    uncompressedDataSize += conflation.blockRlpBytes
+    compressedDataSize += conflation.frame.size.toULong()
   }
 
   /** Ends the open rollup at [at], a cut in the newest blob, and opens the next rollup where this one ends. */
@@ -149,8 +161,10 @@ class RollupDaAssembler(start: DaStreamPosition) {
     parentCarryOver = tail
     parent = last.dataRollingHash
     parentBlobDataRollingHash = if (tail > 0u) last.parentDataRollingHash else last.dataRollingHash
-    val rollup = Rollup(conflations.toList(), witness)
+    val rollup = Rollup(conflations.toList(), witness, uncompressedDataSize, compressedDataSize)
     conflations.clear()
+    uncompressedDataSize = 0UL
+    compressedDataSize = 0UL
     return rollup
   }
 }

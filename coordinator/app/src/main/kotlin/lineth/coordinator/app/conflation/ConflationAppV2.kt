@@ -16,6 +16,7 @@ import lineth.conflation.ConflationService
 import lineth.conflation.FixedLaggingHeadSafeBlockProvider
 import lineth.conflation.calculators.CalculatorsFactory
 import lineth.conflation.calculators.GlobalBlockConflationCalculator
+import lineth.coordination.HighestULongTracker
 import lineth.coordination.SimpleCompositeSafeFutureHandler
 import lineth.coordination.blockcreation.BlockCreated
 import lineth.coordination.blockcreation.BlockCreationListener
@@ -35,6 +36,7 @@ import lineth.coordination.riscv.rollup.RollupProofPersistenceHandler
 import lineth.coordination.riscv.rollup.RollupProofPoller
 import lineth.coordinator.blockcreation.BlockCreationMonitor
 import lineth.coordinator.blockcreation.LastProvenBlockNumberProviderSync
+import lineth.coordinator.blockcreation.LatestL1FinalizedBlockProviderSync
 import lineth.coordinator.blockcreation.TargetCheckpointPauseController
 import lineth.coordinator.clients.prover.ProverClientFactory
 import lineth.coordinator.config.v2.ConflationConfig
@@ -92,6 +94,7 @@ class ConflationAppV2(
   private val conflationMetrics: ConflationMetrics,
   private val proverClientFactory: ProverClientFactory,
   private val lastProvenBlockNumberProvider: LastProvenBlockNumberProviderSync,
+  private val latestL1FinalizedBlockProvider: LatestL1FinalizedBlockProviderSync,
   private val targetCheckpointPauseController: TargetCheckpointPauseController,
   private val lastProcessedBlocks: LastProcessedBlocks,
   private val rollupStageDependencies: RollupStageDependencies?,
@@ -203,9 +206,20 @@ class ConflationAppV2(
           "supported: ${DaCodecVersion.entries.map { it.version }}",
       )
     val rollupProverClient = proverClientFactory.rollupProverClient()
+    // Rollups up to the last aggregated block are proven.
+    val lastAggregatedBlockNumber = lastProcessedBlocks.lastAggregatedBlock.number
+    val highestProvenRollupTracker = HighestULongTracker(lastAggregatedBlockNumber)
+    val highestConsecutiveProvenRollupTracker = HighestULongTracker(lastAggregatedBlockNumber)
+    conflationMetrics.rollup.provenHighestBlockNumber.addReporter(highestProvenRollupTracker)
+    conflationMetrics.rollup.provenHighestConsecutiveBlockNumber.addReporter(highestConsecutiveProvenRollupTracker)
     val rollupProofPoller = RollupProofPoller(
       rollupProverClient = rollupProverClient,
-      rollupProofHandler = RollupProofPersistenceHandler(rollupsDao),
+      rollupProofHandler = RollupProofPersistenceHandler(
+        rollupsDao = rollupsDao,
+        provenRollupEndBlockNumberConsumer = { highestProvenRollupTracker(it) },
+        provenConsecutiveRollupEndBlockNumberConsumer = { highestConsecutiveProvenRollupTracker(it) },
+        lastFinalizedBlockNumberSupplier = { latestL1FinalizedBlockProvider.getLatestL1FinalizedBlock().toULong() },
+      ),
       vertx = vertx,
       config = RollupProofPoller.Config(pollingInterval = riscvProverConfig.rollup.pollingInterval),
       conflationMetrics = conflationMetrics,
@@ -240,6 +254,7 @@ class ConflationAppV2(
         maxConflationsToFeedPerTick = rollupConfig.maxConflationsToFeedPerTick.toInt(),
       ),
       vertx = vertx,
+      conflationMetrics = conflationMetrics,
     )
     RollupStage(coordinator, rollupProofPoller)
   }

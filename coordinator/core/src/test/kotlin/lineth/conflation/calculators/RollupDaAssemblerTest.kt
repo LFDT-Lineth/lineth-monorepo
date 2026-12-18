@@ -19,6 +19,15 @@ import org.junit.jupiter.api.Test
 class RollupDaAssemblerTest {
   private val compressor = FakeDaCompressor()
 
+  private fun compressed(conflation: BlocksConflation): CompressedBlocksConflation {
+    val blockRlps = conflation.blocks.map(encoder::encode)
+    return CompressedBlocksConflation(
+      conflation = conflation,
+      frame = compressor.compress(blockRlps),
+      blockRlpBytes = blockRlps.sumOf { it.size.toULong() },
+    )
+  }
+
   /** Seals blobs from real segments: blob1 = [1 (40k), 2 (50k), start of 3], blob2 = [end of 3]. */
   private fun sealedBlobs(): List<SealedBlob> {
     val stream = FakeDaStream(DaStreamPosition.fresh(genesisDataRollingHash))
@@ -42,7 +51,7 @@ class RollupDaAssemblerTest {
     fun onBlob(blob: SealedBlob) {
       assembler.addBlob(blob)
       blob.segmentEnds.forEach { end ->
-        assembler.addConflation(unsealed.removeFirst())
+        assembler.addConflation(compressed(unsealed.removeFirst()))
         if (end.conflationEndBlock in cutAfter) rollups += assembler.endRollup(end)
       }
     }
@@ -149,12 +158,12 @@ class RollupDaAssemblerTest {
     val assembler = RollupDaAssembler(DaStreamPosition.fresh(genesisDataRollingHash))
 
     assembler.addBlob(blob1)
-    assembler.addConflation(conflation(1UL, 40_000))
+    assembler.addConflation(compressed(conflation(1UL, 40_000)))
     val first = assembler.endRollup(blob1.segmentEnds[0])
-    assembler.addConflation(conflation(2UL, 50_000))
+    assembler.addConflation(compressed(conflation(2UL, 50_000)))
     val second = assembler.endRollup(blob1.segmentEnds[1])
     assembler.addBlob(blob2)
-    assembler.addConflation(conflation(3UL, 60_000))
+    assembler.addConflation(compressed(conflation(3UL, 60_000)))
     val third = assembler.endRollup(blob2.segmentEnds.single())
 
     assertThat(first.da.blobs).containsExactly(blob1)
@@ -169,15 +178,37 @@ class RollupDaAssemblerTest {
   }
 
   @Test
+  fun `a rollup's data sizes sum its conflations' and start over for the next rollup`() {
+    val (blob1, blob2) = sealedBlobs()
+    val assembler = RollupDaAssembler(DaStreamPosition.fresh(genesisDataRollingHash))
+    val (first, second, third) = listOf(conflation(1UL, 40_000), conflation(2UL, 50_000), conflation(3UL, 60_000))
+      .map(::compressed)
+
+    assembler.addBlob(blob1)
+    assembler.addConflation(first)
+    assembler.addConflation(second)
+    val firstRollup = assembler.endRollup(blob1.segmentEnds[1])
+    assembler.addBlob(blob2)
+    assembler.addConflation(third)
+    val secondRollup = assembler.endRollup(blob2.segmentEnds.single())
+
+    assertThat(firstRollup.uncompressedDataSize).isEqualTo(first.blockRlpBytes + second.blockRlpBytes)
+    assertThat(firstRollup.compressedDataSize).isEqualTo((first.frame.size + second.frame.size).toULong())
+    assertThat(secondRollup.uncompressedDataSize).isEqualTo(third.blockRlpBytes)
+    assertThat(secondRollup.compressedDataSize).isEqualTo(third.frame.size.toULong())
+  }
+
+  @Test
   fun `a rollup ending at a blob's payload end makes the next rollup start fresh`() {
     val (blob1, blob2) = sealedBlobs()
     val assembler = RollupDaAssembler(DaStreamPosition.fresh(genesisDataRollingHash))
     assembler.addBlob(blob1)
     assembler.addBlob(blob2)
-    listOf(conflation(1UL, 40_000), conflation(2UL, 50_000), conflation(3UL, 60_000)).forEach(assembler::addConflation)
+    listOf(conflation(1UL, 40_000), conflation(2UL, 50_000), conflation(3UL, 60_000))
+      .forEach { assembler.addConflation(compressed(it)) }
 
     assembler.endRollup(blob2.segmentEnds.single())
-    assembler.addConflation(conflation(4UL, 1_000))
+    assembler.addConflation(compressed(conflation(4UL, 1_000)))
 
     assertThatThrownBy { assembler.addBlob(blob2) }
       .isInstanceOf(IllegalStateException::class.java)
@@ -210,7 +241,7 @@ class RollupDaAssemblerTest {
     assembler.addBlob(blob1)
 
     assertThatThrownBy { assembler.addBlob(blob1) }.hasMessageContaining("does not continue the open rollup")
-    assembler.addConflation(conflation(1UL, 40_000))
+    assembler.addConflation(compressed(conflation(1UL, 40_000)))
     assertThatThrownBy {
       assembler.endRollup(
         blob2.segmentEnds.single(),
