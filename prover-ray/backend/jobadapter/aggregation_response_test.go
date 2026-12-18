@@ -14,7 +14,7 @@ const referenceAggregationResponse = "../../../rollup_spec/src/rollup_spec/prove
 // of a result with no public inputs has the exact V1 field shape, with empty
 // lists (the revealed arrays live in publicInputs).
 func TestNewAggregationResponse_MatchesReferenceShape(t *testing.T) {
-	resp := newAggregationResponse(backend.Result{ProofBytes: []byte{0xde, 0xad}}, 1000501, "test-version")
+	resp := NewAggregationResponse(backend.Result{ProofBytes: []byte{0xde, 0xad}}, 1000501, "test-version")
 
 	assert.Equal(t, "test-version", resp.ProverVersion)
 	assert.Equal(t, "0xdead", resp.ProofHex)
@@ -84,7 +84,7 @@ func TestNewAggregationResponse_MatchesReferenceValues(t *testing.T) {
 			L2MessagingBlocksOffsets:              offsets,
 		},
 	}
-	resp := newAggregationResponse(result, uint64(want[startBlockNumberKey].(float64)), want["proverVersion"].(string))
+	resp := NewAggregationResponse(result, uint64(want[startBlockNumberKey].(float64)), want["proverVersion"].(string))
 
 	got, err := jsonMarshalObject(resp)
 	require.NoError(t, err)

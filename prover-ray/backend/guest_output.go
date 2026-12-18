@@ -90,11 +90,11 @@ func decodeAggregationPublicInputs(framed []byte) (AggregationPublicInputs, erro
 	return pi, nil
 }
 
-// aggregationPublicInputHash is the keccak256 of the 20 words of pi, each 32
+// AggregationPublicInputHash is the keccak256 of the 20 words of pi, each 32
 // bytes: a u64 is big-endian, a hash is itself, a list is the keccak256 of its
 // elements, each element a word (a u16 offset 2 bytes big-endian). The order is
 // that of the L1 contract's public-input computation.
-func aggregationPublicInputHash(pi AggregationPublicInputs) []byte {
+func AggregationPublicInputHash(pi AggregationPublicInputs) []byte {
 	word := func(v uint64) []byte { return binary.BigEndian.AppendUint64(make([]byte, 24), v) }
 	var roots, addresses, programVKs, offsets []byte
 	for _, r := range pi.L2L1Roots {

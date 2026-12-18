@@ -1,6 +1,7 @@
 package devmode
 
 import (
+	"encoding/binary"
 	"fmt"
 	"math/big"
 
@@ -145,6 +146,30 @@ func PackProgramVK(limbs []field.Element) *big.Int {
 		panic(fmt.Sprintf("devmode: PackProgramVK: got %d limbs, want %d", len(limbs), NumProgramVKCells))
 	}
 	return wiop.PackBigEndian(limbs, wiop.ProgramVKBitsPerCell)
+}
+
+// GnarkPublicInputs lays out the devmode public inputs of an aggregation proof
+// for the guest-output hash and the program VK, as L1 reads them: one cell per
+// hash byte, then the VK as 8 big-endian 4-byte limbs. It fails if a limb is
+// not a canonical KoalaBear element, since the cell would then pack to a
+// different VK than the one given.
+func GnarkPublicInputs(guestOutputHash, programVK [32]byte) (wiop.PublicInput, error) {
+	pub := make(wiop.PublicInput, NumPublicInputs)
+	for i, b := range guestOutputHash {
+		var e field.Element
+		e.SetUint64(uint64(b))
+		pub[i] = field.ElemFromBase(e)
+	}
+	for i := range NumProgramVKCells {
+		limb := binary.BigEndian.Uint32(programVK[4*i:])
+		if uint64(limb) >= field.Modulus().Uint64() {
+			return nil, fmt.Errorf("devmode: program VK limb %d is %#x, not below the KoalaBear modulus", i, limb)
+		}
+		var e field.Element
+		e.SetUint64(uint64(limb))
+		pub[NumGuestOutputCells+i] = field.ElemFromBase(e)
+	}
+	return pub, nil
 }
 
 // PackGuestOutputCircuit is the in-circuit counterpart of [PackGuestOutput].

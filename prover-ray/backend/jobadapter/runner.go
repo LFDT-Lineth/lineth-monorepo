@@ -266,7 +266,7 @@ func (r *Runner) runAggregation(ctx context.Context, runReq RunRequest) RunResul
 		return proverFailure(runReq.ID, result)
 	}
 	return RunResult{
-		ResponseBody: newAggregationResponse(result, startBlock, r.responseVersion()),
+		ResponseBody: NewAggregationResponse(result, startBlock, r.responseVersion()),
 		Status:       RunStatusSuccess,
 	}
 }
