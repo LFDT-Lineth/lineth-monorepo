@@ -17,9 +17,9 @@ dependencies {
   testImplementation project(":jvm-libs:linea:blob-shnarf-calculator")
   testImplementation project(":jvm-libs:generic:extensions:kotlin")
   testImplementation(testFixtures(project(':jvm-libs:linea:core:da-interfaces')))
-  testImplementation platform("io.vertx:vertx-stack-depchain:${libs.versions.vertx.get()}")
-  testImplementation "io.vertx:vertx-core"
   testFixturesImplementation project(':jvm-libs:linea:besu-libs')
+  testFixturesApi platform("io.vertx:vertx-stack-depchain:${libs.versions.vertx.get()}")
+  testFixturesApi "io.vertx:vertx-core"
   testFixturesImplementation project(':jvm-libs:linea:besu-rlp-and-mappers')
   testFixturesImplementation(project(":jvm-libs:linea:testing:file-system"))
 }
@@ -30,11 +30,13 @@ test {
   systemProperties["junit.jupiter.execution.parallel.enabled"] = false
   maxParallelForks = 1
 
-  // the Linea mainnet blocks the Zig-backed tests compress; they are skipped without them
+  // the Linea mainnet blocks the Zig-backed tests compress
   def daTestBlocks = rootProject.file("riscv-guests/rollup/test/testdata/linea_mainnet_27434569_27434718.json.gz")
   systemProperty "lineth.da.testBlocks", daTestBlocks
   inputs.files(daTestBlocks).withPropertyName("daTestBlocks")
 }
+
+def linethDaVersion = libs.versions.linethDa.get()
 
 downloadNativeLibs {
   fetchLibs {
@@ -45,7 +47,7 @@ downloadNativeLibs {
     libs = ["blob_compressor"]
   }
   fetchLibs {
-    url = "https://github.com/LFDT-Lineth/lineth-monorepo/releases/download/releases/riscv-lineth-da/v0.1.0-rc1/lineth-da-libs-v0.1.0-rc1.zip"
+    url = "https://github.com/LFDT-Lineth/lineth-monorepo/releases/download/releases/riscv-lineth-da/v${linethDaVersion}/lineth-da-libs-v${linethDaVersion}.zip"
     libs = ["lineth_da"]
     dictionaries = ["v2025-04-21.bin"]
   }

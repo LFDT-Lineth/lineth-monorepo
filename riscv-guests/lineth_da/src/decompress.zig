@@ -223,7 +223,8 @@ fn parseSegments(
     var rest: []const u8 = stream;
     for (canonical_payloads, segment_ends) |canonical, *segment_end| {
         const frame = try segment.next(&rest);
-        decoder.decompress(frame, decompressed[0..canonical.len]) catch return error.InvalidFrame;
+        const checked = decoder.validate(frame) catch return error.InvalidFrame;
+        decoder.decompress(checked, decompressed[0..canonical.len]) catch return error.InvalidFrame;
         if (!std.mem.eql(u8, decompressed[0..canonical.len], canonical)) return error.PayloadMismatch;
         segment_end.* = stream.len - rest.len;
     }
