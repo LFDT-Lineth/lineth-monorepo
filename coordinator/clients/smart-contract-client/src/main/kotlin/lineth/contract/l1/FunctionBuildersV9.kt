@@ -9,7 +9,6 @@ import org.web3j.abi.TypeReference
 import org.web3j.abi.datatypes.DynamicBytes
 import org.web3j.abi.datatypes.Function
 import org.web3j.abi.datatypes.generated.Bytes32
-import org.web3j.abi.datatypes.generated.Uint256
 
 internal object FunctionBuildersV9 {
   /**
@@ -34,7 +33,7 @@ internal object FunctionBuildersV9 {
   /**
    * function finalizeBlocks(
    *   bytes calldata _aggregatedProof,
-   *   uint256 _proofType,
+   *   bytes32 _verifierHash,
    *   FinalizationDataV5 calldata _finalizationData
    * )
    */
@@ -71,6 +70,8 @@ internal object FunctionBuildersV9 {
         finalization.parentDataTailTakeBytes.toBigInteger(),
         // finalDataTailDiscardBytes
         finalization.finalDataTailDiscardBytes.toBigInteger(),
+        // aggregationProgramKey
+        finalization.aggregationProgramKey,
         // l2MerkleRoots
         finalization.l2MerkleRoots,
         // filteredAddresses
@@ -88,7 +89,7 @@ internal object FunctionBuildersV9 {
       LinethRollupV9.FUNC_FINALIZEBLOCKS,
       listOf(
         DynamicBytes(finalization.aggregatedProof),
-        Uint256(finalization.proofType.toLong()),
+        Bytes32(finalization.verifierHash),
         finalizationData,
       ),
       emptyList<TypeReference<*>>(),

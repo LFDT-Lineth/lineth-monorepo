@@ -21,6 +21,7 @@ import {
   LINEA_MAINNET_CHAIN_ID,
   ONE_DAY_IN_SECONDS,
   OPERATOR_ROLE,
+  TEST_PUBLIC_VERIFIER_HASH,
 } from "../../common/constants";
 import { generateRandomBytes } from "../../common/helpers";
 import { LastFinalizedState } from "../../common/types";
@@ -96,6 +97,7 @@ export function v9InitData(verifier: string, operator: string, securityCouncil: 
     initialL2BlockNumber: INITIAL_MIGRATION_BLOCK,
     genesisTimestamp: GENESIS_L2_TIMESTAMP,
     defaultVerifier: verifier,
+    defaultVerifierHash: TEST_PUBLIC_VERIFIER_HASH,
     rateLimitPeriodInSeconds: ONE_DAY_IN_SECONDS,
     rateLimitAmountInWei: INITIAL_WITHDRAW_LIMIT,
     roleAddresses: [{ addressWithRole: operator, role: OPERATOR_ROLE }],
@@ -186,7 +188,7 @@ export async function deployLegacyForcedTransactionGateway(
 
 /**
  * Deploys the V9 ForcedTransactionGateway (10-field transaction struct, no access list) from the static artifact
- * as `deployLinethRollupV9.ts` does.
+ * as `deployPlonkVerifierAndLinethRollupV9.ts` does.
  */
 export async function deployV9ForcedTransactionGateway(
   admin: SignerWithAddress,

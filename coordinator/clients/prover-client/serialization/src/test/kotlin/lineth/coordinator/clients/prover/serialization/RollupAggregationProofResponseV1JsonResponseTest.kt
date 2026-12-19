@@ -21,6 +21,18 @@ class RollupAggregationProofResponseV1JsonResponseTest {
   }
 
   @Test
+  fun `JSON response equality includes verifier hash`() {
+    val jsonResponse = RollupAggregationProofResponseV1JsonResponse.fromDomainObject(response)
+    val equalJsonResponse = RollupAggregationProofResponseV1JsonResponse.fromDomainObject(response)
+    val differentVerifierHash = response.verifierHash.copyOf().also { it[0] = (it[0].toInt() xor 1).toByte() }
+    val differentJsonResponse = jsonResponse.copy(verifierHash = differentVerifierHash)
+
+    assertThat(jsonResponse).isEqualTo(equalJsonResponse)
+    assertThat(jsonResponse.hashCode()).isEqualTo(equalJsonResponse.hashCode())
+    assertThat(jsonResponse).isNotEqualTo(differentJsonResponse)
+  }
+
+  @Test
   fun `byte fields are written as 0x-prefixed hex`() {
     val json = JsonSerialization.proofResponseMapperV1.readTree(
       RollupAggregationProofResponseV1JsonResponse.fromDomainObject(response).toJsonString(),

@@ -4,6 +4,7 @@ import * as fs from "fs";
 
 import {
   HASH_ZERO,
+  TEST_AGGREGATION_PROGRAM_KEY,
   COMPRESSED_SUBMISSION_DATA,
   COMPRESSED_SUBMISSION_DATA_MULTIPLE_PROOF,
   BLOB_SUBMISSION_DATA,
@@ -319,6 +320,7 @@ export function proofDataToFinalizationParams(context: ProofFinalizationContext)
     endDataRollingHash: stream?.endDataRollingHash ?? GENESIS_DATA_ROLLING_HASH,
     parentDataTailTakeBytes: 0n,
     finalDataTailDiscardBytes: 0n,
+    aggregationProgramKey: TEST_AGGREGATION_PROGRAM_KEY,
     programKeys: [],
   };
 }
@@ -343,6 +345,7 @@ export async function generateFinalizationData(overrides?: Partial<FinalizationD
     endDataRollingHash: HASH_ZERO,
     parentDataTailTakeBytes: 0n,
     finalDataTailDiscardBytes: 0n,
+    aggregationProgramKey: TEST_AGGREGATION_PROGRAM_KEY,
     programKeys: [],
     ...overrides,
   };

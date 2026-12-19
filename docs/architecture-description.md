@@ -829,7 +829,7 @@ Current release (`FinalizationDataV5`):
 ```
 finalizeBlocks(
   aggregatedProof bytes
-  proofType uint256
+  verifierHash bytes32
   finalizationData FinalizationDataV5
 )
 
@@ -848,6 +848,7 @@ FinalizationDataV5
   endDataRollingHash bytes32;
   parentDataTailTakeBytes uint256;
   finalDataTailDiscardBytes uint256;
+  aggregationProgramKey bytes32;
   l2MerkleRoots bytes32[];
   filteredAddresses address[];
   programKeys bytes32[];

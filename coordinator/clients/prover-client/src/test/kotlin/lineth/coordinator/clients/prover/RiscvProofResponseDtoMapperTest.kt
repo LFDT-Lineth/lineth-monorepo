@@ -72,9 +72,11 @@ class RiscvProofResponseDtoMapperTest {
   @Test
   fun `RollupAggregationProofResponseDtoMapper decodes every field`() {
     val programVkHex = "0x" + "cc".repeat(32)
+    val verifierHashHex = "0x" + "5e".repeat(32)
     val dto = RollupAggregationProofResponseDto(
       proverVersion = "4.0.0-riscv",
       programVk = programVkHex,
+      verifierHash = verifierHashHex,
       proof = "0xabcd",
       startBlockNumber = 1000500L,
       publicInputs = FinalizationPublicInputsDto(
@@ -108,6 +110,7 @@ class RiscvProofResponseDtoMapperTest {
         startBlockNumber = 1000500UL,
         endBlockNumber = 1000520UL,
         programVk = programVkHex.decodeHex(),
+        verifierHash = verifierHashHex.decodeHex(),
         proof = "0xabcd".decodeHex(),
         publicInputs = FinalizationPublicInputs(
           endBlockNumber = 1000520UL,
