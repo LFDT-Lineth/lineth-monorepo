@@ -2,7 +2,7 @@ package lineth.coordinator.app
 
 import io.vertx.core.Vertx
 import linea.LongRunningService
-import linea.contract.l1.LineaSmartContractClient
+import linea.contract.l1.LinethSmartContractClient
 import linea.ethapi.EthApiClient
 import linea.web3j.SmartContractErrors
 import linea.web3j.createWeb3jHttpClient
@@ -76,7 +76,7 @@ open class L1RelayingAppV1(
       priorityFeeWmaCoefficient = 1.0,
     ),
   ),
-  private val lineaSmartContractClientForDataSubmission: LineaSmartContractClient = run {
+  private val lineaSmartContractClientForDataSubmission: LinethSmartContractClient = run {
     val l1Web3jClient = createWeb3jHttpClient(
       rpcUrl = l1SubmissionConfig.blob.l1Endpoint.toString(),
       log = LogManager.getLogger("clients.l1.eth.data-submission"),
@@ -97,7 +97,7 @@ open class L1RelayingAppV1(
       useEthEstimateGas = false,
     )
   },
-  private val lineaSmartContractClientForFinalization: LineaSmartContractClient = run {
+  private val lineaSmartContractClientForFinalization: LinethSmartContractClient = run {
     val l1Web3jClient = createWeb3jHttpClient(
       rpcUrl = l1SubmissionConfig.aggregation.l1Endpoint.toString(),
       log = LogManager.getLogger("clients.l1.eth.finalization"),

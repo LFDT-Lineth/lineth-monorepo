@@ -1,7 +1,7 @@
 package lineth.coordinator.app
 
 import io.vertx.core.Vertx
-import linea.contract.l1.LineaSmartContractClientReadOnly
+import linea.contract.l1.LinethSmartContractClientReadOnly
 import linea.domain.BlockParameter
 import lineth.vertx.vertxTestOptions
 import org.assertj.core.api.Assertions.assertThat
@@ -15,12 +15,12 @@ import tech.pegasys.teku.infrastructure.async.SafeFuture
 import kotlin.time.Duration.Companion.milliseconds
 
 class L1BasedLastFinalizedBlockProviderTest {
-  private lateinit var lineaClient: LineaSmartContractClientReadOnly
+  private lateinit var lineaClient: LinethSmartContractClientReadOnly
 
   @BeforeEach
   fun beforeEach() {
     lineaClient =
-      mock<LineaSmartContractClientReadOnly>(defaultAnswer = Mockito.RETURNS_DEEP_STUBS)
+      mock<LinethSmartContractClientReadOnly>(defaultAnswer = Mockito.RETURNS_DEEP_STUBS)
   }
 
   @Test

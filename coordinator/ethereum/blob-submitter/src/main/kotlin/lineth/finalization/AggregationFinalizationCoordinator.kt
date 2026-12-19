@@ -1,7 +1,7 @@
 package lineth.finalization
 
 import io.vertx.core.Vertx
-import linea.contract.l1.LineaSmartContractClient
+import linea.contract.l1.LinethSmartContractClient
 import linea.domain.BlobRecord
 import linea.domain.ProofToFinalize
 import linea.kotlin.trimToMinutePrecision
@@ -20,7 +20,7 @@ import kotlin.time.Duration
 
 class AggregationFinalizationCoordinator(
   private val config: Config,
-  private val lineaSmartContractClient: LineaSmartContractClient,
+  private val lineaSmartContractClient: LinethSmartContractClient,
   private val aggregationsRepository: AggregationsRepository,
   private val blobsRepository: BlobsRepository,
   private val alreadySubmittedBlobsFilter: AsyncFilter<BlobRecord>,
@@ -214,7 +214,7 @@ class AggregationFinalizationCoordinator(
       config: Config,
       aggregationsRepository: AggregationsRepository,
       blobsRepository: BlobsRepository,
-      lineaSmartContractClient: LineaSmartContractClient,
+      lineaSmartContractClient: LinethSmartContractClient,
       alreadySubmittedBlobFilter: AsyncFilter<BlobRecord>,
       aggregationSubmitter: AggregationSubmitter,
       vertx: Vertx,

@@ -1,22 +1,22 @@
 package linea.ftx
 
-import linea.contract.l1.LinethRollupFinalizedState
-import linea.contract.l1.LinethRollupSmartContractClientReadOnlyFinalizedStateProvider
+import linea.contract.l1.LinethFinalizedState
+import linea.contract.l1.LinethSmartContractFinalizedStateProvider
 import linea.domain.BlockParameter
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 import kotlin.time.Clock
 
 class FakeLinethRollupSmartContractClientReadOnlyFinalizedStateProvider(
-  var l1FinalizedState: LinethRollupFinalizedState = LinethRollupFinalizedState(
+  var l1FinalizedState: LinethFinalizedState = LinethFinalizedState(
     blockNumber = 0UL,
     blockTimestamp = Clock.System.now(),
     messageNumber = 0UL,
     forcedTransactionNumber = 10UL,
   ),
 ) :
-  LinethRollupSmartContractClientReadOnlyFinalizedStateProvider {
+  LinethSmartContractFinalizedStateProvider {
 
-  override fun getLatestFinalizedState(blockParameter: BlockParameter): SafeFuture<LinethRollupFinalizedState> {
+  override fun getLatestFinalizedState(blockParameter: BlockParameter): SafeFuture<LinethFinalizedState> {
     return SafeFuture.completedFuture(l1FinalizedState)
   }
 }

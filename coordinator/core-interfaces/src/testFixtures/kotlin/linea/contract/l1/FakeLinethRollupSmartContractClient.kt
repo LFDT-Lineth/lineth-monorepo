@@ -13,7 +13,7 @@ import kotlin.random.Random
  * [submitBlobsV9] records each call and, unless it is only an eth_call, stores the transaction's last data rolling hash
  * in [readOnlyClient] and increments the nonce, as the contract does.
  *
- * [finalizeBlocksV9] fails with a failed future, and records nothing, when `endDataRollingHash` is not on L1, when
+ * [finalizeBlocksRiscv] fails with a failed future, and records nothing, when `endDataRollingHash` is not on L1, when
  * the end block does not follow the last finalized block, or when `lastFinalizedTimestamp` or
  * `lastFinalizedL1RollingHashMessageNumber` is not the finalized state of [readOnlyClient]. Otherwise it records the
  * call, finalizes the end block in [readOnlyClient], updates its finalized state as the `FinalizedStateUpdated` event
@@ -75,7 +75,7 @@ class FakeLinethRollupSmartContractClient(
     SafeFuture.failedFuture(UnsupportedOperationException("submitBlobs is not supported"))
 
   @Synchronized
-  override fun finalizeBlocksV9(
+  override fun finalizeBlocksRiscv(
     data: FinalizationDataV5,
     gasPriceCaps: GasPriceCaps?,
     preflightWithEthCall: Boolean,
@@ -100,7 +100,7 @@ class FakeLinethRollupSmartContractClient(
     }
     finalizeBlocksV9Calls += FinalizeBlocksV9Call(data, gasPriceCaps, currentNonce())
     readOnlyClient.setFinalizedBlock(number = data.endBlockNumber, timestamp = data.finalTimestamp)
-    readOnlyClient.finalizedStateProvider.l1FinalizedState = LinethRollupFinalizedState(
+    readOnlyClient.finalizedStateProvider.l1FinalizedState = LinethFinalizedState(
       blockNumber = data.endBlockNumber,
       blockTimestamp = data.finalTimestamp,
       // as the contract, a zero message number means no L1 to L2 rolling hash transition: the stored one is kept

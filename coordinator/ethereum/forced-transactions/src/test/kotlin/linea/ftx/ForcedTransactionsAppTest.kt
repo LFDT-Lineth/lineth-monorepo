@@ -8,8 +8,8 @@ import linea.contract.events.FactoryForcedTransactionAddedEvent
 import linea.contract.events.FinalizedStateUpdatedEvent
 import linea.contract.events.ForcedTransactionAddedEvent
 import linea.contract.l1.FakeLinethRollupSmartContractClientReadOnly
+import linea.contract.l1.LinethFinalizedState
 import linea.contract.l1.LinethRollupContractVersion
-import linea.contract.l1.LinethRollupFinalizedState
 import linea.domain.BlobCounters
 import linea.domain.BlockCounters
 import linea.domain.BlockInterval
@@ -181,7 +181,7 @@ class ForcedTransactionsAppTest {
       ),
     )
     this.l1Client.setLogs(ftxAddedEvents)
-    this.fakeContractClient.finalizedStateProvider.l1FinalizedState = LinethRollupFinalizedState(
+    this.fakeContractClient.finalizedStateProvider.l1FinalizedState = LinethFinalizedState(
       blockNumber = 100UL,
       blockTimestamp = Clock.System.now(),
       messageNumber = 0UL,
@@ -269,7 +269,7 @@ class ForcedTransactionsAppTest {
       ),
     )
     this.l1Client.setLogs(ftxAddedEvents)
-    this.fakeContractClient.finalizedStateProvider.l1FinalizedState = LinethRollupFinalizedState(
+    this.fakeContractClient.finalizedStateProvider.l1FinalizedState = LinethFinalizedState(
       blockNumber = 100UL,
       blockTimestamp = Clock.System.now(),
       messageNumber = 0UL,
@@ -309,7 +309,7 @@ class ForcedTransactionsAppTest {
     l1Client.setLogs(listOf(ftx10AddedEvent))
 
     // Configure the fake contract client to return the correct finalized state
-    fakeContractClient.finalizedStateProvider.l1FinalizedState = LinethRollupFinalizedState(
+    fakeContractClient.finalizedStateProvider.l1FinalizedState = LinethFinalizedState(
       blockNumber = 100UL,
       blockTimestamp = Clock.System.now(),
       messageNumber = 0UL,
@@ -354,7 +354,7 @@ class ForcedTransactionsAppTest {
     // and confirm there are no pending FTXs before releasing the lock.
     // Only after catching up should it release the lock
     // Configure the fake contract client to return the correct finalized state
-    fakeContractClient.finalizedStateProvider.l1FinalizedState = LinethRollupFinalizedState(
+    fakeContractClient.finalizedStateProvider.l1FinalizedState = LinethFinalizedState(
       blockNumber = 100UL,
       blockTimestamp = Clock.System.now(),
       messageNumber = 0UL,
@@ -443,7 +443,7 @@ class ForcedTransactionsAppTest {
     // scenario: sequencer restarts and loses the in-memory state of already processed ftx
     // Coordinator should resend FTXs until sequencer confirms processing
     // Configure the fake contract client to return the correct finalized state
-    fakeContractClient.finalizedStateProvider.l1FinalizedState = LinethRollupFinalizedState(
+    fakeContractClient.finalizedStateProvider.l1FinalizedState = LinethFinalizedState(
       blockNumber = 100UL,
       blockTimestamp = Clock.System.now(),
       messageNumber = 0UL,
@@ -572,7 +572,7 @@ class ForcedTransactionsAppTest {
     l1Client.setLogs(ftxAddedEvents)
 
     // No prior finalized FTX (fresh V8 upgrade)
-    fakeContractClient.finalizedStateProvider.l1FinalizedState = LinethRollupFinalizedState(
+    fakeContractClient.finalizedStateProvider.l1FinalizedState = LinethFinalizedState(
       blockNumber = 100UL,
       blockTimestamp = Clock.System.now(),
       messageNumber = 0UL,
@@ -715,7 +715,7 @@ class ForcedTransactionsAppTest {
     this.l1Client.setLogs(ftxAddedEvents)
 
     // Configure the fake contract client
-    fakeContractClient.finalizedStateProvider.l1FinalizedState = LinethRollupFinalizedState(
+    fakeContractClient.finalizedStateProvider.l1FinalizedState = LinethFinalizedState(
       blockNumber = 100UL,
       blockTimestamp = Clock.System.now(),
       messageNumber = 0UL,
@@ -799,7 +799,7 @@ class ForcedTransactionsAppTest {
       ),
     )
     this.l1Client.setLogs(ftxAddedEvents)
-    this.fakeContractClient.finalizedStateProvider.l1FinalizedState = LinethRollupFinalizedState(
+    this.fakeContractClient.finalizedStateProvider.l1FinalizedState = LinethFinalizedState(
       blockNumber = 10UL,
       blockTimestamp = Clock.System.now(),
       messageNumber = 0UL,
@@ -951,7 +951,7 @@ class ForcedTransactionsAppTest {
     // FTX#3 was processed by the sequencer pre-restart and persisted to the DAO,
     // but the in-memory conflationFtxQueue was reset by the restart. Rehydration must
     // replay it so the conflation calculator cuts at its execution block.
-    fakeContractClient.finalizedStateProvider.l1FinalizedState = LinethRollupFinalizedState(
+    fakeContractClient.finalizedStateProvider.l1FinalizedState = LinethFinalizedState(
       blockNumber = 0UL,
       blockTimestamp = Clock.System.now(),
       messageNumber = 0UL,
@@ -972,7 +972,7 @@ class ForcedTransactionsAppTest {
   fun `should not rehydrate FTXs at or below L1 finalized number on start`() {
     // FTX#3 is at the L1 finalized boundary: it has already been finalised, so no
     // trigger should be replayed for it.
-    fakeContractClient.finalizedStateProvider.l1FinalizedState = LinethRollupFinalizedState(
+    fakeContractClient.finalizedStateProvider.l1FinalizedState = LinethFinalizedState(
       blockNumber = 0UL,
       blockTimestamp = Clock.System.now(),
       messageNumber = 0UL,
@@ -995,7 +995,7 @@ class ForcedTransactionsAppTest {
     // dropped. Without rehydration, the conflation calculator would no longer cut at any
     // FTX-execution block and the resulting aggregation would later revert on L1 with
     // FinalizationStateIncorrect.
-    fakeContractClient.finalizedStateProvider.l1FinalizedState = LinethRollupFinalizedState(
+    fakeContractClient.finalizedStateProvider.l1FinalizedState = LinethFinalizedState(
       blockNumber = 0UL,
       blockTimestamp = Clock.System.now(),
       messageNumber = 0UL,
@@ -1033,7 +1033,7 @@ class ForcedTransactionsAppTest {
 
   @Test
   fun `should be a no-op when the DAO is empty`() {
-    fakeContractClient.finalizedStateProvider.l1FinalizedState = LinethRollupFinalizedState(
+    fakeContractClient.finalizedStateProvider.l1FinalizedState = LinethFinalizedState(
       blockNumber = 0UL,
       blockTimestamp = Clock.System.now(),
       messageNumber = 0UL,

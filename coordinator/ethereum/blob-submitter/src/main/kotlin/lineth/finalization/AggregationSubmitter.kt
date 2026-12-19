@@ -1,6 +1,6 @@
 package lineth.finalization
 
-import linea.contract.l1.LineaSmartContractClient
+import linea.contract.l1.LinethSmartContractClient
 import linea.domain.BlobRecord
 import linea.domain.FinalizationSubmittedEvent
 import linea.domain.ProofToFinalize
@@ -28,7 +28,7 @@ interface AggregationSubmitter {
 }
 
 class AggregationSubmitterImpl(
-  private val lineaSmartContractClient: LineaSmartContractClient,
+  private val lineaSmartContractClient: LinethSmartContractClient,
   private val gasPriceCapProvider: GasPriceCapProvider?,
   private val aggregationSubmittedEventConsumer: Consumer<FinalizationSubmittedEvent> =
     Consumer<FinalizationSubmittedEvent> { },

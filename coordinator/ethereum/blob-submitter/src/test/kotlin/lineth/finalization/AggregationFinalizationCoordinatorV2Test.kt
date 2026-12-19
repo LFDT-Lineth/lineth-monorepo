@@ -6,7 +6,7 @@ import linea.clients.createRollupAggregationProofResponseV1
 import linea.contract.l1.FakeLinethRollupSmartContractClient
 import linea.contract.l1.FakeLinethRollupSmartContractClientReadOnly
 import linea.contract.l1.FinalizationDataV5
-import linea.contract.l1.LinethRollupFinalizedState
+import linea.contract.l1.LinethFinalizedState
 import linea.domain.AggregationV2
 import linea.domain.FinalizationSubmittedEvent
 import linea.domain.gas.GasPriceCaps
@@ -31,7 +31,7 @@ class AggregationFinalizationCoordinatorV2Test {
   private val genesisTimestamp = Instant.parse("2026-01-01T00:00:00Z")
 
   // blocks 1..10 are finalized on L1; aggregation2 and aggregation3 are to finalize
-  private val lastFinalizedState = LinethRollupFinalizedState(
+  private val lastFinalizedState = LinethFinalizedState(
     blockNumber = 10UL,
     blockTimestamp = genesisTimestamp.plus(10.seconds),
     messageNumber = 5UL,
@@ -96,7 +96,6 @@ class AggregationFinalizationCoordinatorV2Test {
       ),
       aggregationsRepository = aggregationsRepository,
       lineaSmartContractClient = lineaSmartContractClient,
-      finalizedStateProvider = l1Contract,
       gasPriceCapProvider = object : GasPriceCapProviderV2 {
         override fun getGasPriceCaps(timestamp: Instant): SafeFuture<GasPriceCaps?> {
           gasPriceCapTimestamps.add(timestamp)

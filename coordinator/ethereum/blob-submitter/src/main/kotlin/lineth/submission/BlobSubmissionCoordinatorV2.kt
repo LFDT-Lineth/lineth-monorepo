@@ -1,9 +1,9 @@
 package lineth.submission
 
 import io.vertx.core.Vertx
-import linea.contract.l1.LineaSmartContractClient
-import linea.contract.l1.LineaValidiumSmartContractClient
 import linea.contract.l1.LinethRollupSmartContractClient
+import linea.contract.l1.LinethSmartContractClient
+import linea.contract.l1.LinethValidiumSmartContractClient
 import linea.domain.BlobData
 import linea.domain.BlobSubmittedEvent
 import linea.domain.RiscvRollupRecord
@@ -36,7 +36,7 @@ class BlobSubmissionCoordinatorV2(
   private val config: Config,
   private val riscvRollupsDao: RiscvRollupsDao,
   private val aggregationsRepository: AggregationsRepositoryV2,
-  private val lineaSmartContractClient: LineaSmartContractClient,
+  private val lineaSmartContractClient: LinethSmartContractClient,
   private val blobSubmitter: BlobSubmitterV2,
   private val vertx: Vertx,
   private val clock: Clock,
@@ -240,7 +240,7 @@ class BlobSubmissionCoordinatorV2(
       config: Config,
       riscvRollupsDao: RiscvRollupsDao,
       aggregationsRepository: AggregationsRepositoryV2,
-      lineaSmartContractClient: LineaSmartContractClient,
+      lineaSmartContractClient: LinethSmartContractClient,
       gasPriceCapProvider: GasPriceCapProviderV2?,
       alreadySubmittedBlobsFilter: AsyncFilter<BlobData> =
         L1DataRollingHashBasedAlreadySubmittedBlobsFilter(lineaSmartContractClient),
@@ -259,7 +259,7 @@ class BlobSubmissionCoordinatorV2(
           )
         }
 
-        is LineaValidiumSmartContractClient -> {
+        is LinethValidiumSmartContractClient -> {
           ValidiumBlobSubmitterV2(
             contract = lineaSmartContractClient,
             gasPriceCapProvider = gasPriceCapProvider,
@@ -269,7 +269,7 @@ class BlobSubmissionCoordinatorV2(
         }
 
         else -> throw IllegalArgumentException(
-          "Unsupported LineaSmartContractClient type: ${lineaSmartContractClient::class.java.name} " +
+          "Unsupported LinethSmartContractClient type: ${lineaSmartContractClient::class.java.name} " +
             "for BlobSubmissionCoordinatorV2 creation",
         )
       }

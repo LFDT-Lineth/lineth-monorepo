@@ -9,8 +9,8 @@ import linea.DisabledService
 import linea.LongRunningService
 import linea.clients.StateManagerV1JsonRpcClient
 import linea.contract.l1.FinalizedStateDataClientReadOnly
-import linea.contract.l1.Web3JLineaValidiumSmartContractClientReadOnly
 import linea.contract.l1.Web3JLinethRollupSmartContractClientReadOnly
+import linea.contract.l1.Web3JLinethValidiumSmartContractClientReadOnly
 import linea.domain.BlockParameter
 import linea.domain.RetryConfig
 import linea.ethapi.EthLogsSearcherImpl
@@ -251,7 +251,7 @@ class CoordinatorApp(
         )
 
       L1SubmissionConfig.DataAvailability.VALIDIUM ->
-        Web3JLineaValidiumSmartContractClientReadOnly(
+        Web3JLinethValidiumSmartContractClientReadOnly(
           contractAddress = configs.protocol.l1.contractAddress,
           web3j = web3j,
           ethLogsSearcher = ethLogsSearcher,

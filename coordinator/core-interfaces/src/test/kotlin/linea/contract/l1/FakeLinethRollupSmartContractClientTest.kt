@@ -10,7 +10,7 @@ import kotlin.time.Instant
 
 class FakeLinethRollupSmartContractClientTest {
   private val genesisTimestamp = Instant.parse("2026-01-01T00:00:00Z")
-  private val finalizedState = LinethRollupFinalizedState(
+  private val finalizedState = LinethFinalizedState(
     blockNumber = 10UL,
     blockTimestamp = genesisTimestamp.plus(10.seconds),
     messageNumber = 5UL,
@@ -61,11 +61,11 @@ class FakeLinethRollupSmartContractClientTest {
 
   @Test
   fun `finalizeBlocksV9 updates the finalized state and the nonce`() {
-    client.finalizeBlocksV9(finalization(l1RollingHashMessageNumber = 9UL), gasPriceCaps = null).get()
+    client.finalizeBlocksRiscv(finalization(l1RollingHashMessageNumber = 9UL), gasPriceCaps = null).get()
 
     assertThat(l1Contract.finalizedL2BlockNumber().get()).isEqualTo(20UL)
     assertThat(l1Contract.finalizedStateProvider.l1FinalizedState).isEqualTo(
-      LinethRollupFinalizedState(
+      LinethFinalizedState(
         blockNumber = 20UL,
         blockTimestamp = genesisTimestamp.plus(20.seconds),
         messageNumber = 9UL,
@@ -78,7 +78,7 @@ class FakeLinethRollupSmartContractClientTest {
 
   @Test
   fun `finalizeBlocksV9 keeps the stored message number when the finalization has none`() {
-    client.finalizeBlocksV9(finalization(l1RollingHashMessageNumber = 0UL), gasPriceCaps = null).get()
+    client.finalizeBlocksRiscv(finalization(l1RollingHashMessageNumber = 0UL), gasPriceCaps = null).get()
 
     assertThat(l1Contract.finalizedStateProvider.l1FinalizedState.messageNumber).isEqualTo(5UL)
     assertThat(l1Contract.finalizedStateProvider.l1FinalizedState.blockNumber).isEqualTo(20UL)
@@ -86,7 +86,7 @@ class FakeLinethRollupSmartContractClientTest {
 
   @Test
   fun `finalizeBlocksV9 fails the future, and records nothing, when the end block does not follow the finalized one`() {
-    val rejected = client.finalizeBlocksV9(finalization(endBlockNumber = 10UL), gasPriceCaps = null)
+    val rejected = client.finalizeBlocksRiscv(finalization(endBlockNumber = 10UL), gasPriceCaps = null)
 
     assertThatThrownBy { rejected.get() }.hasMessageContaining("endBlockNumber=10 must be greater than")
     assertNothingFinalized()
@@ -94,11 +94,11 @@ class FakeLinethRollupSmartContractClientTest {
 
   @Test
   fun `finalizeBlocksV9 fails the future, and records nothing, when the last finalized state is not the stored one`() {
-    val wrongTimestamp = client.finalizeBlocksV9(
+    val wrongTimestamp = client.finalizeBlocksRiscv(
       finalization(lastFinalizedTimestamp = genesisTimestamp),
       gasPriceCaps = null,
     )
-    val wrongMessageNumber = client.finalizeBlocksV9(
+    val wrongMessageNumber = client.finalizeBlocksRiscv(
       finalization(lastFinalizedL1RollingHashMessageNumber = 4UL),
       gasPriceCaps = null,
     )
@@ -110,7 +110,7 @@ class FakeLinethRollupSmartContractClientTest {
 
   @Test
   fun `finalizeBlocksV9 fails the future, and records nothing, when the end data rolling hash is not on L1`() {
-    val rejected = client.finalizeBlocksV9(
+    val rejected = client.finalizeBlocksRiscv(
       finalization().copy(endDataRollingHash = Random.nextBytes(32)),
       gasPriceCaps = null,
     )
