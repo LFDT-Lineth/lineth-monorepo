@@ -1,7 +1,7 @@
 package linea.contract.l1
 
 import linea.domain.BlockParameter
-import linea.ftx.FakeLinethRollupSmartContractClientReadOnlyFinalizedStateProvider
+import linea.ftx.FakeLinethSmartContractFinalizedStateProvider
 import linea.kotlin.encodeHex
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 import java.util.concurrent.ConcurrentHashMap
@@ -45,17 +45,17 @@ class FakeLinethRollupSmartContractClientReadOnly(
   var contractVersion: LinethRollupContractVersion = LinethRollupContractVersion.V6,
   _finalizedBlocks: List<FinalizedBlock> = listOf(FinalizedBlock(0uL, Clock.System.now(), Random.nextBytes(32))),
   _messageRollingHashes: Map<ULong, ByteArray> = emptyMap(),
-  _l1FinalizedState: LinethRollupFinalizedState = LinethRollupFinalizedState(
+  _l1FinalizedState: LinethFinalizedState = LinethFinalizedState(
     blockNumber = 0UL,
     blockTimestamp = kotlin.time.Clock.System.now(),
     messageNumber = 0UL,
     forcedTransactionNumber = 0UL,
   ),
-  val finalizedStateProvider: FakeLinethRollupSmartContractClientReadOnlyFinalizedStateProvider =
-    FakeLinethRollupSmartContractClientReadOnlyFinalizedStateProvider(_l1FinalizedState),
+  val finalizedStateProvider: FakeLinethSmartContractFinalizedStateProvider =
+    FakeLinethSmartContractFinalizedStateProvider(_l1FinalizedState),
 ) :
   LinethRollupSmartContractClientReadOnly,
-  LinethRollupSmartContractClientReadOnlyFinalizedStateProvider by finalizedStateProvider {
+  LinethSmartContractFinalizedStateProvider by finalizedStateProvider {
 
   val messageRollingHashes: MutableMap<ULong, ByteArray> = ConcurrentHashMap(_messageRollingHashes)
 

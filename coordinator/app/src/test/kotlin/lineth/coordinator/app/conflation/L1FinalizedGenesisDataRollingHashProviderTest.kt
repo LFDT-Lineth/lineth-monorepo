@@ -1,7 +1,7 @@
 package lineth.coordinator.app.conflation
 
 import linea.contract.l1.FakeLinethRollupSmartContractClientReadOnly
-import linea.contract.l1.LineaSmartContractClientReadOnly
+import linea.contract.l1.LinethSmartContractClientReadOnly
 import linea.domain.BlockParameter
 import linea.ethapi.FakeEthApiClient
 import lineth.coordination.riscv.RiscvCutoverStatus
@@ -48,7 +48,7 @@ class L1FinalizedGenesisDataRollingHashProviderTest {
   @Test
   fun `every L1 read is at the configured block tag`() {
     val readTags = CopyOnWriteArrayList<BlockParameter>()
-    val recordingClient = object : LineaSmartContractClientReadOnly by contractClient {
+    val recordingClient = object : LinethSmartContractClientReadOnly by contractClient {
       override fun finalizedL2BlockNumber(blockParameter: BlockParameter): SafeFuture<ULong> =
         contractClient.finalizedL2BlockNumber(blockParameter).also { readTags += blockParameter }
 
@@ -67,7 +67,7 @@ class L1FinalizedGenesisDataRollingHashProviderTest {
   }
 
   private fun provider(
-    contractClient: LineaSmartContractClientReadOnly,
+    contractClient: LinethSmartContractClientReadOnly,
     cutover: RiscvCutoverStatus.LastPreRiscvBlockFinalized,
     l1QueryBlockTag: BlockParameter = BlockParameter.Tag.LATEST,
   ) = L1FinalizedGenesisDataRollingHashProvider(

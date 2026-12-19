@@ -4,8 +4,8 @@ import linea.contract.LinethRollupV9
 import linea.contract.ValidiumV1
 import linea.contract.ValidiumV2
 import linea.contract.l1.FinalizationDataV5
-import linea.contract.l1.LineaValidiumContractVersion
 import linea.contract.l1.LinethRollupContractVersion
+import linea.contract.l1.LinethValidiumContractVersion
 import linea.domain.createBlobRecord
 import linea.domain.createProofToFinalize
 import org.assertj.core.api.Assertions.assertThat
@@ -49,7 +49,7 @@ class FinalizationFunctionBuildersTest {
   fun `builds Validium finalization with a compression proof`() {
     assertThat(
       Web3JLineaValidiumFunctionBuilders.buildFinalizeBlocksFunction(
-        LineaValidiumContractVersion.V1,
+        LinethValidiumContractVersion.V1,
         aggregation,
         blob,
         ByteArray(32),
@@ -58,7 +58,7 @@ class FinalizationFunctionBuildersTest {
     ).isNotNull()
     assertThat(
       Web3JLineaValidiumFunctionBuilders.buildFinalizeBlocksFunction(
-        LineaValidiumContractVersion.V2,
+        LinethValidiumContractVersion.V2,
         aggregation,
         blob,
         ByteArray(32),
@@ -141,7 +141,7 @@ class FinalizationFunctionBuildersTest {
         finalStateRootHash = finalStateRootHash,
       ),
     )
-    listOf(LineaValidiumContractVersion.V1, LineaValidiumContractVersion.V2).forEach { version ->
+    listOf(LinethValidiumContractVersion.V1, LinethValidiumContractVersion.V2).forEach { version ->
       val encoded = FunctionEncoder.encode(
         Web3JLineaValidiumFunctionBuilders.buildAcceptShnarfDataFunction(version, listOf(blobWithDistinctShnarfData)),
       )
@@ -173,7 +173,7 @@ class FinalizationFunctionBuildersTest {
       },
       {
         Web3JLineaValidiumFunctionBuilders.buildFinalizeBlocksFunction(
-          LineaValidiumContractVersion.V1,
+          LinethValidiumContractVersion.V1,
           aggregation,
           unprovenBlob,
           ByteArray(32),
@@ -182,7 +182,7 @@ class FinalizationFunctionBuildersTest {
       },
       {
         Web3JLineaValidiumFunctionBuilders.buildFinalizeBlocksFunction(
-          LineaValidiumContractVersion.V2,
+          LinethValidiumContractVersion.V2,
           aggregation,
           unprovenBlob,
           ByteArray(32),

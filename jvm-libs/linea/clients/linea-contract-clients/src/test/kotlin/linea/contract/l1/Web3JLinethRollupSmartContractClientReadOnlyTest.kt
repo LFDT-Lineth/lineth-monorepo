@@ -248,7 +248,7 @@ class Web3JLinethRollupSmartContractClientReadOnlyTest {
     ).getLatestFinalizedState(BlockParameter.Tag.LATEST).get()
 
     assertThat(finalizedState).isEqualTo(
-      LinethRollupFinalizedState(
+      LinethFinalizedState(
         blockNumber = 10UL,
         blockTimestamp = Instant.fromEpochSeconds(1000),
         messageNumber = 5UL,
@@ -277,7 +277,7 @@ class Web3JLinethRollupSmartContractClientReadOnlyTest {
     val client = v9ClientWithStorage(latestL1Block = 100)
 
     assertThat(client.getLatestFinalizedState(BlockParameter.Tag.LATEST).get()).isEqualTo(
-      LinethRollupFinalizedState(
+      LinethFinalizedState(
         blockNumber = 10UL,
         blockTimestamp = Instant.fromEpochSeconds(777),
         messageNumber = 4UL,

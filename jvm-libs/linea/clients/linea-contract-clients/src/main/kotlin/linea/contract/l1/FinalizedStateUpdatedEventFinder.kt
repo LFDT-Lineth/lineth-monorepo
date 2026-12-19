@@ -107,8 +107,8 @@ internal fun getRiscvFinalizedState(
   eventFinder: FinalizedStateUpdatedEventFinder,
   finalizedStateAt: BlockParameter.BlockNumber,
   finalizedL2BlockNumber: (BlockParameter.BlockNumber) -> SafeFuture<ULong>,
-  finalizedStateFromStorage: (BlockParameter.BlockNumber) -> SafeFuture<LinethRollupFinalizedState>,
-): SafeFuture<LinethRollupFinalizedState> {
+  finalizedStateFromStorage: (BlockParameter.BlockNumber) -> SafeFuture<LinethFinalizedState>,
+): SafeFuture<LinethFinalizedState> {
   return finalizedL2BlockNumber(finalizedStateAt)
     .thenCompose { finalizedBlockNumber ->
       eventFinder.find(upToBlock = finalizedStateAt, finalizedBlockNumber = finalizedBlockNumber)
@@ -122,7 +122,7 @@ internal fun getRiscvFinalizedState(
     }
 }
 
-internal fun FinalizedStateUpdatedEvent.toFinalizedState() = LinethRollupFinalizedState(
+internal fun FinalizedStateUpdatedEvent.toFinalizedState() = LinethFinalizedState(
   blockNumber = blockNumber,
   blockTimestamp = timestamp,
   messageNumber = messageNumber,
