@@ -1,9 +1,9 @@
 package lineth.submission
 
 import io.vertx.core.Vertx
-import linea.contract.l1.LineaSmartContractClient
-import linea.contract.l1.LineaValidiumSmartContractClient
 import linea.contract.l1.LinethRollupSmartContractClient
+import linea.contract.l1.LinethSmartContractClient
+import linea.contract.l1.LinethValidiumSmartContractClient
 import linea.domain.BlobRecord
 import linea.domain.BlobSubmittedEvent
 import linea.domain.ProofToFinalize
@@ -28,7 +28,7 @@ class BlobSubmissionCoordinator(
   private val config: Config,
   private val blobsRepository: BlobsRepository,
   private val aggregationsRepository: AggregationsRepository,
-  private val lineaSmartContractClient: LineaSmartContractClient,
+  private val lineaSmartContractClient: LinethSmartContractClient,
   private val blobSubmitter: BlobSubmitter,
   private val vertx: Vertx,
   private val clock: Clock,
@@ -195,7 +195,7 @@ class BlobSubmissionCoordinator(
       config: Config,
       blobsRepository: BlobsRepository,
       aggregationsRepository: AggregationsRepository,
-      lineaSmartContractClient: LineaSmartContractClient,
+      lineaSmartContractClient: LinethSmartContractClient,
       gasPriceCapProvider: GasPriceCapProvider?,
       alreadySubmittedBlobsFilter: AsyncFilter<BlobRecord>,
       blobSubmittedEventDispatcher: Consumer<BlobSubmittedEvent>,
@@ -216,7 +216,7 @@ class BlobSubmissionCoordinator(
           )
         }
 
-        is LineaValidiumSmartContractClient -> {
+        is LinethValidiumSmartContractClient -> {
           ValidiumBlobSubmitter(
             contract = lineaSmartContractClient,
             gasPriceCapProvider = gasPriceCapProvider,
@@ -226,7 +226,7 @@ class BlobSubmissionCoordinator(
         }
 
         else -> throw IllegalArgumentException(
-          "Unsupported LineaSmartContractClient type: ${lineaSmartContractClient::class.java.name} " +
+          "Unsupported LinethSmartContractClient type: ${lineaSmartContractClient::class.java.name} " +
             "for BlobSubmissionCoordinator creation",
         )
       }

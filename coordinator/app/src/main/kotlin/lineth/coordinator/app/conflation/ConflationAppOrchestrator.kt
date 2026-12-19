@@ -4,7 +4,7 @@ import io.vertx.core.Vertx
 import linea.DisabledService
 import linea.LongRunningService
 import linea.clients.StateManagerV1JsonRpcClient
-import linea.contract.l1.LineaSmartContractClientReadOnly
+import linea.contract.l1.LinethSmartContractClientReadOnly
 import linea.contract.l1.Web3JLinethRollupSmartContractClientReadOnly
 import linea.da.RollupResumePoint
 import linea.da.RollupResumePointProvider
@@ -60,7 +60,7 @@ class ConflationAppOrchestrator(
   private val riscvAggregationsRepository: AggregationsRepositoryV2,
   private val forcedTransactionsDao: ForcedTransactionsDao,
   private val lastFinalizedBlock: ULong,
-  private val l1ContractClient: LineaSmartContractClientReadOnly,
+  private val l1ContractClient: LinethSmartContractClientReadOnly,
   private val configs: CoordinatorConfig,
   private val metricsFacade: MetricsFacade,
   private val httpJsonRpcClientFactory: VertxHttpJsonRpcClientFactory,

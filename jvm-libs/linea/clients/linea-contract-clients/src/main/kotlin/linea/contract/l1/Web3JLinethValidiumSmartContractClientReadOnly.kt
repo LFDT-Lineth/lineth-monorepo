@@ -26,7 +26,7 @@ import kotlin.time.Instant
  * @param finalizedStateSearchInitialBlockParameter the L1 block to search for that event from, such as the contract
  * deployment block
  */
-open class Web3JLineaValidiumSmartContractClientReadOnly(
+open class Web3JLinethValidiumSmartContractClientReadOnly(
   val web3j: Web3j,
   val contractAddress: String,
   ethLogsSearcher: EthLogsSearcher,
@@ -34,9 +34,9 @@ open class Web3JLineaValidiumSmartContractClientReadOnly(
   finalizedStateSearchInitialBlockParameter: BlockParameter = BlockParameter.Tag.EARLIEST,
   private val versionRefreshInterval: Duration = 6.seconds,
   private val clock: Clock = Clock.System,
-  private val log: Logger = LogManager.getLogger(Web3JLineaValidiumSmartContractClientReadOnly::class.java),
-) : LineaValidiumSmartContractClientReadOnly,
-  LinethRollupSmartContractClientReadOnlyFinalizedStateProvider,
+  private val log: Logger = LogManager.getLogger(Web3JLinethValidiumSmartContractClientReadOnly::class.java),
+) : LinethValidiumSmartContractClientReadOnly,
+  LinethSmartContractFinalizedStateProvider,
   FinalizedStateDataClientReadOnly {
   protected fun contractClientAtBlock(blockParameter: BlockParameter): ValidiumV1 {
     return ValidiumV1.load(
@@ -73,18 +73,18 @@ open class Web3JLineaValidiumSmartContractClientReadOnly(
   // enums are Comparable with a `latest`, so the two could be extracted into one shared generic and
   // the get-then-set below made atomic (updateAndGet), in both clients together rather than diverging.
   private data class CachedVersion(
-    val version: LineaValidiumContractVersion,
+    val version: LinethValidiumContractVersion,
     val fetchedAt: Instant,
   )
 
   private val smartContractVersionCache = AtomicReference<CachedVersion>(null)
 
-  private fun getSmartContractVersion(): SafeFuture<LineaValidiumContractVersion> {
+  private fun getSmartContractVersion(): SafeFuture<LinethValidiumContractVersion> {
     val cached = smartContractVersionCache.get()
     return when {
       // once upgraded, it's not downgraded
-      cached?.version == LineaValidiumContractVersion.latest ->
-        SafeFuture.completedFuture(LineaValidiumContractVersion.latest)
+      cached?.version == LinethValidiumContractVersion.latest ->
+        SafeFuture.completedFuture(LinethValidiumContractVersion.latest)
 
       // below latest: serve from cache within the refresh interval so repeated getVersion calls
       // don't refetch on every call, while still detecting an upgrade within versionRefreshInterval
@@ -114,23 +114,23 @@ open class Web3JLineaValidiumSmartContractClientReadOnly(
   // CONTRACT_VERSION() exists on both V1, V2, and V3, so the V1 wrapper can read it on either contract.
   internal open fun fetchSmartContractVersion(
     blockParameter: BlockParameter = BlockParameter.Tag.LATEST,
-  ): SafeFuture<LineaValidiumContractVersion> {
+  ): SafeFuture<LinethValidiumContractVersion> {
     return contractClientAtBlock(blockParameter)
       .CONTRACT_VERSION().sendAsync()
       .toSafeFuture()
       .thenApply(::parseContractVersion)
   }
 
-  internal fun parseContractVersion(version: String): LineaValidiumContractVersion =
+  internal fun parseContractVersion(version: String): LinethValidiumContractVersion =
     // Match on the major component so "10.0" is not misread as V1 by a bare "1" prefix.
     when (version.substringBefore('.')) {
-      "1" -> LineaValidiumContractVersion.V1
-      "2" -> LineaValidiumContractVersion.V2
-      "3" -> LineaValidiumContractVersion.V3
+      "1" -> LinethValidiumContractVersion.V1
+      "2" -> LinethValidiumContractVersion.V2
+      "3" -> LinethValidiumContractVersion.V3
       else -> throw IllegalStateException("Unsupported Validium contract version: $version")
     }
 
-  override fun getVersion(blockParameter: BlockParameter): SafeFuture<LineaValidiumContractVersion> {
+  override fun getVersion(blockParameter: BlockParameter): SafeFuture<LinethValidiumContractVersion> {
     return if (blockParameter == BlockParameter.Tag.LATEST) {
       getSmartContractVersion()
     } else {
@@ -157,13 +157,13 @@ open class Web3JLineaValidiumSmartContractClientReadOnly(
         when (version) {
           // V1 contracts have no forced transactions, so the number is always the initial value (0),
           // mirroring the rollup client's V6/V7 behaviour.
-          LineaValidiumContractVersion.V1,
+          LinethValidiumContractVersion.V1,
           // V2 contracts DO track forced transactions on-chain, but the coordinator does not support
           // forced transactions on validium chains yet (they are disabled at app wiring). Once that
           // support lands, this branch must read the FinalizedStateUpdated event like the rollup
           // client's V8+ path instead of reporting the initial value.
-          LineaValidiumContractVersion.V2,
-          LineaValidiumContractVersion.V3,
+          LinethValidiumContractVersion.V2,
+          LinethValidiumContractVersion.V3,
           ->
             FinalizedStateDataProvider.FinalizedStateData(
               blockNumber = finalizedBlockNumber,
@@ -180,15 +180,15 @@ open class Web3JLineaValidiumSmartContractClientReadOnly(
    *
    * @throws UnsupportedOperationException when the contract is V1 or V2
    */
-  override fun getLatestFinalizedState(blockParameter: BlockParameter): SafeFuture<LinethRollupFinalizedState> {
+  override fun getLatestFinalizedState(blockParameter: BlockParameter): SafeFuture<LinethFinalizedState> {
     return getVersion(blockParameter)
       .thenCompose { contractVersion ->
         when (contractVersion) {
-          LineaValidiumContractVersion.V1,
-          LineaValidiumContractVersion.V2,
+          LinethValidiumContractVersion.V1,
+          LinethValidiumContractVersion.V2,
           -> throw UnsupportedOperationException("Contract $contractVersion does not support getLatestFinalizedState")
 
-          LineaValidiumContractVersion.V3 ->
+          LinethValidiumContractVersion.V3 ->
             resolveBlockNumber(web3j, blockParameter).thenCompose { blockNumber ->
               getRiscvFinalizedState(
                 eventFinder = finalizedStateEventFinder,
@@ -224,10 +224,10 @@ open class Web3JLineaValidiumSmartContractClientReadOnly(
     return getVersion()
       .thenCompose { version ->
         when (version) {
-          LineaValidiumContractVersion.V1,
-          LineaValidiumContractVersion.V2,
+          LinethValidiumContractVersion.V1,
+          LinethValidiumContractVersion.V2,
           -> contractClientAtBlock(blockParameter).currentFinalizedShnarf()
-          LineaValidiumContractVersion.V3 -> contractClientV3AtBlock(blockParameter).currentDataRollingHash()
+          LinethValidiumContractVersion.V3 -> contractClientV3AtBlock(blockParameter).currentDataRollingHash()
         }
           .sendAsync()
           .toSafeFuture()
@@ -238,10 +238,10 @@ open class Web3JLineaValidiumSmartContractClientReadOnly(
     return getVersion()
       .thenCompose { version ->
         when (version) {
-          LineaValidiumContractVersion.V1,
-          LineaValidiumContractVersion.V2,
+          LinethValidiumContractVersion.V1,
+          LinethValidiumContractVersion.V2,
           -> throw UnsupportedOperationException("dataRollingHashExists is only supported from V3: version=$version")
-          LineaValidiumContractVersion.V3 -> contractClientV3AtBlock(
+          LinethValidiumContractVersion.V3 -> contractClientV3AtBlock(
             blockParameter,
           ).dataRollingHashExists(dataRollingHash)
         }

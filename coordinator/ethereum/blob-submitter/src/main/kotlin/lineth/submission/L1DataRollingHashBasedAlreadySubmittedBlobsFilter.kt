@@ -1,12 +1,12 @@
 package lineth.submission
 
-import linea.contract.l1.LineaSmartContractClientReadOnly
+import linea.contract.l1.LinethSmartContractClientReadOnly
 import linea.domain.BlobData
 import net.consensys.linea.async.AsyncFilter
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 
 class L1DataRollingHashBasedAlreadySubmittedBlobsFilter(
-  private val lineaSmartContractClientReadOnly: LineaSmartContractClientReadOnly,
+  private val lineaSmartContractClientReadOnly: LinethSmartContractClientReadOnly,
 ) : AsyncFilter<BlobData> {
 
   /**

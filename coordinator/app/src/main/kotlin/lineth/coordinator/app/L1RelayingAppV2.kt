@@ -2,9 +2,7 @@ package lineth.coordinator.app
 
 import io.vertx.core.Vertx
 import linea.LongRunningService
-import linea.contract.l1.LineaSmartContractClient
-import linea.contract.l1.LinethFinalizationSmartContractClient
-import linea.contract.l1.LinethRollupSmartContractClientReadOnlyFinalizedStateProvider
+import linea.contract.l1.LinethSmartContractClient
 import linea.ethapi.EthApiClient
 import linea.web3j.SmartContractErrors
 import linea.web3j.createWeb3jHttpClient
@@ -76,7 +74,7 @@ class L1RelayingAppV2(
       priorityFeeWmaCoefficient = 1.0,
     ),
   ),
-  private val lineaSmartContractClientForDataSubmission: LineaSmartContractClient = createLineaContractClient(
+  private val lineaSmartContractClientForDataSubmission: LinethSmartContractClient = createLineaContractClient(
     l1ChainId = l1ChainId,
     contractAddress = configs.protocol.l1.contractAddress,
     smartContractErrors = smartContractErrors,
@@ -94,7 +92,7 @@ class L1RelayingAppV2(
     signerFactory = signerFactory,
     useEthEstimateGas = false,
   ),
-  private val lineaSmartContractClientForFinalization: LineaSmartContractClient = createLineaContractClient(
+  private val lineaSmartContractClientForFinalization: LinethSmartContractClient = createLineaContractClient(
     l1ChainId = l1ChainId,
     contractAddress = configs.protocol.l1.contractAddress,
     smartContractErrors = smartContractErrors,
@@ -212,14 +210,6 @@ class L1RelayingAppV2(
       DisabledLongRunningService
     } else {
       val finalizationClient = lineaSmartContractClientForFinalization
-      check(
-        finalizationClient is LinethFinalizationSmartContractClient &&
-          finalizationClient is LinethRollupSmartContractClientReadOnlyFinalizedStateProvider,
-      ) {
-        "RISC-V finalization is not supported with data availability=${l1SubmissionConfig.dataAvailability}: " +
-          "its L1 contract client ${finalizationClient::class.java.simpleName} " +
-          "does not provide the last finalized state"
-      }
       AggregationFinalizationCoordinatorV2.create(
         config = AggregationFinalizationCoordinatorV2.Config(
           pollingInterval = l1SubmissionConfig.aggregation.submissionTickInterval,
@@ -227,7 +217,6 @@ class L1RelayingAppV2(
         ),
         aggregationsRepository = aggregationsRepository,
         lineaSmartContractClient = finalizationClient,
-        finalizedStateProvider = finalizationClient,
         gasPriceCapProvider = gasPriceCapProviderForFinalization,
         aggregationSubmittedEventConsumer = relayingMetrics.finalizationSubmittedEventDispatcher(),
         vertx = vertx,

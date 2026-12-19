@@ -9,15 +9,15 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.random.Random
 
 /**
- * [LineaValidiumSmartContractClient] for V3 data rolling hash submission, whose reads come from [readOnlyClient].
+ * [LinethValidiumSmartContractClient] for V3 data rolling hash submission, whose reads come from [readOnlyClient].
  * [acceptDataRollingHash] records each call and, unless it is only an eth_call, stores the stored data rolling hash in
  * [readOnlyClient] and increments the nonce, as the contract does. Other writes are not supported.
  */
 class FakeLineaValidiumSmartContractClient(
   readOnlyClient: FakeLinethRollupSmartContractClientReadOnly = FakeLinethRollupSmartContractClientReadOnly(),
   @Volatile
-  var contractVersion: LineaValidiumContractVersion = LineaValidiumContractVersion.V3,
-) : FakeLineaSmartContractClient(readOnlyClient), LineaValidiumSmartContractClient {
+  var contractVersion: LinethValidiumContractVersion = LinethValidiumContractVersion.V3,
+) : FakeLineaSmartContractClient(readOnlyClient), LinethValidiumSmartContractClient {
   data class AcceptDataRollingHashCall(
     val parentDataRollingHash: ByteArray,
     val storedDataRollingHash: ByteArray,
@@ -60,7 +60,7 @@ class FakeLineaValidiumSmartContractClient(
   val ethCalledCalls: List<AcceptDataRollingHashCall>
     get() = acceptDataRollingHashCalls.filter { it.isEthCall }
 
-  override fun getVersion(blockParameter: BlockParameter): SafeFuture<LineaValidiumContractVersion> =
+  override fun getVersion(blockParameter: BlockParameter): SafeFuture<LinethValidiumContractVersion> =
     SafeFuture.completedFuture(contractVersion)
 
   /** Returns the transaction hash, or null for an eth_call. */
@@ -92,7 +92,7 @@ class FakeLineaValidiumSmartContractClient(
   override fun acceptShnarfData(blobs: List<BlobRecord>, gasPriceCaps: GasPriceCaps?): SafeFuture<String> =
     SafeFuture.failedFuture(UnsupportedOperationException("acceptShnarfData is not supported"))
 
-  override fun finalizeBlocksV9(
+  override fun finalizeBlocksRiscv(
     data: FinalizationDataV5,
     gasPriceCaps: GasPriceCaps?,
     preflightWithEthCall: Boolean,

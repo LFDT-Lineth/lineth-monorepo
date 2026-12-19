@@ -45,7 +45,7 @@ class FakeLinethRollupSmartContractClientReadOnly(
   var contractVersion: LinethRollupContractVersion = LinethRollupContractVersion.V6,
   _finalizedBlocks: List<FinalizedBlock> = listOf(FinalizedBlock(0uL, Clock.System.now(), Random.nextBytes(32))),
   _messageRollingHashes: Map<ULong, ByteArray> = emptyMap(),
-  _l1FinalizedState: LinethRollupFinalizedState = LinethRollupFinalizedState(
+  _l1FinalizedState: LinethFinalizedState = LinethFinalizedState(
     blockNumber = 0UL,
     blockTimestamp = kotlin.time.Clock.System.now(),
     messageNumber = 0UL,
@@ -55,7 +55,7 @@ class FakeLinethRollupSmartContractClientReadOnly(
     FakeLinethRollupSmartContractClientReadOnlyFinalizedStateProvider(_l1FinalizedState),
 ) :
   LinethRollupSmartContractClientReadOnly,
-  LinethRollupSmartContractClientReadOnlyFinalizedStateProvider by finalizedStateProvider {
+  LinethSmartContractFinalizedStateProvider by finalizedStateProvider {
 
   val messageRollingHashes: MutableMap<ULong, ByteArray> = ConcurrentHashMap(_messageRollingHashes)
 
