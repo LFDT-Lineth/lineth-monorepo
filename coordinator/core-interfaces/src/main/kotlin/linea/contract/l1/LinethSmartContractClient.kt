@@ -192,8 +192,8 @@ interface LinethSmartContractClient :
 }
 
 interface LinethRollupSmartContractClient :
-  LinethRollupSmartContractClientReadOnly,
-  LinethSmartContractClient {
+  LinethSmartContractClient,
+  ContractVersionProvider<LinethRollupContractVersion> {
   /**
    *  Simulates the sending of a list of blobs to the smart contract, with EIP4844 transaction.
    */
@@ -218,8 +218,8 @@ interface LinethRollupSmartContractClient :
 }
 
 interface LinethValidiumSmartContractClient :
-  LinethValidiumSmartContractClientReadOnly,
-  LinethSmartContractClient {
+  LinethSmartContractClient,
+  ContractVersionProvider<LinethValidiumContractVersion> {
   /**
    *  Simulates the sending of a list of blobs to the smart contract, with EIP4844 transaction.
    */
