@@ -573,6 +573,40 @@ func (c *Core) programVK(pub wiop.PublicInput) [32]byte {
 	return field.OctupletToBytes(risc5.GetProgramVK(c.sys, pub))
 }
 
+// ProgramVK returns the program VK that the proofs of c carry for the guest
+// elf, in the layout of [Result.ProgramVK], without running the guest.
+//
+// In full mode it is the commitment to [zkcdriver.ProgramRound]: the program
+// round is traced from the predecoded ELF alone ([zkcdriver.ZkCDriver.TraceProgram]),
+// assigned as a proof assigns it, and committed by the PCS of c's own compiled
+// system ([risc5.CommitProgramRound]). It therefore equals the commitment in
+// every proof of the guest by c. dev-zkvm and dev-partial commit nothing and
+// carry the VK derived from the Program ID ([devProgramVK]); dev-mock carries
+// zero.
+func (c *Core) ProgramVK(elf []byte) ([32]byte, error) {
+	switch c.mode {
+	case ProverModeDevMock:
+		return [32]byte{}, nil
+	case ProverModeDevZkVM, ProverModeDevPartial:
+		return field.OctupletToBytes(devProgramVK(guests.ProgramID(elf))), nil
+	}
+	g, err := parseGuest(elf)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	shard, err := c.driver.TraceProgram(g.decoded.EncodeInputs())
+	if err != nil {
+		return [32]byte{}, err
+	}
+	vk, err := risc5.CommitProgramRound(c.sys, func(rt *wiop.Runtime) {
+		c.driver.AssignProgramRound(rt, shard)
+	})
+	if err != nil {
+		return [32]byte{}, err
+	}
+	return field.OctupletToBytes(vk), nil
+}
+
 // executeGuest runs the guest under zkc Execute (the no-trace path), with gogen
 // when gogen is non-nil or the interpreter otherwise, and returns its validated
 // output, framed with schema.

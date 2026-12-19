@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/embedded"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/guests"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/profile"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
@@ -33,6 +34,13 @@ func TestProgramVK(t *testing.T) {
 	assert.Equal(t, proof.Commitments[zkcdriver.ProgramRound], vk)
 	assert.NotEqual(t, field.Octuplet{}, vk, "the program round must be committed")
 
+	t.Run("from the ELF", func(t *testing.T) {
+		got, err := c.ProgramVK(elf)
+		require.NoError(t, err)
+		assert.Equal(t, field.OctupletToBytes(proof.Commitments[zkcdriver.ProgramRound]), got,
+			"the VK computed from the ELF should be the program-round commitment of the proof")
+	})
+
 	t.Run("same program", func(t *testing.T) {
 		other, otherPub, err := proveJob(c, Job{GuestProgramID: id, Payload: make([]byte, 1<<12)})
 		require.NoError(t, err)
@@ -43,9 +51,14 @@ func TestProgramVK(t *testing.T) {
 	t.Run("other program on the same Core", func(t *testing.T) {
 		otherElf, _ := minimal_elf.OutputELF(risc5.NumGuestPublicOutputs)
 		otherID := writeGuest(t, dir, otherElf)
-		_, otherPub, err := proveJob(c, Job{GuestProgramID: otherID})
+		otherProof, otherPub, err := proveJob(c, Job{GuestProgramID: otherID})
 		require.NoError(t, err)
 		assert.NotEqual(t, vk, risc5.GetProgramVK(c.sys, otherPub), "each job must prove the guest named by its own ID")
+
+		got, err := c.ProgramVK(otherElf)
+		require.NoError(t, err)
+		assert.Equal(t, field.OctupletToBytes(otherProof.Commitments[zkcdriver.ProgramRound]), got,
+			"the VK computed from the ELF should be the program-round commitment of the proof")
 	})
 
 	t.Run("forged", func(t *testing.T) {
@@ -65,6 +78,51 @@ func TestProgramVK(t *testing.T) {
 		forged[pos] = field.ElemFromExt(forged[pos].AsExt())
 		assert.ErrorContains(t, c.sys.Verify(proof, forged), "does not carry its declared field tag")
 	})
+}
+
+// TestProgramVKSharded checks that, with sharding, the VK computed from the ELF
+// is the program-round commitment of every shard proof: the first shard and a
+// later one, which differ in size.
+func TestProgramVKSharded(t *testing.T) {
+	dir := t.TempDir()
+	elf, _ := minimal_elf.AllInOneElfProgram()
+	id := writeGuest(t, dir, elf)
+	c, err := New(Config{GuestsDir: dir, Profile: profile.Test()})
+	require.NoError(t, err)
+	require.True(t, c.profile.Sharded(), "the test profile should shard the trace")
+
+	want, err := c.ProgramVK(elf)
+	require.NoError(t, err)
+	for _, i := range []uint{0, 2} {
+		proof, _, err := proveJob(c, Job{GuestProgramID: id, ShardIndexes: []uint{i}})
+		require.NoError(t, err)
+		assert.Equal(t, want, field.OctupletToBytes(proof.Commitments[zkcdriver.ProgramRound]),
+			"shard %d should commit to the program VK computed from the ELF", i)
+	}
+}
+
+// TestProgramVKDevModes checks that, in the modes without a PCS, the VK computed
+// from the ELF is the one their results carry: derived from the Program ID in
+// dev-zkvm and dev-partial, zero in dev-mock.
+func TestProgramVKDevModes(t *testing.T) {
+	elf, _ := minimal_elf.AllInOneElfProgram()
+	dev := field.OctupletToBytes(devProgramVK(guests.ProgramID(elf)))
+	for _, tc := range []struct {
+		mode ProverMode
+		want [32]byte
+	}{
+		{ProverModeDevMock, [32]byte{}},
+		{ProverModeDevZkVM, dev},
+		{ProverModeDevPartial, dev},
+	} {
+		t.Run(string(tc.mode), func(t *testing.T) {
+			c, err := New(Config{Mode: tc.mode, GuestsDir: t.TempDir()})
+			require.NoError(t, err)
+			got, err := c.ProgramVK(elf)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
 }
 
 // TestProgramVKBytes checks that the response VK has the layout the rollup guest

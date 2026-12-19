@@ -1,6 +1,8 @@
 package risc5
 
 import (
+	"fmt"
+
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
@@ -80,4 +82,32 @@ func GetProgramVK(sys *wiop.System, pub wiop.PublicInput) field.Octuplet {
 		vk[i] = pub[pos].AsBase()
 	}
 	return vk
+}
+
+// CommitProgramRound returns the program VK of a proof over sys whose
+// [zkcdriver.ProgramRound] is assigned by assign, without proving: it runs the
+// prover actions of [zkcdriver.ProgramRound] alone, the PCS commit among them,
+// on a fresh runtime, and returns the commitment the [ProgramVKPI] cells read.
+//
+// assign must assign every column of [zkcdriver.ProgramRound], and the round
+// must be the first one, so that no earlier round has to be run.
+//
+// Returns an error if sys commits nothing to [zkcdriver.ProgramRound], as in a
+// system compiled without a PCS.
+func CommitProgramRound(sys *wiop.System, assign func(rt *wiop.Runtime)) (field.Octuplet, error) {
+	if len(sys.Rounds) <= zkcdriver.ProgramRound || !sys.Rounds[zkcdriver.ProgramRound].HasCommitment {
+		return field.Octuplet{}, fmt.Errorf("risc5: CommitProgramRound: the system commits nothing to round %d",
+			zkcdriver.ProgramRound)
+	}
+	rt := wiop.NewRuntime(sys)
+	if rt.CurrentRound().ID != zkcdriver.ProgramRound {
+		return field.Octuplet{}, fmt.Errorf(
+			"risc5: CommitProgramRound: the runtime starts at round %d, not at the program round %d",
+			rt.CurrentRound().ID, zkcdriver.ProgramRound)
+	}
+	assign(rt)
+	for _, a := range rt.CurrentRound().ProverActions {
+		a.Run(rt)
+	}
+	return programCommitment(rt), nil
 }

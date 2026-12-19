@@ -103,7 +103,6 @@ func assignShardRound(
 					var (
 						sys         = run.System
 						columnIDMap = sys.Annotations[corsetColumnMapAnnotationKey].(map[string]wiop.ObjectID)
-						col         = trMod.Column(uint(id))
 						moduleName  = trMod.Name()
 						name        = qualifiedCorsetName(moduleName, trMod.Descriptor().Columns[id].Name)
 					)
@@ -116,6 +115,11 @@ func assignShardRound(
 					if wCol.Round() != round {
 						continue
 					}
+					// Read only once the column is known to be in the round: a
+					// shard traced from the program inputs alone (see
+					// [ZkCDriver.TraceProgram]) keeps the other modules as
+					// descriptors without columns.
+					col := trMod.Column(uint(id))
 
 					// Use unsafe cast to avoid per-element Bytes()/SetBytes()
 					// round-trip.
