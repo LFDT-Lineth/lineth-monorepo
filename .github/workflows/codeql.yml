@@ -74,7 +74,9 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           # security-and-quality = security-extended + CodeQL's maintainability/reliability queries.
-          queries: security-and-quality
+          # java-kotlin stays on security-extended: with autobuild, CodeQL analyzes everything the
+          # build compiles and ignores paths-ignore, so quality queries flood tests and tooling.
+          queries: ${{ matrix.language == 'java-kotlin' && 'security-extended' || 'security-and-quality' }}
           config-file: .github/codeql/codeql-config.yml
           # Only main populates shared dependencies; PRs restore without saving duplicates.
           dependency-caching: ${{ github.ref == 'refs/heads/main' && !startsWith(github.event_name, 'pull_request') && 'full' || 'restore' }}
