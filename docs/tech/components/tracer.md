@@ -237,17 +237,26 @@ Example: 1-100.conflated.v0.2.0.v24.0.0.lt.gz
 
 ```java
 @AutoService(BesuPlugin.class)
-public class TracesEndpointServicePlugin 
+public class TracesEndpointServicePlugin
     extends AbstractLineaOptionsPlugin {
-    
+
+    private GenerateConflatedTracesV2 method;
+
     @Override
-    public void register(BesuContext context) {
-        // Register RPC endpoint
-        rpcEndpointService.registerRPCEndpoint(
-            "linea",
-            "getTracesCountersByBlockNumberV2",
-            this::getTracesCounters
-        );
+    public void register(RegistrationContext context) {
+        // Options are bound; registrations are accepted only in this phase
+        method = new GenerateConflatedTracesV2(/* configuration */);
+        context.getBesuService(RpcEndpointRegistry.class).registerRPCEndpoint(
+            method.getNamespace(), method.getName(), method::execute);
+    }
+
+    @Override
+    public void start(StartContext context) {
+        // Start-tier services exist only from here; Besu does not invoke the
+        // endpoint before every plugin's start() has returned
+        method.init(
+            context.getBesuService(TraceService.class),
+            context.getBesuService(BlockchainService.class));
     }
 }
 ```

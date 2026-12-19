@@ -26,14 +26,17 @@ import java.util.Optional;
 import java.util.function.Function;
 import lombok.extern.slf4j.Slf4j;
 import net.consensys.linea.plugins.AbstractLineaPrivateOptionsPlugin;
-import net.consensys.linea.plugins.BesuServiceProvider;
 import net.consensys.linea.plugins.LineaOptionsPluginConfiguration;
 import net.consensys.linea.plugins.exception.TraceOutputException;
 import net.consensys.linea.plugins.rpc.RequestLimiter;
 import net.consensys.linea.plugins.rpc.RequestLimiterDispatcher;
 import org.hyperledger.besu.plugin.BesuPlugin;
-import org.hyperledger.besu.plugin.ServiceManager;
-import org.hyperledger.besu.plugin.services.RpcEndpointService;
+import org.hyperledger.besu.plugin.RegistrationContext;
+import org.hyperledger.besu.plugin.StartContext;
+import org.hyperledger.besu.plugin.services.BlockSimulationService;
+import org.hyperledger.besu.plugin.services.BlockchainService;
+import org.hyperledger.besu.plugin.services.RpcEndpointRegistry;
+import org.hyperledger.besu.plugin.services.TraceService;
 import org.hyperledger.besu.plugin.services.rpc.PluginRpcRequest;
 
 /**
@@ -45,8 +48,8 @@ import org.hyperledger.besu.plugin.services.rpc.PluginRpcRequest;
 @Slf4j
 @AutoService(BesuPlugin.class)
 public class TracesEndpointServicePlugin extends AbstractLineaPrivateOptionsPlugin {
-  private ServiceManager besuContext;
-  private RpcEndpointService rpcEndpointService;
+  private GenerateConflatedTracesV2 method;
+  private GenerateVirtualBlockConflatedTracesV1 virtualBlockMethod;
 
   @Override
   public Map<String, LineaOptionsPluginConfiguration> getLineaPluginConfigMap() {
@@ -57,20 +60,17 @@ public class TracesEndpointServicePlugin extends AbstractLineaPrivateOptionsPlug
   }
 
   /**
-   * Register the RPC service.
+   * Register the RPC service. The option values are bound when registration runs, so the
+   * configuration is read and checked here, before the database is opened.
    *
-   * @param context the BesuContext to be used.
+   * @param context the registration-phase context
    */
   @Override
-  public void register(final ServiceManager context) {
+  public void register(final RegistrationContext context) {
     super.register(context);
-    besuContext = context;
-    rpcEndpointService = BesuServiceProvider.getRpcEndpointService(context);
-  }
 
-  @Override
-  public void beforeExternalServices() {
-    super.beforeExternalServices();
+    final RpcEndpointRegistry rpcEndpointRegistry =
+        context.getBesuService(RpcEndpointRegistry.class);
 
     final TracesEndpointConfiguration endpointConfiguration =
         (TracesEndpointConfiguration)
@@ -91,16 +91,18 @@ public class TracesEndpointServicePlugin extends AbstractLineaPrivateOptionsPlug
         RequestLimiterDispatcher.getLimiter(
             RequestLimiterDispatcher.SINGLE_INSTANCE_REQUEST_LIMITER_KEY);
 
-    final GenerateConflatedTracesV2 method =
+    method =
         new GenerateConflatedTracesV2(
-            besuContext, reqLimiter, endpointConfiguration, l1L2BridgeSharedConfiguration());
+            reqLimiter, endpointConfiguration, l1L2BridgeSharedConfiguration());
 
-    registerRpcMethod(method.getNamespace(), method.getName(), method::execute);
-
-    final GenerateVirtualBlockConflatedTracesV1 virtualBlockMethod =
-        new GenerateVirtualBlockConflatedTracesV1(
-            reqLimiter, endpointConfiguration, l1L2BridgeSharedConfiguration(), besuContext);
     registerRpcMethod(
+        rpcEndpointRegistry, method.getNamespace(), method.getName(), method::execute);
+
+    virtualBlockMethod =
+        new GenerateVirtualBlockConflatedTracesV1(
+            reqLimiter, endpointConfiguration, l1L2BridgeSharedConfiguration());
+    registerRpcMethod(
+        rpcEndpointRegistry,
         virtualBlockMethod.getNamespace(),
         virtualBlockMethod.getName(),
         virtualBlockMethod::execute);
@@ -123,13 +125,24 @@ public class TracesEndpointServicePlugin extends AbstractLineaPrivateOptionsPlug
   }
 
   private void registerRpcMethod(
+      final RpcEndpointRegistry rpcEndpointRegistry,
       final String namespace,
       final String methodName,
       final Function<PluginRpcRequest, ?> executor) {
-    rpcEndpointService.registerRPCEndpoint(namespace, methodName, executor);
+    rpcEndpointRegistry.registerRPCEndpoint(namespace, methodName, executor);
   }
 
-  /** Start the RPC service. This method loads the OpCodes. */
+  /**
+   * Provides the RPC methods with the Besu services they use, which exist only from this phase.
+   *
+   * @param context the start-phase context
+   */
   @Override
-  public void start() {}
+  public void start(final StartContext context) {
+    super.start(context);
+    final BlockchainService blockchainService = context.getBesuService(BlockchainService.class);
+    method.init(context.getBesuService(TraceService.class), blockchainService);
+    virtualBlockMethod.init(
+        blockchainService, context.getBesuService(BlockSimulationService.class));
+  }
 }

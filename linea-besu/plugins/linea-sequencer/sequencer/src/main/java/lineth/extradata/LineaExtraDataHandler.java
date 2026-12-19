@@ -17,7 +17,7 @@ import org.apache.commons.lang3.mutable.MutableLong;
 import org.apache.tuweni.bytes.Bytes;
 import org.apache.tuweni.units.bigints.UInt32;
 import org.hyperledger.besu.datatypes.Wei;
-import org.hyperledger.besu.plugin.services.RpcEndpointService;
+import org.hyperledger.besu.plugin.services.InProcessRpcService;
 import org.hyperledger.besu.plugin.services.rpc.RpcResponseType;
 
 /**
@@ -31,13 +31,13 @@ import org.hyperledger.besu.plugin.services.rpc.RpcResponseType;
  */
 @Slf4j
 public class LineaExtraDataHandler {
-  private final RpcEndpointService rpcEndpointService;
+  private final InProcessRpcService inProcessRpcService;
   private final ExtraDataConsumer[] extraDataConsumers;
 
   public LineaExtraDataHandler(
-      final RpcEndpointService rpcEndpointService,
+      final InProcessRpcService inProcessRpcService,
       final LineaProfitabilityConfiguration profitabilityConf) {
-    this.rpcEndpointService = rpcEndpointService;
+    this.inProcessRpcService = inProcessRpcService;
     this.extraDataConsumers = new ExtraDataConsumer[] {new Version1Consumer(profitabilityConf)};
   }
 
@@ -137,7 +137,7 @@ public class LineaExtraDataHandler {
       if (profitabilityConf.extraDataSetMinGasPriceEnabled()) {
         final var minGasPriceWei = Wei.of(ethGasPriceKWei).multiply(WEI_IN_KWEI);
         final var resp =
-            rpcEndpointService.call(
+            inProcessRpcService.call(
                 "miner_setMinGasPrice", new Object[] {minGasPriceWei.toShortHexString()});
         if (!resp.getType().equals(RpcResponseType.SUCCESS)) {
           throw new LineaExtraDataException(

@@ -33,6 +33,7 @@ import org.apache.tuweni.bytes.Bytes32;
 import org.apache.tuweni.units.bigints.UInt256;
 import org.hyperledger.besu.datatypes.Address;
 import org.hyperledger.besu.evm.frame.MessageFrame;
+import org.hyperledger.besu.evm.internal.AddressStorageSlotKey;
 import org.hyperledger.besu.evm.worldstate.WorldView;
 
 @Getter
@@ -58,7 +59,10 @@ public class SloadSection extends TraceSection implements PostRollbackDefer {
     accountAddress = hub.accountAddress();
     accountAddressDeploymentNumber = hub.deploymentNumberOfAccountAddress();
     storageKey = Bytes32.leftPad(hub.messageFrame().getStackItem(0));
-    incomingWarmth = hub.messageFrame().getWarmedUpStorage().contains(accountAddress, storageKey);
+    incomingWarmth =
+        hub.messageFrame()
+            .getWarmedUpStorage()
+            .contains(new AddressStorageSlotKey(accountAddress, storageKey));
     valueOriginal =
         EWord.of(
             worldView.get(accountAddress).getOriginalStorageValue(UInt256.fromBytes(storageKey)));

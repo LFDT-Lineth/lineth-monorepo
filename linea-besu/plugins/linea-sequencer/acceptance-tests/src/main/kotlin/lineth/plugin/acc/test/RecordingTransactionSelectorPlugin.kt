@@ -9,11 +9,12 @@ package lineth.plugin.acc.test
 import lineth.txselection.LineaTransactionSelectionResult
 import org.hyperledger.besu.datatypes.Hash
 import org.hyperledger.besu.plugin.BesuPlugin
-import org.hyperledger.besu.plugin.ServiceManager
+import org.hyperledger.besu.plugin.RegistrationContext
+import org.hyperledger.besu.plugin.StartContext
 import org.hyperledger.besu.plugin.data.ProcessableBlockHeader
 import org.hyperledger.besu.plugin.data.TransactionProcessingResult
 import org.hyperledger.besu.plugin.data.TransactionSelectionResult
-import org.hyperledger.besu.plugin.services.RpcEndpointService
+import org.hyperledger.besu.plugin.services.RpcEndpointRegistry
 import org.hyperledger.besu.plugin.services.TransactionSelectionService
 import org.hyperledger.besu.plugin.services.rpc.PluginRpcRequest
 import org.hyperledger.besu.plugin.services.txselection.PluginTransactionSelector
@@ -42,32 +43,12 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class RecordingTransactionSelectorPlugin : BesuPlugin {
 
-  private lateinit var transactionSelectionService: TransactionSelectionService
   private val rejections: ConcurrentHashMap<Hash, TransactionSelectionResult> = ConcurrentHashMap()
   private val lineaRejections: ConcurrentHashMap<Hash, LineaTransactionSelectionResult> = ConcurrentHashMap()
 
-  override fun register(serviceManager: ServiceManager) {
-    transactionSelectionService =
-      serviceManager
-        .getService(TransactionSelectionService::class.java)
-        .orElseThrow { RuntimeException("TransactionSelectionService not found in ServiceManager") }
-
-    serviceManager.getService(RpcEndpointService::class.java).ifPresent { rpcEndpointService ->
-      rpcEndpointService.registerRPCEndpoint("test", "getRejectionReason") { request: PluginRpcRequest ->
-        val txHashHex = request.params[0] as String
-        val txHash = Hash.fromHexString(txHashHex)
-        rejections[txHash]?.toString()
-      }
-      rpcEndpointService.registerRPCEndpoint("test", "getLineaRejectionReason") { request: PluginRpcRequest ->
-        val txHashHex = request.params[0] as String
-        val txHash = Hash.fromHexString(txHashHex)
-        lineaRejections[txHash]?.toString()
-      }
-    }
-  }
-
-  override fun start() {
-    transactionSelectionService.registerPluginTransactionSelectorFactory(
+  override fun register(context: RegistrationContext) {
+    // the selector needs nothing from later phases, so the factory is registered directly
+    context.getBesuService(TransactionSelectionService::class.java).registerPluginTransactionSelectorFactory(
       object : PluginTransactionSelectorFactory {
         override fun create(
           pendingBlockHeader: ProcessableBlockHeader,
@@ -75,7 +56,21 @@ class RecordingTransactionSelectorPlugin : BesuPlugin {
         ): PluginTransactionSelector = RecordingTransactionSelector()
       },
     )
+
+    val rpcEndpointRegistry = context.getBesuService(RpcEndpointRegistry::class.java)
+    rpcEndpointRegistry.registerRPCEndpoint("test", "getRejectionReason") { request: PluginRpcRequest ->
+      val txHashHex = request.params[0] as String
+      val txHash = Hash.fromHexString(txHashHex)
+      rejections[txHash]?.toString()
+    }
+    rpcEndpointRegistry.registerRPCEndpoint("test", "getLineaRejectionReason") { request: PluginRpcRequest ->
+      val txHashHex = request.params[0] as String
+      val txHash = Hash.fromHexString(txHashHex)
+      lineaRejections[txHash]?.toString()
+    }
   }
+
+  override fun start(context: StartContext) {}
 
   override fun stop() {
   }

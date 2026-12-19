@@ -14,6 +14,7 @@ echo "BESU_VERSION=$BESU_VERSION"
 echo "LOCAL_BESU_ZIP_PATH=$LOCAL_BESU_ZIP_PATH"
 echo "LOCAL_SEQUENCER_DIST_FOLDER: $LOCAL_SEQUENCER_DIST_FOLDER"
 echo "LOCAL_TRACER_DIST_FOLDER: $LOCAL_TRACER_DIST_FOLDER"
+echo "LOCAL_SHOMEI_DIST_FOLDER: $LOCAL_SHOMEI_DIST_FOLDER"
 
 if [ -z "$BESU_VERSION" ]; then
   echo "Please provide besu version in env BESU_VERSION"
@@ -32,6 +33,10 @@ fi
 
 if [ -z "$LOCAL_TRACER_DIST_FOLDER" ]; then
   echo "Please provide a valid path for the tracer plugin distribution folder in env LOCAL_TRACER_DIST_FOLDER"
+  exit 1
+fi
+if [ -z "$LOCAL_SHOMEI_DIST_FOLDER" ]; then
+  echo "Please provide a valid path for the besu-shomei-plugin distribution folder in env LOCAL_SHOMEI_DIST_FOLDER"
   exit 1
 fi
 
@@ -68,10 +73,11 @@ cp -a $LOCAL_TRACER_DIST_FOLDER/. .
 # echo "getting linea_staterecovery_plugin_version: $LINETH_STATERECOVERY_PLUGIN_VERSION"
 # wget -nv https://github.com/LFDT-Lineth/lineth-monorepo/releases/download/linea-staterecovery-v$LINETH_STATERECOVERY_PLUGIN_VERSION/linea-staterecovery-besu-plugin-v$LINETH_STATERECOVERY_PLUGIN_VERSION.jar
 
-echo "getting shomei_plugin_version: $SHOMEI_PLUGIN_VERSION"
-wget -nv https://github.com/Consensys/besu-shomei-plugin/releases/download/v$SHOMEI_PLUGIN_VERSION/besu-shomei-plugin-v$SHOMEI_PLUGIN_VERSION.zip
-unzip -j -o besu-shomei-plugin-v$SHOMEI_PLUGIN_VERSION.zip
-rm besu-shomei-plugin-v$SHOMEI_PLUGIN_VERSION.zip
+# TEMPORARY: built from source at the commit pinned in gradle/libs.versions.toml (see the shomei
+# section of ../../besu/build.gradle); SHOMEI_PLUGIN_VERSION in versions.env names that commit for
+# the image's versions.txt. Restore the release download once the port is released.
+echo "using JAR files under local besu-shomei-plugin distribution folder: $LOCAL_SHOMEI_DIST_FOLDER (shomei_plugin_version: $SHOMEI_PLUGIN_VERSION)"
+cp -a $LOCAL_SHOMEI_DIST_FOLDER/. .
 
 popd
 

@@ -11,11 +11,13 @@ import lineth.plugin.acc.test.FakeChainSecurityPolicyTxValidatorPlugin.Companion
 import lineth.plugin.acc.test.FakeChainSecurityPolicyTxValidatorPlugin.Companion.blockBySender
 import lineth.plugin.acc.test.FakeChainSecurityPolicyTxValidatorPlugin.Companion.reset
 import lineth.security.ChainSecurityPolicy
+import lineth.sequencer.txselection.ForwardingTransactionSelectorFactory
 import lineth.txselection.LineaTransactionSelectionResult
 import lineth.txselection.LineaTransactionSelectionResult.chainSecurityRuleViolated
 import org.apache.tuweni.bytes.Bytes
 import org.hyperledger.besu.plugin.BesuPlugin
-import org.hyperledger.besu.plugin.ServiceManager
+import org.hyperledger.besu.plugin.RegistrationContext
+import org.hyperledger.besu.plugin.StartContext
 import org.hyperledger.besu.plugin.data.ProcessableBlockHeader
 import org.hyperledger.besu.plugin.data.TransactionProcessingResult
 import org.hyperledger.besu.plugin.data.TransactionSelectionResult
@@ -37,22 +39,21 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class FakeChainSecurityPolicyTxValidatorPlugin : BesuPlugin {
 
-  private lateinit var transactionSelectionService: TransactionSelectionService
-  private lateinit var serviceManager: ServiceManager
+  // the factory is accepted only during registration, while the ChainSecurityPolicy it needs is
+  // a plugin-provided service readable only from start(): the forwarder bridges the two phases
+  private val selectorFactory = ForwardingTransactionSelectorFactory(PLUGIN_NAME)
 
-  override fun register(serviceManager: ServiceManager) {
-    this.serviceManager = serviceManager
-    transactionSelectionService =
-      serviceManager
-        .getService(TransactionSelectionService::class.java)
-        .orElseThrow { RuntimeException("TransactionSelectionService not found in ServiceManager") }
+  override fun register(context: RegistrationContext) {
+    context.getBesuService(
+      TransactionSelectionService::class.java,
+    ).registerPluginTransactionSelectorFactory(selectorFactory)
   }
 
-  override fun start() {
-    val chainSecurityPolicy = serviceManager
-      .getService(ChainSecurityPolicy::class.java)
-      .orElseThrow { RuntimeException("ChainSecurityPolicy not found in ServiceManager") }
-    transactionSelectionService.registerPluginTransactionSelectorFactory(
+  override fun start(context: StartContext) {
+    val chainSecurityPolicy = context
+      .getPluginService(ChainSecurityPolicy::class.java)
+      .orElseThrow { RuntimeException("ChainSecurityPolicy not published by any plugin") }
+    selectorFactory.setTarget(
       object : PluginTransactionSelectorFactory {
         override fun create(
           pendingBlockHeader: ProcessableBlockHeader,

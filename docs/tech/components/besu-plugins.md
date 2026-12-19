@@ -259,30 +259,37 @@ Rebuild L2 state by replaying L1 submission data.
 
 ```kotlin
 class LineaStateRecoveryPlugin : BesuPlugin {
-    
-    override fun register(context: BesuContext) {
-        // Get required services
-        blockchainService = context.getService(BlockchainService::class.java)
-        syncService = context.getService(SynchronizationService::class.java)
-        
-        // Register CLI options
-        registerOptions()
+
+    override fun defineOptions(options: PicoCLIOptions) {
+        // Declare CLI options; the command line is parsed after every plugin has returned
+        options.addPicoCLIOptions("staterecovery", cliOptions)
     }
-    
-    override fun start() {
-        // Initialize recovery service
-        val recoveryService = StateRecoveryService(
-            l1Client = L1EthApiClient(l1RpcUrl),
-            blobscanClient = BlobScanClient(blobscanUrl),
-            blockImporter = BesuBlockImporter(blockchainService),
-            stateManager = ShomeiStateManager(shomeiUrl)
+
+    override fun register(context: RegistrationContext) {
+        // Option values are bound here. Only registration-tier services are offered,
+        // and this is the only phase in which registrations are accepted.
+    }
+
+    override fun start(context: StartContext) {
+        // Start-tier services: blockchain, node configuration, status persistence
+        val blockchainService = context.getBesuService(BlockchainService::class.java)
+        recoveryStatusPersistence = FileBasedRecoveryStatusPersistence(
+            context.getBesuService(BesuConfiguration::class.java)
+                .dataPath.resolve("plugin-staterecovery-status.json")
         )
-        
-        // Start recovery from configured block
-        recoveryService.startRecovery(
-            startBlockNumber = config.startBlock,
-            targetBlockNumber = config.targetBlock
+    }
+
+    override fun afterMainLoop(context: RunningContext) {
+        // Running-tier services (sync, P2P, mining) answer only once the main loop is up
+        recoveryModeManager = RecoveryModeManager(
+            p2pService = context.getBesuService(P2PService::class.java),
+            miningService = context.getBesuService(MiningService::class.java),
+            synchronizationService = context.getBesuService(SynchronizationService::class.java),
+            // ...
         )
+        stateRecoveryApp = createAppAllInProcess(/* L1, blobscan and Shomei clients */)
+        context.getBesuService(BesuEvents::class.java).addBlockAddedListener(recoveryModeManager)
+        stateRecoveryApp.start().get()
     }
 }
 ```
@@ -320,30 +327,57 @@ state-recovery/
 
 ## Plugin Lifecycle
 
+Each phase receives its own context, and every Besu-provided service declares the earliest
+phase it works in. A lookup in the wrong phase does not compile.
+
 ```
-┌────────────────────────────────────────────────────────────────────────┐
-│                        PLUGIN LIFECYCLE                                │
-│                                                                        │
-│  1. Discovery            2. Register              3. Start             │
-│  ┌─────────────────┐     ┌─────────────────┐     ┌─────────────────┐   │
-│  │ @AutoService    │     │ register()      │     │ start()         │   │
-│  │ (BesuPlugin)    │────▶│                 │────▶│                 │   │
-│  │                 │     │ - Get services  │     │ - Initialize    │   │
-│  │ META-INF/       │     │ - Register CLI  │     │ - Start workers │   │
-│  │ services/       │     │ - Register RPC  │     │ - Begin         │   │
-│  │                 │     │                 │     │   processing    │   │
-│  └─────────────────┘     └─────────────────┘     └─────────────────┘   │
-│                                                                        │
-│  4. Running              5. Stop                                       │
-│  ┌─────────────────┐     ┌─────────────────┐                           │
-│  │ Process blocks  │     │ stop()          │                           │
-│  │ Handle requests │────▶│                 │                           │
-│  │ Validate txs    │     │ - Cleanup       │                           │
-│  │                 │     │ - Close conns   │                           │
-│  └─────────────────┘     └─────────────────┘                           │
-│                                                                        │
-└────────────────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────────────┐
+│                               PLUGIN LIFECYCLE                                   │
+│                                                                                  │
+│  1. Discovery          2. Define options       3. Register                       │
+│  ┌──────────────────┐  ┌──────────────────┐    ┌───────────────────────────────┐ │
+│  │ @AutoService     │  │ defineOptions    │    │ register(RegistrationContext) │ │
+│  │ (BesuPlugin)     │─▶│ (PicoCLIOptions) │───▶│                               │ │
+│  │                  │  │                  │    │ - options are bound           │ │
+│  │ META-INF/        │  │ - add CLI options│    │ - registration-tier services  │ │
+│  │ services/        │  │ - no other work  │    │ - register RPC, factories,    │ │
+│  │ (alphabetical)   │  │                  │    │   rules, metric categories    │ │
+│  └──────────────────┘  └──────────────────┘    │ - publish plugin services     │ │
+│                                                └───────────────────────────────┘ │
+│                                                                                  │
+│  4. Start                        5. After main loop                              │
+│  ┌────────────────────────────┐  ┌──────────────────────────────┐                │
+│  │ start(StartContext)        │  │ afterMainLoop(RunningContext)│                │
+│  │                            │─▶│                              │                │
+│  │ - start-tier services      │  │ - running-tier services:     │                │
+│  │ - initialize, subscribe    │  │   sync, P2P, mining, tx pool │                │
+│  │ - before any port opens    │  │ - ports are already open     │                │
+│  └────────────────────────────┘  └──────────────────────────────┘                │
+│                                                                                  │
+│  6. Running                      7. Stop                                         │
+│  ┌────────────────────────────┐  ┌──────────────────────────────┐                │
+│  │ Process blocks             │  │ stop()                       │                │
+│  │ Handle requests            │─▶│                              │                │
+│  │ Validate and select txs    │  │ - reverse start order        │                │
+│  │                            │  │ - 30 s limit per plugin      │                │
+│  └────────────────────────────┘  └──────────────────────────────┘                │
+│                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────┘
 ```
+
+Service tiers used by the Linea plugins:
+
+| Tier | Available from | Services |
+|------|----------------|----------|
+| Registration | `register()` | `BesuConfiguration`, `MetricCategoryRegistry`, `RpcEndpointRegistry`, `TransactionSelectionService`, `TransactionPoolValidatorService`, `TransactionValidatorService` |
+| Start | `start()` and later | `BesuConfiguration`, `BlockchainService`, `WorldStateService`, `MetricsSystem`, `BesuEvents`, `TransactionSimulationService`, `BlockSimulationService`, `TraceService`, `InProcessRpcService` |
+| Running | `afterMainLoop()` | `TransactionPoolService`, `SynchronizationService`, `P2PService`, `MiningService` |
+
+Registrations are accepted only during `register()`; a registration made later fails with
+`RegistrationClosedException`. Objects that Besu takes at registration but that depend on
+start-tier services (the transaction selector and pool validator factories, the RPC method
+objects) are therefore created in `register()` and completed in `start()`. Besu does not invoke
+them before every plugin's `start()` has returned.
 
 ## Shared Infrastructure
 
@@ -353,22 +387,31 @@ Base class providing common functionality:
 
 ```kotlin
 abstract class AbstractLineaSharedPrivateOptionsPlugin : BesuPlugin {
-    
-    // Shared services
-    protected lateinit var blockchainService: BlockchainService
-    protected lateinit var worldStateService: WorldStateService
-    protected lateinit var metricsSystem: MetricsSystem
-    protected lateinit var bundlePoolService: BundlePoolService
-    
-    // Shared configuration
-    protected lateinit var transactionSelectorConfig: TransactionSelectorConfig
-    protected lateinit var poolValidatorConfig: PoolValidatorConfig
-    protected lateinit var profitabilityConfig: ProfitabilityConfig
-    
-    override fun register(context: BesuContext) {
-        // Initialize shared services
-        blockchainService = context.getService(BlockchainService::class.java)
-        worldStateService = context.getService(WorldStateService::class.java)
+
+    // Shared services, held in statics and filled once by the first plugin to reach each phase
+    protected lateinit var besuConfiguration: BesuConfiguration      // registration tier
+    protected lateinit var rpcEndpointRegistry: RpcEndpointRegistry  // registration tier
+    protected lateinit var blockchainService: BlockchainService      // start tier
+    protected lateinit var worldStateService: WorldStateService      // start tier
+    protected lateinit var metricsSystem: MetricsSystem              // start tier
+    protected lateinit var inProcessRpcService: InProcessRpcService  // start tier
+    protected lateinit var bundlePoolService: BundlePoolService      // built in start
+
+    override fun register(context: RegistrationContext) {
+        // once, by the first plugin registered: registration-tier services and the
+        // ChainSecurityPolicy published for other plugins
+        besuConfiguration = context.getBesuService(BesuConfiguration::class.java)
+        rpcEndpointRegistry = context.getBesuService(RpcEndpointRegistry::class.java)
+        context.registerService(ChainSecurityPolicy::class.java, lineaChainSecurityPolicy)
+    }
+
+    override fun start(context: StartContext) {
+        // once, by the first plugin started: start-tier services and the shared Linea objects
+        blockchainService = context.getBesuService(BlockchainService::class.java)
+        worldStateService = context.getBesuService(WorldStateService::class.java)
+        metricsSystem = context.getBesuService(MetricsSystem::class.java)
+        inProcessRpcService = context.getBesuService(InProcessRpcService::class.java)
+        bundlePoolService = LineaLimitedBundlePool(/* ... */)
         // ...
     }
 }
