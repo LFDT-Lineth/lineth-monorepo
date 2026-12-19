@@ -36,16 +36,22 @@ import net.consensys.linea.traces.TracesCountersV5
 import org.apache.logging.log4j.LogManager
 import org.apache.logging.log4j.Logger
 import org.assertj.core.api.Assertions.assertThat
+import org.awaitility.Awaitility.await
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito
+import org.mockito.kotlin.any
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.spy
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -138,6 +144,7 @@ class RollupProofGeneratingCoordinatorTest {
     rollupDeadline: Duration? = null,
     resumePointSupplier: () -> SafeFuture<RollupResumePoint> = { SafeFuture.completedFuture(resumePoint) },
     log: Logger = LogManager.getLogger(RollupProofGeneratingCoordinator::class.java),
+    pollingInterval: Duration = 1.seconds,
   ): RollupProofGeneratingCoordinator =
     RollupProofGeneratingCoordinator(
       rollupProverClient = proverClient,
@@ -156,7 +163,7 @@ class RollupProofGeneratingCoordinatorTest {
       rollupTriggers = rollupTriggers,
       blockEncoder = DaTestConflations.encoder,
       config = RollupProofGeneratingCoordinator.Config(
-        pollingInterval = 1.seconds,
+        pollingInterval = pollingInterval,
         daCodecVersion = DaCodecVersion.FAKE,
         chainId = 1337UL,
         rollupDeadline = rollupDeadline,
@@ -445,6 +452,35 @@ class RollupProofGeneratingCoordinatorTest {
     fetchedRanges.clear()
     restarted.action().get()
     assertThat(fetchedRanges).`as`("the stopped stage reads nothing more").isEmpty()
+  }
+
+  @Test
+  fun `a DA pipeline error stops the timer and is logged once`() {
+    val uninterrupted = createCoordinator()
+    prove(a, b, c, d)
+    uninterrupted.action().get()
+    val context1 = pollProofs().first()
+
+    // After the restart, blocks 4..5 are persisted as one batch: its segment differs from D's, failing the DA pipeline.
+    batchesRepository.deleteBatchesAfterBlockNumber(4L).get()
+    prove(merged(d, e))
+    val log = spy(LogManager.getLogger(RollupProofGeneratingCoordinator::class.java))
+    val restarted = createCoordinator(
+      resumePoint = resumePointAfter(context1),
+      log = log,
+      pollingInterval = 10.milliseconds,
+    )
+
+    restarted.start().get()
+    await().untilAsserted {
+      verify(log).error(eq("DA pipeline failed, stopping the rollup stage: errorMessage={}"), any(), any<Throwable>())
+    }
+
+    // The timer is gone: stopping the stage finds nothing running.
+    restarted.stop().get()
+    verify(log).info("Service is not running to stop it!")
+    verify(log, times(1))
+      .error(eq("DA pipeline failed, stopping the rollup stage: errorMessage={}"), any(), any<Throwable>())
   }
 
   /** The resume point the persisted row of [context] gives, as the rollup resume point providers build it. */

@@ -55,8 +55,6 @@ class L1RelayingAppV2(
   private val l1FeeHistoriesRepository: FeeHistoriesRepositoryWithCache,
   private val riscvRollupsDao: RiscvRollupsDao,
   private val aggregationsRepository: AggregationsRepositoryV2,
-  /** The `_proofType` of `finalizeBlocks`: the index of the L1 verifier of the RISC-V aggregation proofs. */
-  private val aggregationProofType: UInt = DEFAULT_AGGREGATION_PROOF_TYPE,
   private val signerFactory: SignerFactory = DefaultSignerFactory,
   private val clock: Clock = Clock.System,
   private val l1EthApiClient: EthApiClient = createEthApiClient(
@@ -116,10 +114,6 @@ class L1RelayingAppV2(
   ),
   private val log: Logger = LogManager.getLogger(L1RelayingAppV2::class.java),
 ) : LongRunningService {
-  companion object {
-    /** The verifier that the L1 contract registers at its initialization. */
-    const val DEFAULT_AGGREGATION_PROOF_TYPE: UInt = 0u
-  }
 
   init {
     if (l1SubmissionConfig.blob.isDisabled()) {
@@ -230,7 +224,6 @@ class L1RelayingAppV2(
         config = AggregationFinalizationCoordinatorV2.Config(
           pollingInterval = l1SubmissionConfig.aggregation.submissionTickInterval,
           proofSubmissionDelay = l1SubmissionConfig.aggregation.submissionDelay,
-          proofType = aggregationProofType,
         ),
         aggregationsRepository = aggregationsRepository,
         lineaSmartContractClient = finalizationClient,

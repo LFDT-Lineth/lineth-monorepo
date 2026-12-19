@@ -32,12 +32,18 @@ import {
   FORCED_TRANSACTION_SENDER_ROLE,
 } from "../common/constants";
 import {
+  assertVerifierHash,
   deployContractFromArtifacts,
   getDeployNonceFromEnv,
   getInitializerData,
   loadArtifactFromDirectory,
 } from "../common/helpers/deployments";
-import { getBooleanEnvVarOrDefault, getEnvVarOrDefault, getRequiredEnvVar } from "../common/helpers/environment";
+import {
+  getBooleanEnvVarOrDefault,
+  getEnvVarOrDefault,
+  getOptionalEnvVarList,
+  getRequiredEnvVar,
+} from "../common/helpers/environment";
 import { resolveOneModelFeeOverrides } from "../common/helpers/feeOverrides";
 import {
   getDeploymentNetworkName,
@@ -51,6 +57,7 @@ dotenv.config();
 async function main() {
   const networkName = getDeploymentNetworkName();
   const verifierName = getRequiredEnvVar("VERIFIER_CONTRACT_NAME");
+  const verifierHash = getRequiredEnvVar("VERIFIER_HASH");
   const linethRollupInitialBlockHash = getRequiredEnvVar("INITIAL_L2_BLOCK_HASH");
   const linethRollupInitialL2BlockNumber = getRequiredEnvVar("INITIAL_L2_BLOCK_NUMBER");
   const linethRollupSecurityCouncil = requireAddressFromRegistryOrEnv(
@@ -91,9 +98,9 @@ async function main() {
   ];
   const roleAddresses = getEnvVarOrDefault("LINETH_ROLLUP_ROLE_ADDRESSES", defaultRoleAddresses);
 
-  // The local RISC-V stack disables L1 blob and aggregation submission, so no finalization checks a
-  // program key yet - a randomly generated placeholder is enough to satisfy initialization.
-  const programKeys = [ethers.hexlify(ethers.randomBytes(32))];
+  // The guests' program VKs when the local RISC-V stack proves with dev-zkvm, otherwise a placeholder.
+  const providedProgramKeys = getOptionalEnvVarList("LINETH_ROLLUP_PROGRAM_KEYS");
+  const programKeys = providedProgramKeys.length > 0 ? providedProgramKeys : [ethers.hexlify(ethers.randomBytes(32))];
 
   const verifierArtifacts = loadArtifactFromDirectory(path.join(__dirname, "./dynamic-artifacts"), verifierName);
 
@@ -143,12 +150,15 @@ async function main() {
       addressFilter.getAddress(),
     ]);
 
+  await assertVerifierHash(verifier, verifierHash);
+
   const initializer = getInitializerData(LinethRollupV9Abi, "initialize", [
     {
       initialBlockHash: linethRollupInitialBlockHash,
       initialL2BlockNumber: linethRollupInitialL2BlockNumber,
       genesisTimestamp: linethRollupGenesisTimestamp,
       defaultVerifier: verifierAddress,
+      defaultVerifierHash: verifierHash,
       rateLimitPeriodInSeconds: linethRollupRateLimitPeriodInSeconds,
       rateLimitAmountInWei: linethRollupRateLimitAmountInWei,
       roleAddresses,
@@ -204,6 +214,10 @@ async function main() {
       blockNumberDeadlineBuffer,
     ];
 
+    // V8 deploys its Mimc library at nonce 5. Filling it keeps the token bridge and test ERC20 deploys, which run in
+    // parallel from nonce 7, unblocked and at their V8 addresses.
+    await wallet.sendTransaction({ to: wallet.address, nonce: walletNonce + 5, ...feeOverrides });
+
     const forcedTransactionGateway = await deployContractFromArtifacts(
       forcedTransactionGatewayName,
       ForcedTransactionGatewayAbi,
@@ -211,7 +225,7 @@ async function main() {
       wallet,
       ...args,
       {
-        nonce: walletNonce + 5,
+        nonce: walletNonce + 6,
         ...feeOverrides,
       },
     );

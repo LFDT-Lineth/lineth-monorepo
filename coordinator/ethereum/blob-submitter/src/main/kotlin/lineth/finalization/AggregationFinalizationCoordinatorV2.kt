@@ -48,13 +48,9 @@ class AggregationFinalizationCoordinatorV2(
   name = "AggregationFinalizationCoordinatorV2",
   timerSchedule = TimerSchedule.FIXED_DELAY,
 ) {
-  /**
-   * @property proofType the `_proofType` of `finalizeBlocks`: the index of the verifier of the aggregation proofs
-   */
   class Config(
     val pollingInterval: Duration,
     val proofSubmissionDelay: Duration,
-    val proofType: UInt,
   )
 
   /** An aggregation to finalize, and the last finalized state on L1 that it continues from. */
@@ -130,7 +126,7 @@ class AggregationFinalizationCoordinatorV2(
             startBlockNumber = aggregation.startBlockNumber,
             endBlockNumber = aggregation.endBlockNumber,
             startBlockTimestamp = aggregationToFinalize.startBlockTimestamp,
-            finalizationData = toFinalizationData(aggregationToFinalize, config.proofType),
+            finalizationData = toFinalizationData(aggregationToFinalize),
           ).thenApply { }
         }
       }
@@ -148,13 +144,12 @@ class AggregationFinalizationCoordinatorV2(
      */
     internal fun toFinalizationData(
       aggregationToFinalize: AggregationToFinalize,
-      proofType: UInt,
     ): FinalizationDataV5 {
       val (aggregation, _, lastFinalizedState) = aggregationToFinalize
       val pi = aggregation.publicInputs
       return FinalizationDataV5(
         aggregatedProof = aggregation.proof,
-        proofType = proofType,
+        verifierHash = aggregation.verifierHash,
         parentBlockHash = pi.parentBlockHash,
         endBlockNumber = pi.endBlockNumber,
         lastFinalizedTimestamp = lastFinalizedState.blockTimestamp,
@@ -169,6 +164,7 @@ class AggregationFinalizationCoordinatorV2(
         endDataRollingHash = pi.endDataRollingHash,
         parentDataTailTakeBytes = pi.parentSharedBlobCarryOverTailBytes.toULong(),
         finalDataTailDiscardBytes = pi.finalSharedBlobCarryOverTailBytes.toULong(),
+        aggregationProgramKey = aggregation.programVk,
         l2MerkleRoots = pi.l2L1Roots,
         filteredAddresses = pi.filteredAddresses,
         programKeys = pi.programVks,

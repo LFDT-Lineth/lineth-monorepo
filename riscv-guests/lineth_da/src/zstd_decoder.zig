@@ -1,10 +1,11 @@
 //! Decompression of the data-availability zstd frame over upstream libzstd. A frame has one form:
-//! its header declares the content size and the ID of the dictionary, and a window of at most
-//! `max_window_size` bytes; the frame has no content checksum, is complete and ends the input. The
-//! content decodes in one pass into a buffer of exactly the declared size. `Decoder.validate`
-//! checks a frame's header and extent once and yields a `Frame`, which `Decoder.decompress` decodes.
-//! The decoder allocates through the Zig allocator it is given (libzstd's `ZSTD_customMem`) when it
-//! is created, and decompression runs on that memory.
+//! its header declares the content size and the ID of the dictionary, and the frame is
+//! single-segment, so its window is its content size, of at most `max_content_size` bytes; the frame
+//! has no content checksum, is complete and ends the input. The content decodes in one pass into a
+//! buffer of exactly the declared size. `Decoder.validate` checks a frame's header and extent once
+//! and yields a `Frame`, which `Decoder.decompress` decodes. The decoder allocates through the Zig
+//! allocator it is given (libzstd's `ZSTD_customMem`) when it is created, and decompression runs on
+//! that memory.
 
 const std = @import("std");
 
@@ -38,14 +39,21 @@ pub const FrameError = error{
     DictionaryMismatch,
     /// The frame carries a content checksum.
     ChecksumPresent,
-    /// The header declares a window beyond `max_window_size`.
-    WindowTooLarge,
+    /// The header carries a window descriptor, where a single-segment frame takes its content size
+    /// for its window.
+    WindowDescriptorPresent,
+    /// The header declares a content size, which is the window, beyond `max_content_size`.
+    ContentTooLarge,
 };
 
 pub const Error = InitError || FrameError;
 
-/// The largest window a frame may declare: the limit of libzstd's streaming decoder.
-pub const max_window_size: u64 = (1 << 27) + 1;
+/// The largest content a frame may have: the window limit of libzstd's streaming decoder.
+pub const max_content_size: u64 = (1 << 27) + 1;
+
+/// RFC 8878 `Single_Segment_flag`: bit 5 of the frame header descriptor, the byte after the magic
+/// number.
+const single_segment_flag: u8 = 1 << 5;
 
 /// `ZSTD_CONTENTSIZE_UNKNOWN`, the content size of a frame that declares none: the largest 64-bit
 /// value, which the header spells as the wrap-around `0ULL - 1`.
@@ -105,7 +113,8 @@ pub const Decoder = struct {
         if (header.dictID == 0) return error.MissingDictionaryId;
         if (header.dictID != self.state.dictionary_id) return error.DictionaryMismatch;
         if (header.checksumFlag != 0) return error.ChecksumPresent;
-        if (header.windowSize > max_window_size) return error.WindowTooLarge;
+        if (bytes[4] & single_segment_flag == 0) return error.WindowDescriptorPresent;
+        if (header.frameContentSize > max_content_size) return error.ContentTooLarge;
 
         const frame_len = c.ZSTD_findFrameCompressedSize(bytes.ptr, bytes.len);
         if (c.ZSTD_isError(frame_len) != 0) return switch (c.ZSTD_getErrorCode(frame_len)) {

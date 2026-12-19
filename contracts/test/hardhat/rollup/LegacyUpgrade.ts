@@ -44,6 +44,8 @@ import {
   GENESIS_L2_TIMESTAMP,
   HASH_ZERO,
   INITIALIZED_ALREADY_MESSAGE,
+  SET_PROGRAM_KEY_ROLE,
+  TEST_AGGREGATION_PROGRAM_KEY,
   INITIAL_WITHDRAW_LIMIT,
   ONE_DAY_IN_SECONDS,
   OPERATOR_ROLE,
@@ -89,11 +91,21 @@ function postUpgradeFinalizationData(
     endDataRollingHash,
     parentDataTailTakeBytes: 0n,
     finalDataTailDiscardBytes: 0n,
+    aggregationProgramKey: TEST_AGGREGATION_PROGRAM_KEY,
     l2MerkleRoots: [],
     filteredAddresses: [],
     programKeys: [],
     l2MessagingBlocksOffsets: "0x",
   };
+}
+
+/** Allows the fixtures' aggregation program key on an upgraded proxy, which starts with no program keys. */
+async function allowAggregationProgramKey(
+  rollup: Pick<TestLinethRollup, "connect">,
+  securityCouncil: SignerWithAddress,
+): Promise<void> {
+  await rollup.connect(securityCouncil).grantRole(SET_PROGRAM_KEY_ROLE, securityCouncil.address);
+  await rollup.connect(securityCouncil).setProgramKeys([TEST_AGGREGATION_PROGRAM_KEY]);
 }
 
 /** Post-upgrade `getRequiredForcedTransactionFields` call against the (still legacy-hash) genesis finalized state. */
@@ -209,6 +221,7 @@ describe("Legacy in-place upgrades (real previous bytecode)", () => {
         initialL2BlockNumber: 0n,
         genesisTimestamp: 0n,
         defaultVerifier: fixture.verifier,
+        defaultVerifierHash: HASH_ZERO,
         rateLimitPeriodInSeconds: ONE_DAY_IN_SECONDS,
         rateLimitAmountInWei: INITIAL_WITHDRAW_LIMIT,
         roleAddresses: [],
@@ -240,6 +253,7 @@ describe("Legacy in-place upgrades (real previous bytecode)", () => {
         initialL2BlockNumber: 0n,
         genesisTimestamp: 0n,
         defaultVerifier: fixture.verifier,
+        defaultVerifierHash: HASH_ZERO,
         rateLimitPeriodInSeconds: ONE_DAY_IN_SECONDS,
         rateLimitAmountInWei: INITIAL_WITHDRAW_LIMIT,
         roleAddresses: [],
@@ -274,12 +288,14 @@ describe("Legacy in-place upgrades (real previous bytecode)", () => {
       // L1 defaults keep the previous (genesis) L1 rolling hash state; forced transaction state is still the genesis
       // (0, EMPTY_HASH) passed in, so only the timestamp moves.
       // The event carries the kept values, so it always matches the stored finalized state.
-      await expectEvent(v, v.connect(operator).finalizeBlocks("0x01", 0, finalizationData), "FinalizedStateUpdated", [
-        finalizationData.endBlockNumber,
-        finalTimestamp,
-        0n,
-        0n,
-      ]);
+      await allowAggregationProgramKey(v as unknown as TestLinethRollup, securityCouncil);
+      // The legacy proof type 0 verifier stays reachable under the zero verifier hash.
+      await expectEvent(
+        v,
+        v.connect(operator).finalizeBlocks("0x01", HASH_ZERO, finalizationData),
+        "FinalizedStateUpdated",
+        [finalizationData.endBlockNumber, finalTimestamp, 0n, 0n],
+      );
 
       expect(legacyFinalizedState).to.not.equal(await rawFinalizedSlot(fixture.proxyAddress, VALIDIUM_FQN));
       expect(await v.currentFinalizedTimestamp()).to.equal(finalizationData.finalTimestamp);
@@ -376,12 +392,14 @@ describe("Legacy in-place upgrades (real previous bytecode)", () => {
       const finalTimestamp = BigInt((await ethers.provider.getBlock("latest"))!.timestamp) - 1n;
       const finalizationData = postUpgradeFinalizationData(legacyShnarf, endDataRollingHash, finalTimestamp);
 
-      await expectEvent(r, r.connect(operator).finalizeBlocks("0x01", 0, finalizationData), "FinalizedStateUpdated", [
-        finalizationData.endBlockNumber,
-        finalTimestamp,
-        0n,
-        0n,
-      ]);
+      await allowAggregationProgramKey(r, securityCouncil);
+      // The legacy proof type 0 verifier stays reachable under the zero verifier hash.
+      await expectEvent(
+        r,
+        r.connect(operator).finalizeBlocks("0x01", HASH_ZERO, finalizationData),
+        "FinalizedStateUpdated",
+        [finalizationData.endBlockNumber, finalTimestamp, 0n, 0n],
+      );
 
       expect(await r.currentDataRollingHash()).to.equal(endDataRollingHash);
       expect(await r.currentL2BlockNumber()).to.equal(finalizationData.endBlockNumber);
@@ -586,12 +604,14 @@ describe("Legacy in-place upgrades (real previous bytecode)", () => {
         const finalTimestamp = BigInt((await ethers.provider.getBlock("latest"))!.timestamp) - 1n;
         const finalizationData = postUpgradeFinalizationData(legacyShnarf, endDataRollingHash, finalTimestamp, 2n);
 
-        await expectEvent(r, r.connect(operator).finalizeBlocks("0x01", 0, finalizationData), "FinalizedStateUpdated", [
-          finalizationData.endBlockNumber,
-          finalTimestamp,
-          0n,
-          2n,
-        ]);
+        await allowAggregationProgramKey(r, securityCouncil);
+        // The legacy proof type 0 verifier stays reachable under the zero verifier hash.
+        await expectEvent(
+          r,
+          r.connect(operator).finalizeBlocks("0x01", HASH_ZERO, finalizationData),
+          "FinalizedStateUpdated",
+          [finalizationData.endBlockNumber, finalTimestamp, 0n, 2n],
+        );
         expect(await r.currentL2BlockNumber()).to.equal(finalizationData.endBlockNumber);
       });
     });

@@ -15,42 +15,23 @@ describe("Submission and finalization test suite", () => {
         const l1PublicClient = context.l1PublicClient();
         const currentL2BlockNumber = await linethRollup.read.currentL2BlockNumber();
 
-        logger.debug("Waiting for DataSubmittedV3 used to finalize with proof...");
-        const [dataSubmittedEvent] = await waitForEvents(l1PublicClient, {
+        logger.debug("Waiting for FinalizedStateUpdated event with proof...");
+        const [finalizedStateUpdatedEvent] = await waitForEvents(l1PublicClient, {
           abi: linethRollup.abi,
           address: linethRollup.address,
-          eventName: "DataSubmittedV3",
+          eventName: "FinalizedStateUpdated",
           fromBlock: 0n,
           toBlock: "latest",
           pollingIntervalMs: 1_000,
           strict: true,
+          criteria: async (events) => events.filter((e) => e.args.blockNumber > currentL2BlockNumber),
         });
 
-        expect(dataSubmittedEvent).toBeDefined();
+        expect(finalizedStateUpdatedEvent).toBeDefined();
 
-        logger.debug("Waiting for DataFinalizedV3 event with proof...");
-        const [dataFinalizedEvent] = await waitForEvents(l1PublicClient, {
-          abi: linethRollup.abi,
-          address: linethRollup.address,
-          eventName: "DataFinalizedV3",
-          fromBlock: 0n,
-          toBlock: "latest",
-          args: {
-            startBlockNumber: currentL2BlockNumber + 1n,
-          },
-          pollingIntervalMs: 1_000,
-          strict: true,
-        });
+        const lastBlockFinalized = await linethRollup.read.currentL2BlockNumber();
 
-        expect(dataFinalizedEvent).toBeDefined();
-
-        const [lastBlockFinalized, newStateRootHash] = await Promise.all([
-          linethRollup.read.currentL2BlockNumber(),
-          linethRollup.read.stateRootHashes([dataFinalizedEvent.args.endBlockNumber]),
-        ]);
-
-        expect(lastBlockFinalized).toBeGreaterThanOrEqual(dataFinalizedEvent.args.endBlockNumber);
-        expect(newStateRootHash).toEqual(dataFinalizedEvent.args.finalStateRootHash);
+        expect(lastBlockFinalized).toBeGreaterThanOrEqual(finalizedStateUpdatedEvent.args.blockNumber);
 
         logger.debug(`Finalization with proof done. lastFinalizedBlockNumber=${lastBlockFinalized}`);
       },

@@ -56,8 +56,8 @@ pub const Error = segment.Error || chunk_layout.Error || error{
     /// A final carry-over tail that is not shorter than the bytes the last blob contributes to the
     /// range.
     InvalidFinalCarryOverTail,
-    /// A segment's bytes are other than one frame that declares its content size, names the
-    /// dictionary and declares a window the decoder accepts.
+    /// A segment's bytes are other than one single-segment frame that declares its content size, of
+    /// at most `zstd_decoder.max_content_size` bytes, and names the dictionary.
     InvalidFrame,
     /// A segment's frame declares more content than `Limits.max_frame_content_bytes`.
     FrameLimitExceeded,

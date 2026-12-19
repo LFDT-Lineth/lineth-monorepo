@@ -78,7 +78,7 @@ pnpm -F e2e run test:riscv:local
 
 The stack runs prover-ray in dev-zkvm: it builds the l2-execution, rollup and rollup-aggregation (finalization) guests from the checkout and executes them, and the coordinator uses the native DA codec.
 The guests are built natively, so this needs Zig, Nim, clang and Go; the stack installs what is missing (`make -C riscv-guests install-deps`; on Linux, Nim and LLVM come from `sudo apt-get` and Go must already be installed).
-Set `LINETH_RISCV_PROVER_MODE=dev-mock` on both commands for placeholder proofs, with no guest build; the coordinator still uses the native DA codec.
+Set `LINETH_RISCV_PROVER_MODE=dev-mock` on `make start-env-with-riscv` for placeholder proofs, with no guest build; the coordinator still uses the native DA codec. L1 does not finalize placeholder proofs, so the e2e suite needs dev-zkvm.
 
 To run released guests instead, download them and pass their folders:
 
@@ -96,5 +96,5 @@ make -C prover-ray docker-build IMAGE_TAG=local
 LINETH_PROVER_RAY_TAG=local make start-env-with-riscv
 ```
 
-CI runs this suite on pushes to `main` only, in dev-zkvm with prover-ray and the guests built from the commit.
+CI runs this suite on pull requests and pushes to `main` that change what it covers, in dev-zkvm with prover-ray and the guests built from the commit.
 Each guest ELF is cached by its inputs (`riscv-guests/`, plus `verifier-ray/` and its generated devmode system for the rollup and rollup-aggregation guests), so commits that leave a guest alone reuse the last build.

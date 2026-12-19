@@ -43,27 +43,26 @@ LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS ?=
 LINETH_RISCV_COMPOSE_FILE = docker/compose-tracing-v2.yml -f docker/compose-riscv.yml$(if $(OVERRIDE_COMPOSE_FILE), -f $(abspath $(OVERRIDE_COMPOSE_FILE)))
 
 start-env-with-riscv:
-	@test -f docker/config/prover/riscv/prover-ray-config.$(LINETH_RISCV_PROVER_MODE).toml || \
+	@test -f docker/config/prover-ray/prover-ray-config-$(LINETH_RISCV_PROVER_MODE).toml || \
 		{ echo "Unsupported LINETH_RISCV_PROVER_MODE=$(LINETH_RISCV_PROVER_MODE) (expected dev-mock or dev-zkvm)"; exit 1; }
 	@if [ "$(LINETH_RISCV_PROVER_MODE)" = dev-zkvm ] && \
 		{ [ -z "$(LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS)" ] || [ -z "$(LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS)" ] || \
 			[ -z "$(LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS)" ]; }; then \
 		$(MAKE) -C riscv-guests install-deps; \
 	fi
-	$(MAKE) start-env COMPOSE_FILE="$(LINETH_RISCV_COMPOSE_FILE)" \
-		L1_CONTRACT_VERSION=9 LINETH_PROTOCOL_CONTRACTS_ONLY=true \
-		LINETH_L1_CONTRACT_DEPLOYMENT_TARGET=deploy-lineth-rollup-v9 \
-		DEPLOY_FORCED_TRANSACTION_GATEWAY=false
 	# The coordinator needs the deployed L1 contract, so it starts last. dev-zkvm
-	# stages the guests and gives the coordinator their Program IDs.
+	# stages the guests and gives the coordinator their Program IDs and L1 their program VKs.
+	$(MAKE) clean-environment
 	if [ "$(LINETH_RISCV_PROVER_MODE)" = dev-zkvm ]; then \
 		R5_L2_EXECUTION_PROGRAM_ID=$$(prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS),"$(LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS)")) || exit 1; \
 		R5_ROLLUP_PROGRAM_ID=$$(GUEST=rollup prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS),"$(LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS)")) || exit 1; \
 		R5_ROLLUP_AGGREGATION_PROGRAM_ID=$$(GUEST=rollup-aggregation prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS),"$(LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS)")) || exit 1; \
+		LINETH_ROLLUP_PROGRAM_KEYS=$$(prover-ray/scripts/dev-program-vk.sh $$R5_L2_EXECUTION_PROGRAM_ID $$R5_ROLLUP_PROGRAM_ID $$R5_ROLLUP_AGGREGATION_PROGRAM_ID) || exit 1; \
 		export R5_L2_EXECUTION_PROGRAM_ID R5_ROLLUP_PROGRAM_ID R5_ROLLUP_AGGREGATION_PROGRAM_ID; \
 	fi; \
+	$(MAKE) start-env CLEAN_PREVIOUS_ENV=false COMPOSE_FILE="$(LINETH_RISCV_COMPOSE_FILE)" L1_CONTRACT_VERSION=9 \
+		LINETH_ROLLUP_PROGRAM_KEYS=$$LINETH_ROLLUP_PROGRAM_KEYS && \
 	COMPOSE_PROFILES=l1,l2,riscv docker compose -f $(LINETH_RISCV_COMPOSE_FILE) up -d --no-deps --wait --wait-timeout 600 prover-ray coordinator
-	$(MAKE) deploy-l2-evm-opcode-tester
 
 ##
 ## CI e2e entry points, used by .github/actions/run-e2e-tests.

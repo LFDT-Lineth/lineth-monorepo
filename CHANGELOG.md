@@ -154,6 +154,7 @@
 - *(coordinator)* End an aggregation before a hard fork when another trigger fires on the same unit (#4806)
 - *(misc)* Web3signer without TLS, signer timeouts (#4818)
 - *(coordinator)* Risc5 contract client update (#4822)
+- *(coordinator)* Log a stopped RISC-V stage once and check rollup proofs with isProofAlreadyDone (#4791)
 
 ### 🚜 Refactor
 
@@ -276,3 +277,4 @@
 - *(misc)* Use the LINETH prefix for env vars (#4722)
 - *(sequencer)* Ask eth_estimateGas for a strict estimate (#4470)
 - *(docker,misc)* Rename linea to lineth in local stack config names (#4784)
+- *(deps)* Bump node to 24.24.0 and pnpm to 12.29.0 (#4882)

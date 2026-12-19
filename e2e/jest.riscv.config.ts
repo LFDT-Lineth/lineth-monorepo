@@ -3,9 +3,12 @@ import config from "./jest.config";
 
 export default {
   ...config,
-  // A distinct suffix keeps these tests out of the zkEVM and testnet suites.
-  testRegex: "riscv\\.e2e\\.ts$",
-  // The execution-only stack has no bridge/liveness prerequisites or background traffic.
-  globalSetup: undefined,
-  globalTeardown: undefined,
+  testPathIgnorePatterns: [
+    "/node_modules/",
+    // zkEVM only: Shomei, and the tracer line-count limits that the RISC-V stack turns off.
+    "shomei-get-proof\\.spec\\.ts$",
+    "transaction-exclusion\\.spec\\.ts$",
+    // It restarts the sequencer, so it runs on its own after the rest.
+    "liveness\\.spec\\.ts$",
+  ],
 };

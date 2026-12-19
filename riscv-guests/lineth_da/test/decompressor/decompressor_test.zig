@@ -349,23 +349,27 @@ test "a frame that declares more content than the frame limit is rejected withou
     defer fixture.deinit();
     const a = fixture.arena.allocator();
     const good = try da_chunks.packedBlob(a, fixture.first);
-    const limits: decompressor.Limits = .{ .max_frame_content_bytes = decompressor.max_limit, .max_decompressed_bytes = decompressor.max_limit };
-    var d = try Decompressor.init(gpa, dictionary, limits);
+    const frame_limit: u64 = 1000;
+    var d = try Decompressor.init(gpa, dictionary, .{ .max_frame_content_bytes = frame_limit, .max_decompressed_bytes = decompressor.max_limit });
     defer d.deinit();
 
-    // The largest declarable content size; the maximum itself means that none is declared.
-    const huge = try zstd_frames.declaringContentSize(a, dictionary, std.math.maxInt(u64) - 1);
-    const decoder = try lineth_da.zstd_decoder.Decoder.init(gpa, dictionary);
-    defer decoder.deinit();
-    try std.testing.expectEqual(std.math.maxInt(u64) - 1, (try decoder.validate(huge)).content_size);
-    const huge_second = try da_chunks.packedBlob(a, try std.mem.concat(a, u8, &.{ fixture.first, try da_stream.lengthPrefixed(a, huge) }));
-    try expectRejectedAt(error.FrameLimitExceeded, 1, &d, &.{huge_second.*}, good, fixture.first_rlps);
+    const over = try da_stream.lengthPrefixed(a, try zstd_frames.declaringContentSize(a, dictionary, frame_limit + 1));
+    try expectRejectedAt(error.FrameLimitExceeded, 0, &d, &.{(try da_chunks.packedBlob(a, over)).*}, good, fixture.first_rlps);
+    const over_second = try da_chunks.packedBlob(a, try std.mem.concat(a, u8, &.{ fixture.first, over }));
+    try expectRejectedAt(error.FrameLimitExceeded, 1, &d, &.{over_second.*}, good, fixture.first_rlps);
+}
 
-    const frame_limit: u64 = 1000;
-    var limited = try Decompressor.init(gpa, dictionary, .{ .max_frame_content_bytes = frame_limit, .max_decompressed_bytes = decompressor.max_limit });
-    defer limited.deinit();
-    const over = try da_chunks.packedBlob(a, try da_stream.lengthPrefixed(a, try zstd_frames.declaringContentSize(a, dictionary, frame_limit + 1)));
-    try expectRejectedAt(error.FrameLimitExceeded, 0, &limited, &.{over.*}, good, fixture.first_rlps);
+test "a frame that declares more content than the decoder takes is an invalid frame at the largest limits" {
+    var fixture = try Fixture.init();
+    defer fixture.deinit();
+    const a = fixture.arena.allocator();
+    const good = try da_chunks.packedBlob(a, fixture.first);
+    var d = try Decompressor.init(gpa, dictionary, .{ .max_frame_content_bytes = decompressor.max_limit, .max_decompressed_bytes = decompressor.max_limit });
+    defer d.deinit();
+
+    const huge = try zstd_frames.declaringContentSize(a, dictionary, lineth_da.zstd_decoder.max_content_size + 1);
+    const huge_second = try da_chunks.packedBlob(a, try std.mem.concat(a, u8, &.{ fixture.first, try da_stream.lengthPrefixed(a, huge) }));
+    try expectRejectedAt(error.InvalidFrame, 1, &d, &.{huge_second.*}, good, fixture.first_rlps);
 }
 
 test "frames that declare more content in all than the limit are rejected at the segment that crosses it" {

@@ -13,7 +13,7 @@ This section describes the scripts that can be run to deploy multiple contracts 
 Chained `--tags` deployments support the browser-wallet flow with **one session for the entire run**:
 
 ```shell
-HARDHAT_SIGNER_UI=true pnpm exec hardhat deploy --network sepolia --tags PlonkVerifier,LinethRollup,Timelock
+HARDHAT_SIGNER_UI=true pnpm exec hardhat deploy --network sepolia --tags PlonkVerifierRiscV,LinethRollup,Timelock
 ```
 
 When `HARDHAT_SIGNER_UI=true` is set:
@@ -32,7 +32,7 @@ See the **Browser wallet signing (`HARDHAT_SIGNER_UI`)** section in [README.md](
 
 ## L1MessageService Chained Deployments
 
-This will run the script that deploys PlonkVerifier, LinethRollup, Timelock contracts.
+This will run the scripts that deploy a RISC-V PlonkVerifier, LinethRollup and Timelock contracts. LinethRollup maps the verifier under its `VERIFIER_HASH()`, which legacy verifiers (`PlonkVerifier` tag) do not have.
 
 Parameters that should be filled either in .env or passed as CLI arguments:
 
@@ -53,13 +53,12 @@ Parameters that should be filled either in .env or passed as CLI arguments:
 | TIMELOCK_EXECUTORS | true     | address | Timelock Executors address |
 | TIMELOCK_ADMIN_ADDRESS | true     | address | Timelock Admin address |
 | MIN_DELAY | true      | uint256 | Timelock Minimum Delay |
-| VERIFIER_CONTRACT_NAME | true | string | PlonkVerifier contract name that should be deployed |
-| VERIFIER_PROOF_TYPE | true | string | The proof type that the verifier should be mapped to |
+| VERIFIER_CONTRACT_NAME | true | string | RISC-V PlonkVerifier contract name that should be deployed, see [verifier.md](l1/verifier.md#risc-v-verifiers) |
+| VERIFIER_HASH | true | bytes32 | The verifier's `VERIFIER_HASH()`, which LinethRollup maps it under. The scripts fail if it differs from the deployed verifier's |
 | VERIFIER_CHAIN_ID | true | uint256 | Chain ID passed to the verifier constructor |
 | VERIFIER_BASE_FEE | true | uint256 | Base fee passed to the verifier constructor |
 | VERIFIER_COINBASE | true | address | Coinbase address passed to the verifier constructor |
 | L2_MESSAGE_SERVICE_ADDRESS | registry\|env | address | L2 Message Service address passed to the verifier constructor. Read from registry on stable networks; env var used as fallback. |
-| VERIFIER_IS_ALLOWED_CIRCUIT_ID | true | uint256 | Allowed-circuit bit mask passed to the verifier constructor and folded into the verifier chain configuration hash. This value must match the prover-side `isAllowedCircuitID` used to generate aggregation proofs. |
 | YIELD_MANAGER_ADDRESS | registry\|env | address | Yield Manager contract address. Read from registry on stable networks; env var used as fallback. |
 | LINETH_ROLLUP_ADDRESS_FILTER | registry\|env | address | AddressFilter contract address. Read from registry if present; env var used as fallback. |
 
@@ -67,12 +66,12 @@ Parameters that should be filled either in .env or passed as CLI arguments:
 
 Base command:
 ```shell
-pnpm exec hardhat deploy --network sepolia --tags PlonkVerifier,LinethRollup,Timelock
+pnpm exec hardhat deploy --network sepolia --tags PlonkVerifierRiscV,LinethRollup,Timelock
 ```
 
 Base command with cli arguments:
 ```shell
-VERIFY_CONTRACT=true DEPLOYER_PRIVATE_KEY=<key> ETHERSCAN_API_KEY=<key> INFURA_API_KEY=<key> INITIAL_L2_BLOCK_HASH=<bytes> INITIAL_L2_BLOCK_NUMBER=<value> L2_GENESIS_TIMESTAMP=<value> L1_SECURITY_COUNCIL=<address> LINETH_ROLLUP_OPERATORS=<address> LINETH_ROLLUP_RATE_LIMIT_PERIOD=<value> LINETH_ROLLUP_RATE_LIMIT_AMOUNT=<value> YIELD_MANAGER_ADDRESS=<address> TIMELOCK_PROPOSERS=<address> TIMELOCK_EXECUTORS=<address> TIMELOCK_ADMIN_ADDRESS=<address> MIN_DELAY=<value> VERIFIER_CONTRACT_NAME=PlonkVerifierForMultiTypeDataAggregation VERIFIER_IS_ALLOWED_CIRCUIT_ID=<value> pnpm exec hardhat deploy --network sepolia --tags PlonkVerifier,LinethRollup,Timelock
+VERIFY_CONTRACT=true DEPLOYER_PRIVATE_KEY=<key> ETHERSCAN_API_KEY=<key> INFURA_API_KEY=<key> INITIAL_L2_BLOCK_HASH=<bytes> INITIAL_L2_BLOCK_NUMBER=<value> L2_GENESIS_TIMESTAMP=<value> L1_SECURITY_COUNCIL=<address> LINETH_ROLLUP_OPERATORS=<address> LINETH_ROLLUP_RATE_LIMIT_PERIOD=<value> LINETH_ROLLUP_RATE_LIMIT_AMOUNT=<value> YIELD_MANAGER_ADDRESS=<address> TIMELOCK_PROPOSERS=<address> TIMELOCK_EXECUTORS=<address> TIMELOCK_ADMIN_ADDRESS=<address> MIN_DELAY=<value> VERIFIER_CONTRACT_NAME=PlonkVerifierForDataAggregationRiscV VERIFIER_HASH=<value> VERIFIER_CHAIN_ID=<value> VERIFIER_BASE_FEE=<value> VERIFIER_COINBASE=<address> L2_MESSAGE_SERVICE_ADDRESS=<address> pnpm exec hardhat deploy --network sepolia --tags PlonkVerifierRiscV,LinethRollup,Timelock
 ```
 
 (make sure to replace `<value>` `<bytes>` `<key>` `<address>` with actual values)

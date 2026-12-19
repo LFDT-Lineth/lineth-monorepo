@@ -149,31 +149,12 @@ runs:
         path: ${{ inputs.working-directory }}/tmp/e2e-l2-execution-guest-artifacts
         key: riscv-guest-l2-execution-${{ steps.riscv-l2-execution-guest-key.outputs.tree }}
 
-    # The rollup guest also compiles verifier-ray's devmode system, generated from prover-ray, so its key
-    # adds verifier-ray/ and the generated system: prover-ray changes that leave the system alone reuse main's build.
-    - name: Setup Go for the RISC-V rollup guest
-      if: ${{ inputs.stack == 'riscv' }}
-      uses: ./.github/actions/setup-go
-      with:
-        go-version-file: verifier-ray/go.mod
-        cache-dependency-path: verifier-ray/go.sum
-
-    # The devmode system generator runs `zig fmt`, so the key needs Zig even when the guest is cached.
-    - name: Install Zig for the RISC-V rollup guest key
-      if: ${{ inputs.stack == 'riscv' }}
-      uses: ./.github/actions/setup-zig
-      with:
-        dependency-hash-paths: ${{ inputs.working-directory }}/riscv-guests/*/build.zig.zon
-
     - name: Compute RISC-V rollup guest cache key
       id: riscv-rollup-guest-key
       if: ${{ inputs.stack == 'riscv' }}
-      shell: bash
-      working-directory: ${{ inputs.working-directory }}
-      run: |
-        make -C verifier-ray devmode-system
-        system=$(sha256sum verifier-ray/testdata/generated/devmode_system.zig | cut -d' ' -f1)
-        echo "key=$(git rev-parse HEAD:riscv-guests)-$(git rev-parse HEAD:verifier-ray)-${system}" >> "$GITHUB_OUTPUT"
+      uses: ./.github/actions/riscv-rollup-guest-cache-key
+      with:
+        working-directory: ${{ inputs.working-directory }}
 
     - name: Restore RISC-V rollup guest from cache
       id: riscv-rollup-guest-cache

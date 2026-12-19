@@ -16,6 +16,8 @@ pub const Options = struct {
     checksum: bool = false,
     /// Writes the dictionary ID into the frame header.
     dictionary_id: bool = true,
+    /// Caps the window at 2^window_log bytes; zero leaves it to the level.
+    window_log: c_int = 0,
 };
 
 /// Compresses `payload` into one zstd frame; the caller owns the result.
@@ -25,6 +27,7 @@ pub fn compress(allocator: Allocator, payload: []const u8, options: Options) ![]
     try check(c.ZSTD_CCtx_setParameter(cctx, c.ZSTD_c_contentSizeFlag, @intFromBool(options.content_size)));
     try check(c.ZSTD_CCtx_setParameter(cctx, c.ZSTD_c_checksumFlag, @intFromBool(options.checksum)));
     try check(c.ZSTD_CCtx_setParameter(cctx, c.ZSTD_c_dictIDFlag, @intFromBool(options.dictionary_id)));
+    try check(c.ZSTD_CCtx_setParameter(cctx, c.ZSTD_c_windowLog, options.window_log));
     try check(c.ZSTD_CCtx_loadDictionary(cctx, options.dictionary.ptr, options.dictionary.len));
 
     const out = try allocator.alloc(u8, c.ZSTD_compressBound(payload.len));
@@ -51,6 +54,8 @@ pub const Header = struct {
     content_size: ?u64,
     /// The window in bytes: the declared one, or the content size of a single-segment frame.
     window: u64,
+    /// The window is the content size.
+    single_segment: bool,
     /// Zero when the frame declares none.
     dictionary_id: u32,
     checksum: bool,
@@ -63,6 +68,8 @@ pub fn header(frame: []const u8) error{MalformedFrame}!Header {
     return .{
         .content_size = if (parsed.frameContentSize == std.math.maxInt(c_ulonglong)) null else parsed.frameContentSize,
         .window = parsed.windowSize,
+        // Bit 5 of the frame header descriptor, the byte after the magic number.
+        .single_segment = frame[4] & (1 << 5) != 0,
         .dictionary_id = parsed.dictID,
         .checksum = parsed.checksumFlag != 0,
     };
@@ -74,15 +81,14 @@ pub fn patchWindowDescriptor(frame: []u8, descriptor: u8) void {
     frame[5] = descriptor;
 }
 
-/// A frame that declares `content_size` bytes of content and holds one empty last raw block, with
-/// the dictionary ID of `dictionary`, a 2^18-byte window and no checksum.
+/// A single-segment frame that declares `content_size` bytes of content in 8 bytes and holds one
+/// empty last raw block, with the 4-byte dictionary ID of `dictionary` and no checksum.
 pub fn declaringContentSize(allocator: Allocator, dictionary: []const u8, content_size: u64) ![]u8 {
-    const frame = try allocator.alloc(u8, 4 + 1 + 1 + 4 + 8 + 3);
+    const frame = try allocator.alloc(u8, 4 + 1 + 4 + 8 + 3);
     @memcpy(frame[0..4], &[_]u8{ 0x28, 0xb5, 0x2f, 0xfd });
-    frame[4] = 0xc3;
-    frame[5] = 0x40;
-    @memcpy(frame[6..10], dictionary[4..8]);
-    std.mem.writeInt(u64, frame[10..18], content_size, .little);
-    @memcpy(frame[18..21], &[_]u8{ 0x01, 0x00, 0x00 });
+    frame[4] = 0xe3;
+    @memcpy(frame[5..9], dictionary[4..8]);
+    std.mem.writeInt(u64, frame[9..17], content_size, .little);
+    @memcpy(frame[17..20], &[_]u8{ 0x01, 0x00, 0x00 });
     return frame;
 }

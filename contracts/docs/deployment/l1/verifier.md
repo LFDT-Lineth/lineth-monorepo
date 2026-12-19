@@ -73,7 +73,7 @@ Parameters:
 | Parameter name             | Required | Input Value | Description |
 | -------------------------- | -------- | ---------- | ----------- |
 | VERIFIER_CONTRACT_NAME | true  | string | One of `PlonkVerifierDevRiscV`, `PlonkVerifierForDataAggregationRiscV`, `PlonkVerifierFullRiscV`. Any other name is rejected. |
-| VERIFIER_PROOF_TYPE | true  | string | The proof type that the verifier should be mapped to |
+| VERIFIER_HASH | true  | bytes32 | The verifier hash the verifier should be mapped to. The script fails after the deployment if it differs from the verifier's `VERIFIER_HASH()` |
 | VERIFIER_CHAIN_ID | true  | uint256 | L2 chain ID |
 | VERIFIER_COINBASE | true  | address | L2 coinbase address |
 | L2_MESSAGE_SERVICE_ADDRESS | registry\|env | address | L2 Message Service address. Read from registry on stable networks; env var used as fallback. |
@@ -89,5 +89,5 @@ pnpm exec hardhat deploy --network sepolia --tags PlonkVerifierRiscV
 Base command with cli arguments:
 
 ```shell
-VERIFY_CONTRACT=true DEPLOYER_PRIVATE_KEY=<key> ETHERSCAN_API_KEY=<key> INFURA_API_KEY=<key> VERIFIER_CONTRACT_NAME=PlonkVerifierDevRiscV VERIFIER_PROOF_TYPE=<value> VERIFIER_CHAIN_ID=<value> VERIFIER_COINBASE=<address> L2_MESSAGE_SERVICE_ADDRESS=<address> VERIFIER_BASE_FEE=<value> pnpm exec hardhat deploy --network sepolia --tags PlonkVerifierRiscV
+VERIFY_CONTRACT=true DEPLOYER_PRIVATE_KEY=<key> ETHERSCAN_API_KEY=<key> INFURA_API_KEY=<key> VERIFIER_CONTRACT_NAME=PlonkVerifierDevRiscV VERIFIER_HASH=<value> VERIFIER_CHAIN_ID=<value> VERIFIER_COINBASE=<address> L2_MESSAGE_SERVICE_ADDRESS=<address> VERIFIER_BASE_FEE=<value> pnpm exec hardhat deploy --network sepolia --tags PlonkVerifierRiscV
 ```

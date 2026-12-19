@@ -294,7 +294,7 @@ internal object Web3JLineaValidiumFunctionBuilders {
   /**
    * function finalizeBlocks(
    *   bytes calldata _aggregatedProof,
-   *   uint256 _proofType,
+   *   bytes32 _verifierHash,
    *   FinalizationDataV5 calldata _finalizationData
    * )
    */
@@ -331,6 +331,8 @@ internal object Web3JLineaValidiumFunctionBuilders {
         finalization.parentDataTailTakeBytes.toBigInteger(),
         // finalDataTailDiscardBytes
         finalization.finalDataTailDiscardBytes.toBigInteger(),
+        // aggregationProgramKey
+        finalization.aggregationProgramKey,
         // l2MerkleRoots
         finalization.l2MerkleRoots,
         // filteredAddresses
@@ -348,7 +350,7 @@ internal object Web3JLineaValidiumFunctionBuilders {
       ValidiumV3.FUNC_FINALIZEBLOCKS,
       listOf(
         DynamicBytes(finalization.aggregatedProof),
-        Uint256(finalization.proofType.toLong()),
+        Bytes32(finalization.verifierHash),
         finalizationData,
       ),
       emptyList<TypeReference<*>>(),

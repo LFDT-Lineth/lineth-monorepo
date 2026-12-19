@@ -347,21 +347,30 @@ func newDevPartial(cfg Config, mode ProverMode, prof profile.SystemProfile) (*Co
 	}, nil
 }
 
+// devVerifierHash is the VERIFIER_HASH() of IntegrationTestTrueVerifier, the
+// L1 verifier of the local deployments: keccak256("IntegrationTestTrueVerifier").
+var devVerifierHash = [32]byte(keccak256([]byte("IntegrationTestTrueVerifier")))
+
 // Prove runs a single [Job] and returns its [Result]. Each mode is dispatched
 // here; modes that cannot run yet return their blocker error.
 func (c *Core) Prove(ctx context.Context, job Job) Result {
+	var result Result
 	switch c.mode {
 	case ProverModeDevMock:
-		return c.proveDevMock(job)
+		result = c.proveDevMock(job)
 	case ProverModeDevZkVM:
-		return c.proveDevZkVM(job)
+		result = c.proveDevZkVM(job)
 	case ProverModeDevPartial:
-		return c.proveDevPartial(ctx, job)
+		result = c.proveDevPartial(ctx, job)
 	case ProverModeFull:
 		return c.proveFull(ctx, job)
 	default:
 		return failResult(job.ID, fmt.Errorf("unknown prover mode %q: %w", c.mode, ErrNotImplemented))
 	}
+	if result.Status == ResultStatusOK && job.Type == ProofTypeRollupAggregation {
+		result.VerifierHash = devVerifierHash
+	}
+	return result
 }
 
 // proveDevMock returns a placeholder result: success, a marker proof, no guest

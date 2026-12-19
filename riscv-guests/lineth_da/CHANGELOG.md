@@ -1,3 +1,9 @@
+## [unreleased]
+
+### 🚀 Features
+
+- *(riscv-guest, blob-libs)* Adjusted compressor settings. Single fr… (#4833)
+
 ## [0.1.0-rc3] - 2026-12-17
 
 ### 🚀 Features

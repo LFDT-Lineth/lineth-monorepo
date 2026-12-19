@@ -18,7 +18,7 @@
 
 pragma solidity 0.8.39;
 
-import { IPlonkVerifier } from "./interfaces/IPlonkVerifier.sol";
+import { IPlonkVerifierRiscV } from "./interfaces/IPlonkVerifierRiscV.sol";
 
 /**
  * @title RISC-V variant of PlonkVerifierForDataAggregation.
@@ -27,7 +27,7 @@ import { IPlonkVerifier } from "./interfaces/IPlonkVerifier.sol";
  *   the deployer supplies the parameters and their order. The proof verification code and verifying key are
  *   unchanged copies and must be regenerated for the RISC-V proving stack before production use.
  */
-contract PlonkVerifierForDataAggregationRiscV is IPlonkVerifier {
+contract PlonkVerifierForDataAggregationRiscV is IPlonkVerifierRiscV {
   uint256 private constant R_MOD = 21888242871839275222246405745257275088548364400416034343698204186575808495617;
   uint256 private constant R_MOD_MINUS_ONE =
     21888242871839275222246405745257275088548364400416034343698204186575808495616;
@@ -79,6 +79,11 @@ contract PlonkVerifierForDataAggregationRiscV is IPlonkVerifier {
 
   uint256 private constant VK_INDEX_COMMIT_API_0 = 5;
   uint256 private constant VK_NB_CUSTOM_GATES = 1;
+
+  /// @notice The verifier hash the rollup maps this verifier under.
+  /// @dev Placeholder: keccak256 of the abi.encode-d `VK_*` constants above, in declaration order. A verifier
+  ///   exported by gnark carries its verifying key hash instead (rollup_spec/Readme.md, 5.6 Verifier Registry).
+  bytes32 public constant VERIFIER_HASH = 0x720893c9578f7c9e050ed84828352beb15587ef74e8fe10c67fa65518d3e5944;
 
   // ------------------------------------------------
 

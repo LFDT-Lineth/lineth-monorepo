@@ -314,6 +314,7 @@ data class FinalizationPublicInputsDto(
 data class RollupAggregationProofResponseDto(
   val proverVersion: String,
   val programVk: String,
+  val verifierHash: String,
   val proof: String,
   val startBlockNumber: Long,
   val publicInputs: FinalizationPublicInputsDto,

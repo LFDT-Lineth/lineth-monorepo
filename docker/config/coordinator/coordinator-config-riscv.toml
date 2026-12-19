@@ -8,20 +8,19 @@ riscv-starting-block-timestamp-inclusive = 0
 blocks-limit = 2
 
 # RISC-V rollup stage with the native DA codec. The DA stream starts from the shnarf of the last pre-RISC-V block L1 finalized.
-# The deadlines count from block timestamps and must stay well above the execution proving time.
+# The deadline counts from block timestamps. It is short so that blocks reach L1 finalization within the e2e waits.
 [conflation.rollup]
 da-codec = "v0.1.0"
-blob-deadline = "PT2M"
 conflations-limit = 5
-deadline = "PT5M"
+deadline = "PT10S"
 # Large enough for multi-block batches and rollups, so that proving keeps up with the chain.
 uncompressed-data-limit = 100000
 
 # RISC-V rollup aggregation stage. It starts once L1 finalizes the last pre-RISC-V block. The deadline counts from block
-# timestamps and must stay well above the rollup proving time.
+# timestamps.
 [conflation.rollup-aggregation]
 rollups-limit = 2
-deadline = "PT10M"
+deadline = "PT30S"
 
 # Execution program-id is set through Compose.
 [prover]
@@ -44,15 +43,6 @@ fs-responses-directory = "/data/prover/riscv/aggregation/responses"
 # The rollup stage reads each batch's proof index hash, stored from schema version 5.
 [database]
 schema-version = 5
-
-[l1-submission.blob]
-disabled = true
-
-[l1-submission.aggregation]
-disabled = true
-
-[message-anchoring]
-disabled = true
 
 [forced-transactions]
 disabled = true

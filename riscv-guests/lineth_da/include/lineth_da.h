@@ -115,8 +115,9 @@ void             lineth_da_compressor_free(lineth_da_compressor *compressor);
 /* Truncates the full block RLPs of one conflation, in order, and compresses them into one frame.
  * The caller checks the block numbers, the links between blocks and the chain ID of the
  * transactions, and gives the frame the last block of the conflation when it appends it to a
- * stream. INVALID_ARGUMENT without blocks, INVALID_BLOCK_RLP for a block that cannot be decoded or
- * whose sender cannot be recovered. */
+ * stream. INVALID_ARGUMENT without blocks or for a payload that outgrows the window of a
+ * single-segment frame, INVALID_BLOCK_RLP for a block that cannot be decoded or whose sender
+ * cannot be recovered. */
 lineth_da_status lineth_da_compress(const lineth_da_compressor *compressor, const lineth_da_bytes *block_rlps,
                                     size_t block_count, lineth_da_compressed *out, char *err, size_t err_cap);
 void             lineth_da_compressed_free(lineth_da_compressed *compressed);

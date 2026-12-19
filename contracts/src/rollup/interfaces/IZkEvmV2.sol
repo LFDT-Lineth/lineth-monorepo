@@ -20,9 +20,9 @@ interface IZkEvmV2 {
   error ProofIsEmpty();
 
   /**
-   * @dev Thrown when zk proof type is invalid.
+   * @dev Thrown when no verifier is set for the verifier hash.
    */
-  error InvalidProofType();
+  error InvalidVerifierHash();
 
   /**
    * @dev Thrown when zk proof is invalid.

@@ -61,6 +61,7 @@ const func: DeployFunction = withSignerUiSession(
 
     setHandoffAddress("VERIFIER_ADDRESS", contractAddress);
 
+    // setVerifierAddress(address,uint256): rollups that key verifiers by proof type, before verifier hashes.
     const setVerifierAddress = ethers.concat([
       "0xc2116974",
       ethers.AbiCoder.defaultAbiCoder().encode(["address", "uint256"], [contractAddress, verifierIndex]),
