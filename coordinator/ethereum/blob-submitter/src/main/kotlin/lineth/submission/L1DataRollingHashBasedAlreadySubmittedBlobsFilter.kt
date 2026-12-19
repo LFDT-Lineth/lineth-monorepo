@@ -6,7 +6,7 @@ import net.consensys.linea.async.AsyncFilter
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 
 class L1DataRollingHashBasedAlreadySubmittedBlobsFilter(
-  private val lineaSmartContractClientReadOnly: LinethSmartContractClientReadOnly,
+  private val linethSmartContractClientReadOnly: LinethSmartContractClientReadOnly,
 ) : AsyncFilter<BlobData> {
 
   /**
@@ -20,7 +20,7 @@ class L1DataRollingHashBasedAlreadySubmittedBlobsFilter(
    */
   override fun invoke(items: List<BlobData>): SafeFuture<List<BlobData>> {
     val submittedBlobIndexFutures = items.mapIndexed { index, blobData ->
-      lineaSmartContractClientReadOnly
+      linethSmartContractClientReadOnly
         .dataRollingHashExists(dataRollingHash = blobData.dataRollingHash)
         .thenApply { isSubmittedOnL1 -> if (isSubmittedOnL1) index else null }
     }

@@ -6,7 +6,7 @@ import linea.domain.BlockParameter
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 import kotlin.time.Clock
 
-class FakeLinethRollupSmartContractClientReadOnlyFinalizedStateProvider(
+class FakeLinethSmartContractFinalizedStateProvider(
   var l1FinalizedState: LinethFinalizedState = LinethFinalizedState(
     blockNumber = 0UL,
     blockTimestamp = Clock.System.now(),

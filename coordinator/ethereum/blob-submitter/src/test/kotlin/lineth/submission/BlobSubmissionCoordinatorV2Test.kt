@@ -2,8 +2,8 @@ package lineth.submission
 
 import io.vertx.core.Vertx
 import linea.clients.createRollupAggregationProofResponseV1
-import linea.contract.l1.FakeLineaSmartContractClient
 import linea.contract.l1.FakeLinethRollupSmartContractClientReadOnly
+import linea.contract.l1.FakeLinethSmartContractClient
 import linea.domain.AggregationV2
 import linea.domain.BlobData
 import linea.domain.RiscvRollupRecord
@@ -104,7 +104,7 @@ class BlobSubmissionCoordinatorV2Test {
     ),
     riscvRollupsDao = riscvRollupsDao,
     aggregationsRepository = aggregationsRepository,
-    lineaSmartContractClient = FakeLineaSmartContractClient(l1Contract),
+    linethSmartContractClient = FakeLinethSmartContractClient(l1Contract),
     blobSubmitter = blobSubmitter,
     vertx = vertx,
     clock = FakeFixedClock(genesisTimestamp.plus(1.hours)),

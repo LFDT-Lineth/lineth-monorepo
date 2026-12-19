@@ -74,7 +74,7 @@ class L1RelayingAppV2(
       priorityFeeWmaCoefficient = 1.0,
     ),
   ),
-  private val lineaSmartContractClientForDataSubmission: LinethSmartContractClient = createLineaContractClient(
+  private val linethSmartContractClientForDataSubmission: LinethSmartContractClient = createLinethContractClient(
     l1ChainId = l1ChainId,
     contractAddress = configs.protocol.l1.contractAddress,
     smartContractErrors = smartContractErrors,
@@ -92,7 +92,7 @@ class L1RelayingAppV2(
     signerFactory = signerFactory,
     useEthEstimateGas = false,
   ),
-  private val lineaSmartContractClientForFinalization: LinethSmartContractClient = createLineaContractClient(
+  private val linethSmartContractClientForFinalization: LinethSmartContractClient = createLinethContractClient(
     l1ChainId = l1ChainId,
     contractAddress = configs.protocol.l1.contractAddress,
     smartContractErrors = smartContractErrors,
@@ -197,7 +197,7 @@ class L1RelayingAppV2(
         ),
         riscvRollupsDao = riscvRollupsDao,
         aggregationsRepository = aggregationsRepository,
-        lineaSmartContractClient = lineaSmartContractClientForDataSubmission,
+        linethSmartContractClient = linethSmartContractClientForDataSubmission,
         gasPriceCapProvider = gasPriceCapProviderForDataSubmission,
         blobSubmittedEventDispatcher = relayingMetrics.blobSubmittedEventDispatcher(),
         vertx = vertx,
@@ -209,14 +209,14 @@ class L1RelayingAppV2(
     if (l1SubmissionConfig.isDisabled() || l1SubmissionConfig.aggregation.isDisabled()) {
       DisabledLongRunningService
     } else {
-      val finalizationClient = lineaSmartContractClientForFinalization
+      val finalizationClient = linethSmartContractClientForFinalization
       AggregationFinalizationCoordinatorV2.create(
         config = AggregationFinalizationCoordinatorV2.Config(
           pollingInterval = l1SubmissionConfig.aggregation.submissionTickInterval,
           proofSubmissionDelay = l1SubmissionConfig.aggregation.submissionDelay,
         ),
         aggregationsRepository = aggregationsRepository,
-        lineaSmartContractClient = finalizationClient,
+        linethSmartContractClient = finalizationClient,
         gasPriceCapProvider = gasPriceCapProviderForFinalization,
         aggregationSubmittedEventConsumer = relayingMetrics.finalizationSubmittedEventDispatcher(),
         vertx = vertx,

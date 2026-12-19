@@ -92,7 +92,9 @@ internal object Web3JLinethRollupFunctionBuilders {
       )
 
       LinethRollupContractVersion.V9 ->
-        throw UnsupportedOperationException("version=$version not supported, please use finalizeBlocksV9 instead")
+        throw UnsupportedOperationException(
+          "version=$version not supported, please use finalizeBlocks(FinalizationDataV5) instead",
+        )
     }
   }
 

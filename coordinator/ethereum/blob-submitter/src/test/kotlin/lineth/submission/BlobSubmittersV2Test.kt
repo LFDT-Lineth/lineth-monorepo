@@ -1,7 +1,7 @@
 package lineth.submission
 
-import linea.contract.l1.FakeLineaValidiumSmartContractClient
 import linea.contract.l1.FakeLinethRollupSmartContractClient
+import linea.contract.l1.FakeLinethValidiumSmartContractClient
 import linea.contract.l1.LinethRollupSmartContractClient
 import linea.domain.BlobData
 import linea.domain.BlobSubmittedEvent
@@ -194,7 +194,7 @@ class BlobSubmittersV2Test {
 
   @Test
   fun `validium accepts the rolling hash range of each aggregation in one transaction`() {
-    val contract = FakeLineaValidiumSmartContractClient()
+    val contract = FakeLinethValidiumSmartContractClient()
     val submitter = ValidiumBlobSubmitterV2(
       contract = contract,
       gasPriceCapProvider = null,
@@ -213,7 +213,7 @@ class BlobSubmittersV2Test {
 
   @Test
   fun `validium eth_call checks only the first transaction, without storing it`() {
-    val contract = FakeLineaValidiumSmartContractClient()
+    val contract = FakeLinethValidiumSmartContractClient()
     val submitter = ValidiumBlobSubmitterV2(
       contract = contract,
       gasPriceCapProvider = null,

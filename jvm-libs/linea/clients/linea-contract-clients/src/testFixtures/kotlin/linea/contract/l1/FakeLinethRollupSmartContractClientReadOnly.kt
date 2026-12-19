@@ -1,7 +1,7 @@
 package linea.contract.l1
 
 import linea.domain.BlockParameter
-import linea.ftx.FakeLinethRollupSmartContractClientReadOnlyFinalizedStateProvider
+import linea.ftx.FakeLinethSmartContractFinalizedStateProvider
 import linea.kotlin.encodeHex
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 import java.util.concurrent.ConcurrentHashMap
@@ -51,8 +51,8 @@ class FakeLinethRollupSmartContractClientReadOnly(
     messageNumber = 0UL,
     forcedTransactionNumber = 0UL,
   ),
-  val finalizedStateProvider: FakeLinethRollupSmartContractClientReadOnlyFinalizedStateProvider =
-    FakeLinethRollupSmartContractClientReadOnlyFinalizedStateProvider(_l1FinalizedState),
+  val finalizedStateProvider: FakeLinethSmartContractFinalizedStateProvider =
+    FakeLinethSmartContractFinalizedStateProvider(_l1FinalizedState),
 ) :
   LinethRollupSmartContractClientReadOnly,
   LinethSmartContractFinalizedStateProvider by finalizedStateProvider {

@@ -7,7 +7,7 @@ import tech.pegasys.teku.infrastructure.async.SafeFuture
 import java.util.function.Consumer
 
 class L1ShnarfBasedAlreadySubmittedBlobsFilter(
-  private val lineaSmartContractClientReadOnly: LinethSmartContractClientReadOnly,
+  private val linethSmartContractClientReadOnly: LinethSmartContractClientReadOnly,
   private val acceptedBlobEndBlockNumberConsumer: Consumer<ULong> = Consumer<ULong> { },
 ) : AsyncFilter<BlobRecord> {
 
@@ -20,7 +20,7 @@ class L1ShnarfBasedAlreadySubmittedBlobsFilter(
    */
   override fun invoke(items: List<BlobRecord>): SafeFuture<List<BlobRecord>> {
     val blockByShnarfQueryFutures = items.map { blobRecord ->
-      lineaSmartContractClientReadOnly
+      linethSmartContractClientReadOnly
         .isBlobShnarfPresent(shnarf = blobRecord.expectedShnarf)
         .thenApply { isShnarfPresent ->
           if (isShnarfPresent) {

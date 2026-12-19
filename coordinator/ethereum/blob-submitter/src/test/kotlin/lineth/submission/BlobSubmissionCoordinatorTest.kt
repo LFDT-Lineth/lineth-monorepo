@@ -88,7 +88,7 @@ class BlobSubmissionCoordinatorTest {
         ),
         blobsRepository = blobsRepository,
         aggregationsRepository = aggregationsRepository,
-        lineaSmartContractClient = linethRollupSmartContractClient,
+        linethSmartContractClient = linethRollupSmartContractClient,
         blobSubmitter = blobSubmitter,
         vertx = vertx,
         clock = fakeClock,

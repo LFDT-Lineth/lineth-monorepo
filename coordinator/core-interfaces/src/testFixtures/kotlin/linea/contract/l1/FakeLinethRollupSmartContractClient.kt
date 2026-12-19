@@ -23,7 +23,7 @@ import kotlin.random.Random
  */
 class FakeLinethRollupSmartContractClient(
   readOnlyClient: FakeLinethRollupSmartContractClientReadOnly = FakeLinethRollupSmartContractClientReadOnly(),
-) : FakeLineaSmartContractClient(readOnlyClient), LinethRollupSmartContractClient {
+) : FakeLinethSmartContractClient(readOnlyClient), LinethRollupSmartContractClient {
   data class SubmitBlobsV9Call(
     val blobData: BlobsSubmissionV9,
     val gasPriceCaps: GasPriceCaps?,
@@ -31,7 +31,7 @@ class FakeLinethRollupSmartContractClient(
     val onlyEthCall: Boolean,
   )
 
-  data class FinalizeBlocksV9Call(
+  data class FinalizeBlocksCall(
     val data: FinalizationDataV5,
     val gasPriceCaps: GasPriceCaps?,
     val nonce: ULong,
@@ -40,7 +40,7 @@ class FakeLinethRollupSmartContractClient(
   val submitBlobsV9Calls: MutableList<SubmitBlobsV9Call> = CopyOnWriteArrayList()
 
   /** Finalizations sent as transactions, in order. */
-  val finalizeBlocksV9Calls: MutableList<FinalizeBlocksV9Call> = CopyOnWriteArrayList()
+  val finalizeBlocksCalls: MutableList<FinalizeBlocksCall> = CopyOnWriteArrayList()
 
   /** Blobs submissions sent as transactions, in order. */
   val submittedBlobs: List<BlobsSubmissionV9>
@@ -98,7 +98,7 @@ class FakeLinethRollupSmartContractClient(
     if (rejection != null) {
       return SafeFuture.failedFuture(IllegalStateException(rejection))
     }
-    finalizeBlocksV9Calls += FinalizeBlocksV9Call(data, gasPriceCaps, currentNonce())
+    finalizeBlocksCalls += FinalizeBlocksCall(data, gasPriceCaps, currentNonce())
     readOnlyClient.setFinalizedBlock(number = data.endBlockNumber, timestamp = data.finalTimestamp)
     readOnlyClient.finalizedStateProvider.l1FinalizedState = LinethFinalizedState(
       blockNumber = data.endBlockNumber,

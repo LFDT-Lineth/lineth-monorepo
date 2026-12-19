@@ -36,7 +36,7 @@ class BlobSubmissionCoordinatorV2(
   private val config: Config,
   private val riscvRollupsDao: RiscvRollupsDao,
   private val aggregationsRepository: AggregationsRepositoryV2,
-  private val lineaSmartContractClient: LinethSmartContractClient,
+  private val linethSmartContractClient: LinethSmartContractClient,
   private val blobSubmitter: BlobSubmitterV2,
   private val vertx: Vertx,
   private val clock: Clock,
@@ -70,9 +70,9 @@ class BlobSubmissionCoordinatorV2(
   }
 
   override fun action(): SafeFuture<Unit> {
-    return lineaSmartContractClient.updateNonceAndReferenceBlockToLastL1Block()
+    return linethSmartContractClient.updateNonceAndReferenceBlockToLastL1Block()
       .thenCompose { l1Reference ->
-        lineaSmartContractClient.finalizedL2BlockNumber()
+        linethSmartContractClient.finalizedL2BlockNumber()
           .thenPeek { finalizedL2BlockNumber ->
             log.debug(
               "tick: l1BlockNumber={} nonce={} lastFinalizedBlockNumber={}",
@@ -240,18 +240,18 @@ class BlobSubmissionCoordinatorV2(
       config: Config,
       riscvRollupsDao: RiscvRollupsDao,
       aggregationsRepository: AggregationsRepositoryV2,
-      lineaSmartContractClient: LinethSmartContractClient,
+      linethSmartContractClient: LinethSmartContractClient,
       gasPriceCapProvider: GasPriceCapProviderV2?,
       alreadySubmittedBlobsFilter: AsyncFilter<BlobData> =
-        L1DataRollingHashBasedAlreadySubmittedBlobsFilter(lineaSmartContractClient),
+        L1DataRollingHashBasedAlreadySubmittedBlobsFilter(linethSmartContractClient),
       blobSubmittedEventDispatcher: Consumer<BlobSubmittedEvent>,
       vertx: Vertx,
       clock: Clock,
     ): BlobSubmissionCoordinatorV2 {
-      val blobSubmitter = when (lineaSmartContractClient) {
+      val blobSubmitter = when (linethSmartContractClient) {
         is LinethRollupSmartContractClient -> {
           BlobSubmitterAsEIP4844MultipleBlobsPerTxV2(
-            contract = lineaSmartContractClient,
+            contract = linethSmartContractClient,
             targetBlobsPerTransaction = config.targetBlobsToSubmitPerTx,
             gasPriceCapProvider = gasPriceCapProvider,
             blobSubmittedEventConsumer = blobSubmittedEventDispatcher,
@@ -261,7 +261,7 @@ class BlobSubmissionCoordinatorV2(
 
         is LinethValidiumSmartContractClient -> {
           ValidiumBlobSubmitterV2(
-            contract = lineaSmartContractClient,
+            contract = linethSmartContractClient,
             gasPriceCapProvider = gasPriceCapProvider,
             blobSubmittedEventConsumer = blobSubmittedEventDispatcher,
             clock = clock,
@@ -269,7 +269,7 @@ class BlobSubmissionCoordinatorV2(
         }
 
         else -> throw IllegalArgumentException(
-          "Unsupported LinethSmartContractClient type: ${lineaSmartContractClient::class.java.name} " +
+          "Unsupported LinethSmartContractClient type: ${linethSmartContractClient::class.java.name} " +
             "for BlobSubmissionCoordinatorV2 creation",
         )
       }
@@ -278,7 +278,7 @@ class BlobSubmissionCoordinatorV2(
         config = config,
         riscvRollupsDao = riscvRollupsDao,
         aggregationsRepository = aggregationsRepository,
-        lineaSmartContractClient = lineaSmartContractClient,
+        linethSmartContractClient = linethSmartContractClient,
         blobSubmitter = blobSubmitter,
         vertx = vertx,
         clock = clock,

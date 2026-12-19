@@ -33,7 +33,7 @@ import kotlin.time.Instant
  */
 class AggregationFinalizationCoordinatorV2(
   private val config: Config,
-  private val lineaSmartContractClient: LinethSmartContractClient,
+  private val linethSmartContractClient: LinethSmartContractClient,
   private val aggregationsRepository: AggregationsRepositoryV2,
   private val aggregationSubmitter: AggregationSubmitterV2,
   private val vertx: Vertx,
@@ -59,8 +59,8 @@ class AggregationFinalizationCoordinatorV2(
   )
 
   override fun action(): SafeFuture<Unit> {
-    return lineaSmartContractClient.updateNonceAndReferenceBlockToLastL1Block()
-      .thenCompose { lineaSmartContractClient.getLatestFinalizedState(BlockParameter.Tag.LATEST) }
+    return linethSmartContractClient.updateNonceAndReferenceBlockToLastL1Block()
+      .thenCompose { linethSmartContractClient.getLatestFinalizedState(BlockParameter.Tag.LATEST) }
       .thenCompose(::getAggregationToFinalize)
       .thenCompose { aggregationToFinalize ->
         if (aggregationToFinalize == null) {
@@ -110,7 +110,7 @@ class AggregationFinalizationCoordinatorV2(
   private fun finalizeOnceDataIsOnL1(aggregationToFinalize: AggregationToFinalize): SafeFuture<Unit> {
     val aggregation = aggregationToFinalize.aggregation
     val endDataRollingHash = aggregation.publicInputs.endDataRollingHash
-    return lineaSmartContractClient.dataRollingHashExists(dataRollingHash = endDataRollingHash)
+    return linethSmartContractClient.dataRollingHashExists(dataRollingHash = endDataRollingHash)
       .thenCompose { endDataRollingHashExists ->
         if (!endDataRollingHashExists) {
           log.debug(
@@ -184,7 +184,7 @@ class AggregationFinalizationCoordinatorV2(
     fun create(
       config: Config,
       aggregationsRepository: AggregationsRepositoryV2,
-      lineaSmartContractClient: LinethSmartContractClient,
+      linethSmartContractClient: LinethSmartContractClient,
       gasPriceCapProvider: GasPriceCapProviderV2?,
       aggregationSubmittedEventConsumer: Consumer<FinalizationSubmittedEvent>,
       vertx: Vertx,
@@ -192,10 +192,10 @@ class AggregationFinalizationCoordinatorV2(
     ): AggregationFinalizationCoordinatorV2 {
       return AggregationFinalizationCoordinatorV2(
         config = config,
-        lineaSmartContractClient = lineaSmartContractClient,
+        linethSmartContractClient = linethSmartContractClient,
         aggregationsRepository = aggregationsRepository,
         aggregationSubmitter = AggregationSubmitterV2Impl(
-          lineaSmartContractClient = lineaSmartContractClient,
+          linethSmartContractClient = linethSmartContractClient,
           gasPriceCapProvider = gasPriceCapProvider,
           aggregationSubmittedEventConsumer = aggregationSubmittedEventConsumer,
           clock = clock,

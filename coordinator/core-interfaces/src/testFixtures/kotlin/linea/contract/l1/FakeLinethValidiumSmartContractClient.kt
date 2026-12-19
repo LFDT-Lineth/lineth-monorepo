@@ -13,11 +13,11 @@ import kotlin.random.Random
  * [acceptDataRollingHash] records each call and, unless it is only an eth_call, stores the stored data rolling hash in
  * [readOnlyClient] and increments the nonce, as the contract does. Other writes are not supported.
  */
-class FakeLineaValidiumSmartContractClient(
+class FakeLinethValidiumSmartContractClient(
   readOnlyClient: FakeLinethRollupSmartContractClientReadOnly = FakeLinethRollupSmartContractClientReadOnly(),
   @Volatile
   var contractVersion: LinethValidiumContractVersion = LinethValidiumContractVersion.V3,
-) : FakeLineaSmartContractClient(readOnlyClient), LinethValidiumSmartContractClient {
+) : FakeLinethSmartContractClient(readOnlyClient), LinethValidiumSmartContractClient {
   data class AcceptDataRollingHashCall(
     val parentDataRollingHash: ByteArray,
     val storedDataRollingHash: ByteArray,
@@ -96,5 +96,5 @@ class FakeLineaValidiumSmartContractClient(
     data: FinalizationDataV5,
     gasPriceCaps: GasPriceCaps?,
     preflightWithEthCall: Boolean,
-  ): SafeFuture<String> = SafeFuture.failedFuture(UnsupportedOperationException("finalizeBlocksV9 is not supported"))
+  ): SafeFuture<String> = SafeFuture.failedFuture(UnsupportedOperationException("finalizeBlocks is not supported"))
 }

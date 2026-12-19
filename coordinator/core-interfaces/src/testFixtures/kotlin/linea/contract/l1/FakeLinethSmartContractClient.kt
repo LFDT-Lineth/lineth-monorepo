@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicLong
  * submitted transaction, and an L1 block number, advanced on each [updateNonceAndReferenceBlockToLastL1Block].
  * Finalization is not supported.
  */
-open class FakeLineaSmartContractClient(
+open class FakeLinethSmartContractClient(
   val readOnlyClient: FakeLinethRollupSmartContractClientReadOnly = FakeLinethRollupSmartContractClientReadOnly(),
 ) : LinethSmartContractClient,
   LinethSmartContractClientReadOnly by readOnlyClient,
