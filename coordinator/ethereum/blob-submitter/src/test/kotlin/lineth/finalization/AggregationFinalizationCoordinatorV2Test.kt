@@ -41,7 +41,7 @@ class AggregationFinalizationCoordinatorV2Test {
   private val aggregation3 = aggregationProof(21UL..30UL)
 
   private lateinit var l1Contract: FakeLinethRollupSmartContractClientReadOnly
-  private lateinit var lineaSmartContractClient: FakeLinethRollupSmartContractClient
+  private lateinit var linethSmartContractClient: FakeLinethRollupSmartContractClient
   private lateinit var aggregationsRepository: FakeAggregationsRepositoryV2
   private lateinit var vertx: Vertx
   private val gasPriceCapTimestamps = CopyOnWriteArrayList<Instant>()
@@ -64,7 +64,7 @@ class AggregationFinalizationCoordinatorV2Test {
     l1Contract = FakeLinethRollupSmartContractClientReadOnly()
     l1Contract.setFinalizedBlock(number = 10UL, timestamp = lastFinalizedState.blockTimestamp)
     l1Contract.finalizedStateProvider.l1FinalizedState = lastFinalizedState
-    lineaSmartContractClient = FakeLinethRollupSmartContractClient(l1Contract)
+    linethSmartContractClient = FakeLinethRollupSmartContractClient(l1Contract)
     aggregationsRepository = FakeAggregationsRepositoryV2()
     vertx = Vertx.vertx(vertxTestOptions)
   }
@@ -95,7 +95,7 @@ class AggregationFinalizationCoordinatorV2Test {
         proofSubmissionDelay = 0.seconds,
       ),
       aggregationsRepository = aggregationsRepository,
-      lineaSmartContractClient = lineaSmartContractClient,
+      linethSmartContractClient = linethSmartContractClient,
       gasPriceCapProvider = object : GasPriceCapProviderV2 {
         override fun getGasPriceCaps(timestamp: Instant): SafeFuture<GasPriceCaps?> {
           gasPriceCapTimestamps.add(timestamp)
@@ -110,7 +110,8 @@ class AggregationFinalizationCoordinatorV2Test {
       clock = FakeFixedClock(now),
     )
 
-  private fun finalizations(): List<FinalizationDataV5> = lineaSmartContractClient.finalizeBlocksV9Calls.map { it.data }
+  private fun finalizations(): List<FinalizationDataV5> =
+    linethSmartContractClient.finalizeBlocksCalls.map { it.data }
 
   @Test
   fun `finalizes the aggregation after the last finalized block, continuing from the last finalized state`() {

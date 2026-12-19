@@ -28,7 +28,7 @@ interface AggregationSubmitter {
 }
 
 class AggregationSubmitterImpl(
-  private val lineaSmartContractClient: LinethSmartContractClient,
+  private val linethSmartContractClient: LinethSmartContractClient,
   private val gasPriceCapProvider: GasPriceCapProvider?,
   private val aggregationSubmittedEventConsumer: Consumer<FinalizationSubmittedEvent> =
     Consumer<FinalizationSubmittedEvent> { },
@@ -48,8 +48,8 @@ class AggregationSubmitterImpl(
       gasPriceCapProvider?.getGasPriceCaps(aggregationProof.firstBlockNumber)
         ?: SafeFuture.completedFuture(null)
       ).thenCompose { gasPriceCaps ->
-      val nonce = lineaSmartContractClient.currentNonce()
-      lineaSmartContractClient.finalizeBlocksAfterEthCall(
+      val nonce = linethSmartContractClient.currentNonce()
+      linethSmartContractClient.finalizeBlocksAfterEthCall(
         aggregation = aggregationProof,
         aggregationLastBlob = aggregationEndBlob,
         parentL1RollingHash = parentL1RollingHash,

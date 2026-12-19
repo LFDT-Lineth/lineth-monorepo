@@ -262,7 +262,7 @@ class CoordinatorApp(
 
   private val lastFinalizedBlock: ULong = L1BasedLastFinalizedBlockProvider(
     vertx,
-    lineaSmartContractClient = finalizationMonitorClient,
+    linethSmartContractClient = finalizationMonitorClient,
     consistentNumberOfBlocksOnL1 = configs.conflation.consistentNumberOfBlocksOnL1ToWait,
   ).getLastFinalizedBlock().get()
 

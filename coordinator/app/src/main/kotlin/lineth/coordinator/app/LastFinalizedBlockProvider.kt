@@ -24,7 +24,7 @@ interface LastFinalizedBlockProvider {
  */
 class L1BasedLastFinalizedBlockProvider(
   private val vertx: Vertx,
-  private val lineaSmartContractClient: LinethSmartContractClientReadOnly,
+  private val linethSmartContractClient: LinethSmartContractClientReadOnly,
   private val consistentNumberOfBlocksOnL1: UInt,
   private val numberOfRetries: UInt = Int.MAX_VALUE.toUInt(),
   private val pollingInterval: Duration = 2.seconds,
@@ -56,7 +56,7 @@ class L1BasedLastFinalizedBlockProvider(
       backoffDelay = pollingInterval,
       stopRetriesPredicate = isConsistentEnough,
     ) {
-      lineaSmartContractClient.finalizedL2BlockNumber(
+      linethSmartContractClient.finalizedL2BlockNumber(
         blockParameter = BlockParameter.Tag.LATEST,
       )
     }

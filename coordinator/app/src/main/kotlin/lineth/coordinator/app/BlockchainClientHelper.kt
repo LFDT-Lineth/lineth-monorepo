@@ -38,7 +38,7 @@ fun createTransactionManager(
  * @param contractDeploymentBlockNumber the L1 block the contract was deployed at, which the search for its
  * `FinalizedStateUpdated` event starts from; from the earliest block when null.
  */
-fun createLineaContractClient(
+fun createLinethContractClient(
   vertx: Vertx,
   dataAvailabilityType: L1SubmissionConfig.DataAvailability,
   contractAddress: String,
@@ -83,7 +83,7 @@ fun createLineaContractClient(
  * @param contractDeploymentBlockNumber the L1 block the contract was deployed at, which the search for its
  * `FinalizedStateUpdated` event starts from; from the earliest block when null.
  */
-fun createLineaContractClient(
+fun createLinethContractClient(
   l1ChainId: ULong,
   contractAddress: String,
   smartContractErrors: SmartContractErrors,
@@ -126,7 +126,7 @@ fun createLineaContractClient(
     client = l1Web3jClient,
     signerFactory = signerFactory,
   )
-  return createLineaContractClient(
+  return createLinethContractClient(
     vertx = vertx,
     dataAvailabilityType = dataAvailabilityType,
     contractAddress = contractAddress,
