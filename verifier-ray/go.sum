@@ -6,8 +6,8 @@ github.com/bits-and-blooms/bitset v1.25.0 h1:0Ro0qF4abCkM6SqWPVj29sFhAbMPAZpaDD7
 github.com/bits-and-blooms/bitset v1.25.0/go.mod h1:7hO7Gc7Pp1vODcmWvKMRA9BNmbv6a/7QIWpPxHddWR8=
 github.com/blang/semver/v4 v4.0.0 h1:1PFHFE6yCCTv8C1TeyNNarDzntLi7wMI5i/pzqYIsAM=
 github.com/blang/semver/v4 v4.0.0/go.mod h1:IbckMUScFkM3pff0VJDNKRiT6TG/YpiHIM2yvyW5YoQ=
-github.com/consensys/gnark v0.16.5-0.20261104230419-d5262f734b5b h1:9tkZUHoSuLqwB+QEGycQ8k3MqOwe8xD54WCB0vA+mXs=
-github.com/consensys/gnark v0.16.5-0.20261104230419-d5262f734b5b/go.mod h1:rHLjoSuIcqxkvcZgDyhhsNY60y+4TIzyBPh5ya5SQeA=
+github.com/consensys/gnark v0.16.6-0.20261217144820-e5c4d221a082 h1:j2F3Gaurg1RrMT9HDZS2D2h/3BA+sWspi0stk3CU390=
+github.com/consensys/gnark v0.16.6-0.20261217144820-e5c4d221a082/go.mod h1:slC82JAGuTVFLRa2VkniBrG18ycOSaBoYTfAJZCeRLU=
 github.com/consensys/gnark-crypto v0.22.1-0.20261125162630-5e64eb0e9152 h1:lOudteByd2Qdpw8QzYUHr3mM/+J6NgvIPnilgwaWRzs=
 github.com/consensys/gnark-crypto v0.22.1-0.20261125162630-5e64eb0e9152/go.mod h1:vYaA9W9JB8IrOql97j92990RA+RE/dA7vB66x2bHKrM=
 github.com/fxamacker/cbor/v2 v2.9.2 h1:X4Ksno9+x3cz0TZv69ec1hxP/+tymuR8PXQJyDwfh78=
