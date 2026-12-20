@@ -43,27 +43,26 @@ LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS ?=
 LINETH_RISCV_COMPOSE_FILE = docker/compose-tracing-v2.yml -f docker/compose-riscv.yml$(if $(OVERRIDE_COMPOSE_FILE), -f $(abspath $(OVERRIDE_COMPOSE_FILE)))
 
 start-env-with-riscv:
-	@test -f docker/config/prover/riscv/prover-ray-config.$(LINETH_RISCV_PROVER_MODE).toml || \
+	@test -f docker/config/prover-ray/prover-ray-config-$(LINETH_RISCV_PROVER_MODE).toml || \
 		{ echo "Unsupported LINETH_RISCV_PROVER_MODE=$(LINETH_RISCV_PROVER_MODE) (expected dev-mock or dev-zkvm)"; exit 1; }
 	@if [ "$(LINETH_RISCV_PROVER_MODE)" = dev-zkvm ] && \
 		{ [ -z "$(LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS)" ] || [ -z "$(LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS)" ] || \
 			[ -z "$(LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS)" ]; }; then \
 		$(MAKE) -C riscv-guests install-deps; \
 	fi
-	$(MAKE) start-env COMPOSE_FILE="$(LINETH_RISCV_COMPOSE_FILE)" \
-		L1_CONTRACT_VERSION=9 LINETH_PROTOCOL_CONTRACTS_ONLY=true \
-		LINETH_L1_CONTRACT_DEPLOYMENT_TARGET=deploy-lineth-rollup-v9-stub \
-		DEPLOY_FORCED_TRANSACTION_GATEWAY=false
 	# The coordinator needs the deployed L1 contract, so it starts last. dev-zkvm
-	# stages the guests and gives the coordinator their Program IDs.
+	# stages the guests and gives the coordinator their Program IDs and L1 their program VKs.
+	$(MAKE) clean-environment
 	if [ "$(LINETH_RISCV_PROVER_MODE)" = dev-zkvm ]; then \
 		R5_L2_EXECUTION_PROGRAM_ID=$$(prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS),"$(LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS)")) || exit 1; \
 		R5_ROLLUP_PROGRAM_ID=$$(GUEST=rollup prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS),"$(LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS)")) || exit 1; \
 		R5_ROLLUP_AGGREGATION_PROGRAM_ID=$$(GUEST=rollup-aggregation prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS),"$(LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS)")) || exit 1; \
+		LINETH_ROLLUP_PROGRAM_KEYS=$$(prover-ray/scripts/dev-program-vk.sh $$R5_L2_EXECUTION_PROGRAM_ID $$R5_ROLLUP_PROGRAM_ID $$R5_ROLLUP_AGGREGATION_PROGRAM_ID) || exit 1; \
 		export R5_L2_EXECUTION_PROGRAM_ID R5_ROLLUP_PROGRAM_ID R5_ROLLUP_AGGREGATION_PROGRAM_ID; \
 	fi; \
+	$(MAKE) start-env CLEAN_PREVIOUS_ENV=false COMPOSE_FILE="$(LINETH_RISCV_COMPOSE_FILE)" L1_CONTRACT_VERSION=9 \
+		LINETH_ROLLUP_PROGRAM_KEYS=$$LINETH_ROLLUP_PROGRAM_KEYS && \
 	COMPOSE_PROFILES=l1,l2,riscv docker compose -f $(LINETH_RISCV_COMPOSE_FILE) up -d --no-deps --wait --wait-timeout 600 prover-ray coordinator
-	$(MAKE) deploy-l2-evm-opcode-tester
 
 ##
 ## CI e2e entry points, used by .github/actions/run-e2e-tests.
@@ -75,7 +74,6 @@ start-env-with-riscv:
 
 E2E_STACK ?= zkevm
 E2E_IMAGE_TAG ?=
-E2E_BUILD_COORDINATOR ?= false
 E2E_ARTIFACT_DIR ?= tmp/artifacts
 E2E_BESU_PACKAGE_PROVIDED ?= false
 OVERRIDE_COMPOSE_FILE ?=
@@ -88,13 +86,10 @@ E2E_TEST_TIMEOUT := 40m
 E2E_FALLBACK_IMAGE_TAG :=
 # CI always runs dev-zkvm with prover-ray and the guests built from this commit (see e2e-ci-build-images
 # and e2e-ci-build-%-guest), so the suite never runs against a stale prover-ray.
-# The coordinator of this commit is built and run too when the commit changes it (E2E_BUILD_COORDINATOR=true, set by
-# the run-e2e-tests action, manual runs included); otherwise the stack runs the one pinned in docker/compose-riscv.yml.
+# The coordinator is main.yml's docker-build image when the plan says it changed, otherwise the one pinned in
+# docker/compose-riscv.yml.
 export LINETH_RISCV_PROVER_MODE := dev-zkvm
 export LINETH_PROVER_RAY_TAG := $(E2E_IMAGE_TAG)
-ifeq ($(E2E_BUILD_COORDINATOR),true)
-export LINETH_COORDINATOR_TAG := $(E2E_IMAGE_TAG)
-endif
 e2e_guest_artifacts = tmp/e2e-$(1)-guest-artifacts
 export LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS := $(CURDIR)/$(call e2e_guest_artifacts,l2-execution)
 export LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS := $(CURDIR)/$(call e2e_guest_artifacts,rollup)
@@ -127,11 +122,6 @@ endif
 e2e-ci-build-images:
 ifeq ($(E2E_STACK),riscv)
 	$(MAKE) -C prover-ray docker-build IMAGE_TAG="$(E2E_IMAGE_TAG)"
-ifeq ($(E2E_BUILD_COORDINATOR),true)
-	./gradlew coordinator:app:installDist
-	docker build -f coordinator/Dockerfile --build-context libs=coordinator/app/build/install/coordinator/lib \
-		-t consensys/linea-coordinator:"$(E2E_IMAGE_TAG)" .
-endif
 else
 	@echo "No local images to build for E2E_STACK=$(E2E_STACK)"
 endif

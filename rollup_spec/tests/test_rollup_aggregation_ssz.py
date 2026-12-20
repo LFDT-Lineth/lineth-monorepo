@@ -153,6 +153,7 @@ def test_aggregation_output_round_trips_through_ssz_and_back_to_json() -> None:
         recovered_output,
         prover_version=_PROVER_VERSION,
         program_vk=Hash32(_hexbytes(response["programVk"])),
+        verifier_hash=Hash32(_hexbytes(response["verifierHash"])),
         start_block_number=response["startBlockNumber"],
     )
     assert rebuilt_response == {**response, "proof": "0x"}
@@ -207,6 +208,7 @@ def test_aggregation_output_preserves_messaging_block_offsets() -> None:
         recovered,
         prover_version=_PROVER_VERSION,
         program_vk=Hash32(bytes(32)),
+        verifier_hash=Hash32(bytes(32)),
         start_block_number=10,
     )
 

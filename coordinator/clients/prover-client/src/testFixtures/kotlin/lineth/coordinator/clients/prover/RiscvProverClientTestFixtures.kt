@@ -38,6 +38,7 @@ object RiscvProverClientTestFixtures {
   const val L2_EXECUTION_PROGRAM_VK = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   const val ROLLUP_PROGRAM_VK = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
   const val ROLLUP_AGGREGATION_PROGRAM_VK = "0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  const val ROLLUP_AGGREGATION_VERIFIER_HASH = "0x5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e"
   const val L2_MESSAGE_SERVICE_ADDRESS = "0x508ca82df566dcd1b0019d2dedf7e3d6f7ad6dde"
   const val COINBASE = "0x0000000000000000000000000000000000000000"
   val SYSTEM_CONTRACTS = SystemContracts(
@@ -238,6 +239,7 @@ object RiscvProverClientTestFixtures {
   ): RollupAggregationProofResponseDto = RollupAggregationProofResponseDto(
     proverVersion = PROVER_VERSION,
     programVk = ROLLUP_AGGREGATION_PROGRAM_VK,
+    verifierHash = ROLLUP_AGGREGATION_VERIFIER_HASH,
     proof = "0xabcd",
     startBlockNumber = startBlockNumber,
     publicInputs = finalizationPublicInputsDto(endBlockNumber),

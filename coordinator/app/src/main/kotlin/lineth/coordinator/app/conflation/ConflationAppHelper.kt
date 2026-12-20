@@ -11,6 +11,7 @@ import lineth.conflation.calculators.BlobTriggerCalculator
 import lineth.conflation.calculators.BlobTriggerCalculatorByHardForkTimestamp
 import lineth.conflation.calculators.BlobTriggerCalculatorByTargetBlockNumbers
 import lineth.conflation.calculators.RollupTriggerCalculator
+import lineth.conflation.calculators.RollupTriggerCalculatorByBlocksLimit
 import lineth.conflation.calculators.RollupTriggerCalculatorByConflationCount
 import lineth.conflation.calculators.RollupTriggerCalculatorByGas
 import lineth.conflation.calculators.RollupTriggerCalculatorByTargetBlockNumbers
@@ -144,6 +145,7 @@ object ConflationAppHelper {
   ): List<RollupTriggerCalculator> =
     buildList {
       config.conflationsLimit?.let { add(RollupTriggerCalculatorByConflationCount(it.toInt())) }
+      config.blocksLimit?.let { add(RollupTriggerCalculatorByBlocksLimit(it.toULong())) }
       if (aggregationTargetEndBlockNumbers.isNotEmpty()) {
         add(RollupTriggerCalculatorByTargetBlockNumbers(aggregationTargetEndBlockNumbers))
       }

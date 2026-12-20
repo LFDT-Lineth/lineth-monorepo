@@ -36,7 +36,6 @@ from .l2_execution import (
     VerifiableL2ExecutionProof,
     hash_address_list,
     last_non_zero_pair,
-    merge_filtered_addresses,
 )
 from .l2_execution_ssz import hash_l2_execution_public_inputs
 from .messaging_offsets import rebase_messaging_offsets
@@ -123,8 +122,12 @@ _ZSTD_DICTIONARY_PATH = (
 )
 
 
-# The largest window a DA frame may declare: the limit of libzstd's streaming decoder.
-ZSTD_MAX_WINDOW_SIZE = 2**27 + 1
+# The largest content a DA frame may have: the window limit of libzstd's streaming decoder.
+ZSTD_MAX_CONTENT_SIZE = 2**27 + 1
+
+# RFC 8878 `Single_Segment_flag`: bit 5 of the frame header descriptor, the byte after the magic number. A frame that
+# sets it has its content size for its window.
+_ZSTD_SINGLE_SEGMENT_FLAG = 1 << 5
 
 
 @lru_cache(maxsize=1)
@@ -281,7 +284,8 @@ def _validate_zstd_frame(zstd_frame: bytes, canonical_payload: bytes) -> None:
     exactly to its canonical payload.
 
     The header declares the content size, equal to the payload's length, and the ID of the program's dictionary; the
-    frame carries no content checksum and declares a window of at most `ZSTD_MAX_WINDOW_SIZE`.
+    frame carries no content checksum and is single-segment, so its window is its content size, of at most
+    `ZSTD_MAX_CONTENT_SIZE`.
     """
     try:
         parameters = zstd.get_frame_parameters(zstd_frame)
@@ -289,7 +293,8 @@ def _validate_zstd_frame(zstd_frame: bytes, canonical_payload: bytes) -> None:
             parameters.content_size != len(canonical_payload)
             or parameters.dict_id != zstd_dictionary().dict_id()
             or parameters.has_checksum
-            or parameters.window_size > ZSTD_MAX_WINDOW_SIZE
+            or not zstd_frame[4] & _ZSTD_SINGLE_SEGMENT_FLAG
+            or parameters.content_size > ZSTD_MAX_CONTENT_SIZE
         ):
             raise zstd.ZstdError("frame header")
         decompressed = zstd.ZstdDecompressor(dict_data=zstd_dictionary()).decompress(
@@ -440,9 +445,15 @@ class RollupPublicInput:
     paired with `parent_data_rolling_hash` / `end_data_rolling_hash` at the proof
     boundaries. The final count is derived from parsed segments.
 
-    `program_vks` is the set of guest program VKs verified beneath this proof,
-    encoded as a distinct list sorted ascending by byte value; `filtered_addresses`
-    is encoded the same way.
+    `program_vks` is the set of ALL guest program VKs verified beneath this proof
+    (§ProgramVK anchoring), checked against L1's single combined `programKeys`
+    set. It is semantically a SET, encoded as a distinct list sorted ascending by
+    byte value, so the guest and L1 agree by canonicalizing rather than relying on
+    incidental order. L1 does not distinguish exec vs rollup VKs, so the PI
+    carries ONE list. `filtered_addresses` is a plain concatenation of each
+    verified execution proof's filtered-address list (order preserved,
+    duplicates allowed); L1's membership check (§5) does not require dedup or
+    sort order.
     """
     end_block_number: U64
     end_block_timestamp: U64
@@ -592,9 +603,9 @@ def run_rollup_guest(rollup_input: RollupProofPrivateInput) -> RollupProof:
     for verifiable_proof in rollup_input.l2_execution_proofs:
         verify_l2_execution_proof(verifiable_proof.program_vk, verifiable_proof.proof)
 
-    filtered_addresses = merge_filtered_addresses(
-        proof.public_inputs.filtered_addresses for proof in l2_execution_proofs
-    )
+    filtered_addresses: List[Address] = [
+        address for proof in l2_execution_proofs for address in proof.public_inputs.filtered_addresses
+    ]
 
     concatenated_l2_l1_messages = collect_l2_l1_messages(
         [proof.public_inputs.l2_l1_messages for proof in l2_execution_proofs]

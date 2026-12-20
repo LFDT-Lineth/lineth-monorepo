@@ -58,8 +58,8 @@ Lineth zkEVM monorepo — the principal repository for [Linea](https://linea.bui
 
 | Tool | Version | Notes |
 |------|---------|-------|
-| Node.js | >= 24.22.3 | See `.nvmrc` |
-| pnpm | >= 12.17.0 | Enforced via `preinstall` |
+| Node.js | >= 24.24.0 | See `.nvmrc` |
+| pnpm | >= 12.29.0 | Enforced via `preinstall` |
 | JDK | 25 | Coordinator, Besu plugins, transaction-exclusion-api — enforced by Gradle; JDK 25+ required |
 | Gradle | 9.6+ | use the root ./gradlew <task> (single wrapper for all JVM projects) |
 | Go | 1.25.7 | Prover |
@@ -346,7 +346,7 @@ These require human approval and follow the release process:
 
 | Name | Type | Stack | Purpose |
 |------|------|-------|---------|
-| `contracts` | Smart contracts | Solidity 0.8.33, Hardhat, Foundry | Core protocol contracts (rollup, messaging, bridge, tokens) |
+| `contracts` | Smart contracts | Solidity 0.8.39, Hardhat, Foundry | Core protocol contracts (rollup, messaging, bridge, tokens) |
 | `coordinator` | Backend service | Kotlin 2.4.0, Gradle, Vertx | Orchestrates proof submission, blob submission, finalization |
 | `prover` | Backend service | Go 1.25.7 | ZK proof generation (gnark, gnark-crypto) |
 | `postman` | Backend service | TypeScript, Express, TypeORM | Bridge message execution service |

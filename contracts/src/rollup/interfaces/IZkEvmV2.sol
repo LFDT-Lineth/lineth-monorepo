@@ -8,6 +8,8 @@ pragma solidity ^0.8.33;
  */
 interface IZkEvmV2 {
   /**
+   * @dev DEPRECATED in favor of `StartingBlockHashDoesNotMatch`. No longer thrown: finalization continuity is
+   *   checked against `blockHashes` rather than `stateRootHashes`. Retained for ABI compatibility only.
    * @dev Thrown when the starting rootHash does not match the existing state.
    */
   error StartingRootHashDoesNotMatch();
@@ -18,9 +20,9 @@ interface IZkEvmV2 {
   error ProofIsEmpty();
 
   /**
-   * @dev Thrown when zk proof type is invalid.
+   * @dev Thrown when no verifier is set for the verifier hash.
    */
-  error InvalidProofType();
+  error InvalidVerifierHash();
 
   /**
    * @dev Thrown when zk proof is invalid.

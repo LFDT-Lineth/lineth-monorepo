@@ -30,7 +30,7 @@ const Rollup = struct {
     /// The rollup after one that ended at `end`, the cut of the conflation `cut`: inside the blob of
     /// `end` when its tail is positive, else on the next blob.
     fn after(blobs: []const SealedBlob, end: Location, cut: usize) Rollup {
-        const first_blob = if (end.tail > 0) end.blob else end.blob + 1;
+        const first_blob = host_streams.firstBlobAfter(end);
         return .{
             .first_blob = first_blob,
             .first_conflation = cut + 1,

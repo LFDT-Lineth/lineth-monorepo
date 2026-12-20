@@ -6,10 +6,12 @@ import "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend"
 // programVk is the VK of the aggregation guest, from the result: the L1
 // verifier takes it as its second public input, after the public-input hash.
 // It is not one of publicInputs.programVks, the VKs of the proofs verified
-// beneath this one.
+// beneath this one. verifierHash is the VERIFIER_HASH() of the L1 verifier
+// that checks the proof, from the result.
 type aggregationResponse struct {
 	ProverVersion    string                          `json:"proverVersion"`
 	ProgramVk        string                          `json:"programVk"`
+	VerifierHash     string                          `json:"verifierHash"`
 	ProofHex         string                          `json:"proof"`
 	StartBlockNumber uint64                          `json:"startBlockNumber"`
 	PublicInputs     aggregationResponsePublicInputs `json:"publicInputs"`
@@ -45,6 +47,7 @@ func newAggregationResponse(
 	return aggregationResponse{
 		ProverVersion:    proverVersion,
 		ProgramVk:        hexHash(result.ProgramVK),
+		VerifierHash:     hexHash(result.VerifierHash),
 		ProofHex:         hexBytes(result.ProofBytes),
 		StartBlockNumber: startBlockNumber,
 		PublicInputs:     aggregationPublicInputs(result.AggregationPublicInputs),
@@ -75,4 +78,12 @@ func aggregationPublicInputs(pi backend.AggregationPublicInputs) aggregationResp
 		// non-nil so an empty list marshals to [] not null.
 		L2MessagingBlocksOffsets: append([]uint16{}, pi.L2MessagingBlocksOffsets...),
 	}
+}
+
+// AggregationResponse returns the getZkRollupAggregationProofV1 success body
+// for result, exactly as the prover sends it to the coordinator.
+// prover-ray/cmd/contract-fixtures writes it as the finalization fixture, so
+// the contract tests read the real wire format.
+func AggregationResponse(result backend.Result, startBlockNumber uint64, proverVersion string) any {
+	return newAggregationResponse(result, startBlockNumber, proverVersion)
 }

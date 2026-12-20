@@ -48,7 +48,9 @@ also carries host metadata such as `startBlockNumber`. The aggregation response 
 public inputs, which L1 consumes directly for finalization. The aggregation
 proof is the final SNARK-wrapped proof, verified on L1. Its response `programVk`
 is the program VK of the aggregation guest: the Coordinator submits it to L1,
-which passes it to the verifier as the second public input.
+which passes it to the verifier as the second public input. Its `verifierHash`
+is the hash of the verifier that checks the proof: the Coordinator submits it
+to L1, which selects its verifier by it.
 The Coordinator submits the root, filtered-address, and program-VK lists to L1, which
 hashes each list in its public-input calculation.
 

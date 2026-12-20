@@ -17,6 +17,22 @@ export const generateNKeccak256Hashes = (str: string, numberOfHashToGenerate: nu
   return arr;
 };
 
+/**
+ * Expected raw storage word shared by `currentFinalizedTimestamp` (bits 0-63), `currentFinalizedL1RollingHashMessageNumber`
+ * (bits 64-127) and `currentFinalizedForcedTransactionNumber` (bits 128-191), each a uint64. The top 64 bits are zero.
+ */
+export function packedFinalizedStateSlot(
+  timestamp: bigint | number,
+  messageNumber: bigint | number,
+  forcedTransactionNumber: bigint | number,
+): string {
+  return ethers.toBeHex(
+    BigInt(timestamp) | (BigInt(messageNumber) << 64n) | (BigInt(forcedTransactionNumber) << 128n),
+    32,
+  );
+}
+
+/** LEGACY 5-field keccak finalized state; only for zero-downtime migration (fallback) tests. */
 export function calculateLastFinalizedState(
   l1RollingHashMessageNumber: bigint,
   l1RollingHash: string,
@@ -27,17 +43,6 @@ export function calculateLastFinalizedState(
   return generateKeccak256(
     ["uint256", "bytes32", "uint256", "bytes32", "uint256"],
     [l1RollingHashMessageNumber, l1RollingHash, forcedTransactionNumber, forcedTransactionRollingHash, finalTimestamp],
-  );
-}
-
-export function calculateLastFinalizedStateV6(
-  l1RollingHashMessageNumber: bigint,
-  l1RollingHash: string,
-  finalTimestamp: bigint,
-): string {
-  return generateKeccak256(
-    ["uint256", "bytes32", "uint256"],
-    [l1RollingHashMessageNumber, l1RollingHash, finalTimestamp],
   );
 }
 

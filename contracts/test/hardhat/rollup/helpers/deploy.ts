@@ -1,4 +1,5 @@
 import { loadFixture } from "@nomicfoundation/hardhat-network-helpers";
+import { expect } from "chai";
 import { PRECOMPILES_ADDRESSES } from "contracts/common/constants";
 import {
   LINETH_ROLLUP_V8_PAUSE_TYPES_ROLES,
@@ -10,12 +11,11 @@ import {
   AddressFilter,
   CallForwardingProxy,
   ForcedTransactionGateway,
-  Mimc,
   TestLinethRollup,
   TestValidium,
 } from "contracts/typechain-types";
 import { toBeHex } from "ethers";
-import { ethers } from "hardhat";
+import { artifacts, ethers } from "hardhat";
 
 import { getAccountsFixture, getRoleAddressesFixture, getValidiumRoleAddressesFixture } from "./before";
 import firstCompressedDataContent from "../../_testData/compressedData/blocks-1-46.json";
@@ -30,18 +30,54 @@ import {
   LINETH_ROLLUP_INITIALIZE_SIGNATURE,
   MAX_FORCED_TRANSACTION_GAS_LIMIT,
   MAX_INPUT_LENGTH_LIMIT,
+  MIN_FORCED_TRANSACTION_GAS_LIMIT,
   ONE_DAY_IN_SECONDS,
+  SNARK_SCALAR_FIELD,
+  TEST_AGGREGATION_PROGRAM_KEY,
+  TEST_PUBLIC_VERIFIER_HASH,
   THREE_DAYS_IN_SECONDS,
   VALIDIUM_INITIALIZE_SIGNATURE,
 } from "../../common/constants";
-import { deployFromFactory, deployUpgradableFromFactory } from "../../common/deployment";
+import { deployUpgradableFromFactory } from "../../common/deployment";
 import { LinethRollupInitializationData, PauseTypeRole } from "../../common/types";
 
-export async function deployRevertingVerifier(scenario: bigint): Promise<string> {
+export async function deployRevertingVerifier(
+  scenario: bigint,
+  verifierHash: string = TEST_PUBLIC_VERIFIER_HASH,
+): Promise<string> {
   const revertingVerifierFactory = await ethers.getContractFactory("RevertingVerifier");
-  const verifier = await revertingVerifierFactory.deploy(scenario);
+  const verifier = await revertingVerifierFactory.deploy(scenario, verifierHash);
   await verifier.waitForDeployment();
   return await verifier.getAddress();
+}
+
+/**
+ * Deploys a verifier mock that always accepts the proof and records the public inputs the rollup computed. Used
+ * instead of the real PLONK verifier because the pre-generated proof fixtures were produced for an older public input
+ * layout and can no longer be verified; the recorded public inputs are asserted against `computeExpectedPublicInput`.
+ * @param verifierHash The hash the mock reports, e.g. the default verifier's hash to replace it.
+ */
+export async function deployPublicInputCapturingVerifier(
+  verifierHash: string = TEST_PUBLIC_VERIFIER_HASH,
+): Promise<string> {
+  const verifier = await (await ethers.getContractFactory("PublicInputCapturingVerifier")).deploy(verifierHash);
+  await verifier.waitForDeployment();
+  return await verifier.getAddress();
+}
+
+/**
+ * Reads the finalization public input recorded by the capturing verifier during the last `Verify` call, after
+ * asserting the second public input is the fixtures' aggregation program key reduced modulo the scalar field.
+ */
+export async function getCapturedPublicInput(
+  verifier: string,
+  aggregationProgramKey: string = TEST_AGGREGATION_PROGRAM_KEY,
+): Promise<bigint> {
+  const capturingVerifier = await ethers.getContractAt("PublicInputCapturingVerifier", verifier);
+  const publicInputs = await capturingVerifier.getLastPublicInputs();
+  expect(publicInputs).to.have.length(2);
+  expect(publicInputs[1]).to.equal(BigInt(aggregationProgramKey) % SNARK_SCALAR_FIELD);
+  return publicInputs[0];
 }
 
 export async function deployCallForwardingProxy(target: string): Promise<CallForwardingProxy> {
@@ -51,33 +87,39 @@ export async function deployCallForwardingProxy(target: string): Promise<CallFor
   return callForwardingProxy;
 }
 export async function deployValidiumFixture() {
+  return deployValidiumContract<TestValidium>("TestValidium");
+}
+
+async function deployValidiumContract<T>(contractName: string) {
   const { securityCouncil, nonAuthorizedAccount } = await loadFixture(getAccountsFixture);
   const roleAddresses = await loadFixture(getValidiumRoleAddressesFixture);
 
   const { addressFilter } = await deployAddressFilter(securityCouncil.address, [nonAuthorizedAccount.address]);
 
-  const verifier = await deployTestPlonkVerifierForDataAggregation();
+  const verifier = await deployPlonkVerifierForDataAggregationRiscV();
   const { parentStateRootHash } = firstCompressedDataContent;
 
   const initializationData = {
-    initialStateRootHash: parentStateRootHash,
+    initialBlockHash: parentStateRootHash,
     initialL2BlockNumber: 0,
     genesisTimestamp: DEFAULT_LAST_FINALIZED_TIMESTAMP,
     defaultVerifier: verifier,
+    defaultVerifierHash: TEST_PUBLIC_VERIFIER_HASH,
     rateLimitPeriodInSeconds: ONE_DAY_IN_SECONDS,
     rateLimitAmountInWei: INITIAL_WITHDRAW_LIMIT,
     roleAddresses,
     pauseTypeRoles: VALIDIUM_PAUSE_TYPES_ROLES,
     unpauseTypeRoles: VALIDIUM_UNPAUSE_TYPES_ROLES,
+    programKeys: [TEST_AGGREGATION_PROGRAM_KEY],
     defaultAdmin: securityCouncil.address,
-    shnarfProvider: ADDRESS_ZERO,
+    dataRollingHashProvider: ADDRESS_ZERO,
     addressFilter: await addressFilter.getAddress(),
   };
 
-  const validium = (await deployUpgradableFromFactory("TestValidium", [initializationData], {
+  const validium = (await deployUpgradableFromFactory(contractName, [initializationData], {
     initializer: VALIDIUM_INITIALIZE_SIGNATURE,
     unsafeAllow: ["constructor", "incorrect-initializer-order"],
-  })) as unknown as TestValidium;
+  })) as unknown as T;
 
   return { verifier, validium, addressFilter };
 }
@@ -90,39 +132,45 @@ export async function deployMockYieldManager(): Promise<string> {
 }
 
 export async function deployLinethRollupFixture() {
+  return deployLinethRollupContract<TestLinethRollup>("TestLinethRollup");
+}
+
+async function deployLinethRollupContract<T>(contractName: string) {
   const { securityCouncil, nonAuthorizedAccount } = await loadFixture(getAccountsFixture);
   const roleAddresses = await loadFixture(getRoleAddressesFixture);
 
   const { addressFilter } = await deployAddressFilter(securityCouncil.address, [nonAuthorizedAccount.address]);
 
-  const verifier = await deployTestPlonkVerifierForDataAggregation();
+  const verifier = await deployPlonkVerifierForDataAggregationRiscV();
   const { parentStateRootHash } = firstCompressedDataContent;
 
   const yieldManager = await deployMockYieldManager();
 
   const initializationData: LinethRollupInitializationData = {
-    initialStateRootHash: parentStateRootHash,
+    initialBlockHash: parentStateRootHash,
     initialL2BlockNumber: 0n,
     genesisTimestamp: DEFAULT_LAST_FINALIZED_TIMESTAMP,
     defaultVerifier: verifier,
+    defaultVerifierHash: TEST_PUBLIC_VERIFIER_HASH,
     rateLimitPeriodInSeconds: BigInt(ONE_DAY_IN_SECONDS),
     rateLimitAmountInWei: BigInt(INITIAL_WITHDRAW_LIMIT),
     roleAddresses,
     pauseTypeRoles: LINETH_ROLLUP_V8_PAUSE_TYPES_ROLES as unknown as PauseTypeRole[],
     unpauseTypeRoles: LINETH_ROLLUP_V8_UNPAUSE_TYPES_ROLES as unknown as PauseTypeRole[],
+    programKeys: [TEST_AGGREGATION_PROGRAM_KEY],
     defaultAdmin: securityCouncil.address,
-    shnarfProvider: ADDRESS_ZERO,
+    dataRollingHashProvider: ADDRESS_ZERO,
     addressFilter: await addressFilter.getAddress(),
   };
 
   const linethRollup = (await deployUpgradableFromFactory(
-    "TestLinethRollup",
+    contractName,
     [initializationData, FALLBACK_OPERATOR_ADDRESS, yieldManager],
     {
       initializer: LINETH_ROLLUP_INITIALIZE_SIGNATURE,
       unsafeAllow: ["constructor", "incorrect-initializer-order"],
     },
-  )) as unknown as TestLinethRollup;
+  )) as unknown as T;
 
   return { verifier, linethRollup, addressFilter, yieldManager, linethRollupInitializationData: initializationData };
 }
@@ -140,41 +188,46 @@ export async function deployAddressFilter(securityCouncil: string, nonAuthorized
   return { addressFilter };
 }
 
-export async function deployMimcFixture() {
-  const mimc = (await deployFromFactory("Mimc")) as unknown as Mimc;
-  await mimc.waitForDeployment();
-  return { mimc };
-}
-
-export async function deployForcedTransactionGatewayFixture() {
-  const { securityCouncil } = await loadFixture(getAccountsFixture);
-  const { linethRollup, addressFilter, verifier, yieldManager, linethRollupInitializationData } =
-    await loadFixture(deployLinethRollupFixture);
-  const { mimc } = await loadFixture(deployMimcFixture);
-
-  const forcedTransactionGatewayFactory = await ethers.getContractFactory("ForcedTransactionGateway", {
-    libraries: { Mimc: await mimc.getAddress() },
-  });
+/** Deploys a ForcedTransactionGateway pointing at an already deployed rollup (no role is granted). */
+export async function deployForcedTransactionGatewayForRollup(
+  linethRollup: TestLinethRollup,
+  addressFilter: AddressFilter,
+  securityCouncilAddress: string,
+): Promise<ForcedTransactionGateway> {
+  const forcedTransactionGatewayFactory = await ethers.getContractFactory("ForcedTransactionGateway");
 
   const forcedTransactionGateway = (await forcedTransactionGatewayFactory.deploy(
     await linethRollup.getAddress(),
     LINEA_MAINNET_CHAIN_ID,
     THREE_DAYS_IN_SECONDS,
+    MIN_FORCED_TRANSACTION_GAS_LIMIT,
     MAX_FORCED_TRANSACTION_GAS_LIMIT,
     MAX_INPUT_LENGTH_LIMIT,
-    securityCouncil.address,
+    securityCouncilAddress,
     await addressFilter.getAddress(),
     L2_BLOCK_DURATION_SECONDS,
     BLOCK_NUMBER_DEADLINE_BUFFER,
   )) as unknown as ForcedTransactionGateway;
 
   await forcedTransactionGateway.waitForDeployment();
+  return forcedTransactionGateway;
+}
+
+export async function deployForcedTransactionGatewayFixture() {
+  const { securityCouncil } = await loadFixture(getAccountsFixture);
+  const { linethRollup, addressFilter, verifier, yieldManager, linethRollupInitializationData } =
+    await loadFixture(deployLinethRollupFixture);
+
+  const forcedTransactionGateway = await deployForcedTransactionGatewayForRollup(
+    linethRollup,
+    addressFilter,
+    securityCouncil.address,
+  );
 
   return {
     linethRollup,
     forcedTransactionGateway,
     addressFilter,
-    mimc,
     verifier,
     yieldManager,
     linethRollupInitializationData,
@@ -187,33 +240,43 @@ export async function deployAddressFilterFixture() {
   return { addressFilter };
 }
 
-async function deployTestPlonkVerifierForDataAggregation(): Promise<string> {
-  const mimc = (await deployFromFactory("Mimc")) as Mimc;
-  const testPlonkVerifierFactory = await ethers.getContractFactory("TestPlonkVerifierForDataAggregation", {
-    libraries: { Mimc: await mimc.getAddress() },
-  });
-  const verifier = await testPlonkVerifierFactory.deploy([
-    {
-      value: toBeHex(59144, 32),
-      name: "chainId",
-    },
-    {
-      value: toBeHex(7n, 32),
-      name: "baseFee",
-    },
-    {
-      value: toBeHex("0x8f81e2e3f8b46467523463835f965ffe476e1c9e", 32),
-      name: "coinbase",
-    },
-    {
-      value: toBeHex("0x508Ca82Df566dCD1B0DE8296e70a96332cD644ec", 32),
-      name: "l2MessageServiceAddress",
-    },
-    {
-      value: toBeHex(0n, 32),
-      name: "isAllowedCircuitID",
-    },
+export async function deployTrueVerifier(): Promise<string> {
+  const verifierFactory = await ethers.getContractFactory("IntegrationTestTrueVerifier");
+  const verifier = await verifierFactory.deploy();
+  await verifier.waitForDeployment();
+  return await verifier.getAddress();
+}
+
+// The real verifier accepts one public input, so it can no longer verify any rollup finalization (two public
+// inputs); it is the default verifier so revert paths still reach a real PLONK verifier. Chain configuration order
+// follows the RISC-V guest program: chainId, coinbase, l2MessageService, baseFee.
+async function deployPlonkVerifierForDataAggregationRiscV(): Promise<string> {
+  const verifier = await (
+    await ethers.getContractFactory("PlonkVerifierForDataAggregationRiscV")
+  ).deploy([
+    { value: toBeHex(59144, 32), name: "chainId" },
+    { value: toBeHex("0x8f81e2e3f8b46467523463835f965ffe476e1c9e", 32), name: "coinbase" },
+    { value: toBeHex("0x508Ca82Df566dCD1B0DE8296e70a96332cD644ec", 32), name: "l2MessageServiceAddress" },
+    { value: toBeHex(7n, 32), name: "baseFee" },
   ]);
   await verifier.waitForDeployment();
   return await verifier.getAddress();
+}
+
+/**
+ * Reads the storage slot of a state variable from the compiler storage layout (the OpenZeppelin upgrades plugin
+ * forces `storageLayout` into the build output), so tests do not hard-code slot numbers.
+ */
+export async function getStateVariableSlot(fullyQualifiedName: string, label: string): Promise<bigint> {
+  const buildInfo = await artifacts.getBuildInfo(fullyQualifiedName);
+  const [sourceName, contractName] = fullyQualifiedName.split(":");
+  const layout = (
+    buildInfo?.output.contracts[sourceName]?.[contractName] as
+      { storageLayout?: { storage: { label: string; slot: string }[] } } | undefined
+  )?.storageLayout;
+  const entry = layout?.storage.find((item) => item.label === label);
+  if (!entry) {
+    throw new Error(`Storage slot for ${label} not found in ${fullyQualifiedName}`);
+  }
+  return BigInt(entry.slot);
 }

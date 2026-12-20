@@ -24,14 +24,40 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # No version: the highest go directive builds both fixture tools, prover/ and prover-ray/.
       - name: Install Go
         uses: ./.github/actions/setup-go
         with:
-          go-version: 1.25.7
           cache-dependency-path: |
                 prover/go.sum
+                prover-ray/go.sum
           cache-go-build: 'true'
-          go-build-cache-hash-files: prover/go.sum
+          go-build-cache-hash-files: |
+                prover/go.sum
+                prover-ray/go.sum
+
+      # The RISC-V fixtures run the rollup-aggregation guest. Restore the build e2e caches under the same
+      # key and path, and build it only on a miss.
+      - name: Compute RISC-V rollup guest cache key
+        id: riscv-rollup-guest-key
+        uses: ./.github/actions/riscv-rollup-guest-cache-key
+
+      - name: Restore RISC-V rollup-aggregation guest from cache
+        id: riscv-rollup-aggregation-guest-cache
+        uses: ./.github/actions/cache
+        with:
+          path: ./tmp/e2e-rollup-aggregation-guest-artifacts
+          key: riscv-guest-rollup-aggregation-${{ steps.riscv-rollup-guest-key.outputs.key }}
+
+      - name: Setup RISC-V guests environment
+        if: ${{ steps.riscv-rollup-aggregation-guest-cache.outputs.cache-hit != 'true' }}
+        uses: ./.github/actions/setup-riscv-guests
+
+      - name: Build RISC-V rollup-aggregation guest
+        if: ${{ steps.riscv-rollup-aggregation-guest-cache.outputs.cache-hit != 'true' }}
+        env:
+          E2E_STACK: riscv
+        run: make e2e-ci-build-rollup-aggregation-guest
 
       - name: Setup nodejs environment
         uses: ./.github/actions/setup-nodejs
@@ -58,6 +84,8 @@ jobs:
         run: pnpm -F contracts run build
 
       - name: Run smart contracts tests and generate coverage report
+        env:
+          LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS: ${{ github.workspace }}/tmp/e2e-rollup-aggregation-guest-artifacts
         run: pnpm -F contracts run coverage
 
       - name: Upload coverage report

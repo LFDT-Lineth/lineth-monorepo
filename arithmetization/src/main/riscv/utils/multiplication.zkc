@@ -1,4 +1,5 @@
 // 32-bit "unsigned unsigned" multiplication
+#[inline]
 fn mul32_uu(lhs:u32, rhs:u32) -> (hi:u32, lo:u32) {
     hi::lo = (lhs as u64) * (rhs as u64)
 }
