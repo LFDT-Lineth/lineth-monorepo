@@ -60,6 +60,7 @@ fn main<registers, ram>() {
     for i:u32 = 0; i<blobs_count; i = i + 1 {
         var blob_offset:Address
         var blob_size:Length
+        var b0: u8, b1: u8, b2: u8, b3: u8
         blob_offset, blob_size = blobs_offset_and_size[i]
         // printf "blobs_offset_and_size[%d] == %x :: %x\n", i, blob_offset, blob_size
         // printf "blobs_offset mod 4 = %x\n", blob_offset % 4
@@ -68,7 +69,8 @@ fn main<registers, ram>() {
         // That means we read and write chunks of 4 bytes for blob_size/4 times
         for j:Length = 0; j<(blob_size / 4); j = j + 1 {
             // printf "Attempting to write at address %x value %x\n", blob_offset + (j * 4 as Address), blobs_data[internal_offset + j]
-            write_32(blob_offset + (j * 4 as Address), blobs_data[internal_offset + j])
+            b0 :: b1 :: b2 :: b3 = blobs_data[internal_offset + j]
+            write_32(blob_offset + (j * 4 as Address), b3 :: b2 :: b1 :: b0)
         }
         internal_offset = internal_offset + (blob_size / 4)
     }
