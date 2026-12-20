@@ -294,7 +294,7 @@ internal object Web3JLineaValidiumFunctionBuilders {
   /**
    * function finalizeBlocks(
    *   bytes calldata _aggregatedProof,
-   *   uint256 _proofType,
+   *   bytes32 _verifierHash,
    *   FinalizationDataV5 calldata _finalizationData
    * )
    */
@@ -311,10 +311,6 @@ internal object Web3JLineaValidiumFunctionBuilders {
         finalization.lastFinalizedTimestamp.epochSeconds.toBigInteger(),
         // finalTimestamp
         finalization.finalTimestamp.epochSeconds.toBigInteger(),
-        // lastFinalizedL1RollingHash
-        finalization.lastFinalizedL1RollingHash,
-        // l1RollingHash
-        finalization.l1RollingHash,
         // lastFinalizedL1RollingHashMessageNumber
         finalization.lastFinalizedL1RollingHashMessageNumber.toBigInteger(),
         // l1RollingHashMessageNumber
@@ -325,18 +321,18 @@ internal object Web3JLineaValidiumFunctionBuilders {
         finalization.lastFinalizedForcedTransactionNumber.toBigInteger(),
         // finalForcedTransactionNumber
         finalization.finalForcedTransactionNumber.toBigInteger(),
-        // lastFinalizedForcedTransactionRollingHash
-        finalization.lastFinalizedForcedTransactionRollingHash,
         // finalBlockHash
         finalization.finalBlockHash,
         // parentDataRollingHash
         finalization.parentDataRollingHash,
         // endDataRollingHash
         finalization.endDataRollingHash,
-        // startOffset
-        finalization.startOffset.toBigInteger(),
-        // endOffset
-        finalization.endOffset.toBigInteger(),
+        // parentDataTailTakeBytes
+        finalization.parentDataTailTakeBytes.toBigInteger(),
+        // finalDataTailDiscardBytes
+        finalization.finalDataTailDiscardBytes.toBigInteger(),
+        // aggregationProgramKey
+        finalization.aggregationProgramKey,
         // l2MerkleRoots
         finalization.l2MerkleRoots,
         // filteredAddresses
@@ -344,8 +340,8 @@ internal object Web3JLineaValidiumFunctionBuilders {
           require(address.size == 20) { "filteredAddresses[$i] must be 20 bytes (address), got ${address.size}" }
           address.encodeHex()
         },
-        // verifierKeys
-        finalization.verifierKeys,
+        // programKeys
+        finalization.programKeys,
         // l2MessagingBlocksOffsets
         finalization.l2MessagingBlocksOffsets,
       )
@@ -354,7 +350,7 @@ internal object Web3JLineaValidiumFunctionBuilders {
       ValidiumV3.FUNC_FINALIZEBLOCKS,
       listOf(
         DynamicBytes(finalization.aggregatedProof),
-        Uint256(finalization.proofType.toLong()),
+        Bytes32(finalization.verifierHash),
         finalizationData,
       ),
       emptyList<TypeReference<*>>(),

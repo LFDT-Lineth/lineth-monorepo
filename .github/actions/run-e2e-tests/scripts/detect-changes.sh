@@ -14,7 +14,7 @@ is_test_or_doc() {
     [[ "$1" =~ \.(md|mdx)$ ]]
 }
 is_riscv_only() {
-  [[ "$1" =~ (^|/)riscv[./] || "$1" =~ [-.]riscv[-.] || "$1" =~ ^(prover-ray|riscv-guests)/ ]]
+  [[ "$1" =~ (^|/)riscv[./] || "$1" =~ [-.]riscv[-.] || "$1" =~ ^(prover-ray|riscv-guests|docker/config/prover-ray)/ ]]
 }
 is_zkevm_only() {
   [[ "$1" =~ ^e2e/src/.*\.spec\.ts$ || "$1" =~ [-.]zkevm[-.] || "$1" =~ ^docker/config/prover/v3/ ]]

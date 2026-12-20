@@ -2,6 +2,12 @@
 
 ### 🚀 Features
 
+- *(prover-ray)* Run the real aggregation guest on made-up rollup proofs (#4858)
+- *(prover-ray)* Contract fixtures from the real aggregation guest (#4864)
+## [1.5.0] - 2026-12-17
+
+### 🚀 Features
+
 - *(prover-ray)* Derive the program VK of the dev modes from the Program ID (#4840)
 - *(prover-ray)* Add compiled-in system profiles and remove shard_size from config (#4827)
 

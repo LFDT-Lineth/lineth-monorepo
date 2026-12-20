@@ -1,7 +1,7 @@
-ARG NODE_VERSION=24.22.3
+ARG NODE_VERSION=24.24.0
 # Digest of node:${NODE_VERSION}-slim, kept in sync with .nvmrc. If you override
 # NODE_VERSION at build time, override NODE_IMAGE_DIGEST to match.
-ARG NODE_IMAGE_DIGEST=sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54
+ARG NODE_IMAGE_DIGEST=sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
 
 FROM node:${NODE_VERSION}-slim@${NODE_IMAGE_DIGEST} AS base
 

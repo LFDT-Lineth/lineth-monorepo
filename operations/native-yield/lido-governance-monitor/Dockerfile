@@ -2,10 +2,10 @@
 # Apt Get Install Pin Version Not Defined: apt packages are intentionally unpinned.
 # They track the node:slim base image; pinning would break the build on base refresh
 # for negligible security gain on top of --no-install-recommends.
-ARG NODE_VERSION=24.22.3
+ARG NODE_VERSION=24.24.0
 # Digest of node:${NODE_VERSION}-slim, kept in sync with .nvmrc. If you override
 # NODE_VERSION at build time, override NODE_IMAGE_DIGEST to match.
-ARG NODE_IMAGE_DIGEST=sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54
+ARG NODE_IMAGE_DIGEST=sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
 
 FROM node:${NODE_VERSION}-slim@${NODE_IMAGE_DIGEST} AS base
 
@@ -54,7 +54,7 @@ COPY ts-libs/eslint-config ./ts-libs/eslint-config
 # DATABASE_URL is required for prisma generate but not used during build
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store DATABASE_URL=postgresql://localhost:5432/dummy pnpm --filter @lfdt-lineth/lido-governance-monitor db:generate \
     && pnpm run build \
-    && pnpm --config.allow-unused-patches=true --config.block-exotic-subdeps=false deploy --legacy --filter=./operations/native-yield/lido-governance-monitor --prod ./prod/operations/native-yield/lido-governance-monitor
+    && pnpm --config.allow-unused-patches=true --config.block-exotic-subdeps=false deploy --legacy --ignore-scripts --filter=./operations/native-yield/lido-governance-monitor --prod ./prod/operations/native-yield/lido-governance-monitor
 
 FROM node:${NODE_VERSION}-slim@${NODE_IMAGE_DIGEST} AS production
 

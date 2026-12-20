@@ -8,6 +8,7 @@
   "required": [
     "proverVersion",
     "programVk",
+    "verifierHash",
     "proof",
     "startBlockNumber",
     "publicInputs"
@@ -16,6 +17,10 @@
     "proverVersion": { "type": "string" },
     "programVk": {
       "description": "Program VK of the rollup-aggregation guest that produced this proof. It is not part of publicInputs: a guest cannot state its own key. L1 checks it against the approved aggregation program VKs and passes it to the verifier as the second public input.",
+      "$ref": "#/$defs/hash32"
+    },
+    "verifierHash": {
+      "description": "Verifier hash of the verifying key this proof verifies under: the VERIFIER_HASH() of the L1 verifier contract (§5.6). The Coordinator submits it with the finalization and L1 selects its verifier by it. It is not a public input.",
       "$ref": "#/$defs/hash32"
     },
     "proof": { "$ref": "#/$defs/hex" },

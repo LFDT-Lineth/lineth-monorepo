@@ -3,7 +3,7 @@ pragma solidity ^0.8.33;
 
 import { LinethRollupBase } from "./LinethRollupBase.sol";
 import { ILivenessRecovery } from "./interfaces/ILivenessRecovery.sol";
-import { FinalizedStateHashing } from "../libraries/FinalizedStateHashing.sol";
+import { ErrorUtils } from "../libraries/ErrorUtils.sol";
 /**
  * @title Contract to manage liveness recovery.
  * @author Consensys Incorporated
@@ -21,7 +21,7 @@ abstract contract LivenessRecovery is LinethRollupBase, ILivenessRecovery {
    * @param _livenessRecoveryOperator The initial computed genesis shnarf.
    */
   function __LivenessRecovery_init(address _livenessRecoveryOperator) internal virtual onlyInitializing {
-    require(_livenessRecoveryOperator != address(0), ZeroAddressNotAllowed());
+    ErrorUtils.revertIfZeroAddress(_livenessRecoveryOperator);
     livenessRecoveryOperator = _livenessRecoveryOperator;
     emit LivenessRecoveryOperatorAddressSet(msg.sender, _livenessRecoveryOperator);
   }
@@ -29,43 +29,23 @@ abstract contract LivenessRecovery is LinethRollupBase, ILivenessRecovery {
   /**
    * @notice Sets the liveness recovery operator role to the specified address if six months have passed since the last finalization.
    * @dev Reverts if six months have not passed since the last finalization.
-   * @param _messageNumber Last finalized L1 message number as part of the feedback loop.
-   * @param _rollingHash Last finalized L1 rolling hash as part of the feedback loop.
-   * @param _lastFinalizedForcedTransactionNumber Last finalized forced transaction number.
-   * @param _lastFinalizedForcedTransactionRollingHash Last finalized forced transaction rolling hash.
    * @param _lastFinalizedTimestamp Last finalized L2 block timestamp.
+   * @param _lastFinalizedL1RollingHashMessageNumber Last finalized L1 rolling hash message number as part of the feedback loop.
+   * @param _lastFinalizedForcedTransactionNumber Last finalized forced transaction number.
    */
   function setLivenessRecoveryOperator(
-    uint256 _messageNumber,
-    bytes32 _rollingHash,
-    uint256 _lastFinalizedForcedTransactionNumber,
-    bytes32 _lastFinalizedForcedTransactionRollingHash,
-    uint256 _lastFinalizedTimestamp
+    uint64 _lastFinalizedTimestamp,
+    uint64 _lastFinalizedL1RollingHashMessageNumber,
+    uint64 _lastFinalizedForcedTransactionNumber
   ) external {
     if (block.timestamp < _lastFinalizedTimestamp + SIX_MONTHS_IN_SECONDS) {
       revert LastFinalizationTimeNotLapsed();
     }
-    if (
-      currentFinalizedState !=
-      FinalizedStateHashing._computeLastFinalizedState(
-        _messageNumber,
-        _rollingHash,
-        _lastFinalizedForcedTransactionNumber,
-        _lastFinalizedForcedTransactionRollingHash,
-        _lastFinalizedTimestamp
-      )
-    ) {
-      revert FinalizationStateIncorrect(
-        currentFinalizedState,
-        FinalizedStateHashing._computeLastFinalizedState(
-          _messageNumber,
-          _rollingHash,
-          _lastFinalizedForcedTransactionNumber,
-          _lastFinalizedForcedTransactionRollingHash,
-          _lastFinalizedTimestamp
-        )
-      );
-    }
+    _validateLastFinalizedState(
+      _lastFinalizedTimestamp,
+      _lastFinalizedL1RollingHashMessageNumber,
+      _lastFinalizedForcedTransactionNumber
+    );
 
     address livenessRecoveryOperatorAddress = livenessRecoveryOperator;
 

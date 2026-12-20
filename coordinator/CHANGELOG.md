@@ -1,4 +1,18 @@
-## [unreleased]
+## [3.6.0] - 2026-12-18
+
+### 🚀 Features
+
+- *(coordinator)* Add a rollup blocks limit and make the l2-executions section optional (#4862)
+- *(coordinator)* Fixed validium finalized state provider and gas price caps metric transition (#4845)
+
+### 🐛 Bug Fixes
+
+- *(coordinator)* Log a stopped RISC-V stage once and check rollup proofs with isProofAlreadyDone (#4791)
+
+### 🚜 Refactor
+
+- *(jvm-libs, coordinator, riscv-guest)* Share the FFM plumbing of the lineth_da binding, share the DA segment, chunk layout and C ABI conventions (#4793)
+## [3.5.0] - 2026-12-17
 
 ### 🚀 Features
 
@@ -12,6 +26,7 @@
 - *(coordinator)* Seal the last pre-RISC-V batch at the RISC-V cutover without conflating the cutover block (#4770)
 - *(coordinator)* Review fixes for the riscv finalization coordinator (follow-up to #4768) (#4798)
 - *(coordinator)* End an aggregation before a hard fork when another trigger fires on the same unit (#4806)
+- *(coordinator)* Risc5 contract client update (#4822)
 ## [3.4.0] - 2026-12-14
 
 ### 🚀 Features

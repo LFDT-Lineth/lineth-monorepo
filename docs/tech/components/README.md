@@ -127,8 +127,8 @@ root package.json
 
 ### TypeScript
 
-- Node.js >= 24.22.3 required
-- pnpm >= 12.17.0 for package management
+- Node.js >= 24.24.0 required
+- pnpm >= 12.29.0 for package management
 - Build: `pnpm run build`
 - Test: `pnpm run test`
 - Lint: `pnpm run lint`
@@ -136,7 +136,7 @@ root package.json
 ### Solidity
 
 - Hardhat for development
-- Protocol contracts: Solidity **0.8.33** (see [`contracts/AGENTS.md`](../../../contracts/AGENTS.md))
+- Protocol contracts: Solidity **0.8.39** (see [`contracts/AGENTS.md`](../../../contracts/AGENTS.md))
 - Besu plugin acceptance tests use Web3j wrappers generated from a separate Solidity version for fixtures (see [`linea-besu/plugins/AGENTS.md`](../../../linea-besu/plugins/AGENTS.md))
 - OpenZeppelin upgradeable contracts
 - Compile: `pnpm -F contracts run compile`

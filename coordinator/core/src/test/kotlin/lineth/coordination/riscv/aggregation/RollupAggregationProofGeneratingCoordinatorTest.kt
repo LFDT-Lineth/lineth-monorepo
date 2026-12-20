@@ -24,15 +24,24 @@ import lineth.vertx.vertxTestOptions
 import net.consensys.FakeFixedClock
 import net.consensys.linea.async.get
 import net.consensys.linea.metrics.micrometer.MicrometerMetricsFacade
+import org.apache.logging.log4j.LogManager
+import org.apache.logging.log4j.Logger
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.awaitility.Awaitility.await
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.spy
+import org.mockito.kotlin.times
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 import kotlin.random.Random
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -127,6 +136,8 @@ class RollupAggregationProofGeneratingCoordinatorTest {
     safeBlockProvider: SafeBlockProvider = mock<SafeBlockProvider>(),
     calculatorsFactory: ((RollupAggregationResumePoint) -> RiscvAggregationCalculators)? = null,
     adjustCalculators: (RiscvAggregationCalculators) -> Unit = {},
+    pollingInterval: Duration = 1.seconds,
+    log: Logger = LogManager.getLogger(RollupAggregationProofGeneratingCoordinator::class.java),
   ): RollupAggregationProofGeneratingCoordinator =
     RollupAggregationProofGeneratingCoordinator(
       proverClient = proverClient,
@@ -148,8 +159,9 @@ class RollupAggregationProofGeneratingCoordinatorTest {
         ).also(adjustCalculators)
       },
       proofPoller = poller,
-      config = RollupAggregationProofGeneratingCoordinator.Config(pollingInterval = 1.seconds),
+      config = RollupAggregationProofGeneratingCoordinator.Config(pollingInterval = pollingInterval),
       vertx = vertx,
+      log = log,
     )
 
   private val requestedRanges: List<ULongRange>
@@ -405,13 +417,50 @@ class RollupAggregationProofGeneratingCoordinatorTest {
   @Test
   fun `a calculator error stops the stage`() {
     persistRollup(1UL, 10UL)
-    persistRollup(11UL, 50UL)
+    persistRollup(11UL, 50UL) // 40 blocks, over the aggregation blocks limit of 20: fails the calculator
     val coordinator = createCoordinator(blocksLimit = 20u)
 
     coordinator.action().get()
 
     persistRollup(51UL, 60UL)
     coordinator.action().get()
+    assertThat(requests).isEmpty()
+  }
+
+  @Test
+  fun `a calculator error stops the timer and is logged once`() {
+    persistRollup(1UL, 10UL)
+    persistRollup(11UL, 50UL) // 40 blocks, over the aggregation blocks limit of 20: fails the calculator
+    val log = spy(LogManager.getLogger(RollupAggregationProofGeneratingCoordinator::class.java))
+    var calculatorsBuilt = 0
+    val coordinator = createCoordinator(
+      blocksLimit = 20u,
+      pollingInterval = 10.milliseconds,
+      log = log,
+      adjustCalculators = { calculatorsBuilt++ },
+    )
+
+    coordinator.start().get()
+    await().untilAsserted {
+      verify(
+        log,
+      ).error(
+        eq("aggregation calculator failed, stopping the rollup aggregation stage: errorMessage={}"),
+        any(),
+        any<Throwable>(),
+      )
+    }
+
+    // The timer is gone: stopping the stage finds nothing running.
+    coordinator.stop().get()
+    verify(log).info("Service is not running to stop it!")
+    verify(log, times(1))
+      .error(
+        eq("aggregation calculator failed, stopping the rollup aggregation stage: errorMessage={}"),
+        any(),
+        any<Throwable>(),
+      )
+    assertThat(calculatorsBuilt).isEqualTo(1)
     assertThat(requests).isEmpty()
   }
 

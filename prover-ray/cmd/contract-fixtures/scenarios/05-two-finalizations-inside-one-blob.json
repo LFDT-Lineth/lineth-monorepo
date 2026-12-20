@@ -1,0 +1,82 @@
+{
+  "description": "Three finalizations inside one blob of 4,000 payload bytes. B's parent and end rolling hash are the same, so L1 accepts it only because the tail drops (PR #4446, invalid data tail progression).",
+  "seed": 5,
+  "chainConfig": {
+    "chainId": 59144,
+    "baseFee": 7,
+    "coinbase": "0x8f81e2e3f8b46467523463835f965ffe476e1c9e",
+    "l2MessageServiceAddress": "0x508ca82df566dcd1b0de8296e70a96332cd644ec",
+    "deposit": "0x00000000219ab540356cbb839cbe05303d7705fa",
+    "withdrawalRequest": "0x00000961ef480eb55e80d19ad83579a64c007002",
+    "consolidationRequest": "0x0000bbddc7ce488642fb579f8b00f3a590007251",
+    "builderDepositRequest": "0x0000000000000000000000000000000000000000",
+    "builderExitRequest": "0x0000000000000000000000000000000000000000"
+  },
+  "start": {
+    "blockNumber": 0,
+    "blockTimestamp": 1683325137,
+    "blockHash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+    "l1L2RollingHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "l1L2MessageNumber": 0,
+    "ftxRollingHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "processedFtxNumber": 0
+  },
+  "steps": [
+    {
+      "why": "One blob of 4,000 payload bytes.",
+      "submitBlobs": {
+        "payloadSizes": [
+          4000
+        ]
+      }
+    },
+    {
+      "why": "A: from the start to 2,500 bytes left.",
+      "finalize": {
+        "finalCarryOverTailBytes": 2500,
+        "l1L2Messages": 0,
+        "processedFtx": 0,
+        "rollups": [
+          {
+            "blocks": 5,
+            "l2L1Messages": 0,
+            "messagingBlocks": [],
+            "filteredAddresses": 0
+          }
+        ]
+      }
+    },
+    {
+      "why": "B: same rolling hash on both sides, tail 2,500 → 1,000.",
+      "finalize": {
+        "finalCarryOverTailBytes": 1000,
+        "l1L2Messages": 0,
+        "processedFtx": 0,
+        "rollups": [
+          {
+            "blocks": 5,
+            "l2L1Messages": 0,
+            "messagingBlocks": [],
+            "filteredAddresses": 0
+          }
+        ]
+      }
+    },
+    {
+      "why": "C: the rest of the blob, tail 1,000 → 0.",
+      "finalize": {
+        "finalCarryOverTailBytes": 0,
+        "l1L2Messages": 0,
+        "processedFtx": 0,
+        "rollups": [
+          {
+            "blocks": 5,
+            "l2L1Messages": 0,
+            "messagingBlocks": [],
+            "filteredAddresses": 0
+          }
+        ]
+      }
+    }
+  ]
+}

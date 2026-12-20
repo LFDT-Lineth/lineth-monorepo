@@ -142,11 +142,13 @@ data class FinalizationPublicInputs(
  * in [publicInputs]. [endBlockNumber] must equal `publicInputs.endBlockNumber`.
  *
  * [programVk] is the VK of the aggregation guest that made the proof.
+ * [verifierHash] keys the L1 verifier contract that checks [proof]: the `_verifierHash` of `finalizeBlocks`.
  */
 data class RollupAggregationProofResponseV1(
   override val startBlockNumber: ULong,
   override val endBlockNumber: ULong,
   val programVk: ByteArray,
+  val verifierHash: ByteArray,
   val proof: ByteArray,
   val publicInputs: FinalizationPublicInputs,
 ) : BlockInterval {
@@ -165,6 +167,7 @@ data class RollupAggregationProofResponseV1(
     if (startBlockNumber != other.startBlockNumber) return false
     if (endBlockNumber != other.endBlockNumber) return false
     if (!programVk.contentEquals(other.programVk)) return false
+    if (!verifierHash.contentEquals(other.verifierHash)) return false
     if (!proof.contentEquals(other.proof)) return false
     if (publicInputs != other.publicInputs) return false
 
@@ -175,6 +178,7 @@ data class RollupAggregationProofResponseV1(
     var result = startBlockNumber.hashCode()
     result = 31 * result + endBlockNumber.hashCode()
     result = 31 * result + programVk.contentHashCode()
+    result = 31 * result + verifierHash.contentHashCode()
     result = 31 * result + proof.contentHashCode()
     result = 31 * result + publicInputs.hashCode()
     return result

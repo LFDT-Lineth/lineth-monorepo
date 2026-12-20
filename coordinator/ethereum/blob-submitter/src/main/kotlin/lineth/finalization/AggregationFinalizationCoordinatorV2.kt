@@ -10,7 +10,6 @@ import linea.domain.BlockParameter
 import linea.domain.FinalizationSubmittedEvent
 import linea.kotlin.encodeHex
 import linea.kotlin.trimToMinutePrecision
-import linea.kotlin.zeroHash32
 import linea.timer.TimerSchedule
 import linea.timer.VertxPeriodicPollingService
 import lineth.gaspricing.GasPriceCapProviderV2
@@ -49,13 +48,9 @@ class AggregationFinalizationCoordinatorV2(
   name = "AggregationFinalizationCoordinatorV2",
   timerSchedule = TimerSchedule.FIXED_DELAY,
 ) {
-  /**
-   * @property proofType the `_proofType` of `finalizeBlocks`: the index of the verifier of the aggregation proofs
-   */
   class Config(
     val pollingInterval: Duration,
     val proofSubmissionDelay: Duration,
-    val proofType: UInt,
   )
 
   /** An aggregation to finalize, and the last finalized state on L1 that it continues from. */
@@ -131,7 +126,7 @@ class AggregationFinalizationCoordinatorV2(
             startBlockNumber = aggregation.startBlockNumber,
             endBlockNumber = aggregation.endBlockNumber,
             startBlockTimestamp = aggregationToFinalize.startBlockTimestamp,
-            finalizationData = toFinalizationData(aggregationToFinalize, config.proofType),
+            finalizationData = toFinalizationData(aggregationToFinalize),
           ).thenApply { }
         }
       }
@@ -145,38 +140,34 @@ class AggregationFinalizationCoordinatorV2(
     /**
      * Maps an aggregation proof to the `finalizeBlocks` data, following `finalize_rollup` in
      * `rollup_spec/src/rollup_spec/l1_rollup.py`. `lastFinalizedTimestamp` and `lastFinalizedL1RollingHashMessageNumber`
-     * come from the last finalized state on L1. `lastFinalizedL1RollingHash` is the zero hash: it is to be
-     * removed from the contract.
+     * come from the last finalized state on L1.
      */
     internal fun toFinalizationData(
       aggregationToFinalize: AggregationToFinalize,
-      proofType: UInt,
     ): FinalizationDataV5 {
       val (aggregation, _, lastFinalizedState) = aggregationToFinalize
       val pi = aggregation.publicInputs
       return FinalizationDataV5(
         aggregatedProof = aggregation.proof,
-        proofType = proofType,
+        verifierHash = aggregation.verifierHash,
         parentBlockHash = pi.parentBlockHash,
         endBlockNumber = pi.endBlockNumber,
         lastFinalizedTimestamp = lastFinalizedState.blockTimestamp,
         finalTimestamp = pi.endBlockTimestamp,
-        lastFinalizedL1RollingHash = zeroHash32(), // this will be removed in #4446
-        l1RollingHash = zeroHash32(), // this will be removed in #4446
         lastFinalizedL1RollingHashMessageNumber = lastFinalizedState.messageNumber,
         l1RollingHashMessageNumber = pi.endL1L2BridgeMessageNumber,
         l2MerkleTreesDepth = pi.l2L1TreeDepth.toUInt(),
         lastFinalizedForcedTransactionNumber = lastFinalizedState.forcedTransactionNumber,
         finalForcedTransactionNumber = pi.endFtxNumber,
-        lastFinalizedForcedTransactionRollingHash = zeroHash32(), // this will be removed in #4446
         finalBlockHash = pi.endBlockHash,
         parentDataRollingHash = pi.parentDataRollingHash,
         endDataRollingHash = pi.endDataRollingHash,
-        startOffset = pi.parentSharedBlobCarryOverTailBytes.toULong(),
-        endOffset = pi.finalSharedBlobCarryOverTailBytes.toULong(),
+        parentDataTailTakeBytes = pi.parentSharedBlobCarryOverTailBytes.toULong(),
+        finalDataTailDiscardBytes = pi.finalSharedBlobCarryOverTailBytes.toULong(),
+        aggregationProgramKey = aggregation.programVk,
         l2MerkleRoots = pi.l2L1Roots,
         filteredAddresses = pi.filteredAddresses,
-        verifierKeys = pi.programVks,
+        programKeys = pi.programVks,
         l2MessagingBlocksOffsets = encodeL2MessagingBlocksOffsets(pi.l2MessagingBlocksOffsets),
       )
     }

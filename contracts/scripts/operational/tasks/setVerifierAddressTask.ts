@@ -1,19 +1,20 @@
 import { task } from "hardhat/config";
 
+import { assertVerifierHash } from "../../../common/helpers/deployments";
 import { getTaskCliOrEnvValue } from "../../../common/helpers/environmentHelper";
 import { getUiSigner, runWithSignerUiSession } from "../../../scripts/hardhat/signer-ui-bridge";
 
 /*
     *******************************************************************************************
     1. Deploy the verifier and get the address
-    2. Run this script matching the correct PROOF_TYPE
+    2. Run this script matching the verifier's VERIFIER_HASH
     *******************************************************************************************
 
     *******************************************************************************************
     DEPLOYER_PRIVATE_KEY=<key> \
     INFURA_API_KEY=<key> \
     pnpm exec hardhat setVerifierAddress \
-    --verifier-proof-type <uint256> \
+    --verifier-hash <bytes32> \
     --proxy-address <address> \
     --verifier-address <address> \
     --verifier-name <string> \
@@ -22,7 +23,7 @@ import { getUiSigner, runWithSignerUiSession } from "../../../scripts/hardhat/si
 */
 
 task("setVerifierAddress", "Sets the verifier address on a Message Service contract")
-  .addOptionalParam("verifierProofType")
+  .addOptionalParam("verifierHash")
   .addOptionalParam("proxyAddress")
   .addOptionalParam("verifierAddress")
   .addOptionalParam("verifierName")
@@ -33,7 +34,7 @@ task("setVerifierAddress", "Sets the verifier address on a Message Service contr
       const { deployments } = hre;
       const { get } = deployments;
 
-      const proofType = getTaskCliOrEnvValue(taskArgs, "verifierProofType", "VERIFIER_PROOF_TYPE");
+      const verifierHash = getTaskCliOrEnvValue(taskArgs, "verifierHash", "VERIFIER_HASH");
       let LinethRollupAddress = getTaskCliOrEnvValue(taskArgs, "proxyAddress", "LINETH_ROLLUP_ADDRESS");
       const verifierName = getTaskCliOrEnvValue(taskArgs, "verifierContractName", "VERIFIER_CONTRACT_NAME");
 
@@ -49,20 +50,22 @@ task("setVerifierAddress", "Sets the verifier address on a Message Service contr
         verifierAddress = (await get(verifierName)).address;
       }
 
-      if (!proofType) {
-        throw "Please specify a verifierProofType";
+      if (!verifierHash) {
+        throw "Please specify a verifierHash";
       }
+
+      await assertVerifierHash(await ethers.getContractAt("IPlonkVerifierRiscV", verifierAddress), verifierHash);
 
       const signer = await getUiSigner(hre);
       const LinethRollup = await ethers.getContractAt("LinethRollup", LinethRollupAddress, signer);
 
-      console.log(`Setting verifier address ${verifierAddress} of type ${proofType}`);
-      const tx = await LinethRollup.setVerifierAddress(verifierAddress, proofType);
+      console.log(`Setting verifier address ${verifierAddress} with verifier hash ${verifierHash}`);
+      const tx = await LinethRollup.setVerifierAddress(verifierAddress, verifierHash);
 
       console.log("Waiting for transaction to process");
       await tx.wait();
 
-      const checkVerifierIsSet = await LinethRollup.verifiers(proofType);
+      const checkVerifierIsSet = await LinethRollup.verifiers(verifierHash);
       console.log(`Lineth Rollup implementation added ${checkVerifierIsSet} as new verifier`);
     });
   });

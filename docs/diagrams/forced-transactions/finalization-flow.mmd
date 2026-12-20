@@ -10,10 +10,10 @@ flowchart TB
     
     subgraph "On-Chain: Finalization"
         Start[Operator calls finalizeBlocks with proof]
-        ValidateState{Last finalized state matches?}
+        ValidateState{Last finalized state matches?<br/>compare with stored variables, temporary legacy-hash branch}
         CheckForcedTx{All forced txs with passed deadlines processed?}
         VerifyProof{ZK proof valid?}
-        VerifyRolling{Rolling hash in proof matches L1 storage?}
+        VerifyRolling{Rolling hashes in proof match L1 storage lookups?}
         Finalize[Update state & emit events]
     end
     
