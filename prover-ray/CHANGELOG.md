@@ -6,6 +6,11 @@
 - *(prover-ray)* Add verifier asset generation, full-mode roots, and guest VERIFIER_SYSTEM (#4856)
 - *(prover-ray)* Add production gnark asset generation, assets_dir verification, and pre-loaded aggregation proving (#4857)
 - *(prover-ray)* Update prover-ray to ZkC v1.2.39 (#4896)
+
+### 🐛 Bug Fixes
+
+- *(prover-ray)* Treat zkc constant registers as constants (#4908)
+- *(prover-ray)* Support native mulmod modules on ZkC v1.2.39 (#4910)
 ## [1.6.0] - 2026-12-21
 
 ### 🚀 Features
