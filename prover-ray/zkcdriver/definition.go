@@ -460,39 +460,14 @@ func (s *schemaScanner) addConstraintInComp(name string, corsetCS schema.Constra
 		// given module (including a selector) which determine the message being
 		// received.
 		for _, recvPort := range cs.Receives {
-
-			cols := make([]*wiop.ColumnView, len(recvPort.Registers))
-			for i := range cols {
-				cols[i] = s.compColumnByCorsetID(recvPort.Module, recvPort.Registers[i]).View()
-			}
-			var table wiop.Table
-			if recvPort.HasSelector() {
-				selector := s.compColumnByCorsetID(recvPort.Module, recvPort.Selector.Unwrap()).View()
-				table = wiop.NewFilteredTable(selector, cols...)
-			} else {
-				table = wiop.NewTable(cols...)
-			}
-
-			s.Sys.NewMessageBusReceive(s.Sys.Context.Childf("bus-%v", name), "0", name, table)
+			s.Sys.NewMessageBusReceive(s.Sys.Context.Childf("bus-%v", name), "0", name, s.tableFromVector(recvPort))
 		}
 
 		// Iterate send ports, each of which identifies a set of columns in a
 		// given module (including a selector) which determine the message being
 		// sent.
 		for _, sendPort := range cs.Sends {
-			cols := make([]*wiop.ColumnView, len(sendPort.Registers))
-			for i := range cols {
-				cols[i] = s.compColumnByCorsetID(sendPort.Module, sendPort.Registers[i]).View()
-			}
-			var table wiop.Table
-			if sendPort.HasSelector() {
-				selector := s.compColumnByCorsetID(sendPort.Module, sendPort.Selector.Unwrap()).View()
-				table = wiop.NewFilteredTable(selector, cols...)
-			} else {
-				table = wiop.NewTable(cols...)
-			}
-
-			s.Sys.NewMessageBusSend(s.Sys.Context.Childf("bus-%v", name), "0", name, table)
+			s.Sys.NewMessageBusSend(s.Sys.Context.Childf("bus-%v", name), "0", name, s.tableFromVector(sendPort))
 		}
 
 	case *air.LookupConstraint[koalabear.Element]:
