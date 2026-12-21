@@ -5,6 +5,7 @@
 - *(prover-ray)* Stamp binary version and add prover system-info (#4834)
 - *(prover-ray)* Add verifier asset generation, full-mode roots, and guest VERIFIER_SYSTEM (#4856)
 - *(prover-ray)* Add production gnark asset generation, assets_dir verification, and pre-loaded aggregation proving (#4857)
+- *(prover-ray)* Update prover-ray to ZkC v1.2.39 (#4896)
 ## [1.6.0] - 2026-12-21
 
 ### 🚀 Features
