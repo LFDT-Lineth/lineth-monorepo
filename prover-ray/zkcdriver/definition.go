@@ -13,7 +13,6 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/schema"
 	"github.com/LFDT-Lineth/zkc/pkg/schema/constraint"
 	"github.com/LFDT-Lineth/zkc/pkg/schema/register"
-	"github.com/LFDT-Lineth/zkc/pkg/util/collection/array"
 	"github.com/LFDT-Lineth/zkc/pkg/util/field/koalabear"
 )
 
@@ -544,21 +543,48 @@ func (s *schemaScanner) tablesFromVectors(vectors []constraint.Vector) (tables [
 	return tables
 }
 
-// Translate an AIR constraint vector into a table
+// Translate an AIR constraint vector into a table. A constant register is a
+// constant entry of the table, and every other register a view of its column.
 func (s *schemaScanner) tableFromVector(vec constraint.Vector) wiop.Table {
-	// Map vector to columns
-	var wSources = array.Map(vec.Registers, func(_ uint, rid register.Id) *wiop.ColumnView {
-		return s.compColumnByCorsetID(vec.Module, rid).View()
-	})
-	// Distinguish filtered / unfiltered case
-	if vec.HasSelector() {
-		// source vector only has selector
-		selectorSourceRaw := vec.Selector.Unwrap()
-		selectorSource := s.compColumnByCorsetID(vec.Module, selectorSourceRaw).View()
-		return wiop.NewFilteredTable(selectorSource, wSources...)
-	} else {
-		return wiop.NewTable(wSources...)
+	var (
+		module  = s.Sys.Modules[s.ModulesIDsWiop[s.Schema.Module(vec.Module).Name()]]
+		entries = make([]wiop.TableEntry, len(vec.Registers))
+		// A nil selector is an unfiltered table.
+		selector wiop.TableEntry
+	)
+	for i, rid := range vec.Registers {
+		entries[i] = s.constantOrColumn(module, vec.Module, rid)
 	}
+	if vec.HasSelector() {
+		selector = s.constantOrColumn(module, vec.Module, vec.Selector.Unwrap())
+	}
+	return wiop.NewTableEntries(module, selector, entries...)
+}
+
+// constantOrColumn returns the table entry reading the given register: a
+// constant over module for a constant register, a view of its column for any
+// other.
+func (s *schemaScanner) constantOrColumn(
+	module *wiop.Module,
+	modID schema.ModuleId,
+	regID register.Id,
+) wiop.TableEntry {
+	if c, ok := s.constantOf(modID, regID); ok {
+		return wiop.NewConstantVector(module, c)
+	}
+	return s.compColumnByCorsetID(modID, regID).View()
+}
+
+// constantOf returns the value of a constant register, and false for any other
+// register. A constant register holds the same value on every row; the value is
+// part of the schema, and the trace has no column for it.
+func (s *schemaScanner) constantOf(modID schema.ModuleId, regID register.Id) (field.Element, bool) {
+	reg := s.Schema.Register(register.NewRef(modID, regID))
+	if !reg.IsConstant() {
+		return field.Element{}, false
+	}
+	// Same layout as in [schemaScanner.castExpression].
+	return field.Element(reg.Constant()), true
 }
 
 // castExpression turns a corset expression into a [symbolic.Expression] whose
