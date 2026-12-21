@@ -185,12 +185,36 @@ func New(cfg Config) (*Core, error) {
 // newFull builds a Core that proves: the R5 arithmetization and its public
 // inputs, compiled with the shard PCS options from prof.
 func newFull(cfg Config, mode ProverMode, prof profile.SystemProfile) (*Core, error) {
+	sys, driver, err := newFullSystem(prof)
+	if err != nil {
+		return nil, err
+	}
+
+	gogen := newGoGenManager(cfg)
+	if gogen != nil {
+		driver.TracingConfig = driver.TracingConfig.WithGoGen(util.Some(gogen))
+	}
+	return &Core{
+		cfg:     cfg,
+		mode:    mode,
+		profile: prof,
+		sys:     sys,
+		driver:  driver,
+		guests:  guests.Store{Dir: cfg.GuestsDir},
+		gogen:   gogen,
+	}, nil
+}
+
+// newFullSystem builds the system a full-mode Core proves over: the R5
+// arithmetization and its public inputs, compiled with the shard PCS options
+// from prof. Every full-mode proof and program VK goes through it.
+func newFullSystem(prof profile.SystemProfile) (*wiop.System, *zkcdriver.ZkCDriver, error) {
 	if prof.Shard == nil {
-		return nil, fmt.Errorf("profile %q has no shard PCS options for full mode", prof.Name)
+		return nil, nil, fmt.Errorf("profile %q has no shard PCS options for full mode", prof.Name)
 	}
 	sys, driver, err := newR5Driver(prof.ShardingStrategy())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// Must run after the arithmetization is defined, so the guest_output columns
@@ -208,24 +232,11 @@ func newFull(cfg Config, mode ProverMode, prof profile.SystemProfile) (*Core, er
 		compilers.ConfigureMessageBus(messagebus.WithoutSharedRandomness()),
 		compilers.ConfigurePCS(prof.Shard...),
 	); err != nil {
-		return nil, fmt.Errorf("compiling the wiop system: %w", err)
+		return nil, nil, fmt.Errorf("compiling the wiop system: %w", err)
 	}
 
 	risc5.CheckPublicInputs(sys)
-
-	gogen := newGoGenManager(cfg)
-	if gogen != nil {
-		driver.TracingConfig = driver.TracingConfig.WithGoGen(util.Some(gogen))
-	}
-	return &Core{
-		cfg:     cfg,
-		mode:    mode,
-		profile: prof,
-		sys:     sys,
-		driver:  driver,
-		guests:  guests.Store{Dir: cfg.GuestsDir},
-		gogen:   gogen,
-	}, nil
+	return sys, driver, nil
 }
 
 // newGoGenManager returns the gogen manager of a Core, or nil when gogen is off.
@@ -564,38 +575,88 @@ func (c *Core) programVK(pub wiop.PublicInput) [32]byte {
 	return field.OctupletToBytes(risc5.GetProgramVK(c.sys, pub))
 }
 
-// ProgramVK returns the program VK that the proofs of c carry for the guest
-// elf, in the layout of [Result.ProgramVK], without running the guest.
+// ProgramVK returns the program VK that the proofs of a prover in the given
+// mode carry for the guest elf, in the layout of [Result.ProgramVK], without
+// running the guest. It needs no config and no guests folder, for the
+// `prover program-vk` command. An empty mode is full, as in [New]; a zero prof
+// is the mode's built-in profile ([profile.ForMode]), and must match the
+// profile of the provers whose VK is wanted.
 //
-// In full mode it is the commitment to [zkcdriver.ProgramRound]: the program
-// round is traced from the predecoded ELF alone ([zkcdriver.ZkCDriver.TraceProgram]),
-// assigned as a proof assigns it, and committed by the PCS of c's own compiled
-// system ([risc5.CommitProgramRound]). It therefore equals the commitment in
-// every proof of the guest by c. dev-zkvm and dev-partial commit nothing and
-// carry the VK derived from the Program ID ([devProgramVK]); dev-mock carries
-// zero.
-func (c *Core) ProgramVK(elf []byte) ([32]byte, error) {
-	switch c.mode {
-	case ProverModeDevMock:
-		return [32]byte{}, nil
-	case ProverModeDevZkVM, ProverModeDevPartial:
-		return field.OctupletToBytes(devProgramVK(guests.ProgramID(elf))), nil
+// In full mode it is the commitment to [zkcdriver.ProgramRound]: the system is
+// built and compiled as for proving ([newFullSystem]), the program round is
+// traced from the predecoded ELF alone ([zkcdriver.ZkCDriver.TraceProgram]),
+// assigned as a proof assigns it, and committed by that system's PCS
+// ([risc5.CommitProgramRound]). It therefore equals the commitment in every
+// proof of the guest under prof.
+//
+// The dev modes commit nothing: see [devModeProgramVK].
+func ProgramVK(mode ProverMode, prof profile.SystemProfile, elf []byte) ([32]byte, error) {
+	if mode == "" {
+		mode = ProverModeFull
+	}
+	if !mode.Valid() {
+		return [32]byte{}, fmt.Errorf("invalid prover mode %q", mode)
+	}
+	if mode != ProverModeFull {
+		return devModeProgramVK(mode, elf)
+	}
+	if prof.IsZero() {
+		var err error
+		if prof, err = profile.ForMode(string(mode)); err != nil {
+			return [32]byte{}, err
+		}
+	}
+	if err := prof.Validate(); err != nil {
+		return [32]byte{}, fmt.Errorf("invalid system profile: %w", err)
 	}
 	g, err := parseGuest(elf)
 	if err != nil {
 		return [32]byte{}, err
 	}
-	shard, err := c.driver.TraceProgram(g.decoded.EncodeInputs())
+	sys, driver, err := newFullSystem(prof)
 	if err != nil {
 		return [32]byte{}, err
 	}
-	vk, err := risc5.CommitProgramRound(c.sys, func(rt *wiop.Runtime) {
-		c.driver.AssignProgramRound(rt, shard)
-	})
+	vk, err := commitProgram(sys, driver, g)
 	if err != nil {
 		return [32]byte{}, err
 	}
 	return field.OctupletToBytes(vk), nil
+}
+
+// devModeProgramVK is [ProgramVK] in the modes without a PCS, which have no
+// root to compute. It returns the value their results carry and L1
+// allowlists: the Program ID reduced into KoalaBear limbs ([devProgramVK]) in
+// dev-zkvm and dev-partial, zero in dev-mock, which runs no guest.
+//
+// The VK only depends on the ELF bytes, as the Program ID does, but the ELF is
+// still parsed in dev-zkvm and dev-partial: those modes reject a guest they
+// cannot parse, so this returns no VK for it either.
+func devModeProgramVK(mode ProverMode, elf []byte) ([32]byte, error) {
+	if mode == ProverModeDevMock {
+		return [32]byte{}, nil
+	}
+	if _, err := parseGuest(elf); err != nil {
+		return [32]byte{}, err
+	}
+	return field.OctupletToBytes(devProgramVK(guests.ProgramID(elf))), nil
+}
+
+// commitProgram returns the commitment to the program round of a proof of g
+// over sys, without proving: see [ProgramVK].
+func commitProgram(sys *wiop.System, driver *zkcdriver.ZkCDriver, g guestProgram) (field.Octuplet, error) {
+	shard, err := driver.TraceProgram(g.decoded.EncodeInputs())
+	if err != nil {
+		return field.Octuplet{}, err
+	}
+	// Assigning a module over the limit would panic in a worker goroutine,
+	// as in proving (see [Core.proveOneShard]).
+	if err := driver.CheckShardFits(shard, wiop.ColumnSizeMaxSupported); err != nil {
+		return field.Octuplet{}, fmt.Errorf("the program does not fit in a column: %w", err)
+	}
+	return risc5.CommitProgramRound(sys, func(rt *wiop.Runtime) {
+		driver.AssignProgramRound(rt, shard)
+	})
 }
 
 // executeGuest runs the guest under zkc Execute (the no-trace path), with gogen

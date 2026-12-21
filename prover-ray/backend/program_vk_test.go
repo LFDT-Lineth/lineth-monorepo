@@ -35,7 +35,7 @@ func TestProgramVK(t *testing.T) {
 	assert.NotEqual(t, field.Octuplet{}, vk, "the program round must be committed")
 
 	t.Run("from the ELF", func(t *testing.T) {
-		got, err := c.ProgramVK(elf)
+		got, err := ProgramVK(ProverModeFull, profile.Test().WithoutSharding(), elf)
 		require.NoError(t, err)
 		assert.Equal(t, field.OctupletToBytes(proof.Commitments[zkcdriver.ProgramRound]), got,
 			"the VK computed from the ELF should be the program-round commitment of the proof")
@@ -55,7 +55,7 @@ func TestProgramVK(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotEqual(t, vk, risc5.GetProgramVK(c.sys, otherPub), "each job must prove the guest named by its own ID")
 
-		got, err := c.ProgramVK(otherElf)
+		got, err := ProgramVK(ProverModeFull, profile.Test().WithoutSharding(), otherElf)
 		require.NoError(t, err)
 		assert.Equal(t, field.OctupletToBytes(otherProof.Commitments[zkcdriver.ProgramRound]), got,
 			"the VK computed from the ELF should be the program-round commitment of the proof")
@@ -91,7 +91,7 @@ func TestProgramVKSharded(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, c.profile.Sharded(), "the test profile should shard the trace")
 
-	want, err := c.ProgramVK(elf)
+	want, err := ProgramVK(ProverModeFull, profile.Test(), elf)
 	require.NoError(t, err)
 	for _, i := range []uint{0, 2} {
 		proof, _, err := proveJob(c, Job{GuestProgramID: id, ShardIndexes: []uint{i}})
@@ -116,12 +116,29 @@ func TestProgramVKDevModes(t *testing.T) {
 		{ProverModeDevPartial, dev},
 	} {
 		t.Run(string(tc.mode), func(t *testing.T) {
-			c, err := New(Config{Mode: tc.mode, GuestsDir: t.TempDir()})
-			require.NoError(t, err)
-			got, err := c.ProgramVK(elf)
+			got, err := ProgramVK(tc.mode, profile.SystemProfile{}, elf)
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, got)
 		})
+	}
+}
+
+// TestProgramVKErrors checks that ProgramVK returns an error, and no VK, for an
+// unknown mode, an invalid profile, or an ELF that a prover would reject.
+func TestProgramVKErrors(t *testing.T) {
+	elf, _ := minimal_elf.AllInOneElfProgram()
+
+	_, err := ProgramVK("unknown", profile.SystemProfile{}, elf)
+	require.ErrorContains(t, err, "invalid prover mode")
+
+	noShard := profile.Test()
+	noShard.Shard = nil
+	_, err = ProgramVK(ProverModeFull, noShard, elf)
+	require.Error(t, err, "a full-mode profile without shard PCS options should be rejected")
+
+	for _, mode := range []ProverMode{ProverModeFull, ProverModeDevZkVM, ProverModeDevPartial} {
+		_, err := ProgramVK(mode, profile.Test(), []byte("not an ELF"))
+		assert.Error(t, err, "%s: an ELF that cannot be parsed should be rejected", mode)
 	}
 }
 
