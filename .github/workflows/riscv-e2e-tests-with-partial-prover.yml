@@ -70,6 +70,7 @@ jobs:
           make e2e-ci-build-rollup-aggregation-guest
 
       - name: Create directory for conflated traces
+        # should we remove mkdir -p tmp/local/traces/v2/conflated for riscv?
         run: |
           mkdir -p tmp/local/traces/v2/conflated
           chmod -R a+rw tmp/local/
@@ -83,6 +84,7 @@ jobs:
           LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS: ${{ github.workspace }}/tmp/e2e-l2-execution-guest-artifacts
           LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS: ${{ github.workspace }}/tmp/e2e-rollup-guest-artifacts
           LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS: ${{ github.workspace }}/tmp/e2e-rollup-aggregation-guest-artifacts
+          OVERRIDE_COMPOSE_FILE: docker/compose-tracing-v2-partialprover-riscv-override.yml
         with:
           max_attempts: 3
           retry_on: error
@@ -103,8 +105,8 @@ jobs:
         timeout-minutes: 300
         env:
           LOG_LEVEL: debug
-          PARTIAL_PROVER: "true" # this can be removed
-        run: pnpm run -F e2e test:riscv:local
+          PARTIAL_PROVER: "true"
+        run: pnpm run -F e2e test:partial-prover:local
 
       - name: Show e2e tests result
         if: always()
@@ -118,9 +120,7 @@ jobs:
           services: |
             coordinator
             prover-ray
-            postman
             l2-node-besu
-            transaction-exclusion-api
             sequencer
             l1-el-node
             l1-cl-node
