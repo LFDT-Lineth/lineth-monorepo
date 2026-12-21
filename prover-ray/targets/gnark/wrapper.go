@@ -39,6 +39,13 @@ func Compile(sys *wiop.System) (constraint.ConstraintSystem, error) {
 	return ccs, nil
 }
 
+// NewWrapper constructs a [Wrapper] from sys and an already-compiled
+// constraint system and proving key (for example, loaded from disk via
+// [ReadCircuit] and [ReadProvingKey]) without recompiling the gnark circuit.
+func NewWrapper(sys *wiop.System, ccs constraint.ConstraintSystem, pk plonk.ProvingKey) *Wrapper {
+	return &Wrapper{circuit: allocate(sys), ccs: ccs, pk: pk}
+}
+
 // Setup runs the PLONK setup of the wrapper circuit of sys, compiled to ccs
 // by [Compile], on the canonical and Lagrange KZG SRS (see [LoadSRS]).
 func Setup(sys *wiop.System, ccs constraint.ConstraintSystem, srs, srsLagrange kzg.SRS) (*Wrapper, error) {
@@ -46,14 +53,29 @@ func Setup(sys *wiop.System, ccs constraint.ConstraintSystem, srs, srsLagrange k
 	if err != nil {
 		return nil, fmt.Errorf("gnark: PLONK setup: %w", err)
 	}
-	return &Wrapper{circuit: allocate(sys), ccs: ccs, pk: pk}, nil
+	return NewWrapper(sys, ccs, pk), nil
+}
+
+// CCS returns the compiled PLONK constraint system.
+func (w *Wrapper) CCS() constraint.ConstraintSystem { return w.ccs }
+
+// ProvingKey returns the PLONK proving key.
+func (w *Wrapper) ProvingKey() plonk.ProvingKey { return w.pk }
+
+// VerifyingKeyFromProvingKey extracts the PLONK verifying key carried by pk.
+func VerifyingKeyFromProvingKey(pk plonk.ProvingKey) (plonk.VerifyingKey, error) {
+	vk, ok := pk.VerifyingKey().(plonk.VerifyingKey)
+	if !ok {
+		return nil, fmt.Errorf("gnark: proving key carries %T, not a plonk.VerifyingKey", pk.VerifyingKey())
+	}
+	return vk, nil
 }
 
 // VerifyingKey returns the verifying key carried by the proving key.
 func (w *Wrapper) VerifyingKey() plonk.VerifyingKey {
-	vk, ok := w.pk.VerifyingKey().(plonk.VerifyingKey)
-	if !ok {
-		panic(fmt.Sprintf("gnark: the proving key carries a %T, not a verifying key", w.pk.VerifyingKey()))
+	vk, err := VerifyingKeyFromProvingKey(w.pk)
+	if err != nil {
+		panic(err)
 	}
 	return vk
 }

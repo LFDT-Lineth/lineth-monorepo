@@ -102,6 +102,9 @@ func checkPipeline(t backend.ProofType, p pipeline) (warnings []string, err erro
 	if !allowed.allows(t) {
 		return nil, fmt.Errorf("%s.prover_mode %q is not supported yet: use dev-mock", sectionNames[t], p.mode)
 	}
+	if t == backend.ProofTypeRollupAggregation && p.mode == backend.ProverModeFull && p.assetsDir == "" {
+		return nil, fmt.Errorf("assets_dir must be set for %s.prover_mode %q", sectionNames[t], p.mode)
+	}
 
 	// 3. gogen needs the Go toolchain on PATH, the same lookup as zkc's. It is on
 	// by default, so a mode that ignores it does not warn.
