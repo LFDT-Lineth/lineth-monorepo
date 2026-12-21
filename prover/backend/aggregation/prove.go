@@ -27,6 +27,7 @@ import (
 	"github.com/consensys/gnark-crypto/ecc"
 	frBW6 "github.com/consensys/gnark-crypto/ecc/bw6-761/fr"
 
+	frBls12381 "github.com/consensys/gnark-crypto/ecc/bls12-381/fr"
 	frBn254 "github.com/consensys/gnark-crypto/ecc/bn254/fr"
 )
 
@@ -67,7 +68,7 @@ func makeProof(
 		return "", fmt.Errorf("error when running the Bn254 proof (aggregation setupPos=%v): %w", setupPos, err)
 	}
 
-	return circuits.SerializeProofSolidityBn254(proofBn254), nil
+	return circuits.SerializeProofSolidity(proofBn254), nil
 }
 
 func (cf CollectedFields) AggregationPublicInput(cfg *config.Config) public_input.Aggregation {
@@ -151,12 +152,12 @@ func makeDummyProof(cfg *config.Config, input string, circID circuits.MockCircui
 		panic(err)
 	}
 
-	setup, err := dummy.MakeUnsafeSetup(srsProvider, circID, ecc.BN254.ScalarField())
+	setup, err := dummy.MakeUnsafeSetup(srsProvider, circID, ecc.BLS12_381.ScalarField())
 	if err != nil {
 		panic(err)
 	}
 	var (
-		x      frBn254.Element
+		x      frBls12381.Element
 		xBytes []byte
 	)
 

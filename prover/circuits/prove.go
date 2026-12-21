@@ -15,6 +15,7 @@ import (
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/sirupsen/logrus"
 
+	plonk_bls12381 "github.com/consensys/gnark/backend/plonk/bls12-381"
 	plonk_bn254 "github.com/consensys/gnark/backend/plonk/bn254"
 )
 
@@ -121,10 +122,18 @@ func SerializeProofRaw(proof plonk.Proof) string {
 	return hexutil.Encode(buf.Bytes())
 }
 
-// Serializes the proof in an 0x prefixed hexstring
-func SerializeProofSolidityBn254(proof plonk.Proof) string {
-	buf := proof.(*plonk_bn254.Proof).MarshalSolidity()
-	return hexutil.Encode(buf)
+// SerializeProofSolidity serializes a proof in the format expected by the
+// gnark-generated Solidity verifier, as an 0x prefixed hexstring. Only the
+// curves for which we generate a Solidity verifier are supported.
+func SerializeProofSolidity(proof plonk.Proof) string {
+	switch p := proof.(type) {
+	case *plonk_bls12381.Proof:
+		return hexutil.Encode(p.MarshalSolidity())
+	case *plonk_bn254.Proof:
+		return hexutil.Encode(p.MarshalSolidity())
+	default:
+		panic(fmt.Sprintf("no Solidity serialization for proof type %T", proof))
+	}
 }
 
 func tryReadCachedProof(setup Setup, cachedProofPath string, verifierOpts []backend.VerifierOption, witness witness.Witness) plonk.Proof {
