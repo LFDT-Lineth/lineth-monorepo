@@ -80,6 +80,8 @@ func (s *schemaScanner) defineNativeMulmod(mod schema.Module[koalabear.Element],
 		s.Sys.Context.Childf("module-native-%s", modName),
 		wiop.PaddingDirectionRight,
 	)
+	// the wiop ID for native_module
+	s.ModulesIDsWiop[modName] = len(s.Sys.Modules) - 1
 
 	// look up the limbs from the traces
 	leftLimbs := make([]*wiop.Column, nbLimbs)
