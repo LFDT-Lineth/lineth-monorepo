@@ -80,7 +80,7 @@ jobs:
         env:
           LINETH_BESU_PACKAGE_TAG: ${{ inputs.linea_besu_package_image_tag }}
           LINETH_PROVER_RAY_TAG: ${{ inputs.prover_image_tag || 'local' }}
-          LINETH_RISCV_PROVER_MODE: dev-partial
+          LINETH_RISCV_PROVER_MODE: dev-zkvm # temp
           LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS: ${{ github.workspace }}/tmp/e2e-l2-execution-guest-artifacts
           LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS: ${{ github.workspace }}/tmp/e2e-rollup-guest-artifacts
           LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS: ${{ github.workspace }}/tmp/e2e-rollup-aggregation-guest-artifacts
