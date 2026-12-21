@@ -44,8 +44,11 @@ func (s *schemaScanner) defineNativeMulmod(mod schema.Module[koalabear.Element],
 
 	modName := mod.Name()
 
-	// nbBitsPerLimb is the bitwidth of one limb register, as declared by the
-	// schema. All limb registers of a mulmod module share the same width.
+	// nbBitsPerLimb is the bitwidth of a full limb register, as declared by
+	// the schema. zkc cuts a value into limbs of its register width and gives
+	// the remaining bits to the most significant limb: a u64 over 24-bit
+	// registers is 24 | 24 | 16. The narrower top limb is a limb of
+	// nbBitsPerLimb bits holding a small value.
 	nbBitsPerLimb := 0
 	for _, reg := range mod.Registers() {
 		matched := false
@@ -61,14 +64,7 @@ func (s *schemaScanner) defineNativeMulmod(mod schema.Module[koalabear.Element],
 		if !matched {
 			continue
 		}
-		w := int(reg.Width())
-		if nbBitsPerLimb == 0 {
-			nbBitsPerLimb = w
-			continue
-		}
-		if w != nbBitsPerLimb {
-			return fmt.Errorf("inconsistent limb width: register %q has width %d, expected %d", reg.Name(), w, nbBitsPerLimb)
-		}
+		nbBitsPerLimb = max(nbBitsPerLimb, int(reg.Width()))
 	}
 	if nbBitsPerLimb == 0 {
 		return fmt.Errorf("could not determine limb width: no limb register found in module %s", modName)
@@ -102,6 +98,10 @@ func (s *schemaScanner) defineNativeMulmod(mod schema.Module[koalabear.Element],
 		}
 		if idx < 0 || idx >= nbLimbs {
 			return fmt.Errorf("limb index %d out of range [0, %d)", idx, nbLimbs)
+		}
+		// Only the most significant limb can be narrower than the others.
+		if w := int(reg.Width()); w != nbBitsPerLimb && idx != nbLimbs-1 {
+			return fmt.Errorf("inconsistent limb width: register %q has width %d, expected %d", reg.Name(), w, nbBitsPerLimb)
 		}
 		colQualifiedName := qualifiedCorsetName(modName, reg.Name())
 		col := moduleWIOP.NewColumn(
