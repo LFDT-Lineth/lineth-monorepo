@@ -500,8 +500,14 @@ func (s *schemaScanner) addConstraintInComp(name string, corsetCS schema.Constra
 			module = wExpr.Module()
 		)
 
+		// An expression without a module reads constant registers only, as
+		// zkc's own `reg - c` constraint on a constant register does. It is a
+		// fixed value: zero holds on every row and needs no query.
 		if module == nil {
-			utils.Panic("wiop: VanishingConstraint has no module : %v", name)
+			if v := wExpr.EvaluateSingle(nil).Value; !v.IsZero() {
+				utils.Panic("zkcdriver: VanishingConstraint %v is the non-zero constant %v", name, v.String())
+			}
+			return
 		}
 
 		if cs.Domain.IsEmpty() {
@@ -657,12 +663,16 @@ func qualifiedCorsetName(moduleName, objectName string) string {
 func (s *schemaScanner) compColumnByCorsetColumnAccess(
 	modID schema.ModuleId,
 	colAccess *air.ColumnAccess[koalabear.Element],
-) *wiop.ColumnView {
+) wiop.Expression {
 
-	var (
-		regID      = colAccess.Register()
-		columnView = s.compColumnByCorsetID(modID, regID).View()
-	)
+	regID := colAccess.Register()
+
+	// A constant register reads the same value at every shift.
+	if c, ok := s.constantOf(modID, regID); ok {
+		return wiop.NewConstantField(c)
+	}
+
+	columnView := s.compColumnByCorsetID(modID, regID).View()
 
 	if colAccess.RelativeShift() != 0 {
 		columnView = columnView.Shift(colAccess.RelativeShift())
