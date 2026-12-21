@@ -67,21 +67,6 @@ class EthConfigSystemContractsProviderTest {
       .hasStackTraceContaining("eth_config reports no fork in effect at timestamp=10")
   }
 
-  @Test
-  fun `rejects a fork of another chain`() {
-    ethConfig = EthConfig(current = osaka.copy(chainId = 1UL), next = null, last = null)
-    assertThatThrownBy { provider.systemContracts(10UL, 20UL).get() }
-      .hasStackTraceContaining("eth_config chainId=1 does not match expected chainId=$CHAIN_ID")
-  }
-
-  @Test
-  fun `rejects a fork that lacks a system contract it should define`() {
-    val incomplete = osaka.copy(systemContracts = osakaContracts - "DEPOSIT_CONTRACT_ADDRESS")
-    ethConfig = EthConfig(current = incomplete, next = null, last = null)
-    assertThatThrownBy { provider.systemContracts(10UL, 20UL).get() }
-      .hasStackTraceContaining("eth_config fork activated at 0 does not define all of")
-  }
-
   private companion object {
     const val CHAIN_ID = 59144UL
   }

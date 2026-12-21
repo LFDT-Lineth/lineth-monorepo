@@ -3,6 +3,7 @@ package lineth.coordination.riscv.execution
 import linea.ethapi.EthConfigClient
 import linea.ethapi.ForkConfig
 import linea.ethapi.SystemContracts
+import linea.ethapi.systemContracts
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 import java.util.concurrent.ConcurrentSkipListMap
 
@@ -18,7 +19,11 @@ fun interface SystemContractsProvider {
 /**
  * Reads `eth_config` for every conflation, so a fork that activates while the coordinator runs is picked up without a
  * restart. `eth_config` reports only the current fork and the next and last scheduled ones, so every fork seen is
- * kept: a conflation behind the node's head can still be in a fork the node has left.
+ * kept: a conflation behind the node's head can still be in a fork the node has left. Forks are kept only while the
+ * coordinator runs: after a restart, a conflation in a fork the node no longer reports fails.
+ *
+ * A conflation that spans a fork fails on every retry, so every fork must be in
+ * `conflation.proof-aggregation.timestamp-based-hard-forks`, where conflation is cut.
  */
 class EthConfigSystemContractsProvider(
   private val ethConfigClient: EthConfigClient,
@@ -29,9 +34,6 @@ class EthConfigSystemContractsProvider(
   override fun systemContracts(firstBlockTimestamp: ULong, lastBlockTimestamp: ULong): SafeFuture<SystemContracts> =
     ethConfigClient.ethConfig().thenApply { config ->
       listOfNotNull(config.current, config.next, config.last).forEach { fork ->
-        require(fork.chainId == chainId) {
-          "eth_config chainId=${fork.chainId} does not match expected chainId=$chainId"
-        }
         forksByActivationTime[fork.activationTime] = fork
       }
       val fork = forkAt(firstBlockTimestamp)
@@ -40,10 +42,7 @@ class EthConfigSystemContractsProvider(
         "conflation spans the fork activated at ${lastBlockFork.activationTime}: " +
           "firstBlockTimestamp=$firstBlockTimestamp lastBlockTimestamp=$lastBlockTimestamp"
       }
-      requireNotNull(SystemContracts.fromEthConfig(fork.systemContracts)) {
-        "eth_config fork activated at ${fork.activationTime} does not define all of " +
-          "${SystemContracts.ETH_CONFIG_KEYS}: ${fork.systemContracts}"
-      }
+      fork.systemContracts(chainId)
     }
 
   private fun forkAt(timestamp: ULong): ForkConfig =

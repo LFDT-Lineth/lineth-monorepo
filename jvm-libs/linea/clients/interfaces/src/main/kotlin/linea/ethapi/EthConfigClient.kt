@@ -80,3 +80,17 @@ data class SystemContracts(
     }
   }
 }
+
+/**
+ * The system contracts of this fork, for proving [expectedChainId].
+ * Fails when the fork lacks one of them that it should define.
+ */
+fun ForkConfig.systemContracts(expectedChainId: ULong): SystemContracts {
+  require(chainId == expectedChainId) {
+    "eth_config chainId=$chainId does not match expected chainId=$expectedChainId"
+  }
+  return requireNotNull(SystemContracts.fromEthConfig(systemContracts)) {
+    "eth_config fork activated at $activationTime does not define all of ${SystemContracts.ETH_CONFIG_KEYS}: " +
+      "$systemContracts"
+  }
+}
