@@ -57,3 +57,5 @@ require (
 )
 
 tool github.com/LFDT-Lineth/zkc/cmd/zkc
+
+tool github.com/LFDT-Lineth/lineth-monorepo/prover-ray/cmd/prover

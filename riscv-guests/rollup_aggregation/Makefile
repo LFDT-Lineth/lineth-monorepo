@@ -25,6 +25,10 @@ ZIG_HOST_FLAGS ?= -Dhost-tools=true
 # it must NOT be passed to build/test targets. Pre-fetching is the dedicated `fetch` target; a build
 # fetches the lazy dependencies of the steps it runs on demand.
 ZIG_FETCH_FLAGS ?=
+VERIFIER_SYSTEM ?=
+VERIFIER_SYSTEM_FLAGS := $(if $(VERIFIER_SYSTEM),-Dverifier-system="$(abspath $(VERIFIER_SYSTEM))")
+DEVMODE_SYSTEM_DEP := $(if $(VERIFIER_SYSTEM),,devmode-system)
+RELEASE_ZIG_FLAGS += $(VERIFIER_SYSTEM_FLAGS)
 
 NAME := rollup_aggregation_guest
 BIN  := $(MAKEFILE_DIR)zig-out/bin/$(NAME)
@@ -54,20 +58,20 @@ OBJDUMP ?= false
 devmode-system:
 	$(MAKE) -C $(MAKEFILE_DIR)../lineth_recursion devmode-system ZIG="$(ZIG)"
 
-release-asset: devmode-system
+release-asset: $(DEVMODE_SYSTEM_DEP)
 
-fetch: devmode-system
-	$(ZIG) build $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) --fetch=all
+fetch: $(DEVMODE_SYSTEM_DEP)
+	$(ZIG) build $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) $(VERIFIER_SYSTEM_FLAGS) --fetch=all
 
-test: devmode-system
-	$(ZIG) build test $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) $(ZIG_FETCH_FLAGS)
+test: $(DEVMODE_SYSTEM_DEP)
+	$(ZIG) build test $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) $(VERIFIER_SYSTEM_FLAGS) $(ZIG_FETCH_FLAGS)
 
 clean:
 	rm -rf $(MAKEFILE_DIR)zig-out/
 	rm -rf $(BUILD_CACHE_DIR)
 
-compile: devmode-system
-	$(ZIG) build $(ZIG_BUILD_FLAGS) $(ZIG_FETCH_FLAGS) $(if $(KECCAK_ACCEL),-Dkeccak-accel=$(KECCAK_ACCEL)) $(if $(SECP256K1_BACKEND),-Dsecp256k1-backend=$(SECP256K1_BACKEND))
+compile: $(DEVMODE_SYSTEM_DEP)
+	$(ZIG) build $(ZIG_BUILD_FLAGS) $(VERIFIER_SYSTEM_FLAGS) $(ZIG_FETCH_FLAGS) $(if $(KECCAK_ACCEL),-Dkeccak-accel=$(KECCAK_ACCEL)) $(if $(SECP256K1_BACKEND),-Dsecp256k1-backend=$(SECP256K1_BACKEND))
 	@if command -v riscv64-unknown-elf-objdump >/dev/null 2>&1; then \
 		if [ "$(OBJDUMP)" = "true" ]; then \
 			echo "\nDisassembling $(BIN)"; \
@@ -78,8 +82,8 @@ compile: devmode-system
 	fi
 
 # Rewrites the committed sample request and its expected output.
-gen-fixture: devmode-system
-	$(ZIG) build gen-fixture $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) -- $(SAMPLE_INPUT) $(SAMPLE_OUTPUT)
+gen-fixture: $(DEVMODE_SYSTEM_DEP)
+	$(ZIG) build gen-fixture $(ZIG_BUILD_FLAGS) $(ZIG_HOST_FLAGS) $(VERIFIER_SYSTEM_FLAGS) -- $(SAMPLE_INPUT) $(SAMPLE_OUTPUT)
 
 exec: compile
 	$(MAKE) -f $(ARITHMETIZATION_TESTING_MAKEFILE) elf-exec BIN_EXT="$(BIN)" IN_BYTES="@$(INPUT)" ZKC_EXEC_FLAGS="$(ZKC_EXEC_FLAGS)"
