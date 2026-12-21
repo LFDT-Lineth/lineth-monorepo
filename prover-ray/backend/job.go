@@ -1,6 +1,11 @@
 package backend
 
-import "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/conglomeration"
+import (
+	"fmt"
+
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/conglomeration"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/targets"
+)
 
 // ProofType identifies which guest program to use for a proof request.
 type ProofType string
@@ -18,6 +23,18 @@ const (
 	// (getZkRollupAggregationProofV1).
 	ProofTypeRollupAggregation ProofType = "rollup-aggregation"
 )
+
+// Target returns the external verifier target for proofs of type t.
+func (t ProofType) Target() (targets.Target, error) {
+	switch t {
+	case ProofTypeL2Execution, ProofTypeRollup:
+		return targets.Zig, nil
+	case ProofTypeRollupAggregation:
+		return targets.Gnark, nil
+	default:
+		return "", fmt.Errorf("no verifier target for proof type %q", t)
+	}
+}
 
 // Job is the normalized input to [Core.Prove], after request delivery and
 // protocol-specific translation have already happened.

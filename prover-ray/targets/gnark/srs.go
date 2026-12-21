@@ -27,7 +27,7 @@ func LoadSRS(ccs constraint.ConstraintSystem, canonicalPath, lagrangePath string
 	sizeCanonical, sizeLagrange := plonk.SRSSize(ccs)
 
 	canonical := &kzg.SRS{}
-	if err := readFile(canonicalPath, readDump(canonical, sizeCanonical)); err != nil {
+	if err := readFile(canonicalPath, "", readDump(canonical, sizeCanonical)); err != nil {
 		return nil, nil, err
 	}
 	if len(canonical.Pk.G1) < sizeCanonical {
@@ -41,7 +41,7 @@ func LoadSRS(ccs constraint.ConstraintSystem, canonicalPath, lagrangePath string
 	}
 	// The Lagrange SRS depends on the domain size, so it must be exactly sizeLagrange.
 	lagrange := &kzg.SRS{}
-	if err := readFile(lagrangePath, readDump(lagrange, sizeLagrange+1)); err != nil {
+	if err := readFile(lagrangePath, "", readDump(lagrange, sizeLagrange+1)); err != nil {
 		return nil, nil, err
 	}
 	if n := len(lagrange.Pk.G1); n > sizeLagrange {

@@ -4,6 +4,7 @@
 //	prover prove --config <toml> --in <req> --out <resp>   prove one request, exit with a code
 //	prover program-id --elf <guest ELF>                    print the guest Program ID
 //	prover system-info [--mode full|dev-partial | --machine-info]
+//	prover generate-verifier-assets --target zig|gnark [--mode full|dev-partial] --output <dir>
 //
 // Config is a TOML file (--config or CONFIG_FILE). The queue adapter runs each
 // request in a "prover prove" child. --in and --out also accept "-" for stdin
@@ -13,6 +14,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -23,12 +25,15 @@ import (
 	"syscall"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/assets"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/guests"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/jobadapter"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/jobadapter/filesystem"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/jobadapter/subprocess"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/sysinfo"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/config"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/targets"
+	gnarklogger "github.com/consensys/gnark/logger"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/sys/unix"
 )
@@ -45,12 +50,26 @@ var (
 )
 
 func init() {
+	gnarklogger.SetOutput(os.Stderr)
 	sysinfo.SetBuildInfo(version, commit)
+}
+
+// exitCodeFor maps a command error to the CLI exit code: 0 on success, 2 when
+// the requested operation is not implemented in this build, 1 otherwise.
+func exitCodeFor(err error) int {
+	if err == nil {
+		return 0
+	}
+	if errors.Is(err, backend.ErrNotImplemented) {
+		return 2
+	}
+	return 1
 }
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
-		logrus.Fatalf("prover: %v", err)
+		logrus.Errorf("prover: %v", err)
+		os.Exit(exitCodeFor(err))
 	}
 }
 
@@ -63,6 +82,8 @@ func run(args []string) error {
 			return runProgramID(args[1:], os.Stdout)
 		case "system-info":
 			return runSystemInfo(args[1:], os.Stdout)
+		case "generate-verifier-assets":
+			return runGenerateVerifierAssets(args[1:])
 		}
 	}
 	return runAdapter(args)
@@ -477,5 +498,32 @@ func runSystemInfo(args []string, out io.Writer) error {
 		return err
 	}
 	_, err = out.Write(data)
+	return err
+}
+
+// runGenerateVerifierAssets emits the verifier assets and canonical asset
+// manifest for --target and --mode into --output. It reads no config file.
+func runGenerateVerifierAssets(args []string) error {
+	fs := flag.NewFlagSet("prover generate-verifier-assets", flag.ContinueOnError)
+	targetStr := fs.String("target", "", "verifier target: zig or gnark (required)")
+	mode := fs.String("mode", string(backend.ProverModeFull), "prover mode: full or dev-partial")
+	outputDir := fs.String("output", "", "output directory for generated assets (required)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected arguments: %v", fs.Args())
+	}
+	if *targetStr == "" {
+		return fmt.Errorf("--target is required")
+	}
+	target, err := targets.Parse(*targetStr)
+	if err != nil {
+		return err
+	}
+	if *outputDir == "" {
+		return fmt.Errorf("--output is required")
+	}
+	_, err = assets.Generate(*mode, target, *outputDir)
 	return err
 }

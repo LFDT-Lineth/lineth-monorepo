@@ -2,6 +2,8 @@ package gnark
 
 import (
 	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +13,8 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/consensys/gnark-crypto/ecc"
 	"github.com/consensys/gnark/backend/plonk"
+	"github.com/consensys/gnark/backend/solidity"
+	"github.com/consensys/gnark/constraint"
 	gnarkio "github.com/consensys/gnark/io"
 )
 
@@ -23,9 +27,96 @@ const (
 	VerifierFile     = "Verifier.sol"
 )
 
-// ioBufferSize is the buffer size for reading and writing assets. The keys of
-// a real root wrapper are tens of GB, so a large buffer cuts syscalls.
-const ioBufferSize = 512 * 1024 * 1024
+// ioBufferSize is the buffer size for reading and writing assets: large enough
+// to cut syscalls on multi-GB keys without over-allocating on small dev assets.
+const ioBufferSize = 4 * 1024 * 1024
+
+// WriteCircuit writes ccs to path in raw (uncompressed) encoding and returns
+// its lowercase hex SHA-256 digest computed in a single streaming pass.
+func WriteCircuit(path string, ccs constraint.ConstraintSystem) (string, error) {
+	return writeFile(path, writeRaw(ccs))
+}
+
+// WriteProvingKey writes pk to path in raw (uncompressed) encoding and returns
+// its lowercase hex SHA-256 digest computed in a single streaming pass.
+func WriteProvingKey(path string, pk plonk.ProvingKey) (string, error) {
+	return writeFile(path, writeRaw(pk))
+}
+
+// WriteVerifyingKey writes vk to path in raw (uncompressed) encoding and
+// returns its lowercase hex SHA-256 digest computed in a single streaming pass.
+func WriteVerifyingKey(path string, vk plonk.VerifyingKey) (string, error) {
+	return writeFile(path, writeRaw(vk))
+}
+
+// VerifyingKeyHash returns the canonical deterministic hash of vk formatted as
+// `0x` + 64 lowercase hex characters, matching the `VERIFIER_HASH` constant
+// emitted into the Solidity verifier by [WriteSolidityVerifier].
+func VerifyingKeyHash(vk plonk.VerifyingKey) string {
+	h := vk.Hash()
+	return "0x" + hex.EncodeToString(h[:])
+}
+
+// WriteSolidityVerifier exports the Solidity verifier of vk (with the public
+// `VERIFIER_HASH` constant enabled) to path and returns its lowercase hex
+// SHA-256 digest computed in a single streaming pass.
+//
+// Other export options (pragma version, …) use gnark's defaults until the
+// verifier is wired into the contracts.
+func WriteSolidityVerifier(path string, vk plonk.VerifyingKey) (string, error) {
+	return writeFile(path, func(out io.Writer) error {
+		return vk.ExportSolidity(out, solidity.WithVerifierHash())
+	})
+}
+
+// ReadCircuit reads a BN254 PLONK constraint system written by [WriteCircuit].
+// When wantSHA256 is non-empty, every byte of path is hashed in the same pass
+// and an error naming path is returned on mismatch.
+func ReadCircuit(path, wantSHA256 string) (constraint.ConstraintSystem, error) {
+	ccs := plonk.NewCS(ecc.BN254)
+	if err := readFile(path, wantSHA256, readRaw(ccs)); err != nil {
+		return nil, err
+	}
+	return ccs, nil
+}
+
+// ReadProvingKey reads a BN254 PLONK proving key written by [WriteProvingKey].
+// When wantSHA256 is non-empty, every byte of path is hashed in the same pass
+// and an error naming path is returned on mismatch.
+func ReadProvingKey(path, wantSHA256 string) (plonk.ProvingKey, error) {
+	pk := plonk.NewProvingKey(ecc.BN254)
+	if err := readFile(path, wantSHA256, readRaw(pk)); err != nil {
+		return nil, err
+	}
+	return pk, nil
+}
+
+// ReadVerifyingKey reads a BN254 PLONK verifying key written by
+// [WriteVerifyingKey]. When wantSHA256 is non-empty, every byte of path is
+// hashed in the same pass and an error naming path is returned on mismatch.
+func ReadVerifyingKey(path, wantSHA256 string) (plonk.VerifyingKey, error) {
+	vk := plonk.NewVerifyingKey(ecc.BN254)
+	if err := readFile(path, wantSHA256, readRaw(vk)); err != nil {
+		return nil, err
+	}
+	return vk, nil
+}
+
+// LoadWrapperFiles loads the compiled circuit at ccsPath and proving key at
+// pkPath for the wrapper of sys without recompiling the gnark circuit. Non-empty
+// wantCCSSHA256 / wantPKSHA256 values are verified against the file bytes in
+// the same streaming read pass.
+func LoadWrapperFiles(sys *wiop.System, ccsPath, pkPath, wantCCSSHA256, wantPKSHA256 string) (*Wrapper, error) {
+	ccs, err := ReadCircuit(ccsPath, wantCCSSHA256)
+	if err != nil {
+		return nil, err
+	}
+	pk, err := ReadProvingKey(pkPath, wantPKSHA256)
+	if err != nil {
+		return nil, err
+	}
+	return &Wrapper{circuit: allocate(sys), ccs: ccs, pk: pk}, nil
+}
 
 // WriteAssets writes the compiled circuit, the proving key, the verifying key
 // and the Solidity verifier to dir, creating it if needed. The circuit and
@@ -37,21 +128,18 @@ func (w *Wrapper) WriteAssets(dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("gnark: creating %q: %w", dir, err)
 	}
-	for name, object := range map[string]any{
-		CircuitFile:      w.ccs,
-		ProvingKeyFile:   w.pk,
-		VerifyingKeyFile: w.VerifyingKey(),
-	} {
-		if err := writeFile(filepath.Join(dir, name), writeRaw(object)); err != nil {
-			return err
-		}
+	if _, err := WriteCircuit(filepath.Join(dir, CircuitFile), w.ccs); err != nil {
+		return err
 	}
-	// The Solidity verifier uses gnark's default export options. They are to
-	// be set (pragma version, …) to match the contracts once the verifier is
-	// wired into them.
-	return writeFile(filepath.Join(dir, VerifierFile), func(out io.Writer) error {
-		return w.VerifyingKey().ExportSolidity(out)
-	})
+	if _, err := WriteProvingKey(filepath.Join(dir, ProvingKeyFile), w.pk); err != nil {
+		return err
+	}
+	vk := w.VerifyingKey()
+	if _, err := WriteVerifyingKey(filepath.Join(dir, VerifyingKeyFile), vk); err != nil {
+		return err
+	}
+	_, err := WriteSolidityVerifier(filepath.Join(dir, VerifierFile), vk)
+	return err
 }
 
 // LoadAssets reads the compiled circuit and the proving key that
@@ -60,25 +148,19 @@ func (w *Wrapper) WriteAssets(dir string) error {
 // the verifying key the proving key carries, so a proving key of another
 // circuit fails there, but not one of another setup of this circuit.
 func LoadAssets(sys *wiop.System, dir string) (*Wrapper, error) {
-	ccs := plonk.NewCS(ecc.BN254)
-	if err := readFile(filepath.Join(dir, CircuitFile), readRaw(ccs)); err != nil {
-		return nil, err
-	}
-	pk := plonk.NewProvingKey(ecc.BN254)
-	if err := readFile(filepath.Join(dir, ProvingKeyFile), readRaw(pk)); err != nil {
-		return nil, err
-	}
-	return &Wrapper{circuit: allocate(sys), ccs: ccs, pk: pk}, nil
+	return LoadWrapperFiles(
+		sys,
+		filepath.Join(dir, CircuitFile),
+		filepath.Join(dir, ProvingKeyFile),
+		"",
+		"",
+	)
 }
 
 // LoadVerifyingKey reads the verifying key that [Wrapper.WriteAssets] wrote to
 // dir.
 func LoadVerifyingKey(dir string) (plonk.VerifyingKey, error) {
-	vk := plonk.NewVerifyingKey(ecc.BN254)
-	if err := readFile(filepath.Join(dir, VerifyingKeyFile), readRaw(vk)); err != nil {
-		return nil, err
-	}
-	return vk, nil
+	return ReadVerifyingKey(filepath.Join(dir, VerifyingKeyFile), "")
 }
 
 // writeRaw returns the raw encoder of object, falling back to its default
@@ -115,32 +197,52 @@ func readRaw(into any) func(io.Reader) error {
 	}
 }
 
-// writeFile creates path and writes it through a large buffer.
-func writeFile(path string, write func(io.Writer) error) (err error) {
+// writeFile creates path, writes it through a buffered stream while computing
+// its SHA-256 digest in a single pass, and returns the lowercase hex digest.
+func writeFile(path string, write func(io.Writer) error) (digest string, err error) {
 	f, err := os.Create(path)
 	if err != nil {
-		return fmt.Errorf("gnark: creating %q: %w", path, err)
+		return "", fmt.Errorf("gnark: creating %q: %w", path, err)
 	}
 	defer func() { err = errors.Join(err, f.Close()) }()
 	buf := bufio.NewWriterSize(f, ioBufferSize)
-	if err := write(buf); err != nil {
-		return fmt.Errorf("gnark: writing %q: %w", path, err)
+	h := sha256.New()
+	if err := write(io.MultiWriter(buf, h)); err != nil {
+		return "", fmt.Errorf("gnark: writing %q: %w", path, err)
 	}
 	if err := buf.Flush(); err != nil {
-		return fmt.Errorf("gnark: writing %q: %w", path, err)
+		return "", fmt.Errorf("gnark: writing %q: %w", path, err)
 	}
-	return nil
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// readFile opens path and reads it through a large buffer.
-func readFile(path string, read func(io.Reader) error) (err error) {
+// readFile opens path and reads it through a buffered stream. When wantSHA256
+// is non-empty, every byte of path (including any trailing bytes) is hashed in
+// the same pass and a mismatch is reported with the offending file path.
+func readFile(path, wantSHA256 string, read func(io.Reader) error) (err error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return fmt.Errorf("gnark: opening %q: %w", path, err)
 	}
 	defer func() { err = errors.Join(err, f.Close()) }()
-	if err := read(bufio.NewReaderSize(f, ioBufferSize)); err != nil {
-		return fmt.Errorf("gnark: reading %q: %w", path, err)
+	buf := bufio.NewReaderSize(f, ioBufferSize)
+	if wantSHA256 == "" {
+		if err := read(buf); err != nil {
+			return fmt.Errorf("gnark: reading %q: %w", path, err)
+		}
+		return nil
+	}
+	h := sha256.New()
+	tr := io.TeeReader(buf, h)
+	readErr := read(tr)
+	if _, drainErr := io.Copy(io.Discard, tr); drainErr != nil {
+		return fmt.Errorf("gnark: hashing %q: %w", path, drainErr)
+	}
+	if got := hex.EncodeToString(h.Sum(nil)); got != wantSHA256 {
+		return fmt.Errorf("gnark: sha256 mismatch for %q: got %s, want %s", path, got, wantSHA256)
+	}
+	if readErr != nil {
+		return fmt.Errorf("gnark: reading %q: %w", path, readErr)
 	}
 	return nil
 }

@@ -71,7 +71,7 @@ func machineInfo(ctx context.Context, imdsBaseURL string) ([]byte, error) {
 		},
 		AWSInstanceType: awsInstanceType(ctx, imdsBaseURL),
 	}
-	return marshalCanonicalJSON(doc)
+	return MarshalCanonicalJSON(doc)
 }
 
 // awsInstanceType queries AWS EC2 IMDSv2 with a short timeout and returns ""

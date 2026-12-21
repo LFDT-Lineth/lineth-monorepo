@@ -2,10 +2,13 @@ package sysinfo
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"strings"
 	"testing"
 
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/profile"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -104,6 +107,18 @@ func TestSystemInfo_ErrorsWhenDependencyMissing(t *testing.T) {
 	_, err := systemInfoFor("full", bi)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "missing dependency versions")
+}
+
+func TestSystemDigestForProfile(t *testing.T) {
+	bi := testBuildInfo(testRel180, "0123456789abcdef0123456789abcdef01234567")
+	raw, err := systemInfoForProfile(profile.Test(), bi)
+	require.NoError(t, err)
+	sum := sha256.Sum256(raw)
+	assert.Equal(t, "sha256:"+hex.EncodeToString(sum[:]), sha256Digest(raw))
+
+	doc := decodeJSONWithNumbers(t, raw)
+	assert.Equal(t, "test", doc["mode"])
+	assertSortedJSONKeys(t, raw)
 }
 
 // assertSortedJSONKeys verifies every JSON object in data has keys in strictly

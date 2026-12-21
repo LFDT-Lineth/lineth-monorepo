@@ -17,6 +17,8 @@
 
 GUESTS ?= guest_common lineth_da lineth_recursion l2_execution rollup rollup_aggregation
 ZIG    ?= zig
+VERIFIER_SYSTEM ?=
+VERIFIER_SYSTEM_MAKE_ARG := $(if $(VERIFIER_SYSTEM),VERIFIER_SYSTEM="$(abspath $(VERIFIER_SYSTEM))")
 # install-deps puts Zig and Nim here; exported for the scripts and sub-makes that recipes run.
 export PATH := $(HOME)/.local/bin:$(PATH)
 
@@ -31,7 +33,7 @@ FMT_EXCLUDES := $(foreach p,$(PACKAGES),--exclude $(p)/zig-pkg --exclude $(p)/zi
 compile test fetch clean:
 	@for g in $(GUESTS); do \
 		echo "==> make $@ ($$g)"; \
-		$(MAKE) -C $$g $@ ZIG="$(ZIG)" || exit $$?; \
+		$(MAKE) -C $$g $@ ZIG="$(ZIG)" $(VERIFIER_SYSTEM_MAKE_ARG) || exit $$?; \
 	done
 
 # Each guest stages its own ELF using the shared Zig build step. GUEST is the release name
@@ -39,11 +41,11 @@ compile test fetch clean:
 RELEASE_DIR ?= $(CURDIR)/release-assets
 GUEST_DIR = $(subst -,_,$(GUEST))
 release-check:
-	$(MAKE) -C $(GUEST_DIR) test ZIG="$(ZIG)"
-	$(MAKE) -C $(GUEST_DIR) compile ZIG="$(ZIG)"
+	$(MAKE) -C $(GUEST_DIR) test ZIG="$(ZIG)" $(VERIFIER_SYSTEM_MAKE_ARG)
+	$(MAKE) -C $(GUEST_DIR) compile ZIG="$(ZIG)" $(VERIFIER_SYSTEM_MAKE_ARG)
 
 release-asset:
-	$(MAKE) -C $(GUEST_DIR) release-asset RELEASE_DIR="$(abspath $(RELEASE_DIR))" ZIG="$(ZIG)" RELEASE_VERSION="$(RELEASE_VERSION)"
+	$(MAKE) -C $(GUEST_DIR) release-asset RELEASE_DIR="$(abspath $(RELEASE_DIR))" ZIG="$(ZIG)" RELEASE_VERSION="$(RELEASE_VERSION)" $(VERIFIER_SYSTEM_MAKE_ARG)
 
 # Installs what the native guest build is missing (see scripts/install-deps.sh).
 install-deps:
