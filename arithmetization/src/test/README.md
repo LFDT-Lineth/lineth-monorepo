@@ -277,9 +277,13 @@ The ELF-to-JSON helper writes sparse memory blobs in this shape:
 {
   "entry_point_and_blobs_count": "0x<entry_point:u32>_<blobs_count:u32>",
   "blobs_offset_and_size": "0x<blob0_offset:u32>_<blob0_size:u32>____<blob1_offset:u32>_<blob1_size:u32>____...",
-  "blobs_data": "0x<blob0_bytes>____<blob1_bytes>____..."
+  "blobs_data": "0x<blob0_words>____<blob1_words>____..."
 }
 ```
+
+Every blob size is a multiple of 4. `blobs_data` holds one `u32` per 4-byte word: the bytes of each
+word are swapped from memory order, so each element is the word's little-endian value and can be
+written to RAM with `write_32` as is.
 
 Use `_` to read fields inside one packed value and `____` to read separate blobs or array items.
 `zkc` ignores `_` in JSON input strings, so these separators are only for inspection.
