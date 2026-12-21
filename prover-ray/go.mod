@@ -5,7 +5,7 @@ go 1.27.4
 require (
 	github.com/LFDT-Lineth/lineth-monorepo/arithmetization v0.0.0-20261202135753-0649f1b0280a
 	github.com/LFDT-Lineth/zkc v1.2.38
-	github.com/consensys/gnark v0.16.5-0.20261104230419-d5262f734b5b
+	github.com/consensys/gnark v0.16.6-0.20261217130018-e5385e8d0cf7
 	github.com/consensys/gnark-crypto v0.22.1-0.20261125162630-5e64eb0e9152
 	github.com/go-playground/assert/v2 v2.2.0
 	github.com/pkg/profile v1.7.0
@@ -57,3 +57,5 @@ require (
 )
 
 tool github.com/LFDT-Lineth/zkc/cmd/zkc
+
+tool github.com/LFDT-Lineth/lineth-monorepo/prover-ray/cmd/prover

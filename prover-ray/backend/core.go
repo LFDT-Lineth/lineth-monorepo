@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -18,7 +19,9 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/conglomeration"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/profile"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursion/verifier"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/targets"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/targets/gnark"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/messagebus"
@@ -28,6 +31,7 @@ import (
 	"github.com/LFDT-Lineth/zkc/pkg/util"
 	"github.com/LFDT-Lineth/zkc/pkg/util/collection/bit"
 	"github.com/LFDT-Lineth/zkc/pkg/zkc/vm"
+	"github.com/consensys/gnark/backend/plonk"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/crypto/sha3"
 	"golang.org/x/sync/errgroup"
@@ -81,14 +85,15 @@ type Core struct {
 	driver  *zkcdriver.ZkCDriver
 	guests  guests.Store
 
-	// merger runs the merges of the conglomeration tree over the shard
-	// proofs, root its root merge. Both are nil in full until the recursion
-	// machine lands; tests set them, and dev-partial uses
-	// [conglomeration.MockMerger] for both.
-	merger conglomeration.Merger
-	// for now we store a single root, but after #4666 it is a map
-	// keyed by the target verifier (`map[targets.Target]conglomeration.Finalizer`).
-	root conglomeration.Finalizer
+	// merger runs the merges of the conglomeration tree over the shard proofs,
+	// roots its per-target root merges. dev-partial populates both eagerly with
+	// [conglomeration.MockMerger]. full builds merger and each target root
+	// lazily under mergerMu on first use so startup and single-target proving
+	// do not compile unused recursion programs.
+	mergerMu        sync.Mutex
+	merger          conglomeration.Merger
+	recursionMerger *conglomeration.RecursionMerger
+	roots           map[targets.Target]conglomeration.Finalizer
 
 	// binaryFile is the compiled R5 arithmetization, used by dev-zkvm to run the
 	// guest under ZkC Execute (the no-trace path). nil outside dev-zkvm.
@@ -143,6 +148,9 @@ func New(cfg Config) (*Core, error) {
 	if !mode.Valid() {
 		return nil, fmt.Errorf("invalid prover mode %q", cfg.Mode)
 	}
+	if cfg.GnarkAssets != nil && (cfg.GnarkAssets.CCS == nil || cfg.GnarkAssets.PK == nil) {
+		return nil, fmt.Errorf("gnark assets require both CCS and PK")
+	}
 	// dev-mock runs no guest, so it compiles no circuit and loads no guest ELF.
 	if !mode.needsArtifacts() {
 		if !cfg.Profile.IsZero() {
@@ -182,15 +190,35 @@ func New(cfg Config) (*Core, error) {
 	return newFull(cfg, mode, prof)
 }
 
-// newFull builds a Core that proves: the R5 arithmetization and its public
-// inputs, compiled with the shard PCS options from prof.
-func newFull(cfg Config, mode ProverMode, prof profile.SystemProfile) (*Core, error) {
-	if prof.Shard == nil {
-		return nil, fmt.Errorf("profile %q has no shard PCS options for full mode", prof.Name)
+// validateFullProfile checks the invariants required by full proving and
+// full-mode root compilation: sharding enabled, shard/node PCS options, and at
+// least one root target.
+func validateFullProfile(prof profile.SystemProfile) error {
+	if err := prof.Validate(); err != nil {
+		return fmt.Errorf("invalid system profile: %w", err)
 	}
+	if !prof.Sharded() {
+		return fmt.Errorf("profile %q has sharding disabled; full mode requires sharding", prof.Name)
+	}
+	if prof.Shard == nil {
+		return fmt.Errorf("profile %q has no shard PCS options for full mode", prof.Name)
+	}
+	if prof.Node == nil {
+		return fmt.Errorf("profile %q has no node PCS options for full mode", prof.Name)
+	}
+	if len(prof.Roots) == 0 {
+		return fmt.Errorf("profile %q has no root PCS options for full mode", prof.Name)
+	}
+	return nil
+}
+
+// compileFullShardSystem compiles the R5 shard wiop system and ZkC driver for
+// prof. Shared between [newFull] and [BuildRootSystem] so asset generation and
+// proving compile the exact same shard system.
+func compileFullShardSystem(prof profile.SystemProfile) (*wiop.System, *zkcdriver.ZkCDriver, error) {
 	sys, driver, err := newR5Driver(prof.ShardingStrategy())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// Must run after the arithmetization is defined, so the guest_output columns
@@ -208,10 +236,53 @@ func newFull(cfg Config, mode ProverMode, prof profile.SystemProfile) (*Core, er
 		compilers.ConfigureMessageBus(messagebus.WithoutSharedRandomness()),
 		compilers.ConfigurePCS(prof.Shard...),
 	); err != nil {
-		return nil, fmt.Errorf("compiling the wiop system: %w", err)
+		return nil, nil, fmt.Errorf("compiling the wiop system: %w", err)
 	}
 
 	risc5.CheckPublicInputs(sys)
+	return sys, driver, nil
+}
+
+// BuildRootSystem compiles the R5 shard system, the real recursion merger
+// (using [verifier.New]), and the root system for target under prof. It is
+// used by verifier asset generation so emitted verifier systems match the
+// exact root system produced by full-mode proving.
+func BuildRootSystem(prof profile.SystemProfile, target targets.Target) (*wiop.System, error) {
+	if err := validateFullProfile(prof); err != nil {
+		return nil, err
+	}
+	rootOpts, ok := prof.Roots[target]
+	if !ok {
+		return nil, fmt.Errorf("profile %q has no root PCS options for target %q", prof.Name, target)
+	}
+	sys, _, err := compileFullShardSystem(prof)
+	if err != nil {
+		return nil, err
+	}
+	merger, err := conglomeration.NewRecursionMerger(
+		sys, prof.Arities, verifier.New, compilers.ConfigurePCS(prof.Node...),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("building recursion merger: %w", err)
+	}
+	root, err := merger.NewRoot(compilers.ConfigurePCS(rootOpts...))
+	if err != nil {
+		return nil, fmt.Errorf("building %s root: %w", target, err)
+	}
+	return root.System(), nil
+}
+
+// newFull builds a Core that proves: the R5 arithmetization and its public
+// inputs, compiled with the shard PCS options from prof. The recursion merger
+// and per-target roots are compiled lazily on first use.
+func newFull(cfg Config, mode ProverMode, prof profile.SystemProfile) (*Core, error) {
+	if err := validateFullProfile(prof); err != nil {
+		return nil, err
+	}
+	sys, driver, err := compileFullShardSystem(prof)
+	if err != nil {
+		return nil, err
+	}
 
 	gogen := newGoGenManager(cfg)
 	if gogen != nil {
@@ -224,8 +295,62 @@ func newFull(cfg Config, mode ProverMode, prof profile.SystemProfile) (*Core, er
 		sys:     sys,
 		driver:  driver,
 		guests:  guests.Store{Dir: cfg.GuestsDir},
+		roots:   make(map[targets.Target]conglomeration.Finalizer),
 		gogen:   gogen,
 	}, nil
+}
+
+// ensureMergerLocked initializes c.merger (and c.recursionMerger in full mode)
+// if not yet built. Caller must hold c.mergerMu.
+func (c *Core) ensureMergerLocked() (conglomeration.Merger, error) {
+	if c.merger != nil {
+		return c.merger, nil
+	}
+	rm, err := conglomeration.NewRecursionMerger(
+		c.sys, c.profile.Arities, verifier.New, compilers.ConfigurePCS(c.profile.Node...),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("building recursion merger: %w", err)
+	}
+	c.merger = rm
+	c.recursionMerger = rm
+	return c.merger, nil
+}
+
+// ensureMerger returns c's conglomeration merger, compiling it lazily in full mode.
+func (c *Core) ensureMerger() (conglomeration.Merger, error) {
+	c.mergerMu.Lock()
+	defer c.mergerMu.Unlock()
+	return c.ensureMergerLocked()
+}
+
+// rootFor returns the root finalizer for target, compiling the recursion merger
+// and target root lazily in full mode.
+func (c *Core) rootFor(target targets.Target) (conglomeration.Finalizer, error) {
+	c.mergerMu.Lock()
+	defer c.mergerMu.Unlock()
+	if r, ok := c.roots[target]; ok {
+		return r, nil
+	}
+	if _, err := c.ensureMergerLocked(); err != nil {
+		return nil, err
+	}
+	if c.recursionMerger == nil {
+		return nil, fmt.Errorf("no root configured for target %q", target)
+	}
+	rootOpts, ok := c.profile.Roots[target]
+	if !ok {
+		return nil, fmt.Errorf("profile %q has no root PCS options for target %q", c.profile.Name, target)
+	}
+	r, err := c.recursionMerger.NewRoot(compilers.ConfigurePCS(rootOpts...))
+	if err != nil {
+		return nil, fmt.Errorf("building %s root: %w", target, err)
+	}
+	if c.roots == nil {
+		c.roots = make(map[targets.Target]conglomeration.Finalizer)
+	}
+	c.roots[target] = r
+	return r, nil
 }
 
 // newGoGenManager returns the gogen manager of a Core, or nil when gogen is off.
@@ -342,8 +467,11 @@ func newDevPartial(cfg Config, mode ProverMode, prof profile.SystemProfile) (*Co
 		driver:  driver,
 		guests:  guests.Store{Dir: cfg.GuestsDir},
 		merger:  mock,
-		root:    mock,
-		gogen:   gogen,
+		roots: map[targets.Target]conglomeration.Finalizer{
+			targets.Zig:   mock,
+			targets.Gnark: mock,
+		},
+		gogen: gogen,
 	}, nil
 }
 
@@ -409,7 +537,7 @@ func (c *Core) proveDevZkVM(job Job) Result {
 		return failResult(job.ID, err)
 	}
 	vk := devProgramVK(job.GuestProgramID)
-	proofBytes, err := devmodeProof(job.Type, executedPublicInputs(out[:guestOutputHashSize], vk))
+	proofBytes, err := devmodeProof(job.Type, executedPublicInputs(out[:guestOutputHashSize], vk), c.cfg.GnarkAssets)
 	if err != nil {
 		return failResult(job.ID, err)
 	}
@@ -444,8 +572,13 @@ func (c *Core) proveDevPartial(ctx context.Context, job Job) Result {
 		return failResult(job.ID, err)
 	}
 
+	target, err := job.Type.Target()
+	if err != nil {
+		return failResult(job.ID, err)
+	}
+
 	// Every shard, so that the result is the root.
-	root, _, err := c.runProve(ctx, &zkcdriver.PreReadInputs{Inputs: inputs}, nil)
+	root, _, err := c.runProve(ctx, &zkcdriver.PreReadInputs{Inputs: inputs}, nil, target)
 	if err != nil {
 		return failResult(job.ID, err)
 	}
@@ -454,7 +587,7 @@ func (c *Core) proveDevPartial(ctx context.Context, job Job) Result {
 	if err != nil {
 		return failResult(job.ID, err)
 	}
-	proofBytes, err := devmodeProof(job.Type, pub, c.profile.Roots[targets.Zig]...)
+	proofBytes, err := devmodeProof(job.Type, pub, c.cfg.GnarkAssets, c.profile.Roots[targets.Zig]...)
 
 	if err != nil {
 		return failResult(job.ID, err)
@@ -540,9 +673,21 @@ func devProgramVK(programID [32]byte) field.Octuplet {
 // aggregation proof is read by L1, so it is a gnark (BN254 PLONK) proof in the
 // layout of the gnark Solidity verifier. The other proofs are read by the
 // guests, so they are the image of a wiop devmode proof, for the guest base.
-func devmodeProof(t ProofType, pub wiop.PublicInput, pcsOpts ...pcs.Option) ([]byte, error) {
-	if t == ProofTypeRollupAggregation {
-		proof, err := devmode.GnarkProve(pub)
+func devmodeProof(t ProofType, pub wiop.PublicInput, loaded *GnarkAssets, pcsOpts ...pcs.Option) ([]byte, error) {
+	target, err := t.Target()
+	if err != nil {
+		return nil, err
+	}
+	if target == targets.Gnark {
+		var (
+			proof plonk.Proof
+			err   error
+		)
+		if loaded != nil {
+			proof, err = devmode.GnarkProveWithKeys(loaded.CCS, loaded.PK, pub)
+		} else {
+			proof, err = devmode.GnarkProve(pub)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -708,12 +853,19 @@ func (c *Core) proveFull(ctx context.Context, job Job) Result {
 	if err != nil {
 		return failResult(job.ID, err)
 	}
+	target, err := job.Type.Target()
+	if err != nil {
+		return failResult(job.ID, err)
+	}
+	if target == targets.Gnark && len(job.ShardIndexes) == 0 && c.cfg.GnarkAssets == nil {
+		return failResult(job.ID, fmt.Errorf("full %s proving requires loaded gnark assets (configure assets_dir)", job.Type))
+	}
 	inputs, err := c.buildInputs(job, g)
 	if err != nil {
 		return failResult(job.ID, fmt.Errorf("building inputs: %w", err))
 	}
 
-	node, numShards, err := c.runProve(ctx, &zkcdriver.PreReadInputs{Inputs: inputs}, job.ShardIndexes)
+	node, numShards, err := c.runProve(ctx, &zkcdriver.PreReadInputs{Inputs: inputs}, job.ShardIndexes, target)
 	if err != nil {
 		return failResult(job.ID, err)
 	}
@@ -721,6 +873,18 @@ func (c *Core) proveFull(ctx context.Context, job Job) Result {
 	// orchestrator to merge further, never a final proof.
 	if uint(len(node.Coverage)) != numShards {
 		return Result{JobID: job.ID, Status: ResultStatusNode, Node: &node, NumShards: numShards}
+	}
+	if target == targets.Gnark {
+		proofBytes, programVK, err := c.wrapGnarkRoot(node.Proof, node.Pub)
+		if err != nil {
+			return failResult(job.ID, fmt.Errorf("wrapping gnark proof: %w", err))
+		}
+		return Result{
+			JobID:      job.ID,
+			Status:     ResultStatusOK,
+			ProofBytes: proofBytes,
+			ProgramVK:  programVK,
+		}
 	}
 	//nolint (until SerializeProof implemented)
 	proofBytes, err := SerializeProof(node.Proof, node.Pub)
@@ -735,6 +899,34 @@ func (c *Core) proveFull(ctx context.Context, job Job) Result {
 		ProofBytes: proofBytes,
 		ProgramVK:  c.programVK(node.Pub),
 	}
+}
+
+// wrapGnarkRoot wraps a finalized gnark-target root proof in BN254 PLONK using
+// pre-loaded .ccs and .pk (without compiling the gnark circuit) and verifies
+// the proof against the key's VK before encoding it for Solidity.
+func (c *Core) wrapGnarkRoot(proof wiop.Proof, pub wiop.PublicInput) ([]byte, [32]byte, error) {
+	if c.cfg.GnarkAssets == nil {
+		return nil, [32]byte{}, fmt.Errorf("loaded gnark assets required (configure assets_dir)")
+	}
+	root, err := c.rootFor(targets.Gnark)
+	if err != nil {
+		return nil, [32]byte{}, err
+	}
+	rr, ok := root.(*conglomeration.RecursionRoot)
+	if !ok {
+		return nil, [32]byte{}, fmt.Errorf("gnark root has unexpected type %T", root)
+	}
+	rootSys := rr.System()
+	w := gnark.NewWrapper(rootSys, c.cfg.GnarkAssets.CCS, c.cfg.GnarkAssets.PK)
+	plonkProof, err := w.Prove(proof, pub)
+	if err != nil {
+		return nil, [32]byte{}, err
+	}
+	encoded, err := gnark.EncodeSolidity(plonkProof)
+	if err != nil {
+		return nil, [32]byte{}, err
+	}
+	return encoded, field.OctupletToBytes(risc5.GetProgramVK(rootSys, pub)), nil
 }
 
 // buildInputs converts a Job's Payload into the guest and memory inputs ZkC
@@ -790,14 +982,15 @@ func sanityCheckJobs(job Job, sharded bool) error {
 // shardIndexes (all of them if empty) [Config.ShardWorkers] at a time, so that
 // only those shards are materialised at any moment rather than the whole
 // trace, and conglomerates the shard proofs as they arrive. It returns the
-// resulting node and the trace's shard count; the node is the root, and has
-// passed the root checks, iff it covers every shard. Without sharding, the
-// single shard's proof is returned as is: the in-shard message-bus check
-// already applies.
+// resulting node and the trace's shard count; the node is the root finalized
+// for target, and has passed the root checks, iff it covers every shard. In
+// full mode sharding is always enabled, so even a single-shard trace goes
+// through the merger and target root.
 func (c *Core) runProve(
 	ctx context.Context,
 	preRead *zkcdriver.PreReadInputs,
 	shardIndexes []uint,
+	target targets.Target,
 ) (conglomeration.Node, uint, error) {
 
 	// With sharding, this only runs the fast-mode pass recording one checkpoint
@@ -826,38 +1019,42 @@ func (c *Core) runProve(
 	sharded := c.profile.Sharded()
 	isRoot := len(indexes) == int(numShards)
 	needsMerger := len(indexes) > 1 || (isRoot && sharded)
-	if needsMerger && c.merger == nil {
-		return conglomeration.Node{}, 0, fmt.Errorf("conglomerating %d of %d shards needs the recursion machine: %w",
-			len(indexes), numShards, ErrNotImplemented)
-	}
-	if needsMerger {
-		logrus.Warnf("Conglomerating %d of %d shards with %T", len(indexes), numShards, c.merger)
-	}
 	if !isRoot {
 		logrus.Infof("Proving %d of %d shards: the result is a conglomeration node, not a final proof", len(indexes), numShards)
 	}
 
 	// Without a merger there is a single shard, whose proof is the result as
 	// is: no reducer, which would lift it through the merger.
-	var reducer *conglomeration.Reducer
-	if needsMerger {
-		reducer = conglomeration.NewReducer(c.merger, conglomeration.DefaultMaxInFlightMerges)
-	}
-	if reducer == nil {
+	if !needsMerger {
 		node, err := c.proveOneShard(ctx, lazyTrace, indexes[0])
 		if err != nil {
 			return conglomeration.Node{}, 0, err
 		}
 		return node, numShards, nil
 	}
+
+	var rootFinalizer conglomeration.Finalizer
+	if isRoot && sharded {
+		rootFinalizer, err = c.rootFor(target)
+		if err != nil {
+			return conglomeration.Node{}, 0, err
+		}
+	}
+	merger, err := c.ensureMerger()
+	if err != nil {
+		return conglomeration.Node{}, 0, err
+	}
+	logrus.Infof("Conglomerating %d of %d shards with %T", len(indexes), numShards, merger)
+
+	reducer := conglomeration.NewReducer(merger, conglomeration.DefaultMaxInFlightMerges)
 	if err := c.proveShards(ctx, lazyTrace, indexes, reducer); err != nil {
 		return conglomeration.Node{}, 0, err
 	}
 	// The last merge is the root merge when every shard is covered.
 	var last func([]conglomeration.Node) (conglomeration.Node, error)
-	if isRoot && sharded {
+	if rootFinalizer != nil {
 		last = func(children []conglomeration.Node) (conglomeration.Node, error) {
-			return c.root.Finalize(children, numShards)
+			return rootFinalizer.Finalize(children, numShards)
 		}
 	}
 	root, err := reducer.Close(last)
@@ -870,12 +1067,9 @@ func (c *Core) runProve(
 // shardSizeHint says what to change when shard i does not fit in a column. A
 // smaller shard size in the profile does not shrink every module: blobs_data
 // follows the block input, and most of ram in shard 0 is there whatever the
-// input (LFDT-Lineth/zkc#2346). Without a merger, as in full today, the trace
-// cannot be split.
+// input (LFDT-Lineth/zkc#2346).
 func (c *Core) shardSizeHint(i uint) string {
 	switch {
-	case c.merger == nil:
-		return "this mode cannot split the trace into shards yet"
 	case !c.profile.Sharded():
 		return "the profile has sharding disabled"
 	case i == 0:

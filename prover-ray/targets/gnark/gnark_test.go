@@ -1,6 +1,8 @@
 package gnark_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"math/big"
 	"os"
@@ -236,4 +238,161 @@ func TestEncodeSolidity_WrongCurve(t *testing.T) {
 	assert.EqualError(t, err,
 		fmt.Sprintf("gnark: EncodeSolidity: got a %T, want a BN254 PLONK proof", proof),
 		"a non-BN254 proof must be rejected")
+}
+
+// TestStreamingAssetIO checks that path-based writers return the exact file
+// SHA-256 and that path-based readers verify hashes in a single pass,
+// including catching trailing bytes and corrupted files by filename.
+func TestStreamingAssetIO(t *testing.T) {
+	ccs, pk, vk, err := devmode.GnarkSetup()
+	require.NoError(t, err)
+
+	dir := t.TempDir()
+	ccsPath := filepath.Join(dir, "dev-partial_gnark.ccs")
+	pkPath := filepath.Join(dir, "dev-partial_gnark.pk")
+	vkPath := filepath.Join(dir, "dev-partial_gnark.vk")
+	solPath := filepath.Join(dir, "dev-partial_gnark_verifier.sol")
+
+	ccsHash, err := gnark.WriteCircuit(ccsPath, ccs)
+	require.NoError(t, err)
+	pkHash, err := gnark.WriteProvingKey(pkPath, pk)
+	require.NoError(t, err)
+	vkHash, err := gnark.WriteVerifyingKey(vkPath, vk)
+	require.NoError(t, err)
+	solHash, err := gnark.WriteSolidityVerifier(solPath, vk)
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		path string
+		want string
+	}{
+		{ccsPath, ccsHash},
+		{pkPath, pkHash},
+		{vkPath, vkHash},
+		{solPath, solHash},
+	} {
+		raw, err := os.ReadFile(tc.path)
+		require.NoError(t, err)
+		sum := sha256.Sum256(raw)
+		assert.Equal(t, tc.want, hex.EncodeToString(sum[:]), "streaming hash must match file contents for %s", tc.path)
+	}
+
+	gotCCS, err := gnark.ReadCircuit(ccsPath, ccsHash)
+	require.NoError(t, err)
+	assert.Equal(t, ccs.GetNbConstraints(), gotCCS.GetNbConstraints())
+
+	_, err = gnark.ReadProvingKey(pkPath, pkHash)
+	require.NoError(t, err)
+
+	_, err = gnark.ReadVerifyingKey(vkPath, vkHash)
+	require.NoError(t, err)
+
+	t.Run("hash mismatch on wrong expected digest", func(t *testing.T) {
+		_, err := gnark.ReadCircuit(ccsPath, "0000")
+		require.ErrorContains(t, err, "sha256 mismatch")
+		require.ErrorContains(t, err, ccsPath)
+	})
+
+	t.Run("hash mismatch catches trailing bytes", func(t *testing.T) {
+		tamperedPath := filepath.Join(dir, "trailing.vk")
+		raw, err := os.ReadFile(vkPath)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(tamperedPath, append(raw, 0x42), 0o600)) //nolint:gosec // G703: test-controlled path
+
+		_, err = gnark.ReadVerifyingKey(tamperedPath, vkHash)
+		require.ErrorContains(t, err, "sha256 mismatch")
+		require.ErrorContains(t, err, tamperedPath)
+	})
+
+	t.Run("hash mismatch reported even when file is truncated", func(t *testing.T) {
+		corruptPath := filepath.Join(dir, "corrupt.pk")
+		require.NoError(t, os.WriteFile(corruptPath, []byte("corrupt"), 0o600))
+
+		_, err := gnark.ReadProvingKey(corruptPath, pkHash)
+		require.ErrorContains(t, err, "sha256 mismatch")
+		require.ErrorContains(t, err, corruptPath)
+	})
+
+	t.Run("VerifyFileSHA256", func(t *testing.T) {
+		require.NoError(t, gnark.VerifyFileSHA256(ccsPath, ccsHash))
+		require.NoError(t, gnark.VerifyFileSHA256(ccsPath, fmt.Sprintf("%X", mustDecodeHex(t, ccsHash))))
+
+		err := gnark.VerifyFileSHA256(ccsPath, "0000000000000000000000000000000000000000000000000000000000000000")
+		require.ErrorContains(t, err, "sha256 mismatch")
+		require.ErrorContains(t, err, ccsPath)
+
+		err = gnark.VerifyFileSHA256(ccsPath, "not-hex")
+		require.ErrorContains(t, err, "invalid sha256 hex")
+
+		missing := filepath.Join(dir, "missing.bin")
+		err = gnark.VerifyFileSHA256(missing, ccsHash)
+		require.ErrorContains(t, err, missing)
+	})
+}
+
+func mustDecodeHex(t *testing.T, s string) []byte {
+	t.Helper()
+	b, err := hex.DecodeString(s)
+	require.NoError(t, err)
+	return b
+}
+
+// TestSetup_Deterministic checks that PLONK setup on a pinned SRS produces
+// byte-identical .ccs, .pk, .vk and Solidity verifier files across runs, both
+// when a Lagrange SRS file is supplied and when it is derived from the
+// canonical SRS.
+func TestSetup_Deterministic(t *testing.T) {
+	ccs0, err := frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder, &tinyCircuit{})
+	require.NoError(t, err)
+	srs, srsLagrange := newSRS(t, ccs0)
+
+	srsDir := t.TempDir()
+	canonicalPath := filepath.Join(srsDir, "canonical.srs")
+	lagrangePath := filepath.Join(srsDir, "lagrange.srs")
+	writeDump(t, canonicalPath, srs)
+	writeDump(t, lagrangePath, srsLagrange)
+
+	runOnce := func(outDir, lagPath string) map[string][]byte {
+		ccs, err := frontend.Compile(ecc.BN254.ScalarField(), scs.NewBuilder, &tinyCircuit{})
+		require.NoError(t, err)
+		can, lag, err := gnark.LoadSRS(ccs, canonicalPath, lagPath)
+		require.NoError(t, err)
+		pk, vk, err := plonk.Setup(ccs, can, lag)
+		require.NoError(t, err)
+
+		files := map[string]string{
+			"circuit.ccs":  filepath.Join(outDir, "circuit.ccs"),
+			"proving.pk":   filepath.Join(outDir, "proving.pk"),
+			"verifying.vk": filepath.Join(outDir, "verifying.vk"),
+			"verifier.sol": filepath.Join(outDir, "verifier.sol"),
+		}
+		_, err = gnark.WriteCircuit(files["circuit.ccs"], ccs)
+		require.NoError(t, err)
+		_, err = gnark.WriteProvingKey(files["proving.pk"], pk)
+		require.NoError(t, err)
+		_, err = gnark.WriteVerifyingKey(files["verifying.vk"], vk)
+		require.NoError(t, err)
+		_, err = gnark.WriteSolidityVerifier(files["verifier.sol"], vk)
+		require.NoError(t, err)
+
+		got := make(map[string][]byte, len(files))
+		for name, path := range files {
+			b, err := os.ReadFile(path)
+			require.NoError(t, err)
+			got[name] = b
+		}
+		return got
+	}
+
+	bothA := runOnce(t.TempDir(), lagrangePath)
+	bothB := runOnce(t.TempDir(), lagrangePath)
+	derivedA := runOnce(t.TempDir(), "")
+	derivedB := runOnce(t.TempDir(), "")
+
+	for name := range bothA {
+		assert.Equal(t, bothA[name], bothB[name], "%s must be byte-identical across runs (canonical+lagrange)", name)
+		assert.Equal(t, derivedA[name], derivedB[name], "%s must be byte-identical across runs (derived lagrange)", name)
+		assert.Equal(t, bothA[name], derivedA[name], "%s must match between supplied and derived Lagrange SRS", name)
+	}
+	assert.Contains(t, string(bothA["verifier.sol"]), "contract PlonkVerifier")
 }
