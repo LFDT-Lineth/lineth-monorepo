@@ -1,0 +1,13 @@
+services:
+  sequencer:
+    environment:
+      BESU_PLUGIN_LINEA_LIVENESS_ENABLED: false
+
+  coordinator:
+    environment:
+      config__override__conflation__l2_executions__blocks_limit: 20
+      config__override__conflation__l2_executions__deadline: PT30M
+      config__override__conflation__rollup__conflations_limit: 1
+      config__override__conflation__rollup__deadline: PT30M
+      config__override__conflation__rollup_aggregation__rollups_limit: 1
+      config__override__conflation__rollup_aggregation__deadline: PT30M
