@@ -7,7 +7,6 @@ import linea.contract.LinethRollupV8
 import linea.contract.LinethRollupV9
 import linea.contract.events.FinalizedStateUpdatedEvent
 import linea.domain.BlockParameter
-import linea.kotlin.toBigInteger
 import linea.kotlin.toULong
 import linea.web3j.domain.toWeb3j
 import net.consensys.linea.async.toSafeFuture
@@ -159,14 +158,6 @@ open class Web3JLinethRollupSmartContractClientReadOnly(
       .toSafeFuture()
   }
 
-  override fun getMessageRollingHash(blockParameter: BlockParameter, messageNumber: Long): SafeFuture<ByteArray> {
-    require(messageNumber >= 0) { "messageNumber must be greater than or equal to 0" }
-
-    return contractClientV8AtBlock(
-      blockParameter,
-    ).rollingHashes(messageNumber.toBigInteger()).sendAsync().toSafeFuture()
-  }
-
   override fun isBlobShnarfPresent(blockParameter: BlockParameter, shnarf: ByteArray): SafeFuture<Boolean> {
     return getVersion()
       .thenCompose { version ->
@@ -182,12 +173,6 @@ open class Web3JLinethRollupSmartContractClientReadOnly(
           .thenApply { it != BigInteger.ZERO }
           .toSafeFuture()
       }
-  }
-
-  override fun blockStateRootHash(blockParameter: BlockParameter, lineaL2BlockNumber: ULong): SafeFuture<ByteArray> {
-    return contractClientV8AtBlock(blockParameter)
-      .stateRootHashes(lineaL2BlockNumber.toBigInteger()).sendAsync()
-      .toSafeFuture()
   }
 
   override fun currentDataRollingHash(blockParameter: BlockParameter): SafeFuture<ByteArray> {

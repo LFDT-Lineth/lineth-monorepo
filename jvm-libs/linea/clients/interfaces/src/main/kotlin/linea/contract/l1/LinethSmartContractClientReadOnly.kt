@@ -37,11 +37,6 @@ interface LinethSmartContractClientReadOnly {
    */
   fun finalizedL2BlockNumber(blockParameter: BlockParameter = BlockParameter.Tag.LATEST): SafeFuture<ULong>
 
-  fun getMessageRollingHash(
-    blockParameter: BlockParameter = BlockParameter.Tag.LATEST,
-    messageNumber: Long,
-  ): SafeFuture<ByteArray>
-
   /**
    * Checks if a blob's shnarf is already present in the smart contract
    * It meant blob was sent to l1 and accepted by the smart contract.
@@ -51,12 +46,6 @@ interface LinethSmartContractClientReadOnly {
     blockParameter: BlockParameter = BlockParameter.Tag.LATEST,
     shnarf: ByteArray,
   ): SafeFuture<Boolean>
-
-  /**
-   * Gets Type 2 StateRootHash for a Lineth block.
-   * The [lineaL2BlockNumber] parameter name is kept for backwards compatibility.
-   */
-  fun blockStateRootHash(blockParameter: BlockParameter, lineaL2BlockNumber: ULong): SafeFuture<ByteArray>
 
   /**
    * Data rolling hash of the last finalized block, the parent the next finalization must continue from. Before V9 it is

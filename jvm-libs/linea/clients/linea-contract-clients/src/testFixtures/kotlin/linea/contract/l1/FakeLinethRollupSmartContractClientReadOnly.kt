@@ -12,39 +12,13 @@ import kotlin.time.Instant
 data class FinalizedBlock(
   val number: ULong,
   val timestamp: Instant,
-  val stateRootHash: ByteArray,
-) {
-  override fun equals(other: Any?): Boolean {
-    if (this === other) return true
-    if (javaClass != other?.javaClass) return false
-
-    other as FinalizedBlock
-
-    if (number != other.number) return false
-    if (timestamp != other.timestamp) return false
-    if (!stateRootHash.contentEquals(other.stateRootHash)) return false
-
-    return true
-  }
-
-  override fun hashCode(): Int {
-    var result = number.hashCode()
-    result = 31 * result + timestamp.hashCode()
-    result = 31 * result + stateRootHash.contentHashCode()
-    return result
-  }
-
-  override fun toString(): String {
-    return "FinalizedBlock(number=$number, timestamp=$timestamp, stateRootHash=${stateRootHash.encodeHex()})"
-  }
-}
+)
 
 class FakeLinethRollupSmartContractClientReadOnly(
   val contractAddress: String = Random.nextBytes(20).encodeHex(),
   @get:Synchronized @set:Synchronized
   var contractVersion: LinethRollupContractVersion = LinethRollupContractVersion.V6,
-  _finalizedBlocks: List<FinalizedBlock> = listOf(FinalizedBlock(0uL, Clock.System.now(), Random.nextBytes(32))),
-  _messageRollingHashes: Map<ULong, ByteArray> = emptyMap(),
+  _finalizedBlocks: List<FinalizedBlock> = listOf(FinalizedBlock(0uL, Clock.System.now())),
   _l1FinalizedState: LinethFinalizedState = LinethFinalizedState(
     blockNumber = 0UL,
     blockTimestamp = kotlin.time.Clock.System.now(),
@@ -56,8 +30,6 @@ class FakeLinethRollupSmartContractClientReadOnly(
 ) :
   LinethRollupSmartContractClientReadOnly,
   LinethSmartContractFinalizedStateProvider by finalizedStateProvider {
-
-  val messageRollingHashes: MutableMap<ULong, ByteArray> = ConcurrentHashMap(_messageRollingHashes)
 
   @get:Synchronized @set:Synchronized
   var currentDataRollingHash: ByteArray = ByteArray(32)
@@ -81,7 +53,6 @@ class FakeLinethRollupSmartContractClientReadOnly(
   fun setFinalizedBlock(
     number: ULong,
     timestamp: Instant = Clock.System.now(),
-    stateRootHash: ByteArray = Random.nextBytes(32),
   ) {
     val lastFinalizedBlock = lastFinalizedBlock().number
 
@@ -89,7 +60,7 @@ class FakeLinethRollupSmartContractClientReadOnly(
       "next finalized blockNumber=$number must be greater than lastFinalizedBlock=$lastFinalizedBlock"
     }
 
-    finalizedBlocks[number] = FinalizedBlock(number, timestamp, stateRootHash)
+    finalizedBlocks[number] = FinalizedBlock(number, timestamp)
   }
 
   override fun getAddress(): String = contractAddress
@@ -106,16 +77,8 @@ class FakeLinethRollupSmartContractClientReadOnly(
   override fun finalizedL2BlockNumber(blockParameter: BlockParameter): SafeFuture<ULong> =
     SafeFuture.completedFuture(lastFinalizedBlock().number)
 
-  override fun getMessageRollingHash(blockParameter: BlockParameter, messageNumber: Long): SafeFuture<ByteArray> =
-    SafeFuture.completedFuture(messageRollingHashes[messageNumber.toULong()] ?: ByteArray(32))
-
   override fun isBlobShnarfPresent(blockParameter: BlockParameter, shnarf: ByteArray): SafeFuture<Boolean> =
     SafeFuture.completedFuture(false)
-
-  override fun blockStateRootHash(blockParameter: BlockParameter, lineaL2BlockNumber: ULong): SafeFuture<ByteArray> {
-    val stateRootHash = finalizedBlocks[lineaL2BlockNumber]?.stateRootHash ?: ByteArray(32)
-    return SafeFuture.completedFuture(stateRootHash)
-  }
 
   override fun currentDataRollingHash(blockParameter: BlockParameter): SafeFuture<ByteArray> =
     SafeFuture.completedFuture(currentDataRollingHash)

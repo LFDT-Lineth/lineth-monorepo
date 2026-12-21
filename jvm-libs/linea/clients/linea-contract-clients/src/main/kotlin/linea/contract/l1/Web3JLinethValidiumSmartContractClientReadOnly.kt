@@ -5,7 +5,6 @@ import linea.contract.FAKE_READ_ONLY_CREDENTIALS
 import linea.contract.ValidiumV1
 import linea.contract.ValidiumV3
 import linea.domain.BlockParameter
-import linea.kotlin.toBigInteger
 import linea.kotlin.toULong
 import linea.web3j.domain.toWeb3j
 import net.consensys.linea.async.toSafeFuture
@@ -201,21 +200,10 @@ open class Web3JLinethValidiumSmartContractClientReadOnly(
       }
   }
 
-  override fun getMessageRollingHash(blockParameter: BlockParameter, messageNumber: Long): SafeFuture<ByteArray> {
-    require(messageNumber >= 0) { "messageNumber must be greater than or equal to 0" }
-    return contractClientAtBlock(blockParameter).rollingHashes(messageNumber.toBigInteger()).sendAsync().toSafeFuture()
-  }
-
   override fun isBlobShnarfPresent(blockParameter: BlockParameter, shnarf: ByteArray): SafeFuture<Boolean> {
     return contractClientAtBlock(blockParameter)
       .blobShnarfExists(shnarf).sendAsync()
       .thenApply { it != BigInteger.ZERO }
-      .toSafeFuture()
-  }
-
-  override fun blockStateRootHash(blockParameter: BlockParameter, lineaL2BlockNumber: ULong): SafeFuture<ByteArray> {
-    return contractClientAtBlock(blockParameter)
-      .stateRootHashes(lineaL2BlockNumber.toBigInteger()).sendAsync()
       .toSafeFuture()
   }
 
