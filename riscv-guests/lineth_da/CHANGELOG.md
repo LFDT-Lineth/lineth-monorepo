@@ -3,6 +3,7 @@
 ### 🚀 Features
 
 - *(riscv-guest, blob-libs)* Adjusted compressor settings. Single fr… (#4833)
+- *(riscv-guest)* Increasing the heap size in the linker script (#4883)
 
 ## [0.1.0-rc3] - 2026-12-17
 
