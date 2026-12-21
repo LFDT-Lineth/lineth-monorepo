@@ -753,7 +753,8 @@ describe("Lineth Rollup contract: Finalization", () => {
       const finalizeCompressedCall = linethRollup
         .connect(operator)
         .finalizeBlocks(proofData.aggregatedProof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData, {
-          gasLimit: 80_000,
+          // Above the EIP-7623 calldata floor of the BLS12-381 proof (~86k), below the ~200k needed to reach the verifier.
+          gasLimit: 100_000,
         });
 
       // there is no reason
@@ -783,7 +784,8 @@ describe("Lineth Rollup contract: Finalization", () => {
       const finalizeCompressedCall = linethRollup
         .connect(operator)
         .finalizeBlocks(proofData.aggregatedProof, TEST_PUBLIC_VERIFIER_INDEX, finalizationData, {
-          gasLimit: 400000,
+          // BLS12-381 verifier: 425k-500k runs out of gas in the pairing precompile; 525k succeeds.
+          gasLimit: 450_000,
         });
 
       await expectRevertWithCustomError(

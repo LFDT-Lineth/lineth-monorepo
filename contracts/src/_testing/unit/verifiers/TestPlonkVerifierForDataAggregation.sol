@@ -21,105 +21,163 @@ pragma solidity 0.8.33;
 import { IPlonkVerifier } from "../../../verifiers/interfaces/IPlonkVerifier.sol";
 import { Mimc } from "../../../libraries/Mimc.sol";
 
+/// @title Plonk verifier over BLS12-381.
+/// @dev Requires solc >= 0.8.25 (or >= 0.8.24 with --evm-version cancun) for mcopy,
+/// and EIP-2537 precompiles (Pectra/Prague) at runtime.
 contract TestPlonkVerifierForDataAggregation is IPlonkVerifier {
-  uint256 private constant R_MOD = 21888242871839275222246405745257275088548364400416034343698204186575808495617;
+  uint256 private constant R_MOD = 52435875175126190479447740508185965837690552500527637822603658699938581184513;
   uint256 private constant R_MOD_MINUS_ONE =
-    21888242871839275222246405745257275088548364400416034343698204186575808495616;
-  uint256 private constant P_MOD = 21888242871839275222246405745257275088696311157297823662689037894645226208583;
+    52435875175126190479447740508185965837690552500527637822603658699938581184512;
+  // Pair the positive folded opening proof with the negation of the second SRS point.
 
-  uint256 private constant G2_SRS_0_X_0 = 11559732032986387107991004021392285783925812861821192530917403151452391805634;
-  uint256 private constant G2_SRS_0_X_1 = 10857046999023057135944570762232829481370756359578518086990519993285655852781;
-  uint256 private constant G2_SRS_0_Y_0 = 4082367875863433681332203403145435568316851327593401208105741076214120093531;
-  uint256 private constant G2_SRS_0_Y_1 = 8495653923123431417604973247489272438418190587263600148770280649306958101930;
+  uint256 private constant G2_SRS_0_X_0_lo =
+    89961632905173714226157479458612185649920463576279427516307505038263245192632;
+  uint256 private constant G2_SRS_0_X_0_hi = 3045985886519456750490515843806728273;
+  uint256 private constant G2_SRS_0_X_1_lo =
+    40446337346877272185227670183527379362551741423616556919902061939448715946878;
+  uint256 private constant G2_SRS_0_X_1_hi = 26419286191256893424348605754143887205;
+  uint256 private constant G2_SRS_0_Y_0_lo =
+    78698209480990513415779284580404715789311803115477290401294577488850054555649;
+  uint256 private constant G2_SRS_0_Y_0_hi = 17144095208600308495026432580569150746;
+  uint256 private constant G2_SRS_0_Y_1_lo =
+    91929332261301883145239454754739358796115486554644188311284324629555800144318;
+  uint256 private constant G2_SRS_0_Y_1_hi = 8010509799087472606393075511737879449;
 
-  uint256 private constant G2_SRS_1_X_0 = 15805639136721018565402881920352193254830339253282065586954346329754995870280;
-  uint256 private constant G2_SRS_1_X_1 = 19089565590083334368588890253123139704298730990782503769911324779715431555531;
-  uint256 private constant G2_SRS_1_Y_0 = 9779648407879205346559610309258181044130619080926897934572699915909528404984;
-  uint256 private constant G2_SRS_1_Y_1 = 6779728121489434657638426458390319301070371227460768374343986326751507916979;
+  uint256 private constant G2_SRS_1_NEG_X_0_lo =
+    25850360288623730545159955992210518030654433177743593292096773684352981786354;
+  uint256 private constant G2_SRS_1_NEG_X_0_hi = 32383056032135852905016527803482769634;
+  uint256 private constant G2_SRS_1_NEG_X_1_lo =
+    17231068747105440314693291718627530005204678724099931570750891240243864379250;
+  uint256 private constant G2_SRS_1_NEG_X_1_hi = 28909894882549205682797441393143509897;
+  uint256 private constant G2_SRS_1_NEG_Y_0_lo =
+    36810286309993754770322946577659537145198835745113242507982814759322214236178;
+  uint256 private constant G2_SRS_1_NEG_Y_0_hi = 32886673188603791762358225469691244597;
+  uint256 private constant G2_SRS_1_NEG_Y_1_lo =
+    52916058348539113093170235817744107012125266185790041820813943927667061790044;
+  uint256 private constant G2_SRS_1_NEG_Y_1_hi = 4788851778616410125850764357210968459;
 
-  uint256 private constant G1_SRS_X = 14312776538779914388377568895031746459131577658076416373430523308756343304251;
-  uint256 private constant G1_SRS_Y = 11763105256161367503191792604679297387056316997144156930871823008787082098465;
+  uint256 private constant G1_SRS_X_lo = 88385725958748408079899006800036250932223001591707578097800747617502997169851;
+  uint256 private constant G1_SRS_X_hi = 31827880280837800241567138048534752271;
+  uint256 private constant G1_SRS_Y_lo = 114417265404584670498511149331300188430316142484413708742216858159411894806497;
+  uint256 private constant G1_SRS_Y_hi = 11568204302792691131076548377920244452;
 
   // ----------------------- vk ---------------------
   uint256 private constant VK_NB_PUBLIC_INPUTS = 1;
   uint256 private constant VK_DOMAIN_SIZE = 16;
   uint256 private constant VK_INV_DOMAIN_SIZE =
-    20520227692349320520856005386178695395514091625390032197217066424914820464641;
-  uint256 private constant VK_OMEGA = 14940766826517323942636479241147756311199852622225275649687664389641784935947;
-  uint256 private constant VK_QL_COM_X = 3767637989833674092151354229632559107224950590673664856842061399469467338879;
-  uint256 private constant VK_QL_COM_Y = 18545409996679466114224178746162553880737296402729089689774308937082946761979;
-  uint256 private constant VK_QR_COM_X = 17695083696096292739863947479309285121876115122027754616771640943170154880365;
-  uint256 private constant VK_QR_COM_Y = 18848792137060584485073656009873304591711473348092340750543309609927380557217;
-  uint256 private constant VK_QM_COM_X = 19254633954172656160276364845360694495419838651579149060453111119493783709110;
-  uint256 private constant VK_QM_COM_Y = 3754968212794555693992404588204431907755436950393461523526335570307736307542;
-  uint256 private constant VK_QO_COM_X = 5406300062356418594067419088824593563585032084905591722441567109355735073610;
-  uint256 private constant VK_QO_COM_Y = 10782414695040549646706468913781794882209258381887890407509684555513355143197;
-  uint256 private constant VK_QK_COM_X = 309591480144351325314158474719361148480191595146291661238142838254651436989;
-  uint256 private constant VK_QK_COM_Y = 12063173869829536468830946547606069911666129778788708678515573607390482939756;
+    49158632976680803574482256726424342972834892969244660458690930031192419860481;
+  uint256 private constant VK_OMEGA = 14788168760825820622209131888203028446852016562542525606630160374691593895118;
+  uint256 private constant VK_QL_COM_X_lo =
+    27586627100445884576079831334205656321939785752789860924747024485090793183698;
+  uint256 private constant VK_QL_COM_X_hi = 23089668396219669711545391448531940149;
+  uint256 private constant VK_QL_COM_Y_lo =
+    47776891852635355983996105364533532347221232317715341712926911571616205813355;
+  uint256 private constant VK_QL_COM_Y_hi = 27336022878797393708966843979335313376;
+  uint256 private constant VK_QR_COM_X_lo =
+    32611879949012932777656219833283394799188366683510503566012007312674000129894;
+  uint256 private constant VK_QR_COM_X_hi = 33852194938595593773315097746290890673;
+  uint256 private constant VK_QR_COM_Y_lo =
+    98574269736784707201202604848851514549888291156867503847881560785651687737721;
+  uint256 private constant VK_QR_COM_Y_hi = 11968387947620145425661192974087171856;
+  uint256 private constant VK_QM_COM_X_lo =
+    114767511428936830467459017011421692776362968876073309809104352987180229006907;
+  uint256 private constant VK_QM_COM_X_hi = 2332578083718923020432398017630140582;
+  uint256 private constant VK_QM_COM_Y_lo =
+    5988649156856238836411154531576427211137475280653355710851052063384283149917;
+  uint256 private constant VK_QM_COM_Y_hi = 25326084012739605661446917325841682993;
+  uint256 private constant VK_QO_COM_X_lo =
+    3358578837969790061861587749114969523038602698284932110832164769908072927065;
+  uint256 private constant VK_QO_COM_X_hi = 3292555751169040300947535054266697630;
+  uint256 private constant VK_QO_COM_Y_lo =
+    105492254254488177157970434582330709689880598725296358922860175476499232805001;
+  uint256 private constant VK_QO_COM_Y_hi = 15455472550746226323163680059746610041;
+  uint256 private constant VK_QK_COM_X_lo =
+    61911054399070098372554454525192604134094052883439718391269924258723003525073;
+  uint256 private constant VK_QK_COM_X_hi = 11563211082980640030207163046504637005;
+  uint256 private constant VK_QK_COM_Y_lo =
+    65818367143977093071918446090971666357720158902630959437984914918799767986470;
+  uint256 private constant VK_QK_COM_Y_hi = 26030959470369750380795198312438988571;
 
-  uint256 private constant VK_S1_COM_X = 12287072751694848944507699577006619791724925439540371477056092891137357229312;
-  uint256 private constant VK_S1_COM_Y = 2469356406782415219782253630635766217009619642857495098799013714324696399305;
+  uint256 private constant VK_S1_COM_X_lo =
+    6194215579717880065790915126621076632153907828378709664127279408978561057621;
+  uint256 private constant VK_S1_COM_X_hi = 25556967765864398320252666506314424951;
+  uint256 private constant VK_S1_COM_Y_lo =
+    78137153789241402058647906798083575643404349615782699328720990221522401231589;
+  uint256 private constant VK_S1_COM_Y_hi = 11510811007781466205234589440199354844;
 
-  uint256 private constant VK_S2_COM_X = 17261757720471042341269061128759148572672168808566386603388432325173708264418;
-  uint256 private constant VK_S2_COM_Y = 20976565876611279190744172824963243461988367679364518747954008723085439460611;
+  uint256 private constant VK_S2_COM_X_lo =
+    79524030336083312148380191860032396488486589396915609534809780535678011551416;
+  uint256 private constant VK_S2_COM_X_hi = 15538546745812827754092689385928639708;
+  uint256 private constant VK_S2_COM_Y_lo =
+    92113086161625418052854355241356670266652668013872237238003630536431418692871;
+  uint256 private constant VK_S2_COM_Y_hi = 4709468981173318478692367405972850969;
 
-  uint256 private constant VK_S3_COM_X = 18758025488249277181117376239193628449359868741625564388668468130204669284937;
-  uint256 private constant VK_S3_COM_Y = 15566903578741238761792344329051427316196307361197991677131114502821508927172;
+  uint256 private constant VK_S3_COM_X_lo =
+    20326826260630833187268112383524407545606638116802850055439152337911087633799;
+  uint256 private constant VK_S3_COM_X_hi = 18007982210083093995316527769690092856;
+  uint256 private constant VK_S3_COM_Y_lo =
+    65981632307837914250288159629021624175435759575494901335230847468775674140470;
+  uint256 private constant VK_S3_COM_Y_hi = 2052243486471118911982100980266192133;
 
-  uint256 private constant VK_COSET_SHIFT = 5;
+  uint256 private constant VK_COSET_SHIFT = 7;
 
-  uint256 private constant VK_QCP_0_X = 4559262075452024065272338216146989708834054079507534161096300708463935456394;
-  uint256 private constant VK_QCP_0_Y = 1898950104727986554890445533779776634695458253078091580309593009754027486622;
+  uint256 private constant VK_QCP_0_X_lo =
+    88941500595055680047873495156590022283368512223781540926144480691446189797798;
+  uint256 private constant VK_QCP_0_X_hi = 31344230123425092631014804740171855205;
+  uint256 private constant VK_QCP_0_Y_lo =
+    20299551269988657661478447938607740404104666627573423738484794552088597359603;
+  uint256 private constant VK_QCP_0_Y_hi = 29842678944602094623377202193025495899;
 
-  uint256 private constant VK_INDEX_COMMIT_API_0 = 5;
+  uint256 private constant VK_OMEGA_COMMIT_API_0 =
+    8685283084174350996472453922654922162880456818468779543064782192722679779374;
   uint256 private constant VK_NB_CUSTOM_GATES = 1;
 
   // ------------------------------------------------
 
   // size of the proof without call custom gate
-  uint256 private constant FIXED_PROOF_SIZE = 0x300;
+  uint256 private constant FIXED_PROOF_SIZE = 0x420;
 
   // offset proof
 
   uint256 private constant PROOF_L_COM_X = 0x0;
-  uint256 private constant PROOF_L_COM_Y = 0x20;
-  uint256 private constant PROOF_R_COM_X = 0x40;
-  uint256 private constant PROOF_R_COM_Y = 0x60;
-  uint256 private constant PROOF_O_COM_X = 0x80;
-  uint256 private constant PROOF_O_COM_Y = 0xa0;
+  uint256 private constant PROOF_L_COM_Y = 0x30;
+  uint256 private constant PROOF_R_COM_X = 0x60;
+  uint256 private constant PROOF_R_COM_Y = 0x90;
+  uint256 private constant PROOF_O_COM_X = 0xc0;
+  uint256 private constant PROOF_O_COM_Y = 0xf0;
 
   // h = h_0 + x^{n+2}h_1 + x^{2(n+2)}h_2
-  uint256 private constant PROOF_H_0_COM_X = 0xc0;
-  uint256 private constant PROOF_H_0_COM_Y = 0xe0;
-  uint256 private constant PROOF_H_1_COM_X = 0x100;
-  uint256 private constant PROOF_H_1_COM_Y = 0x120;
-  uint256 private constant PROOF_H_2_COM_X = 0x140;
-  uint256 private constant PROOF_H_2_COM_Y = 0x160;
+  uint256 private constant PROOF_H_0_COM_X = 0x120;
+  uint256 private constant PROOF_H_0_COM_Y = 0x150;
+  uint256 private constant PROOF_H_1_COM_X = 0x180;
+  uint256 private constant PROOF_H_1_COM_Y = 0x1b0;
+  uint256 private constant PROOF_H_2_COM_X = 0x1e0;
+  uint256 private constant PROOF_H_2_COM_Y = 0x210;
 
   // "evaluations of wire polynomials at zeta
-  uint256 private constant PROOF_L_AT_ZETA = 0x180;
-  uint256 private constant PROOF_R_AT_ZETA = 0x1a0;
-  uint256 private constant PROOF_O_AT_ZETA = 0x1c0;
+  uint256 private constant PROOF_L_AT_ZETA = 0x240;
+  uint256 private constant PROOF_R_AT_ZETA = 0x260;
+  uint256 private constant PROOF_O_AT_ZETA = 0x280;
 
   // S1(zeta),S2(zeta)
-  uint256 private constant PROOF_S1_AT_ZETA = 0x1e0; // Sσ1(zeta)
-  uint256 private constant PROOF_S2_AT_ZETA = 0x200; // Sσ2(zeta)
+  uint256 private constant PROOF_S1_AT_ZETA = 0x2a0; // Sσ1(zeta)
+  uint256 private constant PROOF_S2_AT_ZETA = 0x2c0; // Sσ2(zeta)
 
   // [Z]
-  uint256 private constant PROOF_GRAND_PRODUCT_COMMITMENT_X = 0x220;
-  uint256 private constant PROOF_GRAND_PRODUCT_COMMITMENT_Y = 0x240;
+  uint256 private constant PROOF_GRAND_PRODUCT_COMMITMENT_X = 0x2e0;
+  uint256 private constant PROOF_GRAND_PRODUCT_COMMITMENT_Y = 0x310;
 
-  uint256 private constant PROOF_GRAND_PRODUCT_AT_ZETA_OMEGA = 0x260; // z(w*zeta)
+  uint256 private constant PROOF_GRAND_PRODUCT_AT_ZETA_OMEGA = 0x340; // z(w*zeta)
 
   // Folded proof for the opening of linearised poly, l, r, o, s_1, s_2, qcp
-  uint256 private constant PROOF_BATCH_OPENING_AT_ZETA_X = 0x280;
-  uint256 private constant PROOF_BATCH_OPENING_AT_ZETA_Y = 0x2a0;
+  uint256 private constant PROOF_BATCH_OPENING_AT_ZETA_X = 0x360;
+  uint256 private constant PROOF_BATCH_OPENING_AT_ZETA_Y = 0x390;
 
-  uint256 private constant PROOF_OPENING_AT_ZETA_OMEGA_X = 0x2c0;
-  uint256 private constant PROOF_OPENING_AT_ZETA_OMEGA_Y = 0x2e0;
+  uint256 private constant PROOF_OPENING_AT_ZETA_OMEGA_X = 0x3c0;
+  uint256 private constant PROOF_OPENING_AT_ZETA_OMEGA_Y = 0x3f0;
 
-  uint256 private constant PROOF_OPENING_QCP_AT_ZETA = 0x300;
-  uint256 private constant PROOF_BSB_COMMITMENTS = 0x320;
+  uint256 private constant PROOF_QCP_AT_ZETA = 0x420;
+  uint256 private constant PROOF_BSB_COMMITMENTS = 0x440;
 
   // -------- offset state
 
@@ -130,20 +188,17 @@ contract TestPlonkVerifierForDataAggregation is IPlonkVerifier {
   uint256 private constant STATE_GAMMA = 0x40;
   uint256 private constant STATE_ZETA = 0x60;
   uint256 private constant STATE_ALPHA_SQUARE_LAGRANGE_0 = 0x80;
-  uint256 private constant STATE_FOLDED_H_X = 0xa0;
-  uint256 private constant STATE_FOLDED_H_Y = 0xc0;
-  uint256 private constant STATE_LINEARISED_POLYNOMIAL_X = 0xe0;
-  uint256 private constant STATE_LINEARISED_POLYNOMIAL_Y = 0x100;
+  uint256 private constant STATE_LINEARISED_POLYNOMIAL = 0xa0;
   uint256 private constant STATE_OPENING_LINEARISED_POLYNOMIAL_ZETA = 0x120;
   uint256 private constant STATE_FOLDED_CLAIMED_VALUES = 0x140; // Folded proof for the opening of H, linearised poly, l, r, o, s_1, s_2, qcp
-  uint256 private constant STATE_FOLDED_DIGESTS_X = 0x160; // linearised poly, l, r, o, s_1, s_2, qcp
-  uint256 private constant STATE_FOLDED_DIGESTS_Y = 0x180;
-  uint256 private constant STATE_PI = 0x1a0;
-  uint256 private constant STATE_ZETA_POWER_N_MINUS_ONE = 0x1c0;
-  uint256 private constant STATE_GAMMA_KZG = 0x1e0;
-  uint256 private constant STATE_SUCCESS = 0x200;
-  uint256 private constant STATE_CHECK_VAR = 0x220; // /!\ this slot is used for debugging only
-  uint256 private constant STATE_LAST_MEM = 0x240;
+  uint256 private constant STATE_FOLDED_DIGESTS = 0x160; // linearised poly, l, r, o, s_1, s_2, qcp
+  uint256 private constant STATE_PI = 0x1e0;
+  uint256 private constant STATE_ZETA_POWER_N_MINUS_ONE = 0x200;
+  uint256 private constant STATE_ZETA_POWER_N_PLUS_TWO = 0x220;
+  uint256 private constant STATE_ZETA_POWER_N_PLUS_TWO_SQUARE = 0x240;
+  uint256 private constant STATE_GAMMA_KZG = 0x260;
+  uint256 private constant STATE_SUCCESS = 0x280;
+  uint256 private constant STATE_LAST_MEM = 0x2a0;
 
   // -------- utils (for Fiat Shamir)
   uint256 private constant FS_ALPHA = 0x616C706861; // "alpha"
@@ -166,9 +221,9 @@ contract TestPlonkVerifierForDataAggregation is IPlonkVerifier {
   // -------- precompiles
   uint8 private constant SHA2 = 0x2;
   uint8 private constant MOD_EXP = 0x5;
-  uint8 private constant EC_ADD = 0x6;
-  uint8 private constant EC_MUL = 0x7;
-  uint8 private constant EC_PAIR = 0x8;
+  uint8 private constant BLS12_ADD_G1 = 0x0b;
+  uint8 private constant BLS12_MSM_G1 = 0x0c;
+  uint8 private constant BLS12_PAIR = 0x0f;
 
   bytes32 private immutable CHAIN_CONFIGURATION;
 
@@ -209,25 +264,18 @@ contract TestPlonkVerifierForDataAggregation is IPlonkVerifier {
       prev_challenge_non_reduced := derive_alpha(proof.offset, prev_challenge_non_reduced)
       derive_zeta(proof.offset, prev_challenge_non_reduced)
 
-      // evaluation of Z=Xⁿ-1 at ζ, we save this value
-      let zeta := mload(add(mem, STATE_ZETA))
-      let zeta_power_n_minus_one := addmod(pow(zeta, VK_DOMAIN_SIZE, freeMem), sub(R_MOD, 1), R_MOD)
-      mstore(add(mem, STATE_ZETA_POWER_N_MINUS_ONE), zeta_power_n_minus_one)
-
       // public inputs contribution
-      let l_pi := sum_pi_wo_api_commit(public_inputs.offset, public_inputs.length, freeMem)
-      let l_pi_commit := sum_pi_commit(proof.offset, public_inputs.length, freeMem)
+      let l_pi := evaluate_public_inputs(public_inputs.offset, public_inputs.length, freeMem)
+      let l_pi_commit := sum_pi_commit(proof.offset, freeMem)
       l_pi := addmod(l_pi_commit, l_pi, R_MOD)
       mstore(add(mem, STATE_PI), l_pi)
 
-      compute_alpha_square_lagrange_0()
-      compute_opening_linearised_polynomial(proof.offset)
-      fold_h(proof.offset)
+      compute_zeta_powers_n_plus_two()
       compute_commitment_linearised_polynomial(proof.offset)
+      compute_opening_linearised_polynomial(proof.offset)
       compute_gamma_kzg(proof.offset)
       fold_state(proof.offset)
       batch_verify_multi_points(proof.offset)
-
       success := mload(add(mem, STATE_SUCCESS))
 
       // Beginning errors -------------------------------------------------
@@ -240,19 +288,18 @@ contract TestPlonkVerifierForDataAggregation is IPlonkVerifier {
         mstore(add(ptError, 0x44), "wrong number of public inputs")
         revert(ptError, 0x64)
       }
-
       /// Called when an exponentiation mod r fails
       function error_mod_exp() {
         let ptError := mload(0x40)
         mstore(ptError, ERROR_STRING_ID) // selector for function Error(string)
         mstore(add(ptError, 0x4), 0x20)
-        mstore(add(ptError, 0x24), 0xc)
+        mstore(add(ptError, 0x24), 0xd)
         mstore(add(ptError, 0x44), "error mod exp")
         revert(ptError, 0x64)
       }
 
-      /// Called when an operation on Bn254 fails
-      /// @dev for instance when calling EcMul on a point not on Bn254.
+      /// Called when an operation on BLS12-381 fails
+      /// @dev for instance when calling EcMul on a point not on BLS12-381.
       function error_ec_op() {
         let ptError := mload(0x40)
         mstore(ptError, ERROR_STRING_ID) // selector for function Error(string)
@@ -351,7 +398,7 @@ contract TestPlonkVerifierForDataAggregation is IPlonkVerifier {
       /// Checks if the proof is of the correct size
       /// @param actual_proof_size size of the proof (not the expected size)
       function check_proof_size(actual_proof_size) {
-        let expected_proof_size := add(FIXED_PROOF_SIZE, mul(VK_NB_CUSTOM_GATES, 0x60))
+        let expected_proof_size := add(FIXED_PROOF_SIZE, mul(VK_NB_CUSTOM_GATES, 0x80))
         if iszero(eq(actual_proof_size, expected_proof_size)) {
           error_proof_size()
         }
@@ -397,9 +444,9 @@ contract TestPlonkVerifierForDataAggregation is IPlonkVerifier {
           error_proof_openings_size()
         }
 
-        // PROOF_OPENING_QCP_AT_ZETA
+        // PROOF_QCP_AT_ZETA
 
-        p := add(aproof, PROOF_OPENING_QCP_AT_ZETA)
+        p := add(aproof, PROOF_QCP_AT_ZETA)
         for {
           let i := 0
         } lt(i, VK_NB_CUSTOM_GATES) {
@@ -435,46 +482,78 @@ contract TestPlonkVerifierForDataAggregation is IPlonkVerifier {
         let state := mload(0x40)
         let mPtr := add(state, STATE_LAST_MEM)
 
+        // Hash preimage layout (tightly packed):
+        //   "gamma" (5 bytes) || S1(96) || S2(96) || S3(96) || Ql(96) || Qr(96)
+        //   || Qm(96) || Qo(96) || Qk(96) || Qcp_i(96)... || PI(32*n) || LRO(96*3)
+        //
+        // Each G1 point = X(48 bytes) || Y(48 bytes), where each Fp is hi(16) || lo(32).
+        // 32-byte mstore writes overlap at 48-byte boundaries, so we write:
+        //   Pass 1: X_hi, Y_hi, X_lo per point (Y_hi before X_lo so X_lo overwrites Y_hi's padding)
+        //   Pass 2: Y_lo per point (deferred because each point's X_hi zeros the previous Y_lo tail)
+        // Identity VK points emit 0x40<<120 as X_hi directly (matching Marshal()).
+
+        // --- Pass 1: X_hi, Y_hi per point ---
+
+        mstore(add(mPtr, 0x10), VK_S1_COM_X_hi)
+        mstore(add(mPtr, 0x40), VK_S1_COM_Y_hi)
+        mstore(add(mPtr, 0x70), VK_S2_COM_X_hi)
+        mstore(add(mPtr, 0xa0), VK_S2_COM_Y_hi)
+        mstore(add(mPtr, 0xd0), VK_S3_COM_X_hi)
+        mstore(add(mPtr, 0x100), VK_S3_COM_Y_hi)
+        mstore(add(mPtr, 0x130), VK_QL_COM_X_hi)
+        mstore(add(mPtr, 0x160), VK_QL_COM_Y_hi)
+        mstore(add(mPtr, 0x190), VK_QR_COM_X_hi)
+        mstore(add(mPtr, 0x1c0), VK_QR_COM_Y_hi)
+        mstore(add(mPtr, 0x1f0), VK_QM_COM_X_hi)
+        mstore(add(mPtr, 0x220), VK_QM_COM_Y_hi)
+        mstore(add(mPtr, 0x250), VK_QO_COM_X_hi)
+        mstore(add(mPtr, 0x280), VK_QO_COM_Y_hi)
+        mstore(add(mPtr, 0x2b0), VK_QK_COM_X_hi)
+        mstore(add(mPtr, 0x2e0), VK_QK_COM_Y_hi)
+
+        mstore(add(mPtr, 0x310), VK_QCP_0_X_hi)
+        mstore(add(mPtr, 0x340), VK_QCP_0_Y_hi)
+
         mstore(mPtr, FS_GAMMA) // "gamma"
 
-        mstore(add(mPtr, 0x20), VK_S1_COM_X)
-        mstore(add(mPtr, 0x40), VK_S1_COM_Y)
-        mstore(add(mPtr, 0x60), VK_S2_COM_X)
-        mstore(add(mPtr, 0x80), VK_S2_COM_Y)
-        mstore(add(mPtr, 0xa0), VK_S3_COM_X)
-        mstore(add(mPtr, 0xc0), VK_S3_COM_Y)
-        mstore(add(mPtr, 0xe0), VK_QL_COM_X)
-        mstore(add(mPtr, 0x100), VK_QL_COM_Y)
-        mstore(add(mPtr, 0x120), VK_QR_COM_X)
-        mstore(add(mPtr, 0x140), VK_QR_COM_Y)
-        mstore(add(mPtr, 0x160), VK_QM_COM_X)
-        mstore(add(mPtr, 0x180), VK_QM_COM_Y)
-        mstore(add(mPtr, 0x1a0), VK_QO_COM_X)
-        mstore(add(mPtr, 0x1c0), VK_QO_COM_Y)
-        mstore(add(mPtr, 0x1e0), VK_QK_COM_X)
-        mstore(add(mPtr, 0x200), VK_QK_COM_Y)
+        mstore(add(mPtr, 0x30), VK_S1_COM_X_lo)
+        mstore(add(mPtr, 0x60), VK_S1_COM_Y_lo)
+        mstore(add(mPtr, 0x90), VK_S2_COM_X_lo)
+        mstore(add(mPtr, 0xc0), VK_S2_COM_Y_lo)
+        mstore(add(mPtr, 0xf0), VK_S3_COM_X_lo)
+        mstore(add(mPtr, 0x120), VK_S3_COM_Y_lo)
+        mstore(add(mPtr, 0x150), VK_QL_COM_X_lo)
+        mstore(add(mPtr, 0x180), VK_QL_COM_Y_lo)
+        mstore(add(mPtr, 0x1b0), VK_QR_COM_X_lo)
+        mstore(add(mPtr, 0x1e0), VK_QR_COM_Y_lo)
+        mstore(add(mPtr, 0x210), VK_QM_COM_X_lo)
+        mstore(add(mPtr, 0x240), VK_QM_COM_Y_lo)
+        mstore(add(mPtr, 0x270), VK_QO_COM_X_lo)
+        mstore(add(mPtr, 0x2a0), VK_QO_COM_Y_lo)
+        mstore(add(mPtr, 0x2d0), VK_QK_COM_X_lo)
+        mstore(add(mPtr, 0x300), VK_QK_COM_Y_lo)
 
-        mstore(add(mPtr, 0x220), VK_QCP_0_X)
-        mstore(add(mPtr, 0x240), VK_QCP_0_Y)
+        mstore(add(mPtr, 0x330), VK_QCP_0_X_lo)
+        mstore(add(mPtr, 0x360), VK_QCP_0_Y_lo)
 
         // public inputs
-        let _mPtr := add(mPtr, 0x260)
+        let _mPtr := add(mPtr, 0x380)
         let size_pi_in_bytes := mul(nb_pi, 0x20)
         calldatacopy(_mPtr, pi, size_pi_in_bytes)
         _mPtr := add(_mPtr, size_pi_in_bytes)
 
         // commitments to l, r, o
-        let size_commitments_lro_in_bytes := 0xc0
+        let size_commitments_lro_in_bytes := 0x120
         calldatacopy(_mPtr, aproof, size_commitments_lro_in_bytes)
         _mPtr := add(_mPtr, size_commitments_lro_in_bytes)
 
         // total size is :
-        // sizegamma(=0x5) + 11*64(=0x2c0)
+        // sizegamma(=0x5) + 11*96(=0x420)
         // + nb_public_inputs*0x20
-        // + nb_custom gates*0x40
-        let size := add(0x2c5, size_pi_in_bytes)
+        // + nb_custom gates*0x60
+        let size := add(0x425, size_pi_in_bytes)
 
-        size := add(size, mul(VK_NB_CUSTOM_GATES, 0x40))
+        size := add(size, mul(VK_NB_CUSTOM_GATES, 0x60))
         let l_success := staticcall(gas(), SHA2, add(mPtr, 0x1b), size, mPtr, 0x20) //0x1b -> 000.."gamma"
         if iszero(l_success) {
           error_verify()
@@ -513,7 +592,7 @@ contract TestPlonkVerifierForDataAggregation is IPlonkVerifier {
       function derive_alpha(aproof, beta_not_reduced) -> alpha_not_reduced {
         let state := mload(0x40)
         let mPtr := add(mload(0x40), STATE_LAST_MEM)
-        let full_size := 0x65 // size("alpha") + 0x20 (previous challenge)
+        let full_size := 0x85 // "alpha" || previous challenge || grand product commitment
 
         // alpha
         mstore(mPtr, FS_ALPHA) // "alpha"
@@ -523,13 +602,13 @@ contract TestPlonkVerifierForDataAggregation is IPlonkVerifier {
 
         // Bsb22Commitments
         let proof_bsb_commitments := add(aproof, PROOF_BSB_COMMITMENTS)
-        let size_bsb_commitments := mul(0x40, VK_NB_CUSTOM_GATES)
+        let size_bsb_commitments := mul(0x60, VK_NB_CUSTOM_GATES)
         calldatacopy(_mPtr, proof_bsb_commitments, size_bsb_commitments)
         _mPtr := add(_mPtr, size_bsb_commitments)
         full_size := add(full_size, size_bsb_commitments)
 
         // [Z], the commitment to the grand product polynomial
-        calldatacopy(_mPtr, add(aproof, PROOF_GRAND_PRODUCT_COMMITMENT_X), 0x40)
+        calldatacopy(_mPtr, add(aproof, PROOF_GRAND_PRODUCT_COMMITMENT_X), 0x60)
         let l_success := staticcall(gas(), SHA2, add(mPtr, 0x1b), full_size, mPtr, 0x20)
         if iszero(l_success) {
           error_verify()
@@ -551,8 +630,8 @@ contract TestPlonkVerifierForDataAggregation is IPlonkVerifier {
         // zeta
         mstore(mPtr, FS_ZETA) // "zeta"
         mstore(add(mPtr, 0x20), alpha_not_reduced)
-        calldatacopy(add(mPtr, 0x40), add(aproof, PROOF_H_0_COM_X), 0xc0)
-        let l_success := staticcall(gas(), SHA2, add(mPtr, 0x1c), 0xe4, mPtr, 0x20)
+        calldatacopy(add(mPtr, 0x40), add(aproof, PROOF_H_0_COM_X), 0x120)
+        let l_success := staticcall(gas(), SHA2, add(mPtr, 0x1c), 0x144, mPtr, 0x20)
         if iszero(l_success) {
           error_verify()
         }
@@ -563,107 +642,41 @@ contract TestPlonkVerifierForDataAggregation is IPlonkVerifier {
 
       // BEGINNING compute_pi -------------------------------------------------
 
-      /// sum_pi_wo_api_commit computes the public inputs contributions,
-      /// except for the public inputs coming from the custom gate
+      /// Evaluate ordinary public inputs and store ζⁿ − 1 and α²L₀(ζ) for
+      /// the commitment contribution, quotient folding and linearization.
       /// @param ins pointer to the public inputs
       /// @param n number of public inputs
       /// @param mPtr free memory
       /// @return pi_wo_commit public inputs contribution (except the public inputs coming from the custom gate)
-      function sum_pi_wo_api_commit(ins, n, mPtr) -> pi_wo_commit {
+      function evaluate_public_inputs(ins, n, mPtr) -> pi_wo_commit {
         let state := mload(0x40)
         let z := mload(add(state, STATE_ZETA))
-        let zpnmo := mload(add(state, STATE_ZETA_POWER_N_MINUS_ONE))
-
-        let li := mPtr
-        batch_compute_lagranges_at_z(z, zpnmo, n, li)
-
-        let tmp := 0
+        let zn := z
+        // L₀(z) = (1/n) ∏ (1 + z^(2^i)), using the same squares as z^n.
+        let l0 := VK_INV_DOMAIN_SIZE
         for {
-          let i := 0
-        } lt(i, n) {
-          i := add(i, 1)
+          let stride := 1
+        } lt(stride, VK_DOMAIN_SIZE) {
+          stride := shl(1, stride)
         } {
-          tmp := mulmod(mload(li), calldataload(ins), R_MOD)
-          pi_wo_commit := addmod(pi_wo_commit, tmp, R_MOD)
-          li := add(li, 0x20)
-          ins := add(ins, 0x20)
+          l0 := mulmod(l0, add(1, zn), R_MOD)
+          zn := mulmod(zn, zn, R_MOD)
         }
-      }
-
-      /// batch_compute_lagranges_at_z computes [L_0(z), .., L_{n-1}(z)]
-      /// @param z point at which the Lagranges are evaluated
-      /// @param zpnmo ζⁿ-1
-      /// @param n_pub number of public inputs (number of Lagranges to compute)
-      /// @param mPtr pointer to which the results are stored
-      function batch_compute_lagranges_at_z(z, zpnmo, n_pub, mPtr) {
-        let zn := mulmod(zpnmo, VK_INV_DOMAIN_SIZE, R_MOD) // 1/n * (ζⁿ - 1)
-
-        let _w := 1
-        let _mPtr := mPtr
-        for {
-          let i := 0
-        } lt(i, n_pub) {
-          i := add(i, 1)
-        } {
-          mstore(_mPtr, addmod(z, sub(R_MOD, _w), R_MOD))
-          _w := mulmod(_w, VK_OMEGA, R_MOD)
-          _mPtr := add(_mPtr, 0x20)
+        let zpnmo := addmod(zn, sub(R_MOD, 1), R_MOD)
+        mstore(add(state, STATE_ZETA_POWER_N_MINUS_ONE), zpnmo)
+        // At ζ = 1 the product gives 1. Match the Go verifier, which inverts ζ − 1 as 0.
+        if eq(z, 1) {
+          l0 := 0
         }
-        batch_invert(mPtr, n_pub, _mPtr)
-        _mPtr := mPtr
-        _w := 1
-        for {
-          let i := 0
-        } lt(i, n_pub) {
-          i := add(i, 1)
-        } {
-          mstore(_mPtr, mulmod(mulmod(mload(_mPtr), zn, R_MOD), _w, R_MOD))
-          _mPtr := add(_mPtr, 0x20)
-          _w := mulmod(_w, VK_OMEGA, R_MOD)
-        }
-      }
-
-      /// @notice Montgomery trick for batch inversion mod R_MOD
-      /// @param ins pointer to the data to batch invert
-      /// @param number of elements to batch invert
-      /// @param mPtr free memory
-      function batch_invert(ins, nb_ins, mPtr) {
-        mstore(mPtr, 1)
-        let offset := 0
-        for {
-          let i := 0
-        } lt(i, nb_ins) {
-          i := add(i, 1)
-        } {
-          let prev := mload(add(mPtr, offset))
-          let cur := mload(add(ins, offset))
-          cur := mulmod(prev, cur, R_MOD)
-          offset := add(offset, 0x20)
-          mstore(add(mPtr, offset), cur)
-        }
-        ins := add(ins, sub(offset, 0x20))
-        mPtr := add(mPtr, offset)
-        let inv := pow(mload(mPtr), sub(R_MOD, 2), add(mPtr, 0x20))
-        for {
-          let i := 0
-        } lt(i, nb_ins) {
-          i := add(i, 1)
-        } {
-          mPtr := sub(mPtr, 0x20)
-          let tmp := mload(ins)
-          let cur := mulmod(inv, mload(mPtr), R_MOD)
-          mstore(ins, cur)
-          inv := mulmod(inv, tmp, R_MOD)
-          ins := sub(ins, 0x20)
-        }
+        store_alpha_square_lagrange_0(l0)
+        pi_wo_commit := mulmod(l0, calldataload(ins), R_MOD)
       }
 
       /// Public inputs (the ones coming from the custom gate) contribution
       /// @param aproof pointer to the proof
-      /// @param nb_public_inputs number of public inputs
       /// @param mPtr pointer to free memory
       /// @return pi_commit custom gate public inputs contribution
-      function sum_pi_commit(aproof, nb_public_inputs, mPtr) -> pi_commit {
+      function sum_pi_commit(aproof, mPtr) -> pi_commit {
         let state := mload(0x40)
         let z := mload(add(state, STATE_ZETA))
         let zpnmo := mload(add(state, STATE_ZETA_POWER_N_MINUS_ONE))
@@ -671,32 +684,30 @@ contract TestPlonkVerifierForDataAggregation is IPlonkVerifier {
         let p := add(aproof, PROOF_BSB_COMMITMENTS)
 
         let h_fr, ith_lagrange
-        h_fr := hash_fr(calldataload(p), calldataload(add(p, 0x20)), mPtr)
-        ith_lagrange := compute_ith_lagrange_at_z(z, zpnmo, add(nb_public_inputs, VK_INDEX_COMMIT_API_0), mPtr)
+        h_fr := hash_fr(p, mPtr)
+        ith_lagrange := compute_ith_lagrange_at_z(z, zpnmo, VK_OMEGA_COMMIT_API_0, mPtr)
         pi_commit := addmod(pi_commit, mulmod(h_fr, ith_lagrange, R_MOD), R_MOD)
       }
 
       /// Computes L_i(zeta) =  ωⁱ/n * (ζⁿ-1)/(ζ-ωⁱ) where:
       /// @param z zeta
-      /// @param zpmno ζⁿ-1
-      /// @param i i-th lagrange
+      /// @param zpnmo ζⁿ-1
+      /// @param w precomputed ωⁱ
       /// @param mPtr free memory
       /// @return res = ωⁱ/n * (ζⁿ-1)/(ζ-ωⁱ)
-      function compute_ith_lagrange_at_z(z, zpnmo, i, mPtr) -> res {
-        let w := pow(VK_OMEGA, i, mPtr) // w**i
-        i := addmod(z, sub(R_MOD, w), R_MOD) // z-w**i
+      function compute_ith_lagrange_at_z(z, zpnmo, w, mPtr) -> res {
+        let den := addmod(z, sub(R_MOD, w), R_MOD) // z-w**i
         w := mulmod(w, VK_INV_DOMAIN_SIZE, R_MOD) // w**i/n
-        i := pow(i, sub(R_MOD, 2), mPtr) // (z-w**i)**-1
-        w := mulmod(w, i, R_MOD) // w**i/n*(z-w)**-1
+        den := pow(den, sub(R_MOD, 2), mPtr) // (z-w**i)**-1
+        w := mulmod(w, den, R_MOD) // w**i/n*(z-w)**-1
         res := mulmod(w, zpnmo, R_MOD)
       }
 
       /// @dev https://tools.ietf.org/html/draft-irtf-cfrg-hash-to-curve-06#section-5.2
-      /// @param x x coordinate of a point on Bn254(𝔽_p)
-      /// @param y y coordinate of a point on Bn254(𝔽_p)
+      /// @param p pointer to a marshalled point on BLS12-381(𝔽_p)
       /// @param mPtr free memory
       /// @return res an element mod R_MOD
-      function hash_fr(x, y, mPtr) -> res {
+      function hash_fr(p, mPtr) -> res {
         // [0x00, .. , 0x00 || x, y, || 0, 48, 0, dst, HASH_FR_SIZE_DOMAIN]
         // <-  64 bytes  ->  <-64b -> <-       1 bytes each     ->
 
@@ -704,32 +715,31 @@ contract TestPlonkVerifierForDataAggregation is IPlonkVerifier {
         mstore(mPtr, HASH_FR_ZERO_UINT256)
         mstore(add(mPtr, 0x20), HASH_FR_ZERO_UINT256)
 
-        // msg =  x || y , both on 32 bytes
-        mstore(add(mPtr, 0x40), x)
-        mstore(add(mPtr, 0x60), y)
+        // msg =  p , both on 96 bytes
+        calldatacopy(add(mPtr, 0x40), p, 0x60)
 
         // 0 || 48 || 0 all on 1 byte
-        mstore8(add(mPtr, 0x80), 0)
-        mstore8(add(mPtr, 0x81), HASH_FR_LEN_IN_BYTES)
-        mstore8(add(mPtr, 0x82), 0)
+        mstore8(add(mPtr, 0xa0), 0)
+        mstore8(add(mPtr, 0xa1), HASH_FR_LEN_IN_BYTES)
+        mstore8(add(mPtr, 0xa2), 0)
 
         // "BSB22-Plonk" = [42, 53, 42, 32, 32, 2d, 50, 6c, 6f, 6e, 6b,]
-        mstore8(add(mPtr, 0x83), 0x42)
-        mstore8(add(mPtr, 0x84), 0x53)
-        mstore8(add(mPtr, 0x85), 0x42)
-        mstore8(add(mPtr, 0x86), 0x32)
-        mstore8(add(mPtr, 0x87), 0x32)
-        mstore8(add(mPtr, 0x88), 0x2d)
-        mstore8(add(mPtr, 0x89), 0x50)
-        mstore8(add(mPtr, 0x8a), 0x6c)
-        mstore8(add(mPtr, 0x8b), 0x6f)
-        mstore8(add(mPtr, 0x8c), 0x6e)
-        mstore8(add(mPtr, 0x8d), 0x6b)
+        mstore8(add(mPtr, 0xa3), 0x42)
+        mstore8(add(mPtr, 0xa4), 0x53)
+        mstore8(add(mPtr, 0xa5), 0x42)
+        mstore8(add(mPtr, 0xa6), 0x32)
+        mstore8(add(mPtr, 0xa7), 0x32)
+        mstore8(add(mPtr, 0xa8), 0x2d)
+        mstore8(add(mPtr, 0xa9), 0x50)
+        mstore8(add(mPtr, 0xaa), 0x6c)
+        mstore8(add(mPtr, 0xab), 0x6f)
+        mstore8(add(mPtr, 0xac), 0x6e)
+        mstore8(add(mPtr, 0xad), 0x6b)
 
         // size domain
-        mstore8(add(mPtr, 0x8e), HASH_FR_SIZE_DOMAIN)
+        mstore8(add(mPtr, 0xae), HASH_FR_SIZE_DOMAIN)
 
-        let l_success := staticcall(gas(), SHA2, mPtr, 0x8f, mPtr, 0x20)
+        let l_success := staticcall(gas(), SHA2, mPtr, 0xaf, mPtr, 0x20)
         if iszero(l_success) {
           error_verify()
         }
@@ -795,25 +805,11 @@ contract TestPlonkVerifierForDataAggregation is IPlonkVerifier {
 
       // END compute_pi -------------------------------------------------
 
-      /// @notice compute α² * 1/n * (ζ{n}-1)/(ζ - 1) where
-      /// *  α = challenge derived in derive_gamma_beta_alpha_zeta
-      /// * n = vk_domain_size
-      /// * ω = vk_omega (generator of the multiplicative cyclic group of order n in (ℤ/rℤ)*)
-      /// * ζ = zeta (challenge derived with Fiat Shamir)
-      function compute_alpha_square_lagrange_0() {
+      /// Store α²L₀(ζ) before the Lagrange scratch space is reused.
+      function store_alpha_square_lagrange_0(l0) {
         let state := mload(0x40)
-        let mPtr := add(mload(0x40), STATE_LAST_MEM)
-
-        let res := mload(add(state, STATE_ZETA_POWER_N_MINUS_ONE))
-        let den := addmod(mload(add(state, STATE_ZETA)), sub(R_MOD, 1), R_MOD)
-        den := pow(den, sub(R_MOD, 2), mPtr)
-        den := mulmod(den, VK_INV_DOMAIN_SIZE, R_MOD)
-        res := mulmod(den, res, R_MOD)
-
-        let l_alpha := mload(add(state, STATE_ALPHA))
-        res := mulmod(res, l_alpha, R_MOD)
-        res := mulmod(res, l_alpha, R_MOD)
-        mstore(add(state, STATE_ALPHA_SQUARE_LAGRANGE_0), res)
+        let alpha := mload(add(state, STATE_ALPHA))
+        mstore(add(state, STATE_ALPHA_SQUARE_LAGRANGE_0), mulmod(mulmod(alpha, alpha, R_MOD), l0, R_MOD))
       }
 
       /// @notice follows alg. p.13 of https://eprint.iacr.org/2019/953.pdf
@@ -829,145 +825,115 @@ contract TestPlonkVerifierForDataAggregation is IPlonkVerifier {
         // do an FS like challenge derivation, depending on both digests and
         // ζ to ensure that the prover cannot control the random number.
         // Note: adding the other point ζω is not needed, as ω is known beforehand.
-        mstore(mPtr, mload(add(state, STATE_FOLDED_DIGESTS_X)))
-        mstore(add(mPtr, 0x20), mload(add(state, STATE_FOLDED_DIGESTS_Y)))
-        mstore(add(mPtr, 0x40), calldataload(add(aproof, PROOF_BATCH_OPENING_AT_ZETA_X)))
-        mstore(add(mPtr, 0x60), calldataload(add(aproof, PROOF_BATCH_OPENING_AT_ZETA_Y)))
-        mstore(add(mPtr, 0x80), calldataload(add(aproof, PROOF_GRAND_PRODUCT_COMMITMENT_X)))
-        mstore(add(mPtr, 0xa0), calldataload(add(aproof, PROOF_GRAND_PRODUCT_COMMITMENT_Y)))
-        mstore(add(mPtr, 0xc0), calldataload(add(aproof, PROOF_OPENING_AT_ZETA_OMEGA_X)))
-        mstore(add(mPtr, 0xe0), calldataload(add(aproof, PROOF_OPENING_AT_ZETA_OMEGA_Y)))
-        mstore(add(mPtr, 0x100), mload(add(state, STATE_ZETA)))
-        mstore(add(mPtr, 0x120), mload(add(state, STATE_GAMMA_KZG)))
-        let random := staticcall(gas(), SHA2, mPtr, 0x140, mPtr, 0x20)
+
+        mcopy(mPtr, add(state, STATE_FOLDED_DIGESTS), 0x80)
+        calldatacopy(add(mPtr, 0x80), add(aproof, PROOF_BATCH_OPENING_AT_ZETA_X), 0x60)
+        calldatacopy(add(mPtr, 0xe0), add(aproof, PROOF_GRAND_PRODUCT_COMMITMENT_X), 0x60)
+        calldatacopy(add(mPtr, 0x140), add(aproof, PROOF_OPENING_AT_ZETA_OMEGA_X), 0x60)
+        mstore(add(mPtr, 0x1a0), mload(add(state, STATE_ZETA)))
+        mstore(add(mPtr, 0x1c0), mload(add(state, STATE_GAMMA_KZG)))
+        let random := staticcall(gas(), SHA2, mPtr, 480, mPtr, 0x20)
         if iszero(random) {
           error_random_generation()
         }
-        random := mod(mload(mPtr), R_MOD) // use the same variable as we are one variable away from getting stack-too-deep error...
-
-        let folded_quotients := mPtr
-        mPtr := add(folded_quotients, 0x40)
-        mstore(folded_quotients, calldataload(add(aproof, PROOF_BATCH_OPENING_AT_ZETA_X)))
-        mstore(add(folded_quotients, 0x20), calldataload(add(aproof, PROOF_BATCH_OPENING_AT_ZETA_Y)))
-        point_acc_mul_calldata(folded_quotients, add(aproof, PROOF_OPENING_AT_ZETA_OMEGA_X), random, mPtr)
-
-        let folded_digests := add(state, STATE_FOLDED_DIGESTS_X)
-        point_acc_mul_calldata(folded_digests, add(aproof, PROOF_GRAND_PRODUCT_COMMITMENT_X), random, mPtr)
+        random := mod(mload(mPtr), R_MOD)
 
         let folded_evals := add(state, STATE_FOLDED_CLAIMED_VALUES)
         fr_acc_mul_calldata(folded_evals, add(aproof, PROOF_GRAND_PRODUCT_AT_ZETA_OMEGA), random)
 
-        let folded_evals_commit := mPtr
-        mPtr := add(folded_evals_commit, 0x40)
-        mstore(folded_evals_commit, G1_SRS_X)
-        mstore(add(folded_evals_commit, 0x20), G1_SRS_Y)
-        mstore(add(folded_evals_commit, 0x40), mload(folded_evals))
-        let check_staticcall := staticcall(gas(), 7, folded_evals_commit, 0x60, folded_evals_commit, 0x40)
-        if iszero(check_staticcall) {
-          error_verify()
-        }
-
-        let folded_evals_commit_y := add(folded_evals_commit, 0x20)
-        mstore(folded_evals_commit_y, sub(P_MOD, mload(folded_evals_commit_y)))
-        point_add(folded_digests, folded_digests, folded_evals_commit, mPtr)
-
-        let folded_points_quotients := mPtr
-        mPtr := add(mPtr, 0x40)
-        point_mul_calldata(
-          folded_points_quotients,
-          add(aproof, PROOF_BATCH_OPENING_AT_ZETA_X),
-          mload(add(state, STATE_ZETA)),
-          mPtr
-        )
+        let folded_digests := mPtr
+        mcopy(folded_digests, add(state, STATE_FOLDED_DIGESTS), 0x80)
+        store_point_calldata(add(folded_digests, 0x80), add(aproof, PROOF_GRAND_PRODUCT_COMMITMENT_X))
+        mstore(add(folded_digests, 0x100), random)
+        store_point(add(folded_digests, 0x120), G1_SRS_X_hi, G1_SRS_X_lo, G1_SRS_Y_hi, G1_SRS_Y_lo)
+        mstore(add(folded_digests, 0x1a0), sub(R_MOD, mload(folded_evals)))
+        store_point_calldata(add(folded_digests, 0x1c0), add(aproof, PROOF_BATCH_OPENING_AT_ZETA_X))
+        mstore(add(folded_digests, 0x240), mload(add(state, STATE_ZETA)))
+        store_point_calldata(add(folded_digests, 0x260), add(aproof, PROOF_OPENING_AT_ZETA_OMEGA_X))
         let zeta_omega := mulmod(mload(add(state, STATE_ZETA)), VK_OMEGA, R_MOD)
-        random := mulmod(random, zeta_omega, R_MOD)
-        point_acc_mul_calldata(folded_points_quotients, add(aproof, PROOF_OPENING_AT_ZETA_OMEGA_X), random, mPtr)
+        mstore(add(folded_digests, 0x2e0), mulmod(random, zeta_omega, R_MOD))
+        add_msm(folded_digests, 0x280, folded_digests)
 
-        point_add(folded_digests, folded_digests, folded_points_quotients, mPtr)
+        // Both openings passed the preceding subgroup-checking MSM; add_msm only
+        // overwrote [folded_digests .. +0x100), so reuse their decoded slots via
+        // overlap-safe mcopy.
+        let folded_quotients := add(mPtr, 0x180)
+        mcopy(folded_quotients, add(folded_digests, 0x1c0), 0x80)
+        mcopy(add(folded_quotients, 0x80), add(folded_digests, 0x260), 0x80)
+        mstore(add(folded_quotients, 0x100), random)
+        add_msm(folded_quotients, 0xa0, folded_quotients)
 
-        let folded_quotients_y := add(folded_quotients, 0x20)
-        mstore(folded_quotients_y, sub(P_MOD, mload(folded_quotients_y)))
-
-        mstore(mPtr, mload(folded_digests))
-
-        mstore(add(mPtr, 0x20), mload(add(folded_digests, 0x20)))
-        mstore(add(mPtr, 0x40), G2_SRS_0_X_0) // the 4 lines are the canonical G2 point on BN254
-        mstore(add(mPtr, 0x60), G2_SRS_0_X_1)
-        mstore(add(mPtr, 0x80), G2_SRS_0_Y_0)
-        mstore(add(mPtr, 0xa0), G2_SRS_0_Y_1)
-        mstore(add(mPtr, 0xc0), mload(folded_quotients))
-        mstore(add(mPtr, 0xe0), mload(add(folded_quotients, 0x20)))
-        mstore(add(mPtr, 0x100), G2_SRS_1_X_0)
-        mstore(add(mPtr, 0x120), G2_SRS_1_X_1)
-        mstore(add(mPtr, 0x140), G2_SRS_1_Y_0)
-        mstore(add(mPtr, 0x160), G2_SRS_1_Y_1)
-        check_pairing_kzg(mPtr)
-      }
-
-      /// @notice check_pairing_kzg checks the result of the final pairing product of the batched
-      /// kzg verification. The purpose of this function is to avoid exhausting the stack
-      /// in the function batch_verify_multi_points.
-      /// @param mPtr pointer storing the tuple of pairs
-      function check_pairing_kzg(mPtr) {
-        let state := mload(0x40)
-
-        let l_success := staticcall(gas(), 8, mPtr, 0x180, 0x00, 0x20)
-        if iszero(l_success) {
+        store_point(add(mPtr, 0x80), G2_SRS_0_X_0_hi, G2_SRS_0_X_0_lo, G2_SRS_0_X_1_hi, G2_SRS_0_X_1_lo)
+        store_point(add(mPtr, 0x100), G2_SRS_0_Y_0_hi, G2_SRS_0_Y_0_lo, G2_SRS_0_Y_1_hi, G2_SRS_0_Y_1_lo)
+        store_point(
+          add(mPtr, 0x200),
+          G2_SRS_1_NEG_X_0_hi,
+          G2_SRS_1_NEG_X_0_lo,
+          G2_SRS_1_NEG_X_1_hi,
+          G2_SRS_1_NEG_X_1_lo
+        )
+        store_point(
+          add(mPtr, 0x280),
+          G2_SRS_1_NEG_Y_0_hi,
+          G2_SRS_1_NEG_Y_0_lo,
+          G2_SRS_1_NEG_Y_1_hi,
+          G2_SRS_1_NEG_Y_1_lo
+        )
+        let l_success := staticcall(gas(), BLS12_PAIR, mPtr, 0x300, mPtr, 0x20)
+        if iszero(and(l_success, eq(returndatasize(), 0x20))) {
           error_pairing()
         }
-        let res_pairing := mload(0x00)
-        mstore(add(state, STATE_SUCCESS), res_pairing)
+        mstore(add(state, STATE_SUCCESS), eq(mload(mPtr), 1))
       }
 
       /// @notice Fold the opening proofs at ζ:
-      /// * at state+state_folded_digest we store: [Linearised_polynomial]+γ[L] + γ²[R] + γ³[O] + γ⁴[S₁] +γ⁵[S₂] + ∑ᵢγ⁵⁺ⁱ[Pi_{i}]
-      /// * at state+state_folded_claimed_values we store: Linearised_polynomial(ζ)+γL(ζ) + γ²R(ζ)+ γ³O(ζ) + γ⁴S₁(ζ) +γ⁵S₂(ζ) + ∑ᵢγ⁵⁺ⁱPi_{i}(ζ)
+      /// * at state+STATE_FOLDED_DIGEST we store: [Linearised_polynomial]+γ[L] + γ²[R] + γ³[O] + γ⁴[S₁] +γ⁵[S₂] + ∑ᵢγ⁵⁺ⁱ[Pi_{i}]
+      /// * at state+STATE_FOLDED_CLAIMED_VALUE we store: Linearised_polynomial(ζ)+γL(ζ) + γ²R(ζ)+ γ³O(ζ) + γ⁴S₁(ζ) +γ⁵S₂(ζ) + ∑ᵢγ⁵⁺ⁱPi_{i}(ζ)
       /// @param aproof pointer to the proof
       /// acc_gamma stores the γⁱ
       function fold_state(aproof) {
         let state := mload(0x40)
         let mPtr := add(mload(0x40), STATE_LAST_MEM)
-        let mPtr20 := add(mPtr, 0x20)
-        let mPtr40 := add(mPtr, 0x40)
 
         let l_gamma_kzg := mload(add(state, STATE_GAMMA_KZG))
         let acc_gamma := l_gamma_kzg
-        let state_folded_digests := add(state, STATE_FOLDED_DIGESTS_X)
-
-        mstore(state_folded_digests, mload(add(state, STATE_LINEARISED_POLYNOMIAL_X)))
-        mstore(add(state, STATE_FOLDED_DIGESTS_Y), mload(add(state, STATE_LINEARISED_POLYNOMIAL_Y)))
         mstore(add(state, STATE_FOLDED_CLAIMED_VALUES), mload(add(state, STATE_OPENING_LINEARISED_POLYNOMIAL_ZETA)))
+        mcopy(mPtr, add(state, STATE_LINEARISED_POLYNOMIAL), 0x80)
 
-        point_acc_mul_calldata(state_folded_digests, add(aproof, PROOF_L_COM_X), acc_gamma, mPtr)
         fr_acc_mul_calldata(add(state, STATE_FOLDED_CLAIMED_VALUES), add(aproof, PROOF_L_AT_ZETA), acc_gamma)
+        store_point_calldata(add(mPtr, 0x80), add(aproof, PROOF_L_COM_X))
+        mstore(add(mPtr, 0x100), acc_gamma)
 
         acc_gamma := mulmod(acc_gamma, l_gamma_kzg, R_MOD)
-        point_acc_mul_calldata(state_folded_digests, add(aproof, PROOF_R_COM_X), acc_gamma, mPtr)
         fr_acc_mul_calldata(add(state, STATE_FOLDED_CLAIMED_VALUES), add(aproof, PROOF_R_AT_ZETA), acc_gamma)
+        store_point_calldata(add(mPtr, 0x120), add(aproof, PROOF_R_COM_X))
+        mstore(add(mPtr, 0x1a0), acc_gamma)
 
         acc_gamma := mulmod(acc_gamma, l_gamma_kzg, R_MOD)
-        point_acc_mul_calldata(state_folded_digests, add(aproof, PROOF_O_COM_X), acc_gamma, mPtr)
         fr_acc_mul_calldata(add(state, STATE_FOLDED_CLAIMED_VALUES), add(aproof, PROOF_O_AT_ZETA), acc_gamma)
+        store_point_calldata(add(mPtr, 0x1c0), add(aproof, PROOF_O_COM_X))
+        mstore(add(mPtr, 0x240), acc_gamma)
 
         acc_gamma := mulmod(acc_gamma, l_gamma_kzg, R_MOD)
-        mstore(mPtr, VK_S1_COM_X)
-        mstore(mPtr20, VK_S1_COM_Y)
-        point_acc_mul(state_folded_digests, mPtr, acc_gamma, mPtr40)
         fr_acc_mul_calldata(add(state, STATE_FOLDED_CLAIMED_VALUES), add(aproof, PROOF_S1_AT_ZETA), acc_gamma)
+        store_point(add(mPtr, 0x260), VK_S1_COM_X_hi, VK_S1_COM_X_lo, VK_S1_COM_Y_hi, VK_S1_COM_Y_lo)
+        mstore(add(mPtr, 0x2e0), acc_gamma)
 
         acc_gamma := mulmod(acc_gamma, l_gamma_kzg, R_MOD)
-        mstore(mPtr, VK_S2_COM_X)
-        mstore(mPtr20, VK_S2_COM_Y)
-        point_acc_mul(state_folded_digests, mPtr, acc_gamma, mPtr40)
         fr_acc_mul_calldata(add(state, STATE_FOLDED_CLAIMED_VALUES), add(aproof, PROOF_S2_AT_ZETA), acc_gamma)
-        let poqaz := add(aproof, PROOF_OPENING_QCP_AT_ZETA)
+        store_point(add(mPtr, 0x300), VK_S2_COM_X_hi, VK_S2_COM_X_lo, VK_S2_COM_Y_hi, VK_S2_COM_Y_lo)
+        mstore(add(mPtr, 0x380), acc_gamma)
 
         acc_gamma := mulmod(acc_gamma, l_gamma_kzg, R_MOD)
-        mstore(mPtr, VK_QCP_0_X)
-        mstore(mPtr20, VK_QCP_0_Y)
-        point_acc_mul(state_folded_digests, mPtr, acc_gamma, mPtr40)
-        fr_acc_mul_calldata(add(state, STATE_FOLDED_CLAIMED_VALUES), poqaz, acc_gamma)
-        poqaz := add(poqaz, 0x20)
+        fr_acc_mul_calldata(
+          add(state, STATE_FOLDED_CLAIMED_VALUES),
+          add(aproof, add(PROOF_QCP_AT_ZETA, 0x0)),
+          acc_gamma
+        )
+        store_point(add(mPtr, 0x3a0), VK_QCP_0_X_hi, VK_QCP_0_X_lo, VK_QCP_0_Y_hi, VK_QCP_0_Y_lo)
+        mstore(add(mPtr, 0x420), acc_gamma)
+
+        add_msm(mPtr, 0x3c0, add(state, STATE_FOLDED_DIGESTS))
       }
 
       /// @notice generate the challenge (using Fiat Shamir) to fold the opening proofs
@@ -988,44 +954,50 @@ contract TestPlonkVerifierForDataAggregation is IPlonkVerifier {
       function compute_gamma_kzg(aproof) {
         let state := mload(0x40)
         let mPtr := add(mload(0x40), STATE_LAST_MEM)
+
+        mstore(add(mPtr, 0x1b0), VK_S1_COM_X_hi)
+        mstore(add(mPtr, 0x1e0), VK_S1_COM_Y_hi)
+        mstore(add(mPtr, 0x210), VK_S2_COM_X_hi)
+        mstore(add(mPtr, 0x240), VK_S2_COM_Y_hi)
+        mstore(add(mPtr, 0x270), VK_QCP_0_X_hi)
+        mstore(add(mPtr, 0x2a0), VK_QCP_0_Y_hi)
+
+        mstore(add(mPtr, 0x1d0), VK_S1_COM_X_lo)
+        mstore(add(mPtr, 0x200), VK_S1_COM_Y_lo)
+        mstore(add(mPtr, 0x230), VK_S2_COM_X_lo)
+        mstore(add(mPtr, 0x260), VK_S2_COM_Y_lo)
+        mstore(add(mPtr, 0x290), VK_QCP_0_X_lo)
+        mstore(add(mPtr, 0x2c0), VK_QCP_0_Y_lo)
+
         mstore(mPtr, FS_GAMMA_KZG) // "gamma"
         mstore(add(mPtr, 0x20), mload(add(state, STATE_ZETA)))
-        mstore(add(mPtr, 0x40), mload(add(state, STATE_LINEARISED_POLYNOMIAL_X)))
-        mstore(add(mPtr, 0x60), mload(add(state, STATE_LINEARISED_POLYNOMIAL_Y)))
-        calldatacopy(add(mPtr, 0x80), add(aproof, PROOF_L_COM_X), 0xc0)
-        mstore(add(mPtr, 0x140), VK_S1_COM_X)
-        mstore(add(mPtr, 0x160), VK_S1_COM_Y)
-        mstore(add(mPtr, 0x180), VK_S2_COM_X)
-        mstore(add(mPtr, 0x1a0), VK_S2_COM_Y)
+        mcopy(add(mPtr, 0x40), add(state, add(STATE_LINEARISED_POLYNOMIAL, 0x10)), 0x30)
+        mcopy(add(mPtr, 0x70), add(state, add(STATE_LINEARISED_POLYNOMIAL, 0x50)), 0x30)
+        // Restore canonical 0x40 infinity flag for the computed linearized digest.
+        let lin := add(state, STATE_LINEARISED_POLYNOMIAL)
+        if iszero(or(or(mload(lin), mload(add(lin, 0x20))), or(mload(add(lin, 0x40)), mload(add(lin, 0x60))))) {
+          mstore8(add(mPtr, 0x40), 0x40)
+        }
+        calldatacopy(add(mPtr, 0xa0), add(aproof, PROOF_L_COM_X), 0x120)
 
-        let offset := 0x1c0
+        mstore(add(mPtr, 0x2e0), mload(add(state, STATE_OPENING_LINEARISED_POLYNOMIAL_ZETA)))
+        mstore(add(mPtr, 0x300), calldataload(add(aproof, PROOF_L_AT_ZETA)))
+        mstore(add(mPtr, 0x320), calldataload(add(aproof, PROOF_R_AT_ZETA)))
+        mstore(add(mPtr, 0x340), calldataload(add(aproof, PROOF_O_AT_ZETA)))
+        mstore(add(mPtr, 0x360), calldataload(add(aproof, PROOF_S1_AT_ZETA)))
+        mstore(add(mPtr, 0x380), calldataload(add(aproof, PROOF_S2_AT_ZETA)))
+        let _poqaz := add(aproof, PROOF_QCP_AT_ZETA)
+        calldatacopy(add(mPtr, 0x3a0), _poqaz, mul(VK_NB_CUSTOM_GATES, 0x20))
 
-        mstore(add(mPtr, offset), VK_QCP_0_X)
-        mstore(add(mPtr, add(offset, 0x20)), VK_QCP_0_Y)
-        offset := add(offset, 0x40)
-        mstore(add(mPtr, offset), mload(add(state, STATE_OPENING_LINEARISED_POLYNOMIAL_ZETA)))
-        mstore(add(mPtr, add(offset, 0x20)), calldataload(add(aproof, PROOF_L_AT_ZETA)))
-        mstore(add(mPtr, add(offset, 0x40)), calldataload(add(aproof, PROOF_R_AT_ZETA)))
-        mstore(add(mPtr, add(offset, 0x60)), calldataload(add(aproof, PROOF_O_AT_ZETA)))
-        mstore(add(mPtr, add(offset, 0x80)), calldataload(add(aproof, PROOF_S1_AT_ZETA)))
-        mstore(add(mPtr, add(offset, 0xa0)), calldataload(add(aproof, PROOF_S2_AT_ZETA)))
-
-        let _mPtr := add(mPtr, add(offset, 0xc0))
-
-        let _poqaz := add(aproof, PROOF_OPENING_QCP_AT_ZETA)
-        calldatacopy(_mPtr, _poqaz, mul(VK_NB_CUSTOM_GATES, 0x20))
-        _mPtr := add(_mPtr, mul(VK_NB_CUSTOM_GATES, 0x20))
-
-        mstore(_mPtr, calldataload(add(aproof, PROOF_GRAND_PRODUCT_AT_ZETA_OMEGA)))
+        mstore(add(mPtr, 0x3c0), calldataload(add(aproof, PROOF_GRAND_PRODUCT_AT_ZETA_OMEGA)))
 
         let start_input := 0x1b // 00.."gamma"
-        let size_input := add(0x14, mul(VK_NB_CUSTOM_GATES, 3)) // number of 32bytes elmts = 0x14 (zeta+3*6 for the digests+openings) + 3*VK_NB_CUSTOM_GATES (for the commitments of the selectors) + 1 (opening of Z at ζω)
-        size_input := add(0x5, mul(size_input, 0x20)) // size in bytes: 15*32 bytes + 5 bytes for gamma
+
         let check_staticcall := staticcall(
           gas(),
           SHA2,
           add(mPtr, start_input),
-          size_input,
+          0x3c5,
           add(state, STATE_GAMMA_KZG),
           0x20
         )
@@ -1035,93 +1007,13 @@ contract TestPlonkVerifierForDataAggregation is IPlonkVerifier {
         mstore(add(state, STATE_GAMMA_KZG), mod(mload(add(state, STATE_GAMMA_KZG)), R_MOD))
       }
 
-      function compute_commitment_linearised_polynomial_ec(aproof, s1, s2) {
-        let state := mload(0x40)
-        let mPtr := add(mload(0x40), STATE_LAST_MEM)
-
-        mstore(mPtr, VK_QL_COM_X)
-        mstore(add(mPtr, 0x20), VK_QL_COM_Y)
-        point_mul(
-          add(state, STATE_LINEARISED_POLYNOMIAL_X),
-          mPtr,
-          calldataload(add(aproof, PROOF_L_AT_ZETA)),
-          add(mPtr, 0x40)
-        )
-
-        mstore(mPtr, VK_QR_COM_X)
-        mstore(add(mPtr, 0x20), VK_QR_COM_Y)
-        point_acc_mul(
-          add(state, STATE_LINEARISED_POLYNOMIAL_X),
-          mPtr,
-          calldataload(add(aproof, PROOF_R_AT_ZETA)),
-          add(mPtr, 0x40)
-        )
-
-        let rl := mulmod(calldataload(add(aproof, PROOF_L_AT_ZETA)), calldataload(add(aproof, PROOF_R_AT_ZETA)), R_MOD)
-        mstore(mPtr, VK_QM_COM_X)
-        mstore(add(mPtr, 0x20), VK_QM_COM_Y)
-        point_acc_mul(add(state, STATE_LINEARISED_POLYNOMIAL_X), mPtr, rl, add(mPtr, 0x40))
-
-        mstore(mPtr, VK_QO_COM_X)
-        mstore(add(mPtr, 0x20), VK_QO_COM_Y)
-        point_acc_mul(
-          add(state, STATE_LINEARISED_POLYNOMIAL_X),
-          mPtr,
-          calldataload(add(aproof, PROOF_O_AT_ZETA)),
-          add(mPtr, 0x40)
-        )
-
-        mstore(mPtr, VK_QK_COM_X)
-        mstore(add(mPtr, 0x20), VK_QK_COM_Y)
-        point_add(
-          add(state, STATE_LINEARISED_POLYNOMIAL_X),
-          add(state, STATE_LINEARISED_POLYNOMIAL_X),
-          mPtr,
-          add(mPtr, 0x40)
-        )
-
-        let qcp_opening_at_zeta := add(aproof, PROOF_OPENING_QCP_AT_ZETA)
-        let bsb_commitments := add(aproof, PROOF_BSB_COMMITMENTS)
-        for {
-          let i := 0
-        } lt(i, VK_NB_CUSTOM_GATES) {
-          i := add(i, 1)
-        } {
-          mstore(mPtr, calldataload(bsb_commitments))
-          mstore(add(mPtr, 0x20), calldataload(add(bsb_commitments, 0x20)))
-          point_acc_mul(
-            add(state, STATE_LINEARISED_POLYNOMIAL_X),
-            mPtr,
-            calldataload(qcp_opening_at_zeta),
-            add(mPtr, 0x40)
-          )
-          qcp_opening_at_zeta := add(qcp_opening_at_zeta, 0x20)
-          bsb_commitments := add(bsb_commitments, 0x40)
-        }
-
-        mstore(mPtr, VK_S3_COM_X)
-        mstore(add(mPtr, 0x20), VK_S3_COM_Y)
-        point_acc_mul(add(state, STATE_LINEARISED_POLYNOMIAL_X), mPtr, s1, add(mPtr, 0x40))
-
-        mstore(mPtr, calldataload(add(aproof, PROOF_GRAND_PRODUCT_COMMITMENT_X)))
-        mstore(add(mPtr, 0x20), calldataload(add(aproof, PROOF_GRAND_PRODUCT_COMMITMENT_Y)))
-        point_acc_mul(add(state, STATE_LINEARISED_POLYNOMIAL_X), mPtr, s2, add(mPtr, 0x40))
-
-        point_add(
-          add(state, STATE_LINEARISED_POLYNOMIAL_X),
-          add(state, STATE_LINEARISED_POLYNOMIAL_X),
-          add(state, STATE_FOLDED_H_X),
-          mPtr
-        )
-      }
-
       /// @notice Compute the commitment to the linearized polynomial equal to
       ///	L(ζ)[Qₗ]+r(ζ)[Qᵣ]+R(ζ)L(ζ)[Qₘ]+O(ζ)[Qₒ]+[Qₖ]+Σᵢqc'ᵢ(ζ)[BsbCommitmentᵢ] +
       ///	α*( Z(μζ)(L(ζ)+β*S₁(ζ)+γ)*(R(ζ)+β*S₂(ζ)+γ)[S₃]-[Z](L(ζ)+β*id_{1}(ζ)+γ)*(R(ζ)+β*id_{2}(ζ)+γ)*(O(ζ)+β*id_{3}(ζ)+γ) ) +
       ///	α²*L₁(ζ)[Z] - Z_{H}(ζ)*(([H₀] + ζᵐ⁺²*[H₁] + ζ²⁽ᵐ⁺²⁾*[H₂])
       /// where
       /// * id_1 = id, id_2 = vk_coset_shift*id, id_3 = vk_coset_shift^{2}*id
-      /// * the [] means that it's a commitment (i.e. a point on Bn254(F_p))
+      /// * the [] means that it's a commitment (i.e. a point on BLS12-381(F_p))
       /// * Z_{H}(ζ) = ζ^n-1
       /// @param aproof pointer to the proof
       function compute_commitment_linearised_polynomial(aproof) {
@@ -1157,50 +1049,117 @@ contract TestPlonkVerifierForDataAggregation is IPlonkVerifier {
         w := addmod(w, calldataload(add(aproof, PROOF_O_AT_ZETA)), R_MOD)
         w := addmod(w, l_gamma, R_MOD)
 
-        let s2 := mulmod(u, v, R_MOD)
-        s2 := mulmod(s2, w, R_MOD)
-        s2 := sub(R_MOD, s2)
-        s2 := mulmod(s2, l_alpha, R_MOD)
-        s2 := addmod(s2, mload(add(state, STATE_ALPHA_SQUARE_LAGRANGE_0)), R_MOD)
+        let coeff_z := mulmod(u, v, R_MOD)
+        coeff_z := mulmod(coeff_z, w, R_MOD)
+        coeff_z := sub(R_MOD, coeff_z)
+        coeff_z := mulmod(coeff_z, l_alpha, R_MOD)
+        coeff_z := addmod(coeff_z, mload(add(state, STATE_ALPHA_SQUARE_LAGRANGE_0)), R_MOD)
 
         // at this stage:
         // * s₁ = α*Z(μζ)(l(ζ)+β*s₁(ζ)+γ)*(r(ζ)+β*s₂(ζ)+γ)*β
         // * s₂ = -α*(l(ζ)+β*ζ+γ)*(r(ζ)+β*u*ζ+γ)*(o(ζ)+β*u²*ζ+γ) + α²*L₁(ζ)
 
-        compute_commitment_linearised_polynomial_ec(aproof, s1, s2)
+        compute_commitment_linearised_polynomial_ec(aproof, s1, coeff_z)
       }
 
-      /// @notice compute -z_h(ζ)*([H₁] + ζⁿ⁺²[H₂] + ζ²⁽ⁿ⁺²⁾[H₃]) and store the result at
-      /// state + state_folded_h
-      /// @param aproof pointer to the proof
-      function fold_h(aproof) {
+      function compute_commitment_linearised_polynomial_ec(aproof, s1, coeff_z) {
         let state := mload(0x40)
-        let n_plus_two := add(VK_DOMAIN_SIZE, 2)
         let mPtr := add(mload(0x40), STATE_LAST_MEM)
-        let zeta_power_n_plus_two := pow(mload(add(state, STATE_ZETA)), n_plus_two, mPtr)
-        point_mul_calldata(add(state, STATE_FOLDED_H_X), add(aproof, PROOF_H_2_COM_X), zeta_power_n_plus_two, mPtr)
-        point_add_calldata(
-          add(state, STATE_FOLDED_H_X),
-          add(state, STATE_FOLDED_H_X),
-          add(aproof, PROOF_H_1_COM_X),
-          mPtr
-        )
-        point_mul(add(state, STATE_FOLDED_H_X), add(state, STATE_FOLDED_H_X), zeta_power_n_plus_two, mPtr)
-        point_add_calldata(
-          add(state, STATE_FOLDED_H_X),
-          add(state, STATE_FOLDED_H_X),
-          add(aproof, PROOF_H_0_COM_X),
-          mPtr
-        )
-        point_mul(
-          add(state, STATE_FOLDED_H_X),
-          add(state, STATE_FOLDED_H_X),
-          mload(add(state, STATE_ZETA_POWER_N_MINUS_ONE)),
-          mPtr
-        )
-        let folded_h_y := mload(add(state, STATE_FOLDED_H_Y))
-        folded_h_y := sub(P_MOD, folded_h_y)
-        mstore(add(state, STATE_FOLDED_H_Y), folded_h_y)
+
+        store_point(add(mPtr, 0x0), VK_QK_COM_X_hi, VK_QK_COM_X_lo, VK_QK_COM_Y_hi, VK_QK_COM_Y_lo)
+        store_point(add(mPtr, 0x80), VK_QL_COM_X_hi, VK_QL_COM_X_lo, VK_QL_COM_Y_hi, VK_QL_COM_Y_lo)
+        store_point(add(mPtr, 0x120), VK_QR_COM_X_hi, VK_QR_COM_X_lo, VK_QR_COM_Y_hi, VK_QR_COM_Y_lo)
+        store_point(add(mPtr, 0x1c0), VK_QM_COM_X_hi, VK_QM_COM_X_lo, VK_QM_COM_Y_hi, VK_QM_COM_Y_lo)
+        store_point(add(mPtr, 0x260), VK_QO_COM_X_hi, VK_QO_COM_X_lo, VK_QO_COM_Y_hi, VK_QO_COM_Y_lo)
+        store_point(add(mPtr, 0x300), VK_S3_COM_X_hi, VK_S3_COM_X_lo, VK_S3_COM_Y_hi, VK_S3_COM_Y_lo)
+        store_point_calldata(add(mPtr, 0x3a0), add(aproof, PROOF_GRAND_PRODUCT_COMMITMENT_X))
+        store_point_calldata(add(mPtr, 0x440), add(aproof, PROOF_H_0_COM_X))
+        store_point_calldata(add(mPtr, 0x4e0), add(aproof, PROOF_H_1_COM_X))
+        store_point_calldata(add(mPtr, 0x580), add(aproof, PROOF_H_2_COM_X))
+        store_point_calldata(add(mPtr, 0x620), add(aproof, add(PROOF_BSB_COMMITMENTS, 0x0)))
+
+        let l := calldataload(add(aproof, PROOF_L_AT_ZETA))
+        let r := calldataload(add(aproof, PROOF_R_AT_ZETA))
+        let rl := mulmod(l, r, R_MOD)
+        let o := calldataload(add(aproof, PROOF_O_AT_ZETA))
+        let h_zeta := mload(add(state, STATE_ZETA_POWER_N_MINUS_ONE))
+        h_zeta := sub(R_MOD, h_zeta)
+
+        mstore(add(mPtr, 0x100), l)
+        mstore(add(mPtr, 0x1a0), r)
+        mstore(add(mPtr, 0x240), rl)
+        mstore(add(mPtr, 0x2e0), o)
+        mstore(add(mPtr, 0x380), s1)
+        mstore(add(mPtr, 0x420), coeff_z)
+        mstore(add(mPtr, 0x4c0), h_zeta)
+        mstore(add(mPtr, 0x560), mload(add(state, STATE_ZETA_POWER_N_PLUS_TWO)))
+        mstore(add(mPtr, 0x600), mload(add(state, STATE_ZETA_POWER_N_PLUS_TWO_SQUARE)))
+        calldatacopy(add(mPtr, 0x6a0), add(aproof, add(PROOF_QCP_AT_ZETA, 0x0)), 0x20)
+
+        add_msm(mPtr, 0x640, add(state, STATE_LINEARISED_POLYNOMIAL))
+      }
+
+      /// buf contains a subgroup point followed by size bytes of (point, scalar) pairs.
+      /// The first point is fixed by the key or has already passed a subgroup-checking MSM.
+      function add_msm(buf, size, dst) {
+        let terms := add(buf, 0x80)
+        let ok := staticcall(gas(), BLS12_MSM_G1, terms, size, terms, 0x80)
+        if iszero(and(ok, eq(returndatasize(), 0x80))) {
+          error_ec_op()
+        }
+        ok := staticcall(gas(), BLS12_ADD_G1, buf, 0x100, dst, 0x80)
+        if iszero(and(ok, eq(returndatasize(), 0x80))) {
+          error_ec_op()
+        }
+      }
+
+      /// @notice decodes a canonical 96-byte uncompressed G1 point from calldata
+      /// into a 128-byte EIP-2537 slot at dst. Translates exact gnark infinity
+      /// (0x40 || 0^95) to EIP-2537 all-zeros and rejects unflagged all-zeros.
+      /// @param dst destination pointer storing the new point
+      /// @param src source pointer (calldata)
+      function store_point_calldata(dst, src) {
+        let w0 := calldataload(src)
+        let w1 := calldataload(add(src, 0x20))
+        let w2 := calldataload(add(src, 0x40))
+        let rest := or(w1, w2)
+        if iszero(or(w0, rest)) {
+          error_ec_op()
+        }
+        if iszero(or(xor(w0, shl(248, 0x40)), rest)) {
+          w0 := 0
+        }
+        mstore(dst, shr(128, w0))
+        mstore(add(dst, 0x20), or(shl(128, w0), shr(128, w1)))
+        mstore(add(dst, 0x40), shr(128, shl(128, w1)))
+        mstore(add(dst, 0x60), w2)
+      }
+
+      /// @param dst destination pointer storing the new point
+      /// @param x_hi MSB of x
+      /// @param x_lo LSB of x
+      /// @param y_hi MSB of y
+      /// @param y_hi LSB of y
+      function store_point(dst, x_hi, x_lo, y_hi, y_lo) {
+        mstore(dst, x_hi)
+        mstore(add(dst, 0x20), x_lo)
+        mstore(add(dst, 0x40), y_hi)
+        mstore(add(dst, 0x60), y_lo)
+      }
+
+      /// @notice computes ζⁿ⁺² and ζ²⁽ⁿ⁺²⁾
+      function compute_zeta_powers_n_plus_two() {
+        let state := mload(0x40)
+        let z := mload(add(state, STATE_ZETA))
+        let zeta_n := addmod(mload(add(state, STATE_ZETA_POWER_N_MINUS_ONE)), 1, R_MOD)
+        let zeta_power_n_plus_two := mulmod(zeta_n, mulmod(z, z, R_MOD), R_MOD)
+        let zeta_power_n_plus_two_square := mulmod(zeta_power_n_plus_two, zeta_power_n_plus_two, R_MOD)
+        let h_zeta := mload(add(state, STATE_ZETA_POWER_N_MINUS_ONE))
+        h_zeta := sub(R_MOD, h_zeta)
+        zeta_power_n_plus_two := mulmod(zeta_power_n_plus_two, h_zeta, R_MOD)
+        zeta_power_n_plus_two_square := mulmod(zeta_power_n_plus_two_square, h_zeta, R_MOD)
+        mstore(add(state, STATE_ZETA_POWER_N_PLUS_TWO), zeta_power_n_plus_two)
+        mstore(add(state, STATE_ZETA_POWER_N_PLUS_TWO_SQUARE), zeta_power_n_plus_two_square)
       }
 
       /// @notice check that the opening of the linearised polynomial at zeta is equal to
@@ -1236,106 +1195,12 @@ contract TestPlonkVerifierForDataAggregation is IPlonkVerifier {
         s2 := mload(add(state, STATE_ALPHA_SQUARE_LAGRANGE_0))
         s2 := sub(R_MOD, s2)
         s1 := addmod(s1, s2, R_MOD)
-        s1 := sub(R_MOD, s1)
+        s1 := mod(sub(R_MOD, s1), R_MOD)
 
         mstore(add(state, STATE_OPENING_LINEARISED_POLYNOMIAL_ZETA), s1)
       }
 
       // BEGINNING utils math functions -------------------------------------------------
-
-      /// @param dst pointer storing the result
-      /// @param p pointer to the first point
-      /// @param q pointer to the second point
-      /// @param mPtr pointer to free memory
-      function point_add(dst, p, q, mPtr) {
-        mstore(mPtr, mload(p))
-        mstore(add(mPtr, 0x20), mload(add(p, 0x20)))
-        mstore(add(mPtr, 0x40), mload(q))
-        mstore(add(mPtr, 0x60), mload(add(q, 0x20)))
-        let l_success := staticcall(gas(), EC_ADD, mPtr, 0x80, dst, 0x40)
-        if iszero(l_success) {
-          error_ec_op()
-        }
-      }
-
-      /// @param dst pointer storing the result
-      /// @param p pointer to the first point (calldata)
-      /// @param q pointer to the second point (calladata)
-      /// @param mPtr pointer to free memory
-      function point_add_calldata(dst, p, q, mPtr) {
-        mstore(mPtr, mload(p))
-        mstore(add(mPtr, 0x20), mload(add(p, 0x20)))
-        mstore(add(mPtr, 0x40), calldataload(q))
-        mstore(add(mPtr, 0x60), calldataload(add(q, 0x20)))
-        let l_success := staticcall(gas(), EC_ADD, mPtr, 0x80, dst, 0x40)
-        if iszero(l_success) {
-          error_ec_op()
-        }
-      }
-
-      /// @parma dst pointer storing the result
-      /// @param src pointer to a point on Bn254(𝔽_p)
-      /// @param s scalar
-      /// @param mPtr free memory
-      function point_mul(dst, src, s, mPtr) {
-        mstore(mPtr, mload(src))
-        mstore(add(mPtr, 0x20), mload(add(src, 0x20)))
-        mstore(add(mPtr, 0x40), s)
-        let l_success := staticcall(gas(), EC_MUL, mPtr, 0x60, dst, 0x40)
-        if iszero(l_success) {
-          error_ec_op()
-        }
-      }
-
-      /// @parma dst pointer storing the result
-      /// @param src pointer to a point on Bn254(𝔽_p) on calldata
-      /// @param s scalar
-      /// @param mPtr free memory
-      function point_mul_calldata(dst, src, s, mPtr) {
-        mstore(mPtr, calldataload(src))
-        mstore(add(mPtr, 0x20), calldataload(add(src, 0x20)))
-        mstore(add(mPtr, 0x40), s)
-        let l_success := staticcall(gas(), EC_MUL, mPtr, 0x60, dst, 0x40)
-        if iszero(l_success) {
-          error_ec_op()
-        }
-      }
-
-      /// @notice dst <- dst + [s]src (Elliptic curve)
-      /// @param dst pointer accumulator point storing the result
-      /// @param src pointer to the point to multiply and add
-      /// @param s scalar
-      /// @param mPtr free memory
-      function point_acc_mul(dst, src, s, mPtr) {
-        mstore(mPtr, mload(src))
-        mstore(add(mPtr, 0x20), mload(add(src, 0x20)))
-        mstore(add(mPtr, 0x40), s)
-        let l_success := staticcall(gas(), 7, mPtr, 0x60, mPtr, 0x40)
-        mstore(add(mPtr, 0x40), mload(dst))
-        mstore(add(mPtr, 0x60), mload(add(dst, 0x20)))
-        l_success := and(l_success, staticcall(gas(), EC_ADD, mPtr, 0x80, dst, 0x40))
-        if iszero(l_success) {
-          error_ec_op()
-        }
-      }
-
-      /// @notice dst <- dst + [s]src (Elliptic curve)
-      /// @param dst pointer accumulator point storing the result
-      /// @param src pointer to the point to multiply and add (on calldata)
-      /// @param s scalar
-      /// @mPtr free memory
-      function point_acc_mul_calldata(dst, src, s, mPtr) {
-        mstore(mPtr, calldataload(src))
-        mstore(add(mPtr, 0x20), calldataload(add(src, 0x20)))
-        mstore(add(mPtr, 0x40), s)
-        let l_success := staticcall(gas(), 7, mPtr, 0x60, mPtr, 0x40)
-        mstore(add(mPtr, 0x40), mload(dst))
-        mstore(add(mPtr, 0x60), mload(add(dst, 0x20)))
-        l_success := and(l_success, staticcall(gas(), EC_ADD, mPtr, 0x80, dst, 0x40))
-        if iszero(l_success) {
-          error_ec_op()
-        }
-      }
 
       /// @notice dst <- dst + src*s (Fr) dst,src are addresses, s is a value
       /// @param dst pointer storing the result
@@ -1345,7 +1210,6 @@ contract TestPlonkVerifierForDataAggregation is IPlonkVerifier {
         let tmp := mulmod(calldataload(src), s, R_MOD)
         mstore(dst, addmod(mload(dst), tmp, R_MOD))
       }
-
       /// @param x element to exponentiate
       /// @param e exponent
       /// @param mPtr free memory
@@ -1364,6 +1228,7 @@ contract TestPlonkVerifierForDataAggregation is IPlonkVerifier {
         res := mload(mPtr)
       }
     }
+    return success;
   }
 
   /// @notice Compute the chain configuration hash.
