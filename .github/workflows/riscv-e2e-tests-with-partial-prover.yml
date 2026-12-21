@@ -7,6 +7,9 @@ permissions:
   id-token: write
 
 on:
+  push:
+    branches:
+      - feat/ci-manual-workflow-for-riscv-prover-in-dev-partial #Temp for first run the workflow in CI
   workflow_dispatch:
     inputs:
       linea_besu_package_image_tag:
