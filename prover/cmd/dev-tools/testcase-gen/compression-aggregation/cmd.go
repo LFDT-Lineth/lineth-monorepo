@@ -473,7 +473,7 @@ func dumpVerifierContract(odir string, circID circuits.MockCircuitID) {
 		printlnAndExit("could not create SRS provider: %v", err)
 	}
 
-	pp, err := dummy.MakeUnsafeSetup(srsProvider, circID, ecc.BN254.ScalarField())
+	pp, err := dummy.MakeUnsafeSetup(srsProvider, circID, ecc.BLS12_381.ScalarField())
 	if err != nil {
 		printlnAndExit("could not create public parameters: %v", err)
 	}

@@ -417,14 +417,14 @@ func createNewPcsCtx(translator *compTranslator, srcComp *wizard.CompiledIOP) *v
 		RoundStatus:           srcVortexCtx.RoundStatus,
 
 		// Copy via the translator
-		IsSelfrecursed:                            true,
-		CommitmentsByRounds:                       translator.AddColumnVecVec(srcVortexCtx.CommitmentsByRounds),
-		CommitmentsByRoundsSIS:                    translator.AddColumnVecVec(srcVortexCtx.CommitmentsByRoundsSIS),
-		CommitmentsByRoundsNonSIS:                 translator.AddColumnVecVec(srcVortexCtx.CommitmentsByRoundsNonSIS),
-		PolynomialsTouchedByTheQuery:              translator.TranslateColumnSet(srcVortexCtx.PolynomialsTouchedByTheQuery),
-		ShadowCols:                                translator.TranslateColumnSet(srcVortexCtx.ShadowCols),
-		Query:                                     translator.AddUniEval(0, srcVortexCtx.Query),
-		AddMerkleRootToPublicInputsOpt:            srcVortexCtx.AddMerkleRootToPublicInputsOpt,
+		IsSelfrecursed:                 true,
+		CommitmentsByRounds:            translator.AddColumnVecVec(srcVortexCtx.CommitmentsByRounds),
+		CommitmentsByRoundsSIS:         translator.AddColumnVecVec(srcVortexCtx.CommitmentsByRoundsSIS),
+		CommitmentsByRoundsNonSIS:      translator.AddColumnVecVec(srcVortexCtx.CommitmentsByRoundsNonSIS),
+		PolynomialsTouchedByTheQuery:   translator.TranslateColumnSet(srcVortexCtx.PolynomialsTouchedByTheQuery),
+		ShadowCols:                     translator.TranslateColumnSet(srcVortexCtx.ShadowCols),
+		Query:                          translator.AddUniEval(0, srcVortexCtx.Query),
+		AddMerkleRootToPublicInputsOpt: srcVortexCtx.AddMerkleRootToPublicInputsOpt,
 		AddPrecomputedMerkleRootToPublicInputsOpt: srcVortexCtx.AddPrecomputedMerkleRootToPublicInputsOpt,
 	}
 

@@ -5,7 +5,7 @@ import (
 	"math/big"
 	"slices"
 
-	bn254fr "github.com/consensys/gnark-crypto/ecc/bn254/fr"
+	bls12381fr "github.com/consensys/gnark-crypto/ecc/bls12-381/fr"
 	"github.com/consensys/gnark/frontend"
 	"github.com/consensys/gnark/std/math/emulated"
 	"github.com/consensys/gnark/std/rangecheck"
@@ -118,8 +118,8 @@ func (p Aggregation) Sum(hsh hash.Hash) []byte {
 	// Add the filtered addresses hash
 	hsh.Write(filteredAddrsHash)
 
-	// represent canonically as a bn254 scalar
-	var x bn254fr.Element
+	// represent canonically as a bls12-381 scalar (MODULO_R in ZkEvmV2.sol)
+	var x bls12381fr.Element
 	x.SetBytes(hsh.Sum(nil))
 	res := x.Bytes()
 	return res[:]
@@ -358,9 +358,9 @@ func (pi *AggregationFPISnark) Sum(api frontend.API, hash keccak.BlockHasher) [3
 		pi.FilteredAddressesFPISnark.Sum(api, hash),
 	)
 
-	// turn the hash into a bn254 element
+	// turn the hash into a bls12-381 element
 	var res [32]frontend.Variable
-	copy(res[:], utils.ReduceBytes[emulated.BN254Fr](api, sum[:]))
+	copy(res[:], utils.ReduceBytes[emulated.BLS12381Fr](api, sum[:]))
 	return res
 }
 

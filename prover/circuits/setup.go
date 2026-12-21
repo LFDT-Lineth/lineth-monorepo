@@ -17,11 +17,13 @@ import (
 	"github.com/consensys/gnark-crypto/ecc"
 	"github.com/consensys/gnark/backend/plonk"
 	plonk_bls12377 "github.com/consensys/gnark/backend/plonk/bls12-377"
+	plonk_bls12381 "github.com/consensys/gnark/backend/plonk/bls12-381"
 	plonk_bn254 "github.com/consensys/gnark/backend/plonk/bn254"
 	plonk_bw6761 "github.com/consensys/gnark/backend/plonk/bw6-761"
 	"github.com/sirupsen/logrus"
 
 	kzg377 "github.com/consensys/gnark-crypto/ecc/bls12-377/kzg"
+	kzg381 "github.com/consensys/gnark-crypto/ecc/bls12-381/kzg"
 	kzg254 "github.com/consensys/gnark-crypto/ecc/bn254/kzg"
 	kzgbw6 "github.com/consensys/gnark-crypto/ecc/bw6-761/kzg"
 
@@ -80,8 +82,7 @@ func MakeSetup(
 	if setup.Manifest.Checksums.Circuit, err = ObjectChecksum(ccs); err != nil {
 		return Setup{}, fmt.Errorf("computing checksum for circuit: %w", err)
 	}
-	hasSolidity := setup.Circuit.Field().String() == ecc.BN254.ScalarField().String()
-	if hasSolidity {
+	if HasSolidityVerifier(setup.CurveID()) {
 		h := sha256.New()
 		if err = vk.ExportSolidity(h, LineaVerifierExportOptions()...); err != nil {
 			return Setup{}, fmt.Errorf("computing checksum for verifier contract: %w", err)
@@ -90,6 +91,14 @@ func MakeSetup(
 	}
 
 	return setup, nil
+}
+
+// HasSolidityVerifier returns true for the curves for which we export a
+// Solidity verifier contract. BLS12-381 is the curve of the final wrapper
+// proof (verified on L1 through the EIP-2537 precompiles). BN254 is kept for
+// the legacy/test setups that still use it.
+func HasSolidityVerifier(curve ecc.ID) bool {
+	return curve == ecc.BLS12_381 || curve == ecc.BN254
 }
 
 func (s *Setup) CurveID() ecc.ID {
@@ -131,8 +140,7 @@ func (s *Setup) WriteTo(rootDir string) error {
 		return fmt.Errorf("writing verifying key to file: %w", err)
 	}
 
-	hasSolidity := s.Circuit.Field().String() == ecc.BN254.ScalarField().String()
-	if hasSolidity {
+	if HasSolidityVerifier(s.CurveID()) {
 		f, err := os.Create(solidityVerifierPath)
 		if err != nil {
 			return fmt.Errorf("creating verifier contract file: %w", err)
@@ -202,6 +210,13 @@ func LoadSetup(cfg *config.Config, circuitID CircuitID) (Setup, error) {
 		srsC := srsCanonical.(*kzg254.SRS)
 		pk.Kzg = srsC.Pk
 		pk.KzgLagrange = srsLagrange.(*kzg254.SRS).Pk
+		kzgVkFromVk = &pk.Vk.Kzg
+		kzgVkFromSrs = &srsC.Vk
+	case *plonk_bls12381.ProvingKey:
+		pk.Vk = vk.(*plonk_bls12381.VerifyingKey)
+		srsC := srsCanonical.(*kzg381.SRS)
+		pk.Kzg = srsC.Pk
+		pk.KzgLagrange = srsLagrange.(*kzg381.SRS).Pk
 		kzgVkFromVk = &pk.Vk.Kzg
 		kzgVkFromSrs = &srsC.Vk
 	case *plonk_bls12377.ProvingKey:

@@ -8,7 +8,7 @@
 # G O + R U S T   B U I L D E R
 #
 ###############################
-FROM golang:1.25.7-alpine@sha256:f6751d823c26342f9506c03797d2527668d095b0a15f1862cddb4d927a7a4ced AS go-builder
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS go-builder
 
 RUN apk add --no-cache rust cargo bash make
 

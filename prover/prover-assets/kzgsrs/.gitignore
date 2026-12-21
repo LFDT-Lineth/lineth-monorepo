@@ -5,3 +5,4 @@
 !.gitignore
 !kzg_srs_canonical_259_bn254_aztec.memdump
 !kzg_srs_canonical_259_bls12377_aleo.memdump
+!kzg_srs_canonical_259_bls12381_ethereum.memdump

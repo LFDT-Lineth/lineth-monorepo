@@ -37,8 +37,8 @@ mv -f .samples-test-eip4844/* ${SOLTESTDIR_EIP4844}/test
 rm -rf .samples-simple-calldata .samples-multiproof-calldata .samples-test-calldata
 rm -rf .samples-simple-eip4844 .samples-multiproof-eip4844 .samples-test-eip4844
 
-cp ../contracts/test/hardhat/_testData/compressedData/Verifier1.sol ../contracts/src/verifiers/PlonkVerifierForDataAggregation.sol
-sed -i.bak 's/contract PlonkVerifier /contract PlonkVerifierForDataAggregation /g' ../contracts/src/verifiers/PlonkVerifierForDataAggregation.sol
+cp ../contracts/test/hardhat/_testData/compressedData/Verifier1.sol ../contracts/src/verifiers/PlonkVerifierForDataBLS.sol
+sed -i.bak 's/contract PlonkVerifier /contract PlonkVerifierForDataBLS /g' ../contracts/src/verifiers/PlonkVerifierForDataBLS.sol
 
 cp ../contracts/test/hardhat/_testData/compressedData/Verifier1.sol ../contracts/src/_testing/unit/verifiers/TestPlonkVerifierForDataAggregation.sol
 sed -i.bak 's/contract PlonkVerifier /contract TestPlonkVerifierForDataAggregation /g' ../contracts/src/_testing/unit/verifiers/TestPlonkVerifierForDataAggregation.sol
@@ -46,7 +46,7 @@ sed -i.bak 's|from "../libraries/Mimc.sol"|from "../../../libraries/Mimc.sol"|g'
 sed -i.bak 's|from "./interfaces/IPlonkVerifier.sol"|from "../../../verifiers/interfaces/IPlonkVerifier.sol"|g' ../contracts/src/_testing/unit/verifiers/TestPlonkVerifierForDataAggregation.sol
 
 rm ../contracts/src/_testing/unit/verifiers/TestPlonkVerifierForDataAggregation.sol.bak
-rm ../contracts/src/verifiers/PlonkVerifierForDataAggregation.sol.bak
+rm ../contracts/src/verifiers/PlonkVerifierForDataBLS.sol.bak
 
 # Remove this artefact from the code. This litters the contracts tests
 rm ../contracts/test/hardhat/_testData/**/Verifier1.*

@@ -83,7 +83,7 @@ func LinearCombinationExt(vecs []SmartVector, x fext.Element) (result SmartVecto
 	}
 
 	accumulateRegMixed := func(acc extensions.Vector, v field.Vector, x fext.Element) {
-		acc.MulAccByElement(v, &x)
+		acc.ScalarMulAccBase(v, &x)
 	}
 
 	// Computes the polynomial operation separately on the const,

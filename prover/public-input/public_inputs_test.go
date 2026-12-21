@@ -43,7 +43,7 @@ func TestAggregation(t *testing.T) {
 				LastFinalizedFtxNumber: 0,
 				FinalFtxNumber:         0,
 			},
-			Res: "0x004fe85d45f46251ccf80370a39357e22dcf62e57c1fe3680d3d264ecea629e0",
+			Res: "0x4df37ad5a11d65b07aff42429ff6e1517ae16004630749ae1cc4fc9f8ea629e3",
 		},
 	}
 

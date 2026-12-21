@@ -843,7 +843,7 @@ func (vm *vmExt) execute(inputs []smartvectors.SmartVector, chunkStart, chunkSto
 					srcSlot := bytecode[srcStart+k]
 					srcOffset := srcSlot * vm.chunkSize
 					bSrc := vm.baseSlot(srcOffset, chunkLen)
-					vRes.MulAccByElement(bSrc, &powers[k-1])
+					vRes.ScalarMulAccBase(bSrc, &powers[k-1])
 				}
 
 				vm.slotIsBase[dstSlot] = false
