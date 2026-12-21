@@ -378,10 +378,12 @@ func TestProveDevPartial_Sharded_UnbalancedBus(t *testing.T) {
 	})
 	require.NoError(t, err)
 	interpreter := interpreterColumns(t, c)
+	mailbox := mailboxPermutation(t, c)
 	tamper := tamperAfterTrace(t, c)
 	var tampered atomic.Bool
 	tamper.f = func(rt *wiop.Runtime) {
 		if setInterpreterRows(rt, interpreter, func(rows []field.Element, row int) { rows[row] = rows[row-1] }) {
+			redeliverMailbox(t, rt, mailbox)
 			tampered.Store(true)
 		}
 	}
@@ -442,6 +444,72 @@ func setInterpreterRows(rt *wiop.Runtime, interpreter []*wiop.Column, edit func(
 		rt.OverrideColumn(col, &wiop.ConcreteVector{Plain: field.VecFromBase(rows), Padding: v.Padding})
 	}
 	return true
+}
+
+// mailboxPermutation returns the permutation between the mailbox of the
+// interpreter and the rows calling or running it. The mailbox is its A side.
+// The message bus reads the mailbox, so a tampered interpreter row reaches the
+// bus through this permutation.
+func mailboxPermutation(t *testing.T, c *Core) *wiop.TableRelationQuery {
+	t.Helper()
+	var perms []*wiop.TableRelationQuery
+	for _, q := range c.sys.TableRelations {
+		if q.Kind == wiop.KindPermutation {
+			perms = append(perms, q)
+		}
+	}
+	require.Len(t, perms, 1, "the interpreter mailbox should be the only permutation")
+	require.Len(t, perms[0].A, 1, "the mailbox should be the A side of its permutation")
+	return perms[0]
+}
+
+// redeliverMailbox rewrites the mailbox as zkc fills it: one row per active
+// row of the B side of perm. A trace tampered on the B side then still
+// satisfies perm, and its mailbox carries the tampered messages to the bus.
+func redeliverMailbox(t *testing.T, rt *wiop.Runtime, perm *wiop.TableRelationQuery) {
+	t.Helper()
+	at := func(tab wiop.Table, e wiop.TableEntry, row int) field.Element {
+		if c, ok := wiop.EntryConst(e); ok {
+			return c
+		}
+		view, _ := wiop.EntryView(e)
+		require.Zero(t, view.ShiftingOffset, "the mailbox permutation should read unshifted columns")
+		m := tab.Module()
+		return rt.GetColumnAssignment(view.Column).ElementAtN(m.Padding, m.RuntimeSize(rt), row).AsBase()
+	}
+
+	var messages [][]field.Element
+	for _, tab := range perm.B {
+		for row := range tab.Module().RuntimeSize(rt) {
+			if sel := at(tab, tab.Selector, row); sel.IsZero() {
+				continue
+			}
+			message := make([]field.Element, len(tab.Columns))
+			for i, e := range tab.Columns {
+				message[i] = at(tab, e, row)
+			}
+			messages = append(messages, message)
+		}
+	}
+
+	var (
+		mailbox = perm.A[0]
+		size    = mailbox.Module().RuntimeSize(rt)
+		active  = make([]field.Element, size)
+	)
+	require.LessOrEqual(t, len(messages), size, "the mailbox should have a row for every message")
+	for i, e := range mailbox.Columns {
+		view, _ := wiop.EntryView(e)
+		rows := make([]field.Element, size)
+		for k, message := range messages {
+			rows[k] = message[i]
+		}
+		rt.OverrideColumn(view.Column, &wiop.ConcreteVector{Plain: field.VecFromBase(rows)})
+	}
+	for k := range messages {
+		active[k].SetOne()
+	}
+	rt.OverrideColumn(mailbox.Selector.Column, &wiop.ConcreteVector{Plain: field.VecFromBase(active)})
 }
 
 // tamperAction runs f, if set, on the trace round after the trace is assigned.
@@ -519,9 +587,12 @@ func TestCheckAssignment(t *testing.T) {
 	})
 
 	t.Run("unbalanced message bus", func(t *testing.T) {
-		// A copied row keeps every row constraint but sends its messages twice.
+		// A copied row keeps every row constraint, and the mailbox delivers
+		// its messages to the bus a second time.
+		mailbox := mailboxPermutation(t, c)
 		tamper.f = func(rt *wiop.Runtime) {
 			set(rt, func(rows []field.Element, row int) { rows[row] = rows[row-1] })
+			redeliverMailbox(t, rt, mailbox)
 		}
 		_, _, err := c.checkAssignment(assign)
 		assert.ErrorContains(t, err, "product is")
