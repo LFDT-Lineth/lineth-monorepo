@@ -23,7 +23,7 @@ internal object Web3JLinethRollupFunctionBuilders {
       -> buildSubmitBlobsFunctionV6(blobs)
 
       LinethRollupContractVersion.V9 ->
-        throw UnsupportedOperationException("version=$version not supported, please use submitBlobsV9 instead")
+        throw UnsupportedOperationException("version=$version not supported, please use submitBlobsRiscv instead")
     }
   }
 

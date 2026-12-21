@@ -164,7 +164,7 @@ interface LinethSmartContractClient :
    */
   fun updateNonceAndReferenceBlockToLastL1Block(): SafeFuture<BlockAndNonce>
 
-  fun finalizeBlocksRiscv(
+  fun finalizeBlocks(
     aggregation: ProofToFinalize,
     aggregationLastBlob: BlobRecord,
     parentL1RollingHash: ByteArray,
@@ -192,8 +192,8 @@ interface LinethSmartContractClient :
 }
 
 interface LinethRollupSmartContractClient :
-  LinethSmartContractClient,
-  ContractVersionProvider<LinethRollupContractVersion> {
+  LinethRollupSmartContractClientReadOnly,
+  LinethSmartContractClient {
   /**
    *  Simulates the sending of a list of blobs to the smart contract, with EIP4844 transaction.
    */
@@ -205,11 +205,11 @@ interface LinethRollupSmartContractClient :
   fun submitBlobs(blobs: List<BlobRecord>, gasPriceCaps: GasPriceCaps?): SafeFuture<String>
 
   /**
-   * Submits blocks for LinethRollupV9 (RISC-V arithmetization)
+   * Submits blobs for LinethRollupV9 (RISC-V arithmetization)
    * @param preflightWithEthCall when true will call eth_call to prevalidate the transaction does not revert
    * @param onlyEthCall when true will only call eth_call without doing the actual transaction submission
    */
-  fun submitBlobsV9(
+  fun submitBlobsRiscv(
     blobData: BlobsSubmissionV9,
     gasPriceCaps: GasPriceCaps?,
     preflightWithEthCall: Boolean = true,
@@ -218,15 +218,15 @@ interface LinethRollupSmartContractClient :
 }
 
 interface LinethValidiumSmartContractClient :
-  LinethSmartContractClient,
-  ContractVersionProvider<LinethValidiumContractVersion> {
+  LinethValidiumSmartContractClientReadOnly,
+  LinethSmartContractClient {
   /**
-   *  Simulates the sending of a list of blobs to the smart contract, with EIP4844 transaction.
+   * Simulates, with eth_call, accepting the shnarf data of a list of blobs. Validium does not post blob data to L1.
    */
   fun acceptShnarfDataEthCall(blobs: List<BlobRecord>, gasPriceCaps: GasPriceCaps?): SafeFuture<String?>
 
   /**
-   * Submit a list of blobs to the smart contract, with EIP4844 transaction
+   * Submits the shnarf data of a list of blobs to the smart contract. Validium does not post blob data to L1.
    */
   fun acceptShnarfData(blobs: List<BlobRecord>, gasPriceCaps: GasPriceCaps?): SafeFuture<String>
 

@@ -132,7 +132,7 @@ fun submitBlobsAndAggregationsAndWaitExecution(
     .mapIndexed { index, (aggregation, aggBlobs) ->
       aggregation as Aggregation
       val parentAgg = aggregationsAndBlobs.getOrNull(index - 1)?.aggregation
-      val txHash = contractClientForAggregationSubmission.finalizeBlocksRiscv(
+      val txHash = contractClientForAggregationSubmission.finalizeBlocks(
         aggregation = aggregation.aggregationProof!!,
         aggregationLastBlob = aggBlobs.last(),
         parentL1RollingHash = parentAgg?.aggregationProof?.l1RollingHash ?: ByteArray(32),

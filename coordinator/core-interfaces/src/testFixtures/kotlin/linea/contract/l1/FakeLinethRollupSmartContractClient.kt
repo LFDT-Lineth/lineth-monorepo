@@ -10,7 +10,7 @@ import kotlin.random.Random
 
 /**
  * [LinethRollupSmartContractClient] for V9 blob submission and finalization, whose reads come from [readOnlyClient].
- * [submitBlobsV9] records each call and, unless it is only an eth_call, stores the transaction's last data rolling hash
+ * [submitBlobsRiscv] records each call and, unless it is only an eth_call, stores the transaction's last data rolling hash
  * in [readOnlyClient] and increments the nonce, as the contract does.
  *
  * [finalizeBlocksRiscv] fails with a failed future, and records nothing, when `endDataRollingHash` is not on L1, when
@@ -24,7 +24,7 @@ import kotlin.random.Random
 class FakeLinethRollupSmartContractClient(
   readOnlyClient: FakeLinethRollupSmartContractClientReadOnly = FakeLinethRollupSmartContractClientReadOnly(),
 ) : FakeLinethSmartContractClient(readOnlyClient), LinethRollupSmartContractClient {
-  data class SubmitBlobsV9Call(
+  data class SubmitBlobsRiscvCall(
     val blobData: BlobsSubmissionV9,
     val gasPriceCaps: GasPriceCaps?,
     val nonce: ULong,
@@ -37,30 +37,30 @@ class FakeLinethRollupSmartContractClient(
     val nonce: ULong,
   )
 
-  val submitBlobsV9Calls: MutableList<SubmitBlobsV9Call> = CopyOnWriteArrayList()
+  val submitBlobsRiscvCalls: MutableList<SubmitBlobsRiscvCall> = CopyOnWriteArrayList()
 
   /** Finalizations sent as transactions, in order. */
   val finalizeBlocksCalls: MutableList<FinalizeBlocksCall> = CopyOnWriteArrayList()
 
   /** Blobs submissions sent as transactions, in order. */
   val submittedBlobs: List<BlobsSubmissionV9>
-    get() = submitBlobsV9Calls.filterNot { it.onlyEthCall }.map { it.blobData }
+    get() = submitBlobsRiscvCalls.filterNot { it.onlyEthCall }.map { it.blobData }
 
   /** Blobs submissions sent as eth_calls only, in order. */
   val ethCalledBlobs: List<BlobsSubmissionV9>
-    get() = submitBlobsV9Calls.filter { it.onlyEthCall }.map { it.blobData }
+    get() = submitBlobsRiscvCalls.filter { it.onlyEthCall }.map { it.blobData }
 
   override fun getVersion(blockParameter: BlockParameter): SafeFuture<LinethRollupContractVersion> =
     readOnlyClient.getVersion(blockParameter)
 
   @Synchronized
-  override fun submitBlobsV9(
+  override fun submitBlobsRiscv(
     blobData: BlobsSubmissionV9,
     gasPriceCaps: GasPriceCaps?,
     preflightWithEthCall: Boolean,
     onlyEthCall: Boolean,
   ): SafeFuture<String> {
-    submitBlobsV9Calls += SubmitBlobsV9Call(blobData, gasPriceCaps, currentNonce(), onlyEthCall)
+    submitBlobsRiscvCalls += SubmitBlobsRiscvCall(blobData, gasPriceCaps, currentNonce(), onlyEthCall)
     if (!onlyEthCall) {
       readOnlyClient.storeDataRollingHash(blobData.storedDataRollingHash)
       nonce.incrementAndGet()

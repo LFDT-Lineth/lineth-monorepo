@@ -145,7 +145,7 @@ class Web3JLinethValidiumSmartContractClient(
       }
   }
 
-  override fun finalizeBlocksRiscv(
+  override fun finalizeBlocks(
     aggregation: ProofToFinalize,
     aggregationLastBlob: BlobRecord,
     parentL1RollingHash: ByteArray,

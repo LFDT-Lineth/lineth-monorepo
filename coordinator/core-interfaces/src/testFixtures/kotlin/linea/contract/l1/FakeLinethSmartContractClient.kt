@@ -26,7 +26,7 @@ open class FakeLinethSmartContractClient(
       BlockAndNonce(blockNumber = l1BlockNumber.incrementAndGet().toULong(), nonce = nonce.get().toULong()),
     )
 
-  override fun finalizeBlocksRiscv(
+  override fun finalizeBlocks(
     aggregation: ProofToFinalize,
     aggregationLastBlob: BlobRecord,
     parentL1RollingHash: ByteArray,
@@ -47,5 +47,5 @@ open class FakeLinethSmartContractClient(
     data: FinalizationDataV5,
     gasPriceCaps: GasPriceCaps?,
     preflightWithEthCall: Boolean,
-  ): SafeFuture<String> = SafeFuture.failedFuture(UnsupportedOperationException("finalizeBlocks is not supported"))
+  ): SafeFuture<String> = SafeFuture.failedFuture(UnsupportedOperationException("finalizeBlocksRiscv is not supported"))
 }

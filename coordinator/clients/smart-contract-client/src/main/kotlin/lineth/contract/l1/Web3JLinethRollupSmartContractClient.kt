@@ -161,7 +161,7 @@ class Web3JLinethRollupSmartContractClient internal constructor(
       }
   }
 
-  override fun finalizeBlocksRiscv(
+  override fun finalizeBlocks(
     aggregation: ProofToFinalize,
     aggregationLastBlob: BlobRecord,
     parentL1RollingHash: ByteArray,
@@ -221,7 +221,7 @@ class Web3JLinethRollupSmartContractClient internal constructor(
       }
   }
 
-  override fun submitBlobsV9(
+  override fun submitBlobsRiscv(
     blobData: BlobsSubmissionV9,
     gasPriceCaps: GasPriceCaps?,
     preflightWithEthCall: Boolean,
