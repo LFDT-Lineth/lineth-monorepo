@@ -11,7 +11,7 @@ import { IZkEvmV2 } from "./interfaces/IZkEvmV2.sol";
  * @custom:security-contact security-report@linea.build
  */
 abstract contract ZkEvmV2 is AccessControlUpgradeable, L1MessageServiceBase, IZkEvmV2 {
-  uint256 internal constant MODULO_R = 21888242871839275222246405745257275088548364400416034343698204186575808495617;
+  uint256 internal constant MODULO_R = 52435875175126190479447740508185965837690552500527637822603658699938581184513;
   bytes32 public constant OPERATOR_ROLE = keccak256("OPERATOR_ROLE");
 
   /// @dev DEPRECATED in favor of currentFinalizedState hash.
