@@ -1,7 +1,7 @@
-github.com/LFDT-Lineth/lineth-monorepo/arithmetization v0.0.0-20261202135753-0649f1b0280a h1:R8hezDj6JzaFB8erDp703R3H08Ay/ZUlL1BJSkPCTuA=
-github.com/LFDT-Lineth/lineth-monorepo/arithmetization v0.0.0-20261202135753-0649f1b0280a/go.mod h1:Vo/bJsza3EFIjFYMXReLrkJYgRJLXcwkX3LuQalycjM=
-github.com/LFDT-Lineth/zkc v1.2.38 h1:M1700dbIbRu+Efy34QuMPH1ob6XqWE2Zvz+OAbgMJLk=
-github.com/LFDT-Lineth/zkc v1.2.38/go.mod h1:VbcIr1KkeSaKe/ax+ZYIOly0Pcs6azyek5xaYkJzP0A=
+github.com/LFDT-Lineth/lineth-monorepo/arithmetization v0.0.0-20261219203558-8dd2a6e986ef h1:ssMaXpyd/53sYfgNztYlaOkvkbCQ5HtlO+MARejtFJE=
+github.com/LFDT-Lineth/lineth-monorepo/arithmetization v0.0.0-20261219203558-8dd2a6e986ef/go.mod h1:P5dTCZ2M1h2ZrwL+3nt9mv4arUJyYj04rR0xKZ3ena0=
+github.com/LFDT-Lineth/zkc v1.2.39 h1:Vwos+0YwymuOo+D0jJo3Jt/ktGpveR/VKakJVPxpzNs=
+github.com/LFDT-Lineth/zkc v1.2.39/go.mod h1:VbcIr1KkeSaKe/ax+ZYIOly0Pcs6azyek5xaYkJzP0A=
 github.com/bits-and-blooms/bitset v1.25.0 h1:0Ro0qF4abCkM6SqWPVj29sFhAbMPAZpaDD7xhJ10beM=
 github.com/bits-and-blooms/bitset v1.25.0/go.mod h1:7hO7Gc7Pp1vODcmWvKMRA9BNmbv6a/7QIWpPxHddWR8=
 github.com/blang/semver/v4 v4.0.0 h1:1PFHFE6yCCTv8C1TeyNNarDzntLi7wMI5i/pzqYIsAM=
