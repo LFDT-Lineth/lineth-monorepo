@@ -155,7 +155,7 @@ func (qa QuotientAccumulation) Run(run *wizard.ProverRuntime) {
 						// }
 						first = false
 					} else {
-						combinedPoly.MulAccByElement(poly, &rho)
+						combinedPoly.ScalarMulAccBase(poly, &rho)
 					}
 					continue
 				}

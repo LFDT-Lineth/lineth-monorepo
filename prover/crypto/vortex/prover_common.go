@@ -57,7 +57,7 @@ func LinearCombination(proof *OpeningProof, v []smartvectors.SmartVector, random
 				// MulAccByElement: fused E4×base multiply-accumulate (4 base muls)
 				// instead of SetFromBase + ScalarMul (E4×E4, 9 base muls via Karatsuba)
 				sv := field.Vector((*_svt)[start:stop])
-				localLinComb.MulAccByElement(sv, &x)
+				localLinComb.ScalarMulAccBase(sv, &x)
 				x.Mul(&x, &randomCoin)
 				continue
 			default:
