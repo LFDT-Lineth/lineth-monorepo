@@ -205,7 +205,9 @@ func (s *schemaScanner) collectPublicOutputs() PublicOutput {
 // scanColumns scans the column declaration of the corset [air.Schema] into the
 // [wiop.System] object. Only columns referenced by at least one constraint are
 // registered; dangling columns (present in the schema but absent from every
-// constraint) are silently skipped.
+// constraint) are silently skipped. Constant registers are skipped too: their
+// value is in the schema, and the constraints reading them get a
+// [wiop.Constant].
 func (s *schemaScanner) scanColumns() {
 
 	referenced := s.collectReferencedColumns()
@@ -290,6 +292,12 @@ func (s *schemaScanner) scanColumns() {
 
 		// Iterate each register (i.e. column) in that module
 		for _, colDecl := range modDecl.Registers() {
+			// A constant register is a [wiop.Constant] wherever it is read (see
+			// [schemaScanner.constantOf]).
+			if colDecl.IsConstant() {
+				continue
+			}
+
 			colQualifiedName := qualifiedCorsetName(moduleName, colDecl.Name())
 			if _, ok := referenced[colQualifiedName]; !ok {
 				logrus.Warnf("zkcdriver: scanColumns: skipping dangling column %q", colQualifiedName)
