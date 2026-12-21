@@ -11,7 +11,9 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils"
 	"github.com/LFDT-Lineth/zkc/pkg/ir/air"
 	"github.com/LFDT-Lineth/zkc/pkg/schema"
+	"github.com/LFDT-Lineth/zkc/pkg/schema/constraint"
 	"github.com/LFDT-Lineth/zkc/pkg/schema/register"
+	"github.com/LFDT-Lineth/zkc/pkg/util/collection/array"
 	"github.com/LFDT-Lineth/zkc/pkg/util/field/koalabear"
 )
 
@@ -335,6 +337,23 @@ func (s *schemaScanner) collectReferencedColumns() map[string]struct{} {
 					s.addColRef(frag.Module, frag.Selector.Unwrap(), referenced)
 				}
 			}
+		case *air.PermutationConstraint[koalabear.Element]:
+			for _, frag := range cs.Left {
+				for _, reg := range frag.Registers {
+					s.addColRef(frag.Module, reg, referenced)
+				}
+				if frag.HasSelector() {
+					s.addColRef(frag.Module, frag.Selector.Unwrap(), referenced)
+				}
+			}
+			for _, frag := range cs.Right {
+				for _, reg := range frag.Registers {
+					s.addColRef(frag.Module, reg, referenced)
+				}
+				if frag.HasSelector() {
+					s.addColRef(frag.Module, frag.Selector.Unwrap(), referenced)
+				}
+			}
 		}
 	}
 
@@ -479,57 +498,27 @@ func (s *schemaScanner) addConstraintInComp(name string, corsetCS schema.Constra
 	case *air.LookupConstraint[koalabear.Element]:
 
 		var (
-			cSource                  = cs.Sources[0]
-			cTarget                  = cs.Targets[0]
-			numCol                   = cSource.Len()
-			wSources                 = make([]*wiop.ColumnView, numCol)
-			wTargets                 = make([]*wiop.ColumnView, numCol)
-			tableSource, tableTarget wiop.Table
+			tableSources = s.tablesFromVectors(cs.Sources)
+			tableTargets = s.tablesFromVectors(cs.Targets)
 		)
-
-		if numCol == 0 {
-			// @alex Technically, this should be a panic but for now the
-			// arithmetization may give us lookup tables with 0 columns. We
-			// just skip those.
-			logrus.Warnf("zkcdriver: inclusion constraint %q has zero columns; skipping", name)
-			return
-		}
-
 		// Sanity check for fragment lookup
 		if len(cs.Sources) != 1 {
 			utils.Panic("lookup %q has %d source fragments; only single-fragment lookups are supported", name, len(cs.Sources))
 		}
-
-		// this will panic over interleaved columns, we can debug that later
-		for i := range numCol {
-			wSources[i] = s.compColumnByCorsetID(cSource.Module, cSource.Registers[i]).View()
-			wTargets[i] = s.compColumnByCorsetID(cTarget.Module, cTarget.Registers[i]).View()
-		}
-
-		if cSource.HasSelector() {
-			// source vector only has selector
-			selectorSourceRaw := cSource.Selector.Unwrap()
-			selectorSource := s.compColumnByCorsetID(cSource.Module, selectorSourceRaw).View()
-			tableSource = wiop.NewFilteredTable(selectorSource, wSources...)
-		} else {
-			tableSource = wiop.NewTable(wSources...)
-		}
-
-		if cTarget.HasSelector() {
-			// Target vector only has selector
-			selectorTargetRaw := cTarget.Selector.Unwrap()
-			selectorTarget := s.compColumnByCorsetID(cTarget.Module, selectorTargetRaw).View()
-			tableTarget = wiop.NewFilteredTable(selectorTarget, wTargets...)
-		} else {
-			tableTarget = wiop.NewTable(wTargets...)
-		}
-
+		//
 		_ = s.Sys.NewInclusion(
-			s.Sys.Context.Childf("lookup-%v", name),
-			[]wiop.Table{tableSource},
-			[]wiop.Table{tableTarget},
+			s.Sys.Context.Childf("lookup-%v", name), tableSources, tableTargets,
 		)
 
+	case *air.PermutationConstraint[koalabear.Element]:
+		var (
+			tablesLeft  = s.tablesFromVectors(cs.Left)
+			tablesRight = s.tablesFromVectors(cs.Right)
+		)
+		//
+		_ = s.Sys.NewPermutation(
+			s.Sys.Context.Childf("permutation-%v", name), tablesLeft, tablesRight,
+		)
 	case *air.VanishingConstraint[koalabear.Element]:
 
 		var (
@@ -568,6 +557,32 @@ func (s *schemaScanner) addConstraintInComp(name string, corsetCS schema.Constra
 
 	default:
 		utils.Panic("unexpected constraint type: %s", cs.Lisp(s.Schema).String(false))
+	}
+}
+
+// Translate one or more AIR constraint vectors into one or more tables
+func (s *schemaScanner) tablesFromVectors(vectors []constraint.Vector) (tables []wiop.Table) {
+	for _, v := range vectors {
+		tables = append(tables, s.tableFromVector(v))
+	}
+	//
+	return tables
+}
+
+// Translate an AIR constraint vector into a table
+func (s *schemaScanner) tableFromVector(vec constraint.Vector) wiop.Table {
+	// Map vector to columns
+	var wSources = array.Map(vec.Registers, func(_ uint, rid register.Id) *wiop.ColumnView {
+		return s.compColumnByCorsetID(vec.Module, rid).View()
+	})
+	// Distinguish filtered / unfiltered case
+	if vec.HasSelector() {
+		// source vector only has selector
+		selectorSourceRaw := vec.Selector.Unwrap()
+		selectorSource := s.compColumnByCorsetID(vec.Module, selectorSourceRaw).View()
+		return wiop.NewFilteredTable(selectorSource, wSources...)
+	} else {
+		return wiop.NewTable(wSources...)
 	}
 }
 
