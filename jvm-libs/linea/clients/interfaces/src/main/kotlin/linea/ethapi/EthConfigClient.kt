@@ -80,16 +80,3 @@ data class SystemContracts(
     }
   }
 }
-
-/**
- * The system contracts of the fork currently in effect, for proving [expectedChainId].
- * Fails when the current fork lacks one of them that it should define.
- */
-fun EthConfig.systemContracts(expectedChainId: ULong): SystemContracts {
-  require(current.chainId == expectedChainId) {
-    "eth_config chainId=${current.chainId} does not match expected chainId=$expectedChainId"
-  }
-  return requireNotNull(SystemContracts.fromEthConfig(current.systemContracts)) {
-    "eth_config current fork does not define all of ${SystemContracts.ETH_CONFIG_KEYS}: ${current.systemContracts}"
-  }
-}
