@@ -37,7 +37,14 @@ data class ConflationConfig(
   val l2Executions: L2Executions? = null,
   val rollup: Rollup? = null,
   val rollupAggregation: RollupAggregation? = null,
+  val pastForks: List<PastFork> = emptyList(),
 ) : FeatureToggle {
+  /** An L2 fork that `eth_config` no longer reports. [systemContracts] is keyed by `eth_config` name. */
+  data class PastFork(
+    val activationTimestamp: Instant,
+    val systemContracts: Map<String, String>,
+  )
+
   /**
    * Batches: the conflations whose blocks one l2-execution proof covers. Every limit is optional, but at least one must
    * be set so batches end.

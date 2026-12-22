@@ -51,6 +51,7 @@ Block conflation, blob compression, and proof aggregation settings.
 | `conflation.l2-request-retries.max-retries` | Maximum number of retry attempts. Omit for endless retries. Example: `3`. | `UInt?` | no | - | active |
 | `conflation.l2-request-retries.timeout` | Overall timeout across all retry attempts. Omit to disable the timeout. Example: `PT10S`. | `Duration?` | no | - | active |
 | `conflation.new-blocks-polling-interval` | Interval between polls for new L2 blocks. | `Duration` | no | `PT1S` | active |
+| `conflation.past-forks` | RISC-V only. L2 forks the node's `eth_config` no longer reports, each with its `activation-timestamp` and its `system-contracts` keyed by `eth_config` name. Needed only when the coordinator restarts after a fork with batches from before it still to be proven. | `List<PastForkToml>` | no | `[]` | active |
 | `conflation.proof-aggregation.aggregation-size-multiple-of` | Aggregations are only closed when their size is a multiple of this value. | `UInt` | no | `1` | active |
 | `conflation.proof-aggregation.blobs-limit` | Maximum number of blobs in a single aggregation. Omit for no explicit limit. Example: `6`. | `UInt?` | no | - | active |
 | `conflation.proof-aggregation.coordinator-polling-interval` | Interval between coordinator polls for new proofs to aggregate. | `Duration` | no | `PT3S` | active |

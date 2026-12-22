@@ -372,6 +372,16 @@
         "deprecated": false,
         "replacement": null
       },
+      "conflation.past-forks": {
+        "type": "List<PastForkToml>",
+        "section": false,
+        "required": false,
+        "default": "[]",
+        "description": "RISC-V only. L2 forks the node's `eth_config` no longer reports, each with its `activation-timestamp` and its `system-contracts` keyed by `eth_config` name. Needed only when the coordinator restarts after a fork with batches from before it still to be proven.",
+        "example": null,
+        "deprecated": false,
+        "replacement": null
+      },
       "conflation.proof-aggregation": {
         "type": "ProofAggregationToml",
         "section": true,

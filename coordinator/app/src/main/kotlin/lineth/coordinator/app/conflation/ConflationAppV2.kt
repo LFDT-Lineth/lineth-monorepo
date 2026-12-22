@@ -8,6 +8,7 @@ import linea.domain.Block
 import linea.domain.BlockCounters
 import linea.domain.BlocksConflation
 import linea.ethapi.EthApiClient
+import linea.ethapi.ForkConfig
 import linea.ethapi.extensions.ethGetBlocksByNumberRangeFullTxs
 import linea.ftx.ForcedTransactionsApp
 import linea.kotlin.encodeHex
@@ -168,7 +169,13 @@ class ConflationAppV2(
       executionPayloadClient = l2Clients.executionPayload,
       forcedTransactionsDao = forcedTransactionsDao,
       chainId = chainId,
-      systemContractsProvider = EthConfigSystemContractsProvider(l2Clients.ethConfig, chainId),
+      systemContractsProvider = EthConfigSystemContractsProvider(
+        ethConfigClient = l2Clients.ethConfig,
+        chainId = chainId,
+        pastForks = configs.conflation.pastForks.map {
+          ForkConfig(it.activationTimestamp.epochSeconds.toULong(), chainId, it.systemContracts)
+        },
+      ),
     )
 
     val batchProofHandler = BatchProofHandlerImpl(batchesRepository)

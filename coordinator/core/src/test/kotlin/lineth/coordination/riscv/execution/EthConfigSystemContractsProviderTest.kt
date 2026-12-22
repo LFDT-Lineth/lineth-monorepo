@@ -31,12 +31,10 @@ class EthConfigSystemContractsProviderTest {
   )
 
   private var ethConfig = EthConfig(current = osaka, next = amsterdam, last = amsterdam)
-  private val provider = EthConfigSystemContractsProvider(
-    ethConfigClient = object : EthConfigClient {
-      override fun ethConfig(): SafeFuture<EthConfig> = SafeFuture.completedFuture(ethConfig)
-    },
-    chainId = CHAIN_ID,
-  )
+  private val ethConfigClient = object : EthConfigClient {
+    override fun ethConfig(): SafeFuture<EthConfig> = SafeFuture.completedFuture(ethConfig)
+  }
+  private val provider = EthConfigSystemContractsProvider(ethConfigClient, CHAIN_ID)
 
   @Test
   fun `takes the contracts of the fork in effect at the conflation's blocks`() {
@@ -65,6 +63,14 @@ class EthConfigSystemContractsProviderTest {
     ethConfig = EthConfig(current = amsterdam, next = null, last = null)
     assertThatThrownBy { provider.systemContracts(10UL, 20UL).get() }
       .hasStackTraceContaining("eth_config reports no fork in effect at timestamp=10")
+  }
+
+  @Test
+  fun `takes a fork the node no longer reports from the past forks`() {
+    ethConfig = EthConfig(current = amsterdam, next = null, last = null)
+    val restarted = EthConfigSystemContractsProvider(ethConfigClient, CHAIN_ID, pastForks = listOf(osaka))
+    assertThat(restarted.systemContracts(10UL, 99UL).get()).isEqualTo(expectedOsaka)
+    assertThat(restarted.systemContracts(100UL, 120UL).get()).isEqualTo(expectedAmsterdam)
   }
 
   private companion object {
