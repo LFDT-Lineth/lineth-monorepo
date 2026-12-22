@@ -5,7 +5,7 @@ import linea.ethapi.ForkConfig
 import linea.ethapi.SystemContracts
 import linea.ethapi.systemContracts
 import tech.pegasys.teku.infrastructure.async.SafeFuture
-import java.util.concurrent.ConcurrentSkipListMap
+import java.util.TreeMap
 
 /** The system contracts of the fork in effect for a conflation. */
 fun interface SystemContractsProvider {
@@ -31,20 +31,24 @@ class EthConfigSystemContractsProvider(
   private val chainId: ULong,
   pastForks: List<ForkConfig> = emptyList(),
 ) : SystemContractsProvider {
-  private val forksByActivationTime = ConcurrentSkipListMap(pastForks.associateBy { it.activationTime })
+  private val forksByActivationTime = TreeMap(pastForks.associateBy { it.activationTime })
 
   override fun systemContracts(firstBlockTimestamp: ULong, lastBlockTimestamp: ULong): SafeFuture<SystemContracts> =
     ethConfigClient.ethConfig().thenApply { config ->
-      listOfNotNull(config.current, config.next, config.last).forEach { fork ->
-        forksByActivationTime[fork.activationTime] = fork
+      synchronized(forksByActivationTime) {
+        // A scheduled fork can be rescheduled, so only the ones reported now count.
+        forksByActivationTime.tailMap(config.current.activationTime, false).clear()
+        listOfNotNull(config.current, config.next, config.last).forEach { fork ->
+          forksByActivationTime[fork.activationTime] = fork
+        }
+        val fork = forkAt(firstBlockTimestamp)
+        val lastBlockFork = forkAt(lastBlockTimestamp)
+        require(fork.activationTime == lastBlockFork.activationTime) {
+          "conflation spans the fork activated at ${lastBlockFork.activationTime}: " +
+            "firstBlockTimestamp=$firstBlockTimestamp lastBlockTimestamp=$lastBlockTimestamp"
+        }
+        fork.systemContracts(chainId)
       }
-      val fork = forkAt(firstBlockTimestamp)
-      val lastBlockFork = forkAt(lastBlockTimestamp)
-      require(fork.activationTime == lastBlockFork.activationTime) {
-        "conflation spans the fork activated at ${lastBlockFork.activationTime}: " +
-          "firstBlockTimestamp=$firstBlockTimestamp lastBlockTimestamp=$lastBlockTimestamp"
-      }
-      fork.systemContracts(chainId)
     }
 
   private fun forkAt(timestamp: ULong): ForkConfig =

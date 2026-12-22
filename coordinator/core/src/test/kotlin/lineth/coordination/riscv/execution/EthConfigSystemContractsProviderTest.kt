@@ -53,6 +53,16 @@ class EthConfigSystemContractsProviderTest {
   }
 
   @Test
+  fun `forgets the old activation time of a rescheduled fork`() {
+    assertThat(provider.systemContracts(10UL, 20UL).get()).isEqualTo(expectedOsaka)
+
+    val rescheduled = amsterdam.copy(activationTime = 200UL)
+    ethConfig = EthConfig(current = osaka, next = rescheduled, last = rescheduled)
+    assertThat(provider.systemContracts(90UL, 199UL).get()).isEqualTo(expectedOsaka)
+    assertThat(provider.systemContracts(200UL, 220UL).get()).isEqualTo(expectedAmsterdam)
+  }
+
+  @Test
   fun `rejects a conflation that spans a fork`() {
     assertThatThrownBy { provider.systemContracts(90UL, 110UL).get() }
       .hasStackTraceContaining("conflation spans the fork activated at 100")

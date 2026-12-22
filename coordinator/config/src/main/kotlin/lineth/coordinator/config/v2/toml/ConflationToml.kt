@@ -162,12 +162,7 @@ data class ConflationToml(
   }
 
   data class PastForkToml(
-    @param:ConfigDoc(description = "Timestamp the fork activated at.", example = "2027-01-01T00:00:00Z")
     val activationTimestamp: Instant,
-    @param:ConfigDoc(
-      description = "System contracts of the fork, keyed by `eth_config` name.",
-      example = "{ BEACON_ROOTS_ADDRESS = \"0x000f3df6d732807ef1319fb7b8bb8522d0beac02\", ... }",
-    )
     val systemContracts: Map<String, String>,
   )
 
