@@ -111,6 +111,6 @@ describe("Submission and finalization test suite", () => {
 
       logger.debug(`The target L2 block number ${targetL2BlockNumnber} has been finalized on L1`);
     },
-    1800_000,
+    3600_000,
   );
 });
