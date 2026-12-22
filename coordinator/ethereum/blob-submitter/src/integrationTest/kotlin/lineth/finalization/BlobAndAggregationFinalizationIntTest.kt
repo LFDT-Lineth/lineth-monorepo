@@ -100,7 +100,7 @@ class BlobAndAggregationFinalizationIntTest : CleanDbTestSuiteParallel() {
 
     @Suppress("DEPRECATION")
     val alreadySubmittedBlobFilter = L1ShnarfBasedAlreadySubmittedBlobsFilter(
-      lineaSmartContractClientReadOnly = linethRollupContractForDataSubmissionV6,
+      linethSmartContractClientReadOnly = linethRollupContractForDataSubmissionV6,
       acceptedBlobEndBlockNumberConsumer = acceptedBlobEndBlockNumberConsumer,
     )
     val blobSubmittedEventConsumers = mapOf(
@@ -117,7 +117,7 @@ class BlobAndAggregationFinalizationIntTest : CleanDbTestSuiteParallel() {
         ),
         blobsRepository = blobsRepository,
         aggregationsRepository = aggregationsRepository,
-        lineaSmartContractClient = linethRollupContractForDataSubmissionV6,
+        linethSmartContractClient = linethRollupContractForDataSubmissionV6,
         alreadySubmittedBlobsFilter = alreadySubmittedBlobFilter,
         gasPriceCapProvider = FakeGasPriceCapProvider(),
         blobSubmittedEventDispatcher = EventDispatcher(blobSubmittedEventConsumers),
@@ -141,7 +141,7 @@ class BlobAndAggregationFinalizationIntTest : CleanDbTestSuiteParallel() {
       )
 
       val aggregationSubmitter = AggregationSubmitterImpl(
-        lineaSmartContractClient = linethRollupContractForAggregationSubmission,
+        linethSmartContractClient = linethRollupContractForAggregationSubmission,
         gasPriceCapProvider = FakeGasPriceCapProvider(),
         aggregationSubmittedEventConsumer = EventDispatcher(submittedFinalizationConsumers),
         clock = fakeClock,
@@ -155,7 +155,7 @@ class BlobAndAggregationFinalizationIntTest : CleanDbTestSuiteParallel() {
         aggregationSubmitter = aggregationSubmitter,
         aggregationsRepository = aggregationsRepository,
         blobsRepository = blobsRepository,
-        lineaSmartContractClient = linethRollupContractForAggregationSubmission,
+        linethSmartContractClient = linethRollupContractForAggregationSubmission,
         alreadySubmittedBlobsFilter = alreadySubmittedBlobFilter,
         vertx = vertx,
         clock = fakeClock,

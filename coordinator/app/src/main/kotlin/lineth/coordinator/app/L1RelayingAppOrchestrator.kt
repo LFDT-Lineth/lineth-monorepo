@@ -4,10 +4,10 @@ import io.vertx.core.Vertx
 import linea.LongRunningService
 import linea.contract.l1.ContractVersionProvider
 import linea.contract.l1.FinalizedStateDataClientReadOnly
-import linea.contract.l1.LineaValidiumContractVersion
-import linea.contract.l1.LineaValidiumSmartContractClientReadOnly
 import linea.contract.l1.LinethRollupContractVersion
 import linea.contract.l1.LinethRollupSmartContractClientReadOnly
+import linea.contract.l1.LinethValidiumContractVersion
+import linea.contract.l1.LinethValidiumSmartContractClientReadOnly
 import linea.domain.BlockParameter
 import lineth.coordinator.app.L1RelayingAppOrchestrator.Companion.awaitL1ContractUpgradedForRiscv
 import net.consensys.linea.async.AsyncRetryer
@@ -165,8 +165,8 @@ class L1RelayingAppOrchestrator(
         is LinethRollupSmartContractClientReadOnly ->
           awaitVersion(vertx, pollingInterval, contractClient, LinethRollupContractVersion.V9, log)
 
-        is LineaValidiumSmartContractClientReadOnly ->
-          awaitVersion(vertx, pollingInterval, contractClient, LineaValidiumContractVersion.V3, log)
+        is LinethValidiumSmartContractClientReadOnly ->
+          awaitVersion(vertx, pollingInterval, contractClient, LinethValidiumContractVersion.V3, log)
 
         else -> SafeFuture.failedFuture<Unit>(
           IllegalArgumentException("unsupported L1 contract client: ${contractClient::class.java.name}"),

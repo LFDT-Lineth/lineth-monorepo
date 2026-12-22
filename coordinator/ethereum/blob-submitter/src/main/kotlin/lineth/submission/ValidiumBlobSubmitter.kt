@@ -1,6 +1,6 @@
 package lineth.submission
 
-import linea.contract.l1.LineaValidiumSmartContractClient
+import linea.contract.l1.LinethValidiumSmartContractClient
 import linea.domain.BlobRecord
 import linea.domain.BlobSubmittedEvent
 import linea.domain.toBlockIntervalsString
@@ -12,7 +12,7 @@ import java.util.function.Consumer
 import kotlin.time.Clock
 
 class ValidiumBlobSubmitter(
-  private val contract: LineaValidiumSmartContractClient,
+  private val contract: LinethValidiumSmartContractClient,
   private val gasPriceCapProvider: GasPriceCapProvider?,
   private val blobSubmittedEventConsumer: Consumer<BlobSubmittedEvent> = Consumer<BlobSubmittedEvent> { },
   private val clock: Clock = Clock.System,

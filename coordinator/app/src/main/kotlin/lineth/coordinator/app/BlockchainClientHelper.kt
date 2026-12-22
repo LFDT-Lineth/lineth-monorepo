@@ -1,15 +1,15 @@
 package lineth.coordinator.app
 
 import io.vertx.core.Vertx
-import linea.contract.l1.LineaSmartContractClient
+import linea.contract.l1.LinethSmartContractClient
 import linea.domain.BlockParameter
 import linea.ethapi.EthLogsSearcherImpl
 import linea.web3j.ECKeypairSignerAdapter
 import linea.web3j.SmartContractErrors
 import linea.web3j.ethapi.createEthApiClient
 import linea.web3j.transactionmanager.AsyncFriendlyTransactionManager
-import lineth.contract.l1.Web3JLineaValidiumSmartContractClient
 import lineth.contract.l1.Web3JLinethRollupSmartContractClient
+import lineth.contract.l1.Web3JLinethValidiumSmartContractClient
 import lineth.coordinator.config.v2.L1SubmissionConfig
 import lineth.coordinator.config.v2.SignerConfig
 import lineth.ethereum.gaspricing.BoundableFeeCalculator
@@ -38,7 +38,7 @@ fun createTransactionManager(
  * @param contractDeploymentBlockNumber the L1 block the contract was deployed at, which the search for its
  * `FinalizedStateUpdated` event starts from; from the earliest block when null.
  */
-fun createLineaContractClient(
+fun createLinethContractClient(
   vertx: Vertx,
   dataAvailabilityType: L1SubmissionConfig.DataAvailability,
   contractAddress: String,
@@ -48,7 +48,7 @@ fun createLineaContractClient(
   smartContractErrors: SmartContractErrors,
   useEthEstimateGas: Boolean,
   contractDeploymentBlockNumber: BlockParameter.BlockNumber?,
-): LineaSmartContractClient {
+): LinethSmartContractClient {
   val finalizedStateSearchInitialBlockParameter = contractDeploymentBlockNumber ?: BlockParameter.Tag.EARLIEST
   return when (dataAvailabilityType) {
     L1SubmissionConfig.DataAvailability.ROLLUP ->
@@ -64,7 +64,7 @@ fun createLineaContractClient(
       )
 
     L1SubmissionConfig.DataAvailability.VALIDIUM ->
-      Web3JLineaValidiumSmartContractClient.load(
+      Web3JLinethValidiumSmartContractClient.load(
         contractAddress = contractAddress,
         web3j = web3jClient,
         transactionManager = transactionManager,
@@ -83,7 +83,7 @@ fun createLineaContractClient(
  * @param contractDeploymentBlockNumber the L1 block the contract was deployed at, which the search for its
  * `FinalizedStateUpdated` event starts from; from the earliest block when null.
  */
-fun createLineaContractClient(
+fun createLinethContractClient(
   l1ChainId: ULong,
   contractAddress: String,
   smartContractErrors: SmartContractErrors,
@@ -97,7 +97,7 @@ fun createLineaContractClient(
   contractDeploymentBlockNumber: BlockParameter.BlockNumber?,
   signerFactory: SignerFactory = DefaultSignerFactory,
   useEthEstimateGas: Boolean = false,
-): LineaSmartContractClient {
+): LinethSmartContractClient {
   val l1PriorityFeeCalculator: FeesCalculator = BoundableFeeCalculator(
     BoundableFeeCalculator.Config(
       feeUpperBound = gasConfig.fallback.priorityFeePerGasUpperBound.toDouble(),
@@ -126,7 +126,7 @@ fun createLineaContractClient(
     client = l1Web3jClient,
     signerFactory = signerFactory,
   )
-  return createLineaContractClient(
+  return createLinethContractClient(
     vertx = vertx,
     dataAvailabilityType = dataAvailabilityType,
     contractAddress = contractAddress,

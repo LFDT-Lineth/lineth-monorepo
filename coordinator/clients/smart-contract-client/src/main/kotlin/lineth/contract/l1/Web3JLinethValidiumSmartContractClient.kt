@@ -4,8 +4,8 @@ import linea.EthLogsSearcher
 import linea.contract.ValidiumV1
 import linea.contract.l1.BlockAndNonce
 import linea.contract.l1.FinalizationDataV5
-import linea.contract.l1.LineaValidiumSmartContractClient
-import linea.contract.l1.Web3JLineaValidiumSmartContractClientReadOnly
+import linea.contract.l1.LinethValidiumSmartContractClient
+import linea.contract.l1.Web3JLinethValidiumSmartContractClientReadOnly
 import linea.domain.BlobRecord
 import linea.domain.BlockParameter
 import linea.domain.ProofToFinalize
@@ -21,7 +21,7 @@ import org.web3j.tx.gas.ContractGasProvider
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 import java.math.BigInteger
 
-class Web3JLineaValidiumSmartContractClient(
+class Web3JLinethValidiumSmartContractClient(
   web3j: Web3j,
   contractAddress: String,
   private val transactionManager: AsyncFriendlyTransactionManager,
@@ -29,13 +29,13 @@ class Web3JLineaValidiumSmartContractClient(
   private val web3jLineaClient: ValidiumV1,
   ethLogsSearcher: EthLogsSearcher,
   finalizedStateSearchInitialBlockParameter: BlockParameter = BlockParameter.Tag.EARLIEST,
-) : Web3JLineaValidiumSmartContractClientReadOnly(
+) : Web3JLinethValidiumSmartContractClientReadOnly(
   web3j = web3j,
   contractAddress = contractAddress,
   ethLogsSearcher = ethLogsSearcher,
   finalizedStateSearchInitialBlockParameter = finalizedStateSearchInitialBlockParameter,
 ),
-  LineaValidiumSmartContractClient {
+  LinethValidiumSmartContractClient {
   companion object {
     fun load(
       contractAddress: String,
@@ -46,7 +46,7 @@ class Web3JLineaValidiumSmartContractClient(
       ethLogsSearcher: EthLogsSearcher,
       useEthEstimateGas: Boolean,
       finalizedStateSearchInitialBlockParameter: BlockParameter = BlockParameter.Tag.EARLIEST,
-    ): Web3JLineaValidiumSmartContractClient {
+    ): Web3JLinethValidiumSmartContractClient {
       val web3JContractAsyncHelper =
         Web3JContractAsyncHelper(
           contractAddress = contractAddress,
@@ -64,7 +64,7 @@ class Web3JLineaValidiumSmartContractClient(
           contractGasProvider = contractGasProvider,
           web3jContractHelper = web3JContractAsyncHelper,
         )
-      return Web3JLineaValidiumSmartContractClient(
+      return Web3JLinethValidiumSmartContractClient(
         contractAddress = contractAddress,
         web3j = web3j,
         transactionManager = transactionManager,
@@ -190,7 +190,7 @@ class Web3JLineaValidiumSmartContractClient(
       }
   }
 
-  override fun finalizeBlocksV9(
+  override fun finalizeBlocksRiscv(
     data: FinalizationDataV5,
     gasPriceCaps: GasPriceCaps?,
     preflightWithEthCall: Boolean,
