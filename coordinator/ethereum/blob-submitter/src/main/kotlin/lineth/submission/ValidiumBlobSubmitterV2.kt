@@ -1,6 +1,6 @@
 package lineth.submission
 
-import linea.contract.l1.LineaValidiumSmartContractClient
+import linea.contract.l1.LinethValidiumSmartContractClient
 import linea.domain.BlobSubmittedEvent
 import lineth.gaspricing.GasPriceCapProviderV2
 import org.apache.logging.log4j.LogManager
@@ -15,7 +15,7 @@ import kotlin.time.Clock
  * aggregation's last blob, whose data rolling hash must be stored for the aggregation to finalize.
  */
 class ValidiumBlobSubmitterV2(
-  private val contract: LineaValidiumSmartContractClient,
+  private val contract: LinethValidiumSmartContractClient,
   private val gasPriceCapProvider: GasPriceCapProviderV2?,
   private val blobSubmittedEventConsumer: Consumer<BlobSubmittedEvent> = Consumer<BlobSubmittedEvent> { },
   private val clock: Clock = Clock.System,

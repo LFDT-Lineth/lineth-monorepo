@@ -1,0 +1,80 @@
+{
+  "description": "Forced transactions: L1 reads the rolling hash of each finalization's last processed forced transaction from its own storage, and refuses a finalization while the next forced transaction's deadline falls inside its blocks. Each finalization lists the forced transactions the test stores first, with rising deadlines inside the blocks that process them.",
+  "seed": 8,
+  "chainConfig": {
+    "chainId": 59144,
+    "baseFee": 7,
+    "coinbase": "0x8f81e2e3f8b46467523463835f965ffe476e1c9e",
+    "l2MessageServiceAddress": "0x508ca82df566dcd1b0de8296e70a96332cd644ec",
+    "deposit": "0x00000000219ab540356cbb839cbe05303d7705fa",
+    "withdrawalRequest": "0x00000961ef480eb55e80d19ad83579a64c007002",
+    "consolidationRequest": "0x0000bbddc7ce488642fb579f8b00f3a590007251",
+    "builderDepositRequest": "0x0000000000000000000000000000000000000000",
+    "builderExitRequest": "0x0000000000000000000000000000000000000000"
+  },
+  "start": {
+    "blockNumber": 0,
+    "blockTimestamp": 1683325137,
+    "blockHash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+    "l1L2RollingHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "l1L2MessageNumber": 0,
+    "ftxRollingHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "processedFtxNumber": 0
+  },
+  "steps": [
+    {
+      "why": "Data for the first finalization.",
+      "submitBlobs": {
+        "payloadSizes": [
+          2000
+        ]
+      }
+    },
+    {
+      "why": "Process forced transactions 1 and 2. Forced transaction 3, if already stored, has its deadline past block 10, so L1 accepts.",
+      "finalize": {
+        "finalCarryOverTailBytes": 0,
+        "l1L2Messages": 0,
+        "processedFtx": 2,
+        "rollups": [
+          {
+            "blocks": 10,
+            "l2L1Messages": 0,
+            "messagingBlocks": [],
+            "filteredAddresses": 0
+          }
+        ]
+      }
+    },
+    {
+      "why": "Data for the second finalization.",
+      "submitBlobs": {
+        "payloadSizes": [
+          2000
+        ]
+      }
+    },
+    {
+      "why": "Process forced transaction 3 across two rollups: the guest carries the rolling hash across the junction.",
+      "finalize": {
+        "finalCarryOverTailBytes": 0,
+        "l1L2Messages": 0,
+        "processedFtx": 1,
+        "rollups": [
+          {
+            "blocks": 4,
+            "l2L1Messages": 0,
+            "messagingBlocks": [],
+            "filteredAddresses": 0
+          },
+          {
+            "blocks": 4,
+            "l2L1Messages": 0,
+            "messagingBlocks": [],
+            "filteredAddresses": 0
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -150,7 +150,12 @@ data class FinalizationDataV5(
   }
 }
 
-interface LineaSmartContractClient : LineaSmartContractClientReadOnly {
+/**
+ * Write client for the L1 contract. It also provides the finalized state, since finalization continues from it.
+ */
+interface LinethSmartContractClient :
+  LinethSmartContractClientReadOnly,
+  LinethSmartContractFinalizedStateProvider {
   fun currentNonce(): ULong
 
   /**
@@ -174,15 +179,12 @@ interface LineaSmartContractClient : LineaSmartContractClientReadOnly {
     parentL1RollingHashMessageNumber: Long,
     gasPriceCaps: GasPriceCaps?,
   ): SafeFuture<String>
-}
 
-interface LinethFinalizationSmartContractClient :
-  LineaSmartContractClient {
   /**
-   * Finalizes blocks for V9 (RISC-V arithmetization)
+   * Finalizes blocks for LinethRollupV9/ValidiumV3 (RISC-V arithmetization)
    * @param preflightWithEthCall when true will call eth_call to prevalidate the transaction does not revert
    */
-  fun finalizeBlocksV9(
+  fun finalizeBlocksRiscv(
     data: FinalizationDataV5,
     gasPriceCaps: GasPriceCaps?,
     preflightWithEthCall: Boolean = true,
@@ -191,8 +193,7 @@ interface LinethFinalizationSmartContractClient :
 
 interface LinethRollupSmartContractClient :
   LinethRollupSmartContractClientReadOnly,
-  LinethFinalizationSmartContractClient,
-  LineaSmartContractClient {
+  LinethSmartContractClient {
   /**
    *  Simulates the sending of a list of blobs to the smart contract, with EIP4844 transaction.
    */
@@ -204,11 +205,11 @@ interface LinethRollupSmartContractClient :
   fun submitBlobs(blobs: List<BlobRecord>, gasPriceCaps: GasPriceCaps?): SafeFuture<String>
 
   /**
-   * Submits blocks for V9 (RISC-V arithmetization)
+   * Submits blobs for LinethRollupV9 (RISC-V arithmetization)
    * @param preflightWithEthCall when true will call eth_call to prevalidate the transaction does not revert
    * @param onlyEthCall when true will only call eth_call without doing the actual transaction submission
    */
-  fun submitBlobsV9(
+  fun submitBlobsRiscv(
     blobData: BlobsSubmissionV9,
     gasPriceCaps: GasPriceCaps?,
     preflightWithEthCall: Boolean = true,
@@ -216,17 +217,16 @@ interface LinethRollupSmartContractClient :
   ): SafeFuture<String>
 }
 
-interface LineaValidiumSmartContractClient :
-  LineaValidiumSmartContractClientReadOnly,
-  LinethFinalizationSmartContractClient,
-  LineaSmartContractClient {
+interface LinethValidiumSmartContractClient :
+  LinethValidiumSmartContractClientReadOnly,
+  LinethSmartContractClient {
   /**
-   *  Simulates the sending of a list of blobs to the smart contract, with EIP4844 transaction.
+   * Simulates, with eth_call, accepting the shnarf data of a list of blobs. Validium does not post blob data to L1.
    */
   fun acceptShnarfDataEthCall(blobs: List<BlobRecord>, gasPriceCaps: GasPriceCaps?): SafeFuture<String?>
 
   /**
-   * Submit a list of blobs to the smart contract, with EIP4844 transaction
+   * Submits the shnarf data of a list of blobs to the smart contract. Validium does not post blob data to L1.
    */
   fun acceptShnarfData(blobs: List<BlobRecord>, gasPriceCaps: GasPriceCaps?): SafeFuture<String>
 

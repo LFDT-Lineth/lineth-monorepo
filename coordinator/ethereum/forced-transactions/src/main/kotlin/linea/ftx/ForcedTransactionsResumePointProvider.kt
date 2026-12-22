@@ -1,6 +1,6 @@
 package linea.ftx
 
-import linea.contract.l1.LinethRollupSmartContractClientReadOnlyFinalizedStateProvider
+import linea.contract.l1.LinethSmartContractFinalizedStateProvider
 import linea.domain.BlockParameter
 import lineth.persistence.ForcedTransactionRecord
 import lineth.persistence.ForcedTransactionsDao
@@ -14,7 +14,7 @@ fun interface ForcedTransactionsResumePointProvider {
 }
 
 internal class ForcedTransactionsResumePointProviderImpl(
-  val finalizedStateProvider: LinethRollupSmartContractClientReadOnlyFinalizedStateProvider,
+  val finalizedStateProvider: LinethSmartContractFinalizedStateProvider,
   val l1HighestBlock: BlockParameter,
   val ftxDao: ForcedTransactionsDao,
   val log: Logger = LogManager.getLogger(ForcedTransactionsResumePointProvider::class.java),

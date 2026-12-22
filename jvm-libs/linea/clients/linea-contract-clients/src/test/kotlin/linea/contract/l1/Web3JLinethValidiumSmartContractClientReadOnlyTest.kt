@@ -32,12 +32,12 @@ import java.util.concurrent.CompletableFuture
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
-class Web3JLineaValidiumSmartContractClientReadOnlyTest {
+class Web3JLinethValidiumSmartContractClientReadOnlyTest {
   private val contractAddress = "0x" + "aa".repeat(20)
   private val vertx = Vertx.vertx(vertxTestOptions)
   private val l1Client = FakeEthApiClient()
 
-  private val client = Web3JLineaValidiumSmartContractClientReadOnly(
+  private val client = Web3JLinethValidiumSmartContractClientReadOnly(
     web3j = mock<Web3j>(), // not used by parseContractVersion
     contractAddress = contractAddress,
     ethLogsSearcher = mock<EthLogsSearcher>(),
@@ -50,10 +50,10 @@ class Web3JLineaValidiumSmartContractClientReadOnlyTest {
 
   @Test
   fun `parseContractVersion maps major version prefixes and rejects unsupported versions`() {
-    assertThat(client.parseContractVersion("1.0")).isEqualTo(LineaValidiumContractVersion.V1)
-    assertThat(client.parseContractVersion("2.0")).isEqualTo(LineaValidiumContractVersion.V2)
-    assertThat(client.parseContractVersion("3.0")).isEqualTo(LineaValidiumContractVersion.V3)
-    assertThat(client.parseContractVersion("3.1.0-rc.1")).isEqualTo(LineaValidiumContractVersion.V3)
+    assertThat(client.parseContractVersion("1.0")).isEqualTo(LinethValidiumContractVersion.V1)
+    assertThat(client.parseContractVersion("2.0")).isEqualTo(LinethValidiumContractVersion.V2)
+    assertThat(client.parseContractVersion("3.0")).isEqualTo(LinethValidiumContractVersion.V3)
+    assertThat(client.parseContractVersion("3.1.0-rc.1")).isEqualTo(LinethValidiumContractVersion.V3)
 
     assertThatThrownBy { client.parseContractVersion("4.0") }
       .isInstanceOf(IllegalStateException::class.java)
@@ -68,9 +68,9 @@ class Web3JLineaValidiumSmartContractClientReadOnlyTest {
   @Test
   fun `getVersion caches below-latest versions for the refresh interval and short-circuits at latest`() {
     val fakeClock = FakeFixedClock()
-    var onChainVersion = LineaValidiumContractVersion.V1
+    var onChainVersion = LinethValidiumContractVersion.V1
     var fetchCount = 0
-    val fakeClient = object : Web3JLineaValidiumSmartContractClientReadOnly(
+    val fakeClient = object : Web3JLinethValidiumSmartContractClientReadOnly(
       web3j = mock<Web3j>(),
       contractAddress = contractAddress,
       ethLogsSearcher = mock<EthLogsSearcher>(),
@@ -79,36 +79,36 @@ class Web3JLineaValidiumSmartContractClientReadOnlyTest {
     ) {
       override fun fetchSmartContractVersion(
         blockParameter: BlockParameter,
-      ): SafeFuture<LineaValidiumContractVersion> {
+      ): SafeFuture<LinethValidiumContractVersion> {
         fetchCount++
         return SafeFuture.completedFuture(onChainVersion)
       }
     }
 
     // first call fetches and caches
-    assertThat(fakeClient.getVersion().get()).isEqualTo(LineaValidiumContractVersion.V1)
+    assertThat(fakeClient.getVersion().get()).isEqualTo(LinethValidiumContractVersion.V1)
     assertThat(fetchCount).isEqualTo(1)
 
     // within the refresh interval: served from cache, no RPC
     fakeClock.advanceBy(29.seconds)
-    assertThat(fakeClient.getVersion().get()).isEqualTo(LineaValidiumContractVersion.V1)
+    assertThat(fakeClient.getVersion().get()).isEqualTo(LinethValidiumContractVersion.V1)
     assertThat(fetchCount).isEqualTo(1)
 
     // after the refresh interval: refetches and detects the upgrade to V2
     fakeClock.advanceBy(2.seconds)
-    onChainVersion = LineaValidiumContractVersion.V2
-    assertThat(fakeClient.getVersion().get()).isEqualTo(LineaValidiumContractVersion.V2)
+    onChainVersion = LinethValidiumContractVersion.V2
+    assertThat(fakeClient.getVersion().get()).isEqualTo(LinethValidiumContractVersion.V2)
     assertThat(fetchCount).isEqualTo(2)
 
     // after the refresh interval: refetches and detects the upgrade to latest
     fakeClock.advanceBy(30.seconds)
-    onChainVersion = LineaValidiumContractVersion.latest
-    assertThat(fakeClient.getVersion().get()).isEqualTo(LineaValidiumContractVersion.latest)
+    onChainVersion = LinethValidiumContractVersion.latest
+    assertThat(fakeClient.getVersion().get()).isEqualTo(LinethValidiumContractVersion.latest)
     assertThat(fetchCount).isEqualTo(3)
 
     // at the latest known version: short-circuits forever, even after the interval elapses
     fakeClock.advanceBy(300.seconds)
-    assertThat(fakeClient.getVersion().get()).isEqualTo(LineaValidiumContractVersion.latest)
+    assertThat(fakeClient.getVersion().get()).isEqualTo(LinethValidiumContractVersion.latest)
     assertThat(fetchCount).isEqualTo(3)
   }
 
@@ -116,15 +116,15 @@ class Web3JLineaValidiumSmartContractClientReadOnlyTest {
   fun `getFinalizedStateData reports the finalized block with a zero forced-transaction number`() {
     // V1 has no forced transactions; V2 has them on-chain but the coordinator does not support them
     // on validium yet, so both report the initial value (0) until that support lands.
-    LineaValidiumContractVersion.entries.forEach { version ->
-      val fakeClient = object : Web3JLineaValidiumSmartContractClientReadOnly(
+    LinethValidiumContractVersion.entries.forEach { version ->
+      val fakeClient = object : Web3JLinethValidiumSmartContractClientReadOnly(
         web3j = mock<Web3j>(),
         contractAddress = contractAddress,
         ethLogsSearcher = mock<EthLogsSearcher>(),
       ) {
         override fun fetchSmartContractVersion(
           blockParameter: BlockParameter,
-        ): SafeFuture<LineaValidiumContractVersion> = SafeFuture.completedFuture(version)
+        ): SafeFuture<LinethValidiumContractVersion> = SafeFuture.completedFuture(version)
 
         override fun finalizedL2BlockNumber(blockParameter: BlockParameter): SafeFuture<ULong> =
           SafeFuture.completedFuture(42UL)
@@ -142,15 +142,15 @@ class Web3JLineaValidiumSmartContractClientReadOnlyTest {
 
   @Test
   fun `dataRollingHashExists is not supported before V3`() {
-    listOf(LineaValidiumContractVersion.V1, LineaValidiumContractVersion.V2).forEach { version ->
-      val fakeClient = object : Web3JLineaValidiumSmartContractClientReadOnly(
+    listOf(LinethValidiumContractVersion.V1, LinethValidiumContractVersion.V2).forEach { version ->
+      val fakeClient = object : Web3JLinethValidiumSmartContractClientReadOnly(
         web3j = mock<Web3j>(),
         contractAddress = contractAddress,
         ethLogsSearcher = mock<EthLogsSearcher>(),
       ) {
         override fun fetchSmartContractVersion(
           blockParameter: BlockParameter,
-        ): SafeFuture<LineaValidiumContractVersion> = SafeFuture.completedFuture(version)
+        ): SafeFuture<LinethValidiumContractVersion> = SafeFuture.completedFuture(version)
       }
 
       assertThatThrownBy { fakeClient.dataRollingHashExists(dataRollingHash = ByteArray(32)).get() }
@@ -168,9 +168,9 @@ class Web3JLineaValidiumSmartContractClientReadOnlyTest {
    * at any later block, as if a finalization landed at block 101 while the client was reading.
    */
   private fun clientWithStorage(
-    version: LineaValidiumContractVersion = LineaValidiumContractVersion.V3,
+    version: LinethValidiumContractVersion = LinethValidiumContractVersion.V3,
     latestL1Block: Long = 100,
-  ): Web3JLineaValidiumSmartContractClientReadOnly {
+  ): Web3JLinethValidiumSmartContractClientReadOnly {
     val web3j = mock<Web3j>()
     whenever(web3j.ethGetBlockByNumber(any(), any())).thenAnswer {
       val block = EthBlock.Block().apply { setNumber("0x" + latestL1Block.toString(16)) }
@@ -198,14 +198,14 @@ class Web3JLineaValidiumSmartContractClientReadOnlyTest {
         on { sendAsync() } doReturn CompletableFuture.completedFuture(response)
       }
     }
-    return object : Web3JLineaValidiumSmartContractClientReadOnly(
+    return object : Web3JLinethValidiumSmartContractClientReadOnly(
       web3j = web3j,
       contractAddress = contractAddress,
       ethLogsSearcher = EthLogsSearcherImpl(vertx = vertx, ethApiClient = l1Client),
     ) {
       override fun fetchSmartContractVersion(
         blockParameter: BlockParameter,
-      ): SafeFuture<LineaValidiumContractVersion> = SafeFuture.completedFuture(version)
+      ): SafeFuture<LinethValidiumContractVersion> = SafeFuture.completedFuture(version)
     }
   }
 
@@ -215,7 +215,7 @@ class Web3JLineaValidiumSmartContractClientReadOnlyTest {
     val finalizedState = clientWithStorage(latestL1Block = 100).getLatestFinalizedState(BlockParameter.Tag.LATEST).get()
 
     assertThat(finalizedState).isEqualTo(
-      LinethRollupFinalizedState(
+      LinethFinalizedState(
         blockNumber = 10UL,
         blockTimestamp = Instant.fromEpochSeconds(1000),
         messageNumber = 5UL,
@@ -244,7 +244,7 @@ class Web3JLineaValidiumSmartContractClientReadOnlyTest {
 
     assertThat(clientWithStorage(latestL1Block = 100).getLatestFinalizedState(BlockParameter.Tag.LATEST).get())
       .isEqualTo(
-        LinethRollupFinalizedState(
+        LinethFinalizedState(
           blockNumber = 10UL,
           blockTimestamp = Instant.fromEpochSeconds(777),
           messageNumber = 4UL,
@@ -263,7 +263,7 @@ class Web3JLineaValidiumSmartContractClientReadOnlyTest {
 
   @Test
   fun `getLatestFinalizedState is not supported before V3`() {
-    listOf(LineaValidiumContractVersion.V1, LineaValidiumContractVersion.V2).forEach { version ->
+    listOf(LinethValidiumContractVersion.V1, LinethValidiumContractVersion.V2).forEach { version ->
       assertThatThrownBy {
         clientWithStorage(
           version = version,

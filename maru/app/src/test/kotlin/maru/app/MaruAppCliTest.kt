@@ -148,7 +148,7 @@ class MaruAppCliTest {
         clock: Clock,
         overridingP2PNetwork: P2PNetwork?,
         overridingFinalizationProvider: FinalizationProvider?,
-        overridingLineaContractClient: LinethRollupSmartContractClientReadOnly?,
+        overridingLinethContractClient: LinethRollupSmartContractClientReadOnly?,
         overridingApiServer: ApiServer?,
         p2pNetworkFactory: (
           ByteArray,

@@ -53,7 +53,7 @@ services:
   prover-ray:
     container_name: prover-ray
     hostname: prover-ray
-    image: consensys/lineth-prover-ray:${LINETH_PROVER_RAY_TAG:-1.5.0-20261217-842d639}
+    image: consensys/lineth-prover-ray:${LINETH_PROVER_RAY_TAG:-1.6.0-20261221-8dd2a6e}
     profiles: ["riscv"]
     environment:
       CONFIG_FILE: /opt/lineth/prover-ray/config/config.toml
@@ -67,7 +67,7 @@ services:
       - lineth
 
   coordinator:
-    image: ${LINETH_COORDINATOR_IMAGE_NAME:-consensys/linea-coordinator}:${LINETH_COORDINATOR_TAG:-3.5.0-20261217-842d639}
+    image: ${LINETH_COORDINATOR_IMAGE_NAME:-consensys/linea-coordinator}:${LINETH_COORDINATOR_TAG:-3.6.0-20261218-ae136da}
     # Started by start-env-with-riscv once the L1 contract is deployed.
     profiles: !override ["riscv"]
     depends_on: !override

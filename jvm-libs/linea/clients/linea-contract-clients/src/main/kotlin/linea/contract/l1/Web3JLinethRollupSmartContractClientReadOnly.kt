@@ -7,7 +7,6 @@ import linea.contract.LinethRollupV8
 import linea.contract.LinethRollupV9
 import linea.contract.events.FinalizedStateUpdatedEvent
 import linea.domain.BlockParameter
-import linea.kotlin.toBigInteger
 import linea.kotlin.toULong
 import linea.web3j.domain.toWeb3j
 import net.consensys.linea.async.toSafeFuture
@@ -34,7 +33,7 @@ open class Web3JLinethRollupSmartContractClientReadOnly(
   private val clock: Clock = Clock.System,
   private val log: Logger = LogManager.getLogger(Web3JLinethRollupSmartContractClientReadOnly::class.java),
 ) : LinethRollupSmartContractClientReadOnly,
-  LinethRollupSmartContractClientReadOnlyFinalizedStateProvider,
+  LinethSmartContractFinalizedStateProvider,
   FinalizedStateDataClientReadOnly {
 
   protected fun contractClientV8AtBlock(blockParameter: BlockParameter): LinethRollupV8 {
@@ -159,14 +158,6 @@ open class Web3JLinethRollupSmartContractClientReadOnly(
       .toSafeFuture()
   }
 
-  override fun getMessageRollingHash(blockParameter: BlockParameter, messageNumber: Long): SafeFuture<ByteArray> {
-    require(messageNumber >= 0) { "messageNumber must be greater than or equal to 0" }
-
-    return contractClientV8AtBlock(
-      blockParameter,
-    ).rollingHashes(messageNumber.toBigInteger()).sendAsync().toSafeFuture()
-  }
-
   override fun isBlobShnarfPresent(blockParameter: BlockParameter, shnarf: ByteArray): SafeFuture<Boolean> {
     return getVersion()
       .thenCompose { version ->
@@ -182,12 +173,6 @@ open class Web3JLinethRollupSmartContractClientReadOnly(
           .thenApply { it != BigInteger.ZERO }
           .toSafeFuture()
       }
-  }
-
-  override fun blockStateRootHash(blockParameter: BlockParameter, lineaL2BlockNumber: ULong): SafeFuture<ByteArray> {
-    return contractClientV8AtBlock(blockParameter)
-      .stateRootHashes(lineaL2BlockNumber.toBigInteger()).sendAsync()
-      .toSafeFuture()
   }
 
   override fun currentDataRollingHash(blockParameter: BlockParameter): SafeFuture<ByteArray> {
@@ -231,7 +216,7 @@ open class Web3JLinethRollupSmartContractClientReadOnly(
    * finalization after the upgrade.
    * - V9: see [getLatestFinalizedStateV9].
    */
-  override fun getLatestFinalizedState(blockParameter: BlockParameter): SafeFuture<LinethRollupFinalizedState> {
+  override fun getLatestFinalizedState(blockParameter: BlockParameter): SafeFuture<LinethFinalizedState> {
     return getVersion(blockParameter)
       .thenCompose { contractVersion ->
         when (contractVersion) {
@@ -248,7 +233,7 @@ open class Web3JLinethRollupSmartContractClientReadOnly(
   /** The V9 finalized state, read at [blockParameter]: see [getRiscvFinalizedState]. */
   private fun getLatestFinalizedStateV9(
     blockParameter: BlockParameter.BlockNumber,
-  ): SafeFuture<LinethRollupFinalizedState> =
+  ): SafeFuture<LinethFinalizedState> =
     getRiscvFinalizedState(
       eventFinder = finalizedStateEventFinder,
       finalizedStateAt = blockParameter,
@@ -256,7 +241,7 @@ open class Web3JLinethRollupSmartContractClientReadOnly(
       finalizedStateFromStorage = { contractClientV9AtBlock(it).getLatestFinalizedStateFromStorage() },
     )
 
-  private fun getLatestFinalizedStateFromEvent(blockParameter: BlockParameter): SafeFuture<LinethRollupFinalizedState> {
+  private fun getLatestFinalizedStateFromEvent(blockParameter: BlockParameter): SafeFuture<LinethFinalizedState> {
     return finalizedL2BlockNumber(blockParameter)
       .thenCompose { finalizedBlockNumber ->
         getFinalizedStateEvent(upToBlock = blockParameter, finalisedBlockNumber = finalizedBlockNumber)

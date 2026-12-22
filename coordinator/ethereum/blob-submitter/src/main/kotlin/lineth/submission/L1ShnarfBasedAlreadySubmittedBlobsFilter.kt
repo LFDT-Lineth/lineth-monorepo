@@ -1,13 +1,13 @@
 package lineth.submission
 
-import linea.contract.l1.LineaSmartContractClientReadOnly
+import linea.contract.l1.LinethSmartContractClientReadOnly
 import linea.domain.BlobRecord
 import net.consensys.linea.async.AsyncFilter
 import tech.pegasys.teku.infrastructure.async.SafeFuture
 import java.util.function.Consumer
 
 class L1ShnarfBasedAlreadySubmittedBlobsFilter(
-  private val lineaSmartContractClientReadOnly: LineaSmartContractClientReadOnly,
+  private val linethSmartContractClientReadOnly: LinethSmartContractClientReadOnly,
   private val acceptedBlobEndBlockNumberConsumer: Consumer<ULong> = Consumer<ULong> { },
 ) : AsyncFilter<BlobRecord> {
 
@@ -20,7 +20,7 @@ class L1ShnarfBasedAlreadySubmittedBlobsFilter(
    */
   override fun invoke(items: List<BlobRecord>): SafeFuture<List<BlobRecord>> {
     val blockByShnarfQueryFutures = items.map { blobRecord ->
-      lineaSmartContractClientReadOnly
+      linethSmartContractClientReadOnly
         .isBlobShnarfPresent(shnarf = blobRecord.expectedShnarf)
         .thenApply { isShnarfPresent ->
           if (isShnarfPresent) {

@@ -1,0 +1,36 @@
+{
+  "values": {
+    "end_block_number": 18,
+    "end_block_timestamp": 1763000557,
+    "end_l1_l2_bridge_rolling_hash": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+    "end_l1_l2_bridge_rolling_hash_message_number": 7,
+    "dynamic_chain_config_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "parent_ftx_rolling_hash": "f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0",
+    "parent_ftx_number": 3,
+    "end_ftx_rolling_hash": "f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
+    "end_processed_ftx_number": 4,
+    "parent_data_rolling_hash": "d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0",
+    "end_data_rolling_hash": "d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+    "parent_block_hash": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+    "end_block_hash": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+    "parent_shared_blob_carry_over_tail_bytes": 5,
+    "final_shared_blob_carry_over_tail_bytes": 130046,
+    "l2_l1_messages": [
+      "4141414141414141414141414141414141414141414141414141414141414141",
+      "4242424242424242424242424242424242424242424242424242424242424242"
+    ],
+    "filtered_addresses": [
+      "adadadadadadadadadadadadadadadadadadadad"
+    ],
+    "program_vks": [
+      "0101010101010101010101010101010101010101010101010101010101010101",
+      "0202020202020202020202020202020202020202020202020202020202020202"
+    ],
+    "block_count": 9,
+    "l2_messaging_blocks_offsets": [
+      1,
+      258
+    ]
+  },
+  "ssz": "1200000000000000ed401569000000000b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0700000000000000ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccf0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f00300000000000000f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f10400000000000000d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a10500000000000000fefb0100000000005001000090010000a40100000900000000000000e401000041414141414141414141414141414141414141414141414141414141414141414242424242424242424242424242424242424242424242424242424242424242adadadadadadadadadadadadadadadadadadadad0101010101010101010101010101010101010101010101010101010101010101020202020202020202020202020202020202020202020202020202020202020201000201"
+}
