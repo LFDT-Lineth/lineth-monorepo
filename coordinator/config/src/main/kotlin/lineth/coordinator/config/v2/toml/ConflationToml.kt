@@ -115,6 +115,8 @@ data class ConflationToml(
       "`activation-timestamp` and its `system-contracts` keyed by `eth_config` name. Needed only when the " +
       "coordinator restarts after a fork with batches from before it still to be proven.",
     default = "[]",
+    example = "[{ activation-timestamp = \"2027-01-01T00:00:00Z\", " +
+      "system-contracts = { BEACON_ROOTS_ADDRESS = \"0x...\", ... } }]",
   )
   val pastForks: List<PastForkToml> = emptyList(),
 ) {

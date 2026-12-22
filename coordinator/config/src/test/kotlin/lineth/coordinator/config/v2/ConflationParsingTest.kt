@@ -651,9 +651,10 @@ class ConflationParsingTest {
   fun `should parse and reify the past forks`() {
     val toml =
       """
-      [[conflation.past-forks]]
-      activation-timestamp = "2027-01-01T00:00:00Z"
-      system-contracts = { BEACON_ROOTS_ADDRESS = "0x01", HISTORY_STORAGE_ADDRESS = "0x02" }
+      [conflation]
+      past-forks = [
+        { activation-timestamp = "2027-01-01T00:00:00Z", system-contracts = { BEACON_ROOTS_ADDRESS = "0x01", HISTORY_STORAGE_ADDRESS = "0x02" } },
+      ]
       """.trimIndent()
     val pastForks = parseConfig<WrapperConfig>(toml).conflation.pastForks
     val domainConfig = config.copy(pastForks = pastForks)
