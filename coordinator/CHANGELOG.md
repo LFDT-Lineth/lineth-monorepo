@@ -1,3 +1,8 @@
+## [unreleased]
+
+### ⚙️ Miscellaneous Tasks
+
+- *(coordinator)* Refactor smart contract client interfaces (#4893)
 ## [3.6.0] - 2026-12-18
 
 ### 🚀 Features
