@@ -21,6 +21,7 @@ func TestNewConfigFromFile_Valid(t *testing.T) {
 version = "0.0.0-riscv"
 log_level = 4
 guests_dir = "/data/guests"
+assets_dir = "/data/assets"
 
 [execution]
 prover_mode = "dev-zkvm"
@@ -32,6 +33,18 @@ requests_root_dir = "/opt/lineth/prover-ray/requests"
 	assert.Equal(t, "dev-zkvm", cfg.Execution.ProverMode)
 	assert.Equal(t, "/opt/lineth/prover-ray/requests", cfg.Execution.RequestsRootDir)
 	assert.Equal(t, "/data/guests", cfg.GuestsDir)
+	assert.Equal(t, "/data/assets", cfg.AssetsDir)
+}
+
+func TestNewConfigFromFile_AssetsDirIsTopLevelOnly(t *testing.T) {
+	_, err := NewConfigFromFile(writeConfig(t, `
+version = "0.0.0-riscv"
+
+[execution]
+prover_mode = "dev-mock"
+assets_dir = "/data/assets"
+`))
+	require.ErrorContains(t, err, "assets_dir")
 }
 
 // TestNewConfigFromFile_ShardWorkers checks that shard_workers is a top-level

@@ -8,10 +8,10 @@ require (
 )
 
 require (
-	github.com/LFDT-Lineth/zkc v1.2.38 // indirect
+	github.com/LFDT-Lineth/zkc v1.2.39 // indirect
 	github.com/bits-and-blooms/bitset v1.25.0 // indirect
 	github.com/blang/semver/v4 v4.0.0 // indirect
-	github.com/consensys/gnark v0.16.5-0.20261104230419-d5262f734b5b // indirect
+	github.com/consensys/gnark v0.16.6-0.20261217130018-e5385e8d0cf7 // indirect
 	github.com/consensys/gnark-crypto v0.22.1-0.20261125162630-5e64eb0e9152 // indirect
 	github.com/fxamacker/cbor/v2 v2.9.2 // indirect
 	github.com/google/pprof v0.0.0-20260802141513-ef3492d7dac3 // indirect

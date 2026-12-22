@@ -62,7 +62,7 @@ func compileBinaryConstraints(srcPath string) (binfile *zkcdriver.BinaryFile, er
 		}
 		return nil, fmt.Errorf("failed to compile zkc source")
 	}
-	binfile = constraints.NewBinaryFile[koalabear.Element, vm.Uint32](nil, nil, ir)
+	binfile = constraints.NewBinaryFile[koalabear.Element, vm.Uint32](ir)
 	return binfile, nil
 }
 

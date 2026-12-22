@@ -1,7 +1,7 @@
-github.com/LFDT-Lineth/lineth-monorepo/arithmetization v0.0.0-20261202135753-0649f1b0280a h1:R8hezDj6JzaFB8erDp703R3H08Ay/ZUlL1BJSkPCTuA=
-github.com/LFDT-Lineth/lineth-monorepo/arithmetization v0.0.0-20261202135753-0649f1b0280a/go.mod h1:Vo/bJsza3EFIjFYMXReLrkJYgRJLXcwkX3LuQalycjM=
-github.com/LFDT-Lineth/zkc v1.2.38 h1:M1700dbIbRu+Efy34QuMPH1ob6XqWE2Zvz+OAbgMJLk=
-github.com/LFDT-Lineth/zkc v1.2.38/go.mod h1:VbcIr1KkeSaKe/ax+ZYIOly0Pcs6azyek5xaYkJzP0A=
+github.com/LFDT-Lineth/lineth-monorepo/arithmetization v0.0.0-20261219203558-8dd2a6e986ef h1:ssMaXpyd/53sYfgNztYlaOkvkbCQ5HtlO+MARejtFJE=
+github.com/LFDT-Lineth/lineth-monorepo/arithmetization v0.0.0-20261219203558-8dd2a6e986ef/go.mod h1:P5dTCZ2M1h2ZrwL+3nt9mv4arUJyYj04rR0xKZ3ena0=
+github.com/LFDT-Lineth/zkc v1.2.39 h1:Vwos+0YwymuOo+D0jJo3Jt/ktGpveR/VKakJVPxpzNs=
+github.com/LFDT-Lineth/zkc v1.2.39/go.mod h1:VbcIr1KkeSaKe/ax+ZYIOly0Pcs6azyek5xaYkJzP0A=
 github.com/benbjohnson/clock v1.1.0 h1:Q92kusRqC1XV2MjkWETPvjJVqKetz1OzxZB7mHJLju8=
 github.com/benbjohnson/clock v1.1.0/go.mod h1:J11/hYXuz8f4ySSvYwY0FKfm+ezbsZBKZxNJlLklBHA=
 github.com/bits-and-blooms/bitset v1.25.0 h1:0Ro0qF4abCkM6SqWPVj29sFhAbMPAZpaDD7xhJ10beM=
@@ -17,8 +17,8 @@ github.com/chzyer/readline v0.0.0-20180603132655-2972be24d48e/go.mod h1:nSuG5e5P
 github.com/chzyer/readline v1.5.1/go.mod h1:Eh+b79XXUwfKfcPLepksvw2tcLE/Ct21YObkaSkeBlk=
 github.com/chzyer/test v0.0.0-20180213035817-a1ea475d72b1/go.mod h1:Q3SI9o4m/ZMnBNeIyt5eFwwo7qiLfzFZmjNmxjkiQlU=
 github.com/chzyer/test v1.0.0/go.mod h1:2JlltgoNkt4TW/z9V/IzDdFaMTM2JPIi26O1pF38GC8=
-github.com/consensys/gnark v0.16.5-0.20261104230419-d5262f734b5b h1:9tkZUHoSuLqwB+QEGycQ8k3MqOwe8xD54WCB0vA+mXs=
-github.com/consensys/gnark v0.16.5-0.20261104230419-d5262f734b5b/go.mod h1:rHLjoSuIcqxkvcZgDyhhsNY60y+4TIzyBPh5ya5SQeA=
+github.com/consensys/gnark v0.16.6-0.20261217130018-e5385e8d0cf7 h1:x5/l876/ksqA+M5HPRgu5p0lcB/J4rCREYQAuW+vkMk=
+github.com/consensys/gnark v0.16.6-0.20261217130018-e5385e8d0cf7/go.mod h1:slC82JAGuTVFLRa2VkniBrG18ycOSaBoYTfAJZCeRLU=
 github.com/consensys/gnark-crypto v0.22.1-0.20261125162630-5e64eb0e9152 h1:lOudteByd2Qdpw8QzYUHr3mM/+J6NgvIPnilgwaWRzs=
 github.com/consensys/gnark-crypto v0.22.1-0.20261125162630-5e64eb0e9152/go.mod h1:vYaA9W9JB8IrOql97j92990RA+RE/dA7vB66x2bHKrM=
 github.com/cpuguy83/go-md2man/v2 v2.0.6/go.mod h1:oOW0eioCTA6cOiMLiUPZOpcVxMig6NIQQ7OS05n1F4g=
