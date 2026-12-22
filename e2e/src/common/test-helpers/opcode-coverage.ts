@@ -7,17 +7,11 @@ import {
   type PublicClient,
   type TransactionReceipt,
   type WalletClient,
-  encodeDeployData,
   getAddress,
   isAddress,
 } from "viem";
 
-import {
-  OpcodeOsakaTesterAbiBytecode,
-  OpcodeTesterAbi,
-  OpcodeTesterAbiBytecode,
-  YulBasedOpcodeTestingAbiBytecode,
-} from "../../generated";
+import { OpcodeOsakaTesterAbiBytecode } from "../../generated";
 import { estimateLineaGas, sendTransactionWithRetry } from "../utils";
 
 /**
@@ -138,32 +132,6 @@ export async function deployOpcodeOsakaTester(
   deployer: PrivateKeyAccount,
 ): Promise<Address> {
   return deployFromBytecode(l2PublicClient, deployerWalletClient, deployer, OpcodeOsakaTesterAbiBytecode);
-}
-
-/**
- * Deploys a YulBasedOpcodeTesting and an OpcodeTester that calls it, for the caller's use only.
- * @dev The Yul contract runs CREATE2 with block.timestamp as the salt, so a second executeAllOpcodes in the same block
- * on the same Yul contract hits an address collision, which burns the sub-call's gas and ends out of gas. A private
- * pair keeps such a test from colliding with opcodes.spec.ts, which uses the shared OpcodeTester.
- */
-export async function deployIsolatedOpcodeTester(
-  l2PublicClient: PublicClient,
-  deployerWalletClient: WalletClient,
-  deployer: PrivateKeyAccount,
-): Promise<Address> {
-  const yulContractAddress = await deployFromBytecode(
-    l2PublicClient,
-    deployerWalletClient,
-    deployer,
-    YulBasedOpcodeTestingAbiBytecode,
-  );
-
-  return deployFromBytecode(
-    l2PublicClient,
-    deployerWalletClient,
-    deployer,
-    encodeDeployData({ abi: OpcodeTesterAbi, bytecode: OpcodeTesterAbiBytecode, args: [yulContractAddress] }),
-  );
 }
 
 async function deployFromBytecode(
