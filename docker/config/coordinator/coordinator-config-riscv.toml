@@ -14,7 +14,7 @@ da-codec = "v0.1.0"
 conflations-limit = 5
 deadline = "PT10S"
 # Large enough for multi-block batches and rollups, so that proving keeps up with the chain.
-uncompressed-data-limit = 100000
+# uncompressed-data-limit = 100000
 
 # RISC-V rollup aggregation stage. It starts once L1 finalizes the last pre-RISC-V block. The deadline counts from block
 # timestamps.

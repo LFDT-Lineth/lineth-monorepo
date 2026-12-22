@@ -18,11 +18,12 @@ const l2AccountManager = context.getL2AccountManager();
 
 // linea_sendBundle on the RPC node runs each tx through the pool validator, so a tx cannot carry more calldata than
 // TRANSACTION_CALLDATA_LIMIT. Several txs, forced into one block by the bundle, add up past one blob instead.
+// 10 txs of 29,000 random bytes are 290,000 bytes, above two blobs (2 * 130,047), so the block takes three.
 const BUNDLE_TX_CALLDATA_BYTES = TRANSACTION_CALLDATA_LIMIT - 1_000;
-const BUNDLE_TX_COUNT = 5;
+const BUNDLE_TX_COUNT = 10;
 const BUNDLE_CALLDATA_BYTES = BUNDLE_TX_COUNT * BUNDLE_TX_CALLDATA_BYTES;
 
-const BLOCKS_AHEAD_OF_HEAD = 5n;
+const BLOCKS_AHEAD_OF_HEAD = 7n;
 const L1_FINALIZATION_TIMEOUT_MS = 8 * 60 * 1000;
 
 /**
@@ -40,11 +41,6 @@ describe("Block spanning several blobs test suite", () => {
   it(
     "Should include, and finalize on L1, a block that is too large to fit into a single blob",
     async () => {
-      if (!context.isLocal()) {
-        logger.warn('Skipped the "block too large to fit into a single blob" test');
-        return;
-      }
-
       // Guards the test itself: with a smaller bundle the block would fit in one blob and prove nothing.
       expect(BUNDLE_CALLDATA_BYTES).toBeGreaterThan(BLOB_PAYLOAD_CAPACITY);
 
@@ -87,8 +83,8 @@ describe("Block spanning several blobs test suite", () => {
         replacementUUID: generateRandomUUIDv4(),
         blockNumber: toHex(targetBlockNumber),
       });
-      logger.debug(
-        `Bundle sent. bundleHash=${bundleHash} txCount=${BUNDLE_TX_COUNT} calldataBytes=${BUNDLE_CALLDATA_BYTES} targetBlockNumber=${targetBlockNumber}`,
+      logger.info(
+        `large bundle sent: targetBlockNumber=${targetBlockNumber} txCount=${BUNDLE_TX_COUNT} bundleHash=${bundleHash} calldataBytes=${BUNDLE_CALLDATA_BYTES}`,
       );
 
       expect(await pollForBlockNumber(l2PublicClient, targetBlockNumber)).toBeTruthy();
@@ -111,7 +107,7 @@ describe("Block spanning several blobs test suite", () => {
       const [blockNumber] = blockNumbers;
 
       const block = await l2PublicClient.getBlock({ blockNumber });
-      logger.debug(`Large block included. blockNumber=${blockNumber} blockSize=${block.size}`);
+      logger.info(`Large block included. blockNumber=${blockNumber} blockSize=${block.size}`);
 
       // The RLP of the block is what the coordinator compresses into blobs, and random calldata does not shrink.
       expect(block.size).toBeGreaterThan(BigInt(BLOB_PAYLOAD_CAPACITY));
@@ -125,7 +121,7 @@ describe("Block spanning several blobs test suite", () => {
         { pollingIntervalMs: 2_000, timeoutMs: L1_FINALIZATION_TIMEOUT_MS },
       );
 
-      logger.debug(
+      logger.info(
         `Large block finalized on L1. blockNumber=${blockNumber} finalizedL2BlockNumber=${finalizedL2BlockNumber}`,
       );
       expect(finalizedL2BlockNumber).toBeGreaterThanOrEqual(blockNumber);
