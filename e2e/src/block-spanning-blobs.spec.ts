@@ -110,7 +110,7 @@ describe("Block spanning several blobs test suite", () => {
       logger.info(`Large block included. blockNumber=${blockNumber} blockSize=${block.size}`);
 
       // The RLP of the block is what the coordinator compresses into blobs, and random calldata does not shrink.
-      expect(block.size).toBeGreaterThan(BigInt(BLOB_PAYLOAD_CAPACITY));
+      expect(block.size).toBeGreaterThan(BigInt(2 * BLOB_PAYLOAD_CAPACITY));
       expect(block.transactions).toEqual(expect.arrayContaining(txHashes));
 
       // The block only reaches L1 if the coordinator cuts it over several blobs and the guests prove it.
