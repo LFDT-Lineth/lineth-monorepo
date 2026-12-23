@@ -5,6 +5,7 @@ import { L2RpcEndpoint } from "./config/clients/l2-client";
 import { createTestContext } from "./config/setup";
 
 const context = createTestContext();
+const FINALIZATION_TIMEOUT_MS = 3600_000;
 
 describe("Submission and finalization test suite", () => {
   it.concurrent(
@@ -102,7 +103,7 @@ describe("Submission and finalization test suite", () => {
           return { finalizedL2BlockNumber: finalized };
         },
         ({ finalizedL2BlockNumber }) => finalizedL2BlockNumber >= targetL2BlockNumnber,
-        { pollingIntervalMs: 1_000, timeoutMs: 1800_000 },
+        { pollingIntervalMs: 1_000, timeoutMs: FINALIZATION_TIMEOUT_MS },
       );
 
       logger.debug(`finalizedL2BlockNumber=${finalizedL2BlockNumber}`);
@@ -111,6 +112,6 @@ describe("Submission and finalization test suite", () => {
 
       logger.debug(`The target L2 block number ${targetL2BlockNumnber} has been finalized on L1`);
     },
-    1800_000,
+    FINALIZATION_TIMEOUT_MS + 60_000,
   );
 });

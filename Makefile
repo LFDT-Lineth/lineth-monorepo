@@ -33,8 +33,8 @@ clean-environment:
 
 LINETH_RISCV_PROVER_MODE ?= dev-zkvm
 export LINETH_RISCV_PROVER_MODE
-# dev-zkvm l2-execution guest ELF source dir (e.g. release assets); empty builds it natively from
-# riscv-guests (needs Zig, Nim, clang and Go).
+# Guest ELF source dir for dev-zkvm/dev-partial l2-execution (e.g. release assets); empty builds it
+# natively from riscv-guests (needs Zig, Nim, clang and Go).
 LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS ?=
 # The same for the rollup guest.
 LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS ?=
@@ -44,16 +44,17 @@ LINETH_RISCV_COMPOSE_FILE = docker/compose-tracing-v2.yml -f docker/compose-risc
 
 start-env-with-riscv:
 	@test -f docker/config/prover-ray/prover-ray-config-$(LINETH_RISCV_PROVER_MODE).toml || \
-		{ echo "Unsupported LINETH_RISCV_PROVER_MODE=$(LINETH_RISCV_PROVER_MODE) (expected dev-mock or dev-zkvm)"; exit 1; }
-	@if [ "$(LINETH_RISCV_PROVER_MODE)" = dev-zkvm ] && \
+		{ echo "Unsupported LINETH_RISCV_PROVER_MODE=$(LINETH_RISCV_PROVER_MODE)"; \
+			echo "Expected dev-mock, dev-zkvm or dev-partial"; exit 1; }
+	@if { [ "$(LINETH_RISCV_PROVER_MODE)" = dev-zkvm ] || [ "$(LINETH_RISCV_PROVER_MODE)" = dev-partial ]; } && \
 		{ [ -z "$(LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS)" ] || [ -z "$(LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS)" ] || \
 			[ -z "$(LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS)" ]; }; then \
 		$(MAKE) -C riscv-guests install-deps; \
 	fi
-	# The coordinator needs the deployed L1 contract, so it starts last. dev-zkvm
-	# stages the guests and gives the coordinator their Program IDs and L1 their program VKs.
+	# The coordinator needs the deployed L1 contract, so it starts last. Guest-running dev modes
+	# stage the guests and give the coordinator their Program IDs and L1 their program VKs.
 	$(MAKE) clean-environment
-	if [ "$(LINETH_RISCV_PROVER_MODE)" = dev-zkvm ]; then \
+	if [ "$(LINETH_RISCV_PROVER_MODE)" = dev-zkvm ] || [ "$(LINETH_RISCV_PROVER_MODE)" = dev-partial ]; then \
 		R5_L2_EXECUTION_PROGRAM_ID=$$(prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS),"$(LINETH_RISCV_L2_EXECUTION_GUEST_ARTIFACTS)")) || exit 1; \
 		R5_ROLLUP_PROGRAM_ID=$$(GUEST=rollup prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS),"$(LINETH_RISCV_ROLLUP_GUEST_ARTIFACTS)")) || exit 1; \
 		R5_ROLLUP_AGGREGATION_PROGRAM_ID=$$(GUEST=rollup-aggregation prover-ray/scripts/stage-guest.sh tmp/local/prover-ray/guests $(if $(LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS),"$(LINETH_RISCV_ROLLUP_AGGREGATION_GUEST_ARTIFACTS)")) || exit 1; \
