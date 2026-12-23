@@ -646,25 +646,4 @@ class ConflationParsingTest {
       }
     }
   }
-
-  @Test
-  fun `should parse and reify the past forks`() {
-    val toml =
-      """
-      [conflation]
-      past-forks = [
-        { activation-timestamp = "2027-01-01T00:00:00Z", system-contracts = { BEACON_ROOTS_ADDRESS = "0x01", HISTORY_STORAGE_ADDRESS = "0x02" } },
-      ]
-      """.trimIndent()
-    val pastForks = parseConfig<WrapperConfig>(toml).conflation.pastForks
-    val domainConfig = config.copy(pastForks = pastForks)
-      .reified(defaults = DefaultsToml(), tracesCountersLimitsV5 = TracesCountersV5.EMPTY_TRACES_COUNT)
-
-    assertThat(domainConfig.pastForks).containsExactly(
-      ConflationConfig.PastFork(
-        activationTimestamp = Instant.parse("2027-01-01T00:00:00Z"),
-        systemContracts = mapOf("BEACON_ROOTS_ADDRESS" to "0x01", "HISTORY_STORAGE_ADDRESS" to "0x02"),
-      ),
-    )
-  }
 }

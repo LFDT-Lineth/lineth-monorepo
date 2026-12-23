@@ -20,8 +20,8 @@ fun interface SystemContractsProvider {
  * Reads `eth_config` for every conflation, so a fork that activates while the coordinator runs is picked up without a
  * restart. `eth_config` reports only the current fork and the next and last scheduled ones, so every fork seen is
  * kept: a conflation behind the node's head can still be in a fork the node has left. Forks are kept only while the
- * coordinator runs: after a restart, a conflation in a fork the node no longer reports needs it in `pastForks`
- * (`conflation.past-forks`).
+ * coordinator runs: after a restart, a conflation in a fork the node no longer reports needs it in `evmForks`
+ * (`protocol.l2.evm-forks`).
  *
  * A conflation that spans a fork fails on every retry, so every fork must be in
  * `conflation.proof-aggregation.timestamp-based-hard-forks`, where conflation is cut.
@@ -29,9 +29,9 @@ fun interface SystemContractsProvider {
 class EthConfigSystemContractsProvider(
   private val ethConfigClient: EthConfigClient,
   private val chainId: ULong,
-  pastForks: List<ForkConfig> = emptyList(),
+  evmForks: List<ForkConfig> = emptyList(),
 ) : SystemContractsProvider {
-  private val forksByActivationTime = TreeMap(pastForks.associateBy { it.activationTime })
+  private val forksByActivationTime = TreeMap(evmForks.associateBy { it.activationTime })
 
   override fun systemContracts(firstBlockTimestamp: ULong, lastBlockTimestamp: ULong): SafeFuture<SystemContracts> =
     ethConfigClient.ethConfig().thenApply { config ->
@@ -55,6 +55,6 @@ class EthConfigSystemContractsProvider(
     requireNotNull(forksByActivationTime.floorEntry(timestamp)?.value) {
       "eth_config reports no fork in effect at timestamp=$timestamp; " +
         "the earliest known fork activates at ${forksByActivationTime.firstKey()}. " +
-        "Add the fork in effect then to conflation.past-forks"
+        "Add the fork in effect then to protocol.l2.evm-forks"
     }
 }

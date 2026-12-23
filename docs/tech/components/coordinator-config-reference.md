@@ -51,7 +51,6 @@ Block conflation, blob compression, and proof aggregation settings.
 | `conflation.l2-request-retries.max-retries` | Maximum number of retry attempts. Omit for endless retries. Example: `3`. | `UInt?` | no | - | active |
 | `conflation.l2-request-retries.timeout` | Overall timeout across all retry attempts. Omit to disable the timeout. Example: `PT10S`. | `Duration?` | no | - | active |
 | `conflation.new-blocks-polling-interval` | Interval between polls for new L2 blocks. | `Duration` | no | `PT1S` | active |
-| `conflation.past-forks` | RISC-V only. L2 forks the node's `eth_config` no longer reports, each with its `activation-timestamp` and its `system-contracts` keyed by `eth_config` name. Needed only when the coordinator restarts after a fork with batches from before it still to be proven. Example: `[{ activation-timestamp = "2027-01-01T00:00:00Z", system-contracts = { BEACON_ROOTS_ADDRESS = "0x...", ... } }]`. | `List<PastForkToml>` | no | `[]` | active |
 | `conflation.proof-aggregation.aggregation-size-multiple-of` | Aggregations are only closed when their size is a multiple of this value. | `UInt` | no | `1` | active |
 | `conflation.proof-aggregation.blobs-limit` | Maximum number of blobs in a single aggregation. Omit for no explicit limit. Example: `6`. | `UInt?` | no | - | active |
 | `conflation.proof-aggregation.coordinator-polling-interval` | Interval between coordinator polls for new proofs to aggregate. | `Duration` | no | `PT3S` | active |
@@ -365,6 +364,7 @@ Lineth protocol contract addresses and genesis settings.
 | `protocol.l1.contract-deployment-block-number` | L1 block number at which the rollup contract was deployed. Omit if not applicable. Example: `3`. | `ULong?` | no | - | active |
 | `protocol.l2.contract-address` | Address of the Lineth contract on L2. Example: `0xe537D669CA013d86EBeF1D64e40fC74CADC91987`. | `String` | yes | - | active |
 | `protocol.l2.contract-deployment-block-number` | L2 block number at which the contract was deployed. Omit if not applicable. Example: `3`. | `ULong?` | no | - | active |
+| `protocol.l2.evm-forks` | RISC-V only. EVM forks of the L2, each with its `activation-timestamp` and its `system-contracts` keyed by `eth_config` name. Needed only for a fork the node's `eth_config` no longer reports, when the coordinator restarts with batches from that fork still to be proven. Example: `[{ activation-timestamp = "2027-01-01T00:00:00Z", system-contracts = { BEACON_ROOTS_ADDRESS = "0x...", ... } }]`. | `List<EvmForkToml>` | no | `[]` | active |
 
 ### `prover`
 

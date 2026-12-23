@@ -76,9 +76,9 @@ class EthConfigSystemContractsProviderTest {
   }
 
   @Test
-  fun `takes a fork the node no longer reports from the past forks`() {
+  fun `takes a fork the node no longer reports from the configured forks`() {
     ethConfig = EthConfig(current = amsterdam, next = null, last = null)
-    val restarted = EthConfigSystemContractsProvider(ethConfigClient, CHAIN_ID, pastForks = listOf(osaka))
+    val restarted = EthConfigSystemContractsProvider(ethConfigClient, CHAIN_ID, evmForks = listOf(osaka))
     assertThat(restarted.systemContracts(10UL, 99UL).get()).isEqualTo(expectedOsaka)
     assertThat(restarted.systemContracts(100UL, 120UL).get()).isEqualTo(expectedAmsterdam)
   }

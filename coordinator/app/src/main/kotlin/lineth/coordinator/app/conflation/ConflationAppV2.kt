@@ -172,7 +172,7 @@ class ConflationAppV2(
       systemContractsProvider = EthConfigSystemContractsProvider(
         ethConfigClient = l2Clients.ethConfig,
         chainId = chainId,
-        pastForks = configs.conflation.pastForks.map {
+        evmForks = configs.protocol.l2.evmForks.map {
           ForkConfig(it.activationTimestamp.epochSeconds.toULong(), chainId, it.systemContracts)
         },
       ),

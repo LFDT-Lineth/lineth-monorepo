@@ -372,16 +372,6 @@
         "deprecated": false,
         "replacement": null
       },
-      "conflation.past-forks": {
-        "type": "List<PastForkToml>",
-        "section": false,
-        "required": false,
-        "default": "[]",
-        "description": "RISC-V only. L2 forks the node's `eth_config` no longer reports, each with its `activation-timestamp` and its `system-contracts` keyed by `eth_config` name. Needed only when the coordinator restarts after a fork with batches from before it still to be proven.",
-        "example": "[{ activation-timestamp = \"2027-01-01T00:00:00Z\", system-contracts = { BEACON_ROOTS_ADDRESS = \"0x...\", ... } }]",
-        "deprecated": false,
-        "replacement": null
-      },
       "conflation.proof-aggregation": {
         "type": "ProofAggregationToml",
         "section": true,
@@ -3549,6 +3539,16 @@
         "default": null,
         "description": "L2 block number at which the contract was deployed. Omit if not applicable.",
         "example": "3",
+        "deprecated": false,
+        "replacement": null
+      },
+      "protocol.l2.evm-forks": {
+        "type": "List<EvmForkToml>",
+        "section": false,
+        "required": false,
+        "default": "[]",
+        "description": "RISC-V only. EVM forks of the L2, each with its `activation-timestamp` and its `system-contracts` keyed by `eth_config` name. Needed only for a fork the node's `eth_config` no longer reports, when the coordinator restarts with batches from that fork still to be proven.",
+        "example": "[{ activation-timestamp = \"2027-01-01T00:00:00Z\", system-contracts = { BEACON_ROOTS_ADDRESS = \"0x...\", ... } }]",
         "deprecated": false,
         "replacement": null
       },

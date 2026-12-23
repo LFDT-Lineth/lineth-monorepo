@@ -110,15 +110,6 @@ data class ConflationToml(
       "and timestamp-based-hard-forks. Omit to disable it.",
   )
   val rollupAggregation: RollupAggregationToml? = null,
-  @param:ConfigDoc(
-    description = "RISC-V only. L2 forks the node's `eth_config` no longer reports, each with its " +
-      "`activation-timestamp` and its `system-contracts` keyed by `eth_config` name. Needed only when the " +
-      "coordinator restarts after a fork with batches from before it still to be proven.",
-    default = "[]",
-    example = "[{ activation-timestamp = \"2027-01-01T00:00:00Z\", " +
-      "system-contracts = { BEACON_ROOTS_ADDRESS = \"0x...\", ... } }]",
-  )
-  val pastForks: List<PastForkToml> = emptyList(),
 ) {
   init {
     require(proofAggregation.proofsLimit >= (blobCompression.batchesLimit ?: 1u) + 1u) {
@@ -162,11 +153,6 @@ data class ConflationToml(
       }
     }
   }
-
-  data class PastForkToml(
-    val activationTimestamp: Instant,
-    val systemContracts: Map<String, String>,
-  )
 
   data class L2ExecutionsToml(
     @param:ConfigDoc(
@@ -476,7 +462,6 @@ data class ConflationToml(
         ?.reified(rollup),
       rollup = rollup,
       rollupAggregation = this.rollupAggregation?.reified(),
-      pastForks = this.pastForks.map { ConflationConfig.PastFork(it.activationTimestamp, it.systemContracts) },
     )
   }
 }
