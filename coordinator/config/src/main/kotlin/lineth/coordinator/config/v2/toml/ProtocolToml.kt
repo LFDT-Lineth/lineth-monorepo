@@ -6,6 +6,7 @@ import linea.domain.BlockParameter
 import lineth.coordinator.config.v2.ProtocolConfig
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 data class ProtocolToml(
   @param:ConfigSection("Lineth genesis state root and shnarf.")
@@ -73,6 +74,20 @@ data class ProtocolToml(
       example = "3",
     )
     val contractDeploymentBlockNumber: ULong?,
+    @param:ConfigDoc(
+      description = "RISC-V only. EVM forks of the L2, each with its `activation-timestamp` and its " +
+        "`system-contracts` keyed by `eth_config` name. Needed only for a fork the node's `eth_config` no longer " +
+        "reports, when the coordinator restarts with batches from that fork still to be proven.",
+      default = "[]",
+      example = "[{ activation-timestamp = \"2027-01-01T00:00:00Z\", " +
+        "system-contracts = { BEACON_ROOTS_ADDRESS = \"0x...\", ... } }]",
+    )
+    val evmForks: List<EvmForkToml> = emptyList(),
+  )
+
+  data class EvmForkToml(
+    val activationTimestamp: Instant,
+    val systemContracts: Map<String, String>,
   )
 
   fun reified(): ProtocolConfig {
@@ -95,6 +110,7 @@ data class ProtocolToml(
         contractDeploymentBlockNumber =
         this.l2.contractDeploymentBlockNumber
           ?.let { BlockParameter.BlockNumber(it) },
+        evmForks = this.l2.evmForks.map { ProtocolConfig.EvmFork(it.activationTimestamp, it.systemContracts) },
       ),
     )
   }

@@ -3,6 +3,7 @@ package lineth.coordinator.config.v2
 import linea.domain.BlockParameter
 import linea.kotlin.encodeHex
 import kotlin.time.Duration
+import kotlin.time.Instant
 
 data class ProtocolConfig(
   val genesis: Genesis,
@@ -45,5 +46,12 @@ data class ProtocolConfig(
   data class Layer2Config(
     val contractAddress: String,
     val contractDeploymentBlockNumber: BlockParameter.BlockNumber?,
+    val evmForks: List<EvmFork> = emptyList(),
+  )
+
+  /** An EVM fork of the L2. [systemContracts] is keyed by `eth_config` name. */
+  data class EvmFork(
+    val activationTimestamp: Instant,
+    val systemContracts: Map<String, String>,
   )
 }

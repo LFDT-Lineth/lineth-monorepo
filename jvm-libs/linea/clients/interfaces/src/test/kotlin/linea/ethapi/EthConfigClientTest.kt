@@ -31,29 +31,12 @@ class EthConfigClientTest {
 
   @Test
   fun `maps every eth_config key in field order and lowercases addresses`() {
-    val config = EthConfig(current = fork(amsterdamContracts), next = null, last = null)
-    assertThat(config.systemContracts(59144UL)).isEqualTo(expected)
-  }
-
-  @Test
-  fun `uses the current fork and ignores scheduled ones`() {
-    val other = amsterdamContracts + ("DEPOSIT_CONTRACT_ADDRESS" to "0x" + "11".repeat(20))
-    val config = EthConfig(
-      current = fork(amsterdamContracts),
-      next = fork(other, activationTime = 100UL),
-      last = fork(other, activationTime = 100UL),
-    )
-    assertThat(config.systemContracts(59144UL)).isEqualTo(expected)
+    assertThat(fork(amsterdamContracts).systemContracts(59144UL)).isEqualTo(expected)
   }
 
   @Test
   fun `a fork before Amsterdam has the zero address for the builder contracts`() {
-    val config = EthConfig(
-      current = fork(osakaContracts),
-      next = fork(amsterdamContracts, activationTime = 100UL),
-      last = null,
-    )
-    assertThat(config.systemContracts(59144UL)).isEqualTo(
+    assertThat(fork(osakaContracts).systemContracts(59144UL)).isEqualTo(
       expected.copy(
         builderDepositRequest = "0x0000000000000000000000000000000000000000",
         builderExitRequest = "0x0000000000000000000000000000000000000000",
@@ -62,22 +45,20 @@ class EthConfigClientTest {
   }
 
   @Test
-  fun `rejects when the current fork lacks a system contract it should define`() {
+  fun `rejects a fork that lacks a system contract it should define`() {
     listOf(
       osakaContracts - "DEPOSIT_CONTRACT_ADDRESS",
       amsterdamContracts - "BUILDER_EXIT_CONTRACT_ADDRESS",
     ).forEach { contracts ->
-      val config = EthConfig(current = fork(contracts), next = null, last = null)
-      assertThatThrownBy { config.systemContracts(59144UL) }
+      assertThatThrownBy { fork(contracts).systemContracts(59144UL) }
         .isInstanceOf(IllegalArgumentException::class.java)
-        .hasMessageContaining("current fork does not define all")
+        .hasMessageContaining("fork activated at 0 does not define all")
     }
   }
 
   @Test
   fun `rejects a chain id different from the expected one`() {
-    val config = EthConfig(current = fork(amsterdamContracts, chainId = 1UL), next = null, last = null)
-    assertThatThrownBy { config.systemContracts(59144UL) }
+    assertThatThrownBy { fork(amsterdamContracts, chainId = 1UL).systemContracts(59144UL) }
       .isInstanceOf(IllegalArgumentException::class.java)
       .hasMessageContaining("chainId=1")
   }
