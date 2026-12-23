@@ -17,7 +17,8 @@ is_riscv_only() {
   [[ "$1" =~ (^|/)riscv[./] || "$1" =~ [-.]riscv[-.] || "$1" =~ ^(prover-ray|riscv-guests|docker/config/prover-ray)/ ]]
 }
 is_zkevm_only() {
-  [[ "$1" =~ ^e2e/src/.*\.spec\.ts$ || "$1" =~ [-.]zkevm[-.] || "$1" =~ ^docker/config/prover/v3/ ]]
+  # The specs the RISC-V suite never runs: keep in sync with e2e/jest.riscv.config.ts.
+  [[ "$1" =~ ^e2e/src/(shomei-get-proof|transaction-exclusion)\.spec\.ts$ || "$1" =~ [-.]zkevm[-.] || "$1" =~ ^docker/config/prover/v3/ ]]
 }
 
 # Usage: has_match <files-json> <keep-fn>; prints the first non-test file accepted by keep-fn.
