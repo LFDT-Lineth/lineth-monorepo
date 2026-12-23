@@ -2,6 +2,7 @@ import {
   getDummyContract,
   getL2MessageServiceContract,
   getLineaSequencerUpTimeFeedContract,
+  getOpcodeOsakaTesterContract,
   getOpcodeTesterContract,
   getSparseMerkleProofContract,
   getTestContract,
@@ -45,6 +46,10 @@ export function createL2ContractRegistry(cfg: L2Config) {
     opcodeTester: <T extends Transport, C extends Chain | undefined, A extends Account | undefined>(
       client: Client<T, C, A>,
     ) => getOpcodeTesterContract(client, cfg.opcodeTesterAddress),
+
+    opcodeOsakaTester: <T extends Transport, C extends Chain | undefined, A extends Account | undefined>(
+      client: Client<T, C, A>,
+    ) => getOpcodeOsakaTesterContract(client, cfg.opcodeOsakaTesterAddress),
   };
 }
 

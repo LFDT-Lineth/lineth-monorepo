@@ -66,6 +66,15 @@ The E2E tests validate:
 │  │  opcodes.spec.ts                                                 │  │
 │  │  └── EVM opcode execution                                        │  │
 │  │                                                                  │  │
+│  │  opcodes-osaka.spec.ts                                           │  │
+│  │  └── INVALID, legacy precompiles                                 │  │
+│  │                                                                  │  │
+│  │  opcodes-osaka-riscv.spec.ts                                     │  │
+│  │  └── RIPEMD-160, BLAKE2f (RISC-V only)                           │  │
+│  │                                                                  │  │
+│  │  opcodes-coverage.spec.ts                                        │  │
+│  │  └── Every Osaka opcode and precompile                           │  │
+│  │                                                                  │  │
 │  │  send-bundle.spec.ts                                             │  │
 │  │  └── Transaction bundling                                        │  │
 │  │                                                                  │  │
@@ -295,6 +304,40 @@ Tests that all EVM opcodes execute correctly on L2.
 3. Read value after execution
 4. Assert: Value changed (proves opcodes executed and modified state)
 
+### opcodes-osaka.spec.ts — Osaka Opcodes and Legacy Precompiles
+
+`OpcodeTester` does not execute `INVALID` or the legacy precompiles `0x01`-`0x09`. `OpcodeOsakaTester` does, with asserted results for valid and invalid inputs: every function reverts with `UnexpectedResult(testCase)` when a call does not behave as expected, and emits `Executed(selector)` when all its cases passed.
+
+**Test: one per function** (`it.concurrent.each`)
+1. Send `OpcodeOsakaTester.<function>()` from a new account
+2. Assert: Receipt status is `success`
+3. Assert: The receipt holds exactly one `Executed` event, with the selector of the function
+
+| Function | Executes |
+|----------|----------|
+| `executeInvalidOpcode()` | `INVALID` in a gas-capped sub-call that must fail |
+| `executeBasicPrecompiles()` | ECRECOVER `0x01`, SHA-256 `0x02`, IDENTITY `0x04` |
+| `executeModexpPrecompile()` | MODEXP `0x05`, with the EIP-7883 minimum gas (499 fails, 500 passes) and the EIP-7823 limit (an operand of 1025 bytes fails) |
+| `executeBn254Precompiles()` | ECADD `0x06`, ECMUL `0x07`, ECPAIRING `0x08` |
+
+The zkEVM tracer limits shape the split: a transaction can hold at most one MODEXP call with an operand longer than 32 bytes, even when it fails, so `executeModexpPrecompile()` has exactly one.
+
+### opcodes-osaka-riscv.spec.ts — RIPEMD-160 and BLAKE2f (RISC-V only)
+
+Same test as above for `executeRipemd160Precompile()` (`0x03`) and `executeBlake2fPrecompile()` (`0x09`, EIP-152 vectors). Their zkEVM tracer limits are 0 (`docker/config/common/traces-limits-v5.toml`), so the zkEVM sequencer never includes a transaction that calls them: `test:local` and `test:local-core` ignore this file, and `test:riscv:local` runs it.
+
+### opcodes-coverage.spec.ts — Opcode and Precompile Coverage
+
+Keeps the claim that the two opcode testers execute every opcode and precompile of the fork true. Local stack only.
+
+**Test: Execute Every Osaka Opcode and Precompile**
+1. For every `execute*()` function in the ABIs of `OpcodeTester` and `OpcodeOsakaTester`, call `debug_traceCall` on the Besu node (a simulation: nothing is sent, so it also works on the zkEVM stack)
+2. Assert: No traced call failed
+3. Collect the executed opcodes and the targets of `CALL`, `CALLCODE`, `DELEGATECALL` and `STATICCALL`
+4. Assert: All 150 Osaka opcodes and all 18 precompiles (`0x01`-`0x11`, `0x100`) were executed, listing what is missing otherwise
+
+The expected opcodes and precompiles are the tables in `e2e/src/common/utils/evm-trace-coverage.ts`. They do not follow the node: when the stack moves to a new fork, update them and the sizes asserted in the spec, then add what is missing to the testers.
+
 ## Directory Structure
 
 ```
@@ -307,6 +350,9 @@ e2e/
 │   ├── liveness.spec.ts
 │   ├── l2.spec.ts
 │   ├── opcodes.spec.ts
+│   ├── opcodes-osaka.spec.ts
+│   ├── opcodes-osaka-riscv.spec.ts
+│   ├── opcodes-coverage.spec.ts
 │   ├── send-bundle.spec.ts
 │   ├── transaction-exclusion.spec.ts
 │   ├── shomei-get-proof.spec.ts
