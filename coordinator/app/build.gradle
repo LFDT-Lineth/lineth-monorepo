@@ -54,7 +54,7 @@ dependencies {
   api project(':coordinator:clients:forced-transactions-client')
   api project(':coordinator:ethereum:finalization-monitor')
   api project(':coordinator:ethereum:models-helper')
-  api project(':coordinator:ethereum:blob-submitter')
+  api project(':coordinator:ethereum:l1-submitter')
   api project(':coordinator:ethereum:message-anchoring')
   api project(':coordinator:ethereum:forced-transactions')
   api project(':coordinator:clients:web3signer-client')

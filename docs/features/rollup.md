@@ -31,8 +31,8 @@ Both share `LinethRollupBase` for finalization logic, verifier management, and s
 | CalldataBlobAcceptor | `contracts/src/rollup/dataAvailability/CalldataBlobAcceptor.sol` | Calldata compressed-data submission |
 | ShnarfDataAcceptor | `contracts/src/rollup/dataAvailability/ShnarfDataAcceptor.sol` | Validium shnarf submission |
 | PlonkVerifierForDataAggregation | `contracts/src/verifiers/PlonkVerifierForDataAggregation.sol` | Aggregation proof verification |
-| BlobSubmissionCoordinator | `coordinator/ethereum/blob-submitter/` | Periodic blob submission to L1 |
-| AggregationFinalizationCoordinator | `coordinator/ethereum/blob-submitter/` | Schedules finalization after aggregation proof |
+| BlobSubmissionCoordinator | `coordinator/ethereum/l1-submitter/` | Periodic blob submission to L1 |
+| AggregationFinalizationCoordinator | `coordinator/ethereum/l1-submitter/` | Schedules finalization after aggregation proof |
 | Blob Compressor | `jvm-libs/linea/blob-compressor/` | Go native library for block compression |
 | Shnarf Calculator | `jvm-libs/linea/blob-shnarf-calculator/` | Go native library for shnarf computation (coordinator still on the pre-9.0 formula until stack cutover) |
 

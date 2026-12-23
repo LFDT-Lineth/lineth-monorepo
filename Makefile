@@ -1,8 +1,13 @@
 include contracts/makefile-contracts.mk
 include scripts/docker/images.mk
 
+# In CI (GitHub Actions sets CI=true), hide the per-layer image pull progress: with no TTY, every progress update is a
+# log line, thousands per run. Pull errors and the container status lines still print. Override with an empty value.
+COMPOSE_PULL_FLAGS ?= $(if $(CI),--quiet)
+COMPOSE_UP_FLAGS ?= $(if $(CI),--quiet-pull)
+
 docker-pull-images-external-to-monorepo:
-		docker compose -f docker/compose-tracing-v2-ci-extension.yml --profile external-to-monorepo pull
+		docker compose -f docker/compose-tracing-v2-ci-extension.yml --profile external-to-monorepo pull $(COMPOSE_PULL_FLAGS)
 
 CLEANUP_IMAGE ?= busybox:1.37.0@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e
 
@@ -62,7 +67,7 @@ start-env-with-riscv:
 	fi; \
 	$(MAKE) start-env CLEAN_PREVIOUS_ENV=false COMPOSE_FILE="$(LINETH_RISCV_COMPOSE_FILE)" L1_CONTRACT_VERSION=9 \
 		LINETH_ROLLUP_PROGRAM_KEYS=$$LINETH_ROLLUP_PROGRAM_KEYS && \
-	COMPOSE_PROFILES=l1,l2,riscv docker compose -f $(LINETH_RISCV_COMPOSE_FILE) up -d --no-deps --wait --wait-timeout 600 prover-ray coordinator
+	COMPOSE_PROFILES=l1,l2,riscv docker compose -f $(LINETH_RISCV_COMPOSE_FILE) up -d $(COMPOSE_UP_FLAGS) --no-deps --wait --wait-timeout 600 prover-ray coordinator
 
 ##
 ## CI e2e entry points, used by .github/actions/run-e2e-tests.
@@ -195,7 +200,7 @@ start-env:
 			$(CLEANUP_IMAGE) chmod -R a+rwX /data; \
 
 	$(MAKE) seed-deny-list; \
-	COMPOSE_PROFILES=$(COMPOSE_PROFILES) docker compose -f $(COMPOSE_FILE) up -d; \
+	COMPOSE_PROFILES=$(COMPOSE_PROFILES) docker compose -f $(COMPOSE_FILE) up -d $(COMPOSE_UP_FLAGS); \
 	poll=0; \
 	while [ "$(SKIP_L1_L2_NODE_HEALTH_CHECK)" = "false" ] && \
 			{ [ "$$(docker compose -f $(COMPOSE_FILE) ps -q l1-el-node | xargs -r docker inspect -f '{{.State.Health.Status}}')" != "healthy" ] || \

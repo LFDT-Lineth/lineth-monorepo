@@ -91,7 +91,7 @@ coordinator/
 │   └── web3signer-client/  # Transaction signing
 │
 ├── ethereum/               # Ethereum integration
-│   ├── blob-submitter/     # EIP-4844 blob submission
+│   ├── l1-submitter/       # L1 blob submission and aggregation finalization
 │   ├── finalization-monitor/
 │   ├── gas-pricing/        # Dynamic gas pricing
 │   ├── message-anchoring/
