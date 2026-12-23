@@ -3,6 +3,7 @@
 ### ⚙️ Miscellaneous Tasks
 
 - *(coordinator)* Refactor smart contract client interfaces (#4893)
+- *(coordinator)* Rename the module blob-submitter to l1-submitter (#4917)
 ## [3.6.0] - 2026-12-18
 
 ### 🚀 Features
