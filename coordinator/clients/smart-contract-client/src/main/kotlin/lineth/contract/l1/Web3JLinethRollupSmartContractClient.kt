@@ -9,6 +9,7 @@ import linea.contract.l1.LinethRollupContractVersion
 import linea.contract.l1.LinethRollupSmartContractClient
 import linea.contract.l1.Web3JLinethRollupSmartContractClientReadOnly
 import linea.domain.BlobRecord
+import linea.domain.BlockParameter
 import linea.domain.ProofToFinalize
 import linea.domain.gas.GasPriceCaps
 import linea.domain.toBlockParameter
@@ -33,12 +34,14 @@ class Web3JLinethRollupSmartContractClient internal constructor(
   private val web3jLineaClient: LinethRollupV6,
   ethLogsSearcher: EthLogsSearcher,
   l1EventSearchMaxBlockRange: UInt = 10_000u,
+  finalizedStateSearchInitialBlockParameter: BlockParameter = BlockParameter.Tag.EARLIEST,
   private val log: Logger = LogManager.getLogger(Web3JLinethRollupSmartContractClient::class.java),
 ) : Web3JLinethRollupSmartContractClientReadOnly(
   contractAddress = contractAddress,
   web3j = web3j,
   ethLogsSearcher = ethLogsSearcher,
   l1EventSearchMaxBlockRange = l1EventSearchMaxBlockRange,
+  finalizedStateSearchInitialBlockParameter = finalizedStateSearchInitialBlockParameter,
   log = log,
 ),
   LinethRollupSmartContractClient {
@@ -51,6 +54,7 @@ class Web3JLinethRollupSmartContractClient internal constructor(
       smartContractErrors: SmartContractErrors,
       ethLogsSearcher: EthLogsSearcher,
       useEthEstimateGas: Boolean = false,
+      finalizedStateSearchInitialBlockParameter: BlockParameter = BlockParameter.Tag.EARLIEST,
     ): Web3JLinethRollupSmartContractClient {
       val web3JContractAsyncHelper =
         Web3JContractAsyncHelper(
@@ -76,6 +80,7 @@ class Web3JLinethRollupSmartContractClient internal constructor(
         web3jContractHelper = web3JContractAsyncHelper,
         web3jLineaClient = linethRollupEnhancedWrapper,
         ethLogsSearcher = ethLogsSearcher,
+        finalizedStateSearchInitialBlockParameter = finalizedStateSearchInitialBlockParameter,
       )
     }
 
@@ -216,7 +221,7 @@ class Web3JLinethRollupSmartContractClient internal constructor(
       }
   }
 
-  override fun submitBlobsV9(
+  override fun submitBlobsRiscv(
     blobData: BlobsSubmissionV9,
     gasPriceCaps: GasPriceCaps?,
     preflightWithEthCall: Boolean,
@@ -249,7 +254,7 @@ class Web3JLinethRollupSmartContractClient internal constructor(
       }
   }
 
-  override fun finalizeBlocksV9(
+  override fun finalizeBlocksRiscv(
     data: FinalizationDataV5,
     gasPriceCaps: GasPriceCaps?,
     preflightWithEthCall: Boolean,

@@ -11,6 +11,7 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils"
 	"github.com/LFDT-Lineth/zkc/pkg/ir/air"
 	"github.com/LFDT-Lineth/zkc/pkg/schema"
+	"github.com/LFDT-Lineth/zkc/pkg/schema/constraint"
 	"github.com/LFDT-Lineth/zkc/pkg/schema/register"
 	"github.com/LFDT-Lineth/zkc/pkg/util/field/koalabear"
 )
@@ -217,7 +218,9 @@ func (s *schemaScanner) collectPublicOutputs() PublicOutput {
 // scanColumns scans the column declaration of the corset [air.Schema] into the
 // [wiop.System] object. Only columns referenced by at least one constraint are
 // registered; dangling columns (present in the schema but absent from every
-// constraint) are silently skipped.
+// constraint) are silently skipped. Constant registers are skipped too: their
+// value is in the schema, and the constraints reading them get a
+// [wiop.Constant].
 func (s *schemaScanner) scanColumns() {
 
 	referenced := s.collectReferencedColumns()
@@ -302,6 +305,12 @@ func (s *schemaScanner) scanColumns() {
 
 		// Iterate each register (i.e. column) in that module
 		for _, colDecl := range modDecl.Registers() {
+			// A constant register is a [wiop.Constant] wherever it is read (see
+			// [schemaScanner.constantOf]).
+			if colDecl.IsConstant() {
+				continue
+			}
+
 			colQualifiedName := qualifiedCorsetName(moduleName, colDecl.Name())
 			if _, ok := referenced[colQualifiedName]; !ok {
 				logrus.Warnf("zkcdriver: scanColumns: skipping dangling column %q", colQualifiedName)
@@ -341,6 +350,23 @@ func (s *schemaScanner) collectReferencedColumns() map[string]struct{} {
 				}
 			}
 			for _, frag := range cs.Targets {
+				for _, reg := range frag.Registers {
+					s.addColRef(frag.Module, reg, referenced)
+				}
+				if frag.HasSelector() {
+					s.addColRef(frag.Module, frag.Selector.Unwrap(), referenced)
+				}
+			}
+		case *air.PermutationConstraint[koalabear.Element]:
+			for _, frag := range cs.Left {
+				for _, reg := range frag.Registers {
+					s.addColRef(frag.Module, reg, referenced)
+				}
+				if frag.HasSelector() {
+					s.addColRef(frag.Module, frag.Selector.Unwrap(), referenced)
+				}
+			}
+			for _, frag := range cs.Right {
 				for _, reg := range frag.Registers {
 					s.addColRef(frag.Module, reg, referenced)
 				}
@@ -454,95 +480,40 @@ func (s *schemaScanner) addConstraintInComp(name string, corsetCS schema.Constra
 		// given module (including a selector) which determine the message being
 		// received.
 		for _, recvPort := range cs.Receives {
-
-			cols := make([]*wiop.ColumnView, len(recvPort.Registers))
-			for i := range cols {
-				cols[i] = s.compColumnByCorsetID(recvPort.Module, recvPort.Registers[i]).View()
-			}
-			var table wiop.Table
-			if recvPort.HasSelector() {
-				selector := s.compColumnByCorsetID(recvPort.Module, recvPort.Selector.Unwrap()).View()
-				table = wiop.NewFilteredTable(selector, cols...)
-			} else {
-				table = wiop.NewTable(cols...)
-			}
-
-			s.Sys.NewMessageBusReceive(s.Sys.Context.Childf("bus-%v", name), "0", name, table)
+			s.Sys.NewMessageBusReceive(s.Sys.Context.Childf("bus-%v", name), "0", name, s.tableFromVector(recvPort))
 		}
 
 		// Iterate send ports, each of which identifies a set of columns in a
 		// given module (including a selector) which determine the message being
 		// sent.
 		for _, sendPort := range cs.Sends {
-			cols := make([]*wiop.ColumnView, len(sendPort.Registers))
-			for i := range cols {
-				cols[i] = s.compColumnByCorsetID(sendPort.Module, sendPort.Registers[i]).View()
-			}
-			var table wiop.Table
-			if sendPort.HasSelector() {
-				selector := s.compColumnByCorsetID(sendPort.Module, sendPort.Selector.Unwrap()).View()
-				table = wiop.NewFilteredTable(selector, cols...)
-			} else {
-				table = wiop.NewTable(cols...)
-			}
-
-			s.Sys.NewMessageBusSend(s.Sys.Context.Childf("bus-%v", name), "0", name, table)
+			s.Sys.NewMessageBusSend(s.Sys.Context.Childf("bus-%v", name), "0", name, s.tableFromVector(sendPort))
 		}
 
 	case *air.LookupConstraint[koalabear.Element]:
 
 		var (
-			cSource                  = cs.Sources[0]
-			cTarget                  = cs.Targets[0]
-			numCol                   = cSource.Len()
-			wSources                 = make([]*wiop.ColumnView, numCol)
-			wTargets                 = make([]*wiop.ColumnView, numCol)
-			tableSource, tableTarget wiop.Table
+			tableSources = s.tablesFromVectors(cs.Sources)
+			tableTargets = s.tablesFromVectors(cs.Targets)
 		)
-
-		if numCol == 0 {
-			// @alex Technically, this should be a panic but for now the
-			// arithmetization may give us lookup tables with 0 columns. We
-			// just skip those.
-			logrus.Warnf("zkcdriver: inclusion constraint %q has zero columns; skipping", name)
-			return
-		}
-
 		// Sanity check for fragment lookup
 		if len(cs.Sources) != 1 {
 			utils.Panic("lookup %q has %d source fragments; only single-fragment lookups are supported", name, len(cs.Sources))
 		}
-
-		// this will panic over interleaved columns, we can debug that later
-		for i := range numCol {
-			wSources[i] = s.compColumnByCorsetID(cSource.Module, cSource.Registers[i]).View()
-			wTargets[i] = s.compColumnByCorsetID(cTarget.Module, cTarget.Registers[i]).View()
-		}
-
-		if cSource.HasSelector() {
-			// source vector only has selector
-			selectorSourceRaw := cSource.Selector.Unwrap()
-			selectorSource := s.compColumnByCorsetID(cSource.Module, selectorSourceRaw).View()
-			tableSource = wiop.NewFilteredTable(selectorSource, wSources...)
-		} else {
-			tableSource = wiop.NewTable(wSources...)
-		}
-
-		if cTarget.HasSelector() {
-			// Target vector only has selector
-			selectorTargetRaw := cTarget.Selector.Unwrap()
-			selectorTarget := s.compColumnByCorsetID(cTarget.Module, selectorTargetRaw).View()
-			tableTarget = wiop.NewFilteredTable(selectorTarget, wTargets...)
-		} else {
-			tableTarget = wiop.NewTable(wTargets...)
-		}
-
+		//
 		_ = s.Sys.NewInclusion(
-			s.Sys.Context.Childf("lookup-%v", name),
-			[]wiop.Table{tableSource},
-			[]wiop.Table{tableTarget},
+			s.Sys.Context.Childf("lookup-%v", name), tableSources, tableTargets,
 		)
 
+	case *air.PermutationConstraint[koalabear.Element]:
+		var (
+			tablesLeft  = s.tablesFromVectors(cs.Left)
+			tablesRight = s.tablesFromVectors(cs.Right)
+		)
+		//
+		_ = s.Sys.NewPermutation(
+			s.Sys.Context.Childf("permutation-%v", name), tablesLeft, tablesRight,
+		)
 	case *air.VanishingConstraint[koalabear.Element]:
 
 		var (
@@ -550,8 +521,14 @@ func (s *schemaScanner) addConstraintInComp(name string, corsetCS schema.Constra
 			module = wExpr.Module()
 		)
 
+		// An expression without a module reads constant registers only, as
+		// zkc's own `reg - c` constraint on a constant register does. It is a
+		// fixed value: zero holds on every row and needs no query.
 		if module == nil {
-			utils.Panic("wiop: VanishingConstraint has no module : %v", name)
+			if v := wExpr.EvaluateSingle(nil).Value; !v.IsZero() {
+				utils.Panic("zkcdriver: VanishingConstraint %v is the non-zero constant %v", name, v.String())
+			}
+			return
 		}
 
 		if cs.Domain.IsEmpty() {
@@ -582,6 +559,59 @@ func (s *schemaScanner) addConstraintInComp(name string, corsetCS schema.Constra
 	default:
 		utils.Panic("unexpected constraint type: %s", cs.Lisp(s.Schema).String(false))
 	}
+}
+
+// Translate one or more AIR constraint vectors into one or more tables
+func (s *schemaScanner) tablesFromVectors(vectors []constraint.Vector) (tables []wiop.Table) {
+	for _, v := range vectors {
+		tables = append(tables, s.tableFromVector(v))
+	}
+	//
+	return tables
+}
+
+// Translate an AIR constraint vector into a table. A constant register is a
+// constant entry of the table, and every other register a view of its column.
+func (s *schemaScanner) tableFromVector(vec constraint.Vector) wiop.Table {
+	var (
+		module  = s.Sys.Modules[s.ModulesIDsWiop[s.Schema.Module(vec.Module).Name()]]
+		entries = make([]wiop.TableEntry, len(vec.Registers))
+		// A nil selector is an unfiltered table.
+		selector wiop.TableEntry
+	)
+	for i, rid := range vec.Registers {
+		entries[i] = s.constantOrColumn(module, vec.Module, rid)
+	}
+	if vec.HasSelector() {
+		selector = s.constantOrColumn(module, vec.Module, vec.Selector.Unwrap())
+	}
+	return wiop.NewTableEntries(module, selector, entries...)
+}
+
+// constantOrColumn returns the table entry reading the given register: a
+// constant over module for a constant register, a view of its column for any
+// other.
+func (s *schemaScanner) constantOrColumn(
+	module *wiop.Module,
+	modID schema.ModuleId,
+	regID register.Id,
+) wiop.TableEntry {
+	if c, ok := s.constantOf(modID, regID); ok {
+		return wiop.NewConstantVector(module, c)
+	}
+	return s.compColumnByCorsetID(modID, regID).View()
+}
+
+// constantOf returns the value of a constant register, and false for any other
+// register. A constant register holds the same value on every row; the value is
+// part of the schema, and the trace has no column for it.
+func (s *schemaScanner) constantOf(modID schema.ModuleId, regID register.Id) (field.Element, bool) {
+	reg := s.Schema.Register(register.NewRef(modID, regID))
+	if !reg.IsConstant() {
+		return field.Element{}, false
+	}
+	// Same layout as in [schemaScanner.castExpression].
+	return field.Element(reg.Constant()), true
 }
 
 // castExpression turns a corset expression into a [symbolic.Expression] whose
@@ -654,12 +684,16 @@ func qualifiedCorsetName(moduleName, objectName string) string {
 func (s *schemaScanner) compColumnByCorsetColumnAccess(
 	modID schema.ModuleId,
 	colAccess *air.ColumnAccess[koalabear.Element],
-) *wiop.ColumnView {
+) wiop.Expression {
 
-	var (
-		regID      = colAccess.Register()
-		columnView = s.compColumnByCorsetID(modID, regID).View()
-	)
+	regID := colAccess.Register()
+
+	// A constant register reads the same value at every shift.
+	if c, ok := s.constantOf(modID, regID); ok {
+		return wiop.NewConstantField(c)
+	}
+
+	columnView := s.compColumnByCorsetID(modID, regID).View()
 
 	if colAccess.RelativeShift() != 0 {
 		columnView = columnView.Shift(colAccess.RelativeShift())

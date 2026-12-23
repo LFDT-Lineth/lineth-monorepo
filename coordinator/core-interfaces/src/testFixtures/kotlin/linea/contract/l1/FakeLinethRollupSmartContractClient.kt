@@ -10,10 +10,10 @@ import kotlin.random.Random
 
 /**
  * [LinethRollupSmartContractClient] for V9 blob submission and finalization, whose reads come from [readOnlyClient].
- * [submitBlobsV9] records each call and, unless it is only an eth_call, stores the transaction's last data rolling hash
+ * [submitBlobsRiscv] records each call and, unless it is only an eth_call, stores the transaction's last data rolling hash
  * in [readOnlyClient] and increments the nonce, as the contract does.
  *
- * [finalizeBlocksV9] fails with a failed future, and records nothing, when `endDataRollingHash` is not on L1, when
+ * [finalizeBlocksRiscv] fails with a failed future, and records nothing, when `endDataRollingHash` is not on L1, when
  * the end block does not follow the last finalized block, or when `lastFinalizedTimestamp` or
  * `lastFinalizedL1RollingHashMessageNumber` is not the finalized state of [readOnlyClient]. Otherwise it records the
  * call, finalizes the end block in [readOnlyClient], updates its finalized state as the `FinalizedStateUpdated` event
@@ -23,44 +23,44 @@ import kotlin.random.Random
  */
 class FakeLinethRollupSmartContractClient(
   readOnlyClient: FakeLinethRollupSmartContractClientReadOnly = FakeLinethRollupSmartContractClientReadOnly(),
-) : FakeLineaSmartContractClient(readOnlyClient), LinethRollupSmartContractClient {
-  data class SubmitBlobsV9Call(
+) : FakeLinethSmartContractClient(readOnlyClient), LinethRollupSmartContractClient {
+  data class SubmitBlobsRiscvCall(
     val blobData: BlobsSubmissionV9,
     val gasPriceCaps: GasPriceCaps?,
     val nonce: ULong,
     val onlyEthCall: Boolean,
   )
 
-  data class FinalizeBlocksV9Call(
+  data class FinalizeBlocksCall(
     val data: FinalizationDataV5,
     val gasPriceCaps: GasPriceCaps?,
     val nonce: ULong,
   )
 
-  val submitBlobsV9Calls: MutableList<SubmitBlobsV9Call> = CopyOnWriteArrayList()
+  val submitBlobsRiscvCalls: MutableList<SubmitBlobsRiscvCall> = CopyOnWriteArrayList()
 
   /** Finalizations sent as transactions, in order. */
-  val finalizeBlocksV9Calls: MutableList<FinalizeBlocksV9Call> = CopyOnWriteArrayList()
+  val finalizeBlocksCalls: MutableList<FinalizeBlocksCall> = CopyOnWriteArrayList()
 
   /** Blobs submissions sent as transactions, in order. */
   val submittedBlobs: List<BlobsSubmissionV9>
-    get() = submitBlobsV9Calls.filterNot { it.onlyEthCall }.map { it.blobData }
+    get() = submitBlobsRiscvCalls.filterNot { it.onlyEthCall }.map { it.blobData }
 
   /** Blobs submissions sent as eth_calls only, in order. */
   val ethCalledBlobs: List<BlobsSubmissionV9>
-    get() = submitBlobsV9Calls.filter { it.onlyEthCall }.map { it.blobData }
+    get() = submitBlobsRiscvCalls.filter { it.onlyEthCall }.map { it.blobData }
 
   override fun getVersion(blockParameter: BlockParameter): SafeFuture<LinethRollupContractVersion> =
     readOnlyClient.getVersion(blockParameter)
 
   @Synchronized
-  override fun submitBlobsV9(
+  override fun submitBlobsRiscv(
     blobData: BlobsSubmissionV9,
     gasPriceCaps: GasPriceCaps?,
     preflightWithEthCall: Boolean,
     onlyEthCall: Boolean,
   ): SafeFuture<String> {
-    submitBlobsV9Calls += SubmitBlobsV9Call(blobData, gasPriceCaps, currentNonce(), onlyEthCall)
+    submitBlobsRiscvCalls += SubmitBlobsRiscvCall(blobData, gasPriceCaps, currentNonce(), onlyEthCall)
     if (!onlyEthCall) {
       readOnlyClient.storeDataRollingHash(blobData.storedDataRollingHash)
       nonce.incrementAndGet()
@@ -75,7 +75,7 @@ class FakeLinethRollupSmartContractClient(
     SafeFuture.failedFuture(UnsupportedOperationException("submitBlobs is not supported"))
 
   @Synchronized
-  override fun finalizeBlocksV9(
+  override fun finalizeBlocksRiscv(
     data: FinalizationDataV5,
     gasPriceCaps: GasPriceCaps?,
     preflightWithEthCall: Boolean,
@@ -98,9 +98,9 @@ class FakeLinethRollupSmartContractClient(
     if (rejection != null) {
       return SafeFuture.failedFuture(IllegalStateException(rejection))
     }
-    finalizeBlocksV9Calls += FinalizeBlocksV9Call(data, gasPriceCaps, currentNonce())
+    finalizeBlocksCalls += FinalizeBlocksCall(data, gasPriceCaps, currentNonce())
     readOnlyClient.setFinalizedBlock(number = data.endBlockNumber, timestamp = data.finalTimestamp)
-    readOnlyClient.finalizedStateProvider.l1FinalizedState = LinethRollupFinalizedState(
+    readOnlyClient.finalizedStateProvider.l1FinalizedState = LinethFinalizedState(
       blockNumber = data.endBlockNumber,
       blockTimestamp = data.finalTimestamp,
       // as the contract, a zero message number means no L1 to L2 rolling hash transition: the stored one is kept

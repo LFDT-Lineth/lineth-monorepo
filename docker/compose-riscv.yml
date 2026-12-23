@@ -21,8 +21,6 @@ services:
       # Coordinator reads past-block witnesses; must stay below --bonsai-trie-logs-pruning-window-size (5000).
       - --bonsai-historical-block-limit=4096
       - --plugin-linea-tracing-end-timestamp=0
-      # The RISC-V local deployment does not include the liveness contract.
-      - --plugin-linea-liveness-enabled=false
 
   # The RPC node, without the tracer and Shomei features that only the zkEVM flow uses.
   l2-node-besu:
@@ -35,6 +33,17 @@ services:
     volumes:
       - ./config/l2-node-besu/l2-node-besu-config-basic.toml:/var/lib/besu/l2-node-besu.config.toml:ro
 
+  # The liveness signer and the L2 -> L1 message claims.
+  web3signer:
+    extends:
+      file: compose-spec-l2-services.yml
+      service: web3signer
+
+  postman:
+    extends:
+      file: compose-spec-l2-services.yml
+      service: postman
+
   # These zkEVM-only services are not used by the RISC-V execution flow.
   prover-v3:
     profiles: !override ["zkevm"]
@@ -44,13 +53,13 @@ services:
   prover-ray:
     container_name: prover-ray
     hostname: prover-ray
-    image: consensys/lineth-prover-ray:${LINETH_PROVER_RAY_TAG:-1.2.0-20261204-6fb0c30}
+    image: consensys/lineth-prover-ray:${LINETH_PROVER_RAY_TAG:-1.6.0-20261221-8dd2a6e}
     profiles: ["riscv"]
     environment:
       CONFIG_FILE: /opt/lineth/prover-ray/config/config.toml
       WORKER_ID: prover-ray-0
     volumes:
-      - ./config/prover/riscv/prover-ray-config.${LINETH_RISCV_PROVER_MODE:-dev-zkvm}.toml:/opt/lineth/prover-ray/config/config.toml:ro
+      - ./config/prover-ray/prover-ray-config-${LINETH_RISCV_PROVER_MODE:-dev-zkvm}.toml:/opt/lineth/prover-ray/config/config.toml:ro
       - ../tmp/local/prover/riscv:/data/prover/riscv
       # Guest ELFs by Program ID; dev-zkvm stages them (see start-env-with-riscv).
       - ../tmp/local/prover-ray/guests:/opt/lineth/prover-ray/guests:ro
@@ -58,8 +67,7 @@ services:
       - lineth
 
   coordinator:
-    # First release that starts on an Osaka chain, which lists no builder system contracts.
-    image: ${LINETH_COORDINATOR_IMAGE_NAME:-consensys/linea-coordinator}:${LINETH_COORDINATOR_TAG:-3.3.0-20261208-137caf7}
+    image: ${LINETH_COORDINATOR_IMAGE_NAME:-consensys/linea-coordinator}:${LINETH_COORDINATOR_TAG:-3.6.0-20261218-ae136da}
     # Started by start-env-with-riscv once the L1 contract is deployed.
     profiles: !override ["riscv"]
     depends_on: !override

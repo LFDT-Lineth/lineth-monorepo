@@ -115,7 +115,7 @@ class BlobSubmitterAsEIP4844MultipleBlobsPerTxV2(
       storedDataRollingHash = storedDataRollingHash,
     )
 
-    return contract.submitBlobsV9(blobData, gasPriceCaps, preflightWithEthCall = false, onlyEthCall = isEthCall)
+    return contract.submitBlobsRiscv(blobData, gasPriceCaps, preflightWithEthCall = false, onlyEthCall = isEthCall)
       .whenException { th ->
         logSubmissionError(log, rollupsInterval, th, isEthCall = isEthCall)
       }

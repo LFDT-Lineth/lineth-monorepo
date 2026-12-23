@@ -1,5 +1,19 @@
 package backend
 
+import (
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/profile"
+	"github.com/consensys/gnark/backend/plonk"
+	"github.com/consensys/gnark/constraint"
+)
+
+// GnarkAssets holds a pre-loaded BN254 PLONK constraint system and proving key
+// (loaded and verified at startup from `assets_dir`) so aggregation proving
+// does not compile the gnark wrapper circuit at startup.
+type GnarkAssets struct {
+	CCS constraint.ConstraintSystem
+	PK  plonk.ProvingKey
+}
+
 // Config holds startup parameters for [New]. All paths must be absolute or
 // relative to the working directory of the process.
 type Config struct {
@@ -10,19 +24,15 @@ type Config struct {
 	// Mode selects how a Job is proved; empty defaults to [ProverModeFull].
 	Mode ProverMode
 
-	// ShardSize is the number of executed RISC-V instructions per trace shard
-	// (see zkcdriver.Settings.ShardSize). Zero disables sharding: the whole
-	// execution is a single shard.
-	//
-	// Sharding is not production-ready. With a non-zero ShardSize the in-shard
-	// message-bus check is off and the bus balances only across shards, which
-	// a [conglomeration.Merger] must check. dev-partial checks it with
-	// [conglomeration.MockMerger]; full mode has no merger until
-	// [conglomeration.RecursionMerger] has its in-machine verifier, so every
-	// sharded job fails with [ErrNotImplemented]. Leave it zero in production.
-	ShardSize uint64
+	// Profile supplies the circuit-shaping parameters (shard sizes and PCS
+	// options). When zero, [New] selects [profile.ForMode] for modes that
+	// compile circuits ("full" and "dev-partial"). Non-zero profiles are
+	// intended for Go tests (e.g. [profile.Test]) and are rejected for modes
+	// without circuits.
+	Profile profile.SystemProfile
 
 	// ShardWorkers is the number of shards traced and proved at the same time.
+
 	// Zero or one proves them one at a time. Each shard in progress needs its
 	// own memory: about 30 to 35 GiB, on top of the trace checkpoints,
 	// measured on the blocks listed in docs/prover-modes.md.
@@ -31,4 +41,10 @@ type Config struct {
 	// GoGen runs zkc Execute with gogen (Go code built with the Go toolchain on
 	// PATH) instead of the interpreter: same output, much faster.
 	GoGen bool
+
+	// GnarkAssets supplies pre-loaded, verified BN254 PLONK assets (.ccs and
+	// .pk) for rollup-aggregation proving. Required for aggregation in full
+	// mode; optional in dev-partial (when nil, dev-partial falls back to
+	// in-memory devmode setup).
+	GnarkAssets *GnarkAssets
 }

@@ -9,6 +9,7 @@ ZKC_TESTDATA_SYNC_DST_DIR := zkcdriver/testdata/synced
 # these targets are not defined as depending on source files,
 # so they should be recompiled by default “just in case”.
 .PHONY: \
+	build \
 	test \
 	ci-lint \
 	download-zkc-mod \
@@ -21,7 +22,25 @@ ZKC_TESTDATA_SYNC_DST_DIR := zkcdriver/testdata/synced
 DOCKER     ?= docker
 IMAGE_NAME ?= consensys/lineth-prover-ray
 IMAGE_TAG  ?= dev
-REPO_ROOT  := $(shell git rev-parse --show-toplevel)
+REPO_ROOT  = $(shell git rev-parse --show-toplevel 2>/dev/null || true)
+
+VERSION ?=
+COMMIT  ?= $(shell git rev-parse HEAD 2>/dev/null || true)
+OUTPUT  ?= bin/prover
+LDFLAGS := -s -w
+ifneq ($(VERSION),)
+LDFLAGS += -X main.version=$(VERSION)
+endif
+ifneq ($(COMMIT),)
+LDFLAGS += -X main.commit=$(COMMIT)
+endif
+
+##
+## Build the static prover binary. Set VERSION=releases/prover-ray/vX.Y.Z for release builds.
+##
+build:
+	@mkdir -p $(dir $(OUTPUT))
+	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o $(OUTPUT) ./cmd/prover
 
 ##
 ## Run all the unit-tests

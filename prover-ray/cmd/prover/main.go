@@ -3,6 +3,8 @@
 //	prover --config <toml>                                 watch the queues, prove each request
 //	prover prove --config <toml> --in <req> --out <resp>   prove one request, exit with a code
 //	prover program-id --elf <guest ELF>                    print the guest Program ID
+//	prover system-info [--mode full|dev-partial | --machine-info]
+//	prover generate-verifier-assets --target zig|gnark [--mode full|dev-partial] --output <dir> [gnark flags]
 //
 // Config is a TOML file (--config or CONFIG_FILE). The queue adapter runs each
 // request in a "prover prove" child. --in and --out also accept "-" for stdin
@@ -12,6 +14,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -22,26 +25,66 @@ import (
 	"syscall"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/assets"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/guests"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/jobadapter"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/jobadapter/filesystem"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/jobadapter/subprocess"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/sysinfo"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/config"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/targets"
+	gnarklogger "github.com/consensys/gnark/logger"
 	"github.com/sirupsen/logrus"
+	"golang.org/x/sys/unix"
 )
+
+// version and commit are stamped by the release build via:
+//
+//	-ldflags "-X main.version=releases/prover-ray/vX.Y.Z -X main.commit=<40-hex>"
+//
+// When empty (plain `go build`), [sysinfo.CurrentBuildInfo] falls back to Go's
+// embedded build info.
+var (
+	version string
+	commit  string
+)
+
+func init() {
+	gnarklogger.SetOutput(os.Stderr)
+	sysinfo.SetBuildInfo(version, commit)
+}
+
+// exitCodeFor maps a command error to the CLI exit code: 0 on success, 2 when
+// the requested operation is not implemented in this build, 1 otherwise.
+func exitCodeFor(err error) int {
+	if err == nil {
+		return 0
+	}
+	if errors.Is(err, backend.ErrNotImplemented) {
+		return 2
+	}
+	return 1
+}
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
-		logrus.Fatalf("prover: %v", err)
+		logrus.Errorf("prover: %v", err)
+		os.Exit(exitCodeFor(err))
 	}
 }
 
 func run(args []string) error {
-	if len(args) > 0 && args[0] == "prove" {
-		return runProve(args[1:])
-	}
-	if len(args) > 0 && args[0] == "program-id" {
-		return runProgramID(args[1:], os.Stdout)
+	if len(args) > 0 {
+		switch args[0] {
+		case "prove":
+			return runProve(args[1:])
+		case "program-id":
+			return runProgramID(args[1:], os.Stdout)
+		case "system-info":
+			return runSystemInfo(args[1:], os.Stdout)
+		case "generate-verifier-assets":
+			return runGenerateVerifierAssets(args[1:])
+		}
 	}
 	return runAdapter(args)
 }
@@ -71,11 +114,17 @@ func loadConfig(configPath string) (*config.Config, string, error) {
 type pipeline struct {
 	mode            backend.ProverMode
 	requestsRootDir string
-	shardSize       uint64
 	shardWorkers    int
 	gogen           bool
 	guestsDir       string
+	assetsDir       string
 	priority        int
+}
+
+func usesGnarkAssets(t backend.ProofType, p pipeline) bool {
+	return t == backend.ProofTypeRollupAggregation &&
+		p.assetsDir != "" &&
+		(p.mode == backend.ProverModeFull || p.mode == backend.ProverModeDevPartial)
 }
 
 // proofTypes lists the proof types in priority order (lower priority value first).
@@ -93,10 +142,10 @@ func pipelineFor(cfg *config.Config, t backend.ProofType) (p pipeline, ok bool) 
 		return pipeline{
 			mode:            backend.ProverMode(cfg.Execution.ProverMode),
 			requestsRootDir: cfg.Execution.RequestsRootDir,
-			shardSize:       cfg.ShardSize,
 			shardWorkers:    cfg.ShardWorkers,
 			gogen:           cfg.GoGen,
 			guestsDir:       cfg.GuestsDir,
+			assetsDir:       cfg.AssetsDir,
 			priority:        0,
 		}, true
 	case backend.ProofTypeRollup:
@@ -106,10 +155,10 @@ func pipelineFor(cfg *config.Config, t backend.ProofType) (p pipeline, ok bool) 
 		return pipeline{
 			mode:            backend.ProverMode(cfg.Rollup.ProverMode),
 			requestsRootDir: cfg.Rollup.RequestsRootDir,
-			shardSize:       cfg.ShardSize,
 			shardWorkers:    cfg.ShardWorkers,
 			gogen:           cfg.GoGen,
 			guestsDir:       cfg.GuestsDir,
+			assetsDir:       cfg.AssetsDir,
 			priority:        1,
 		}, true
 	case backend.ProofTypeRollupAggregation:
@@ -119,10 +168,10 @@ func pipelineFor(cfg *config.Config, t backend.ProofType) (p pipeline, ok bool) 
 		return pipeline{
 			mode:            backend.ProverMode(cfg.Aggregation.ProverMode),
 			requestsRootDir: cfg.Aggregation.RequestsRootDir,
-			shardSize:       cfg.ShardSize,
 			shardWorkers:    cfg.ShardWorkers,
 			gogen:           cfg.GoGen,
 			guestsDir:       cfg.GuestsDir,
+			assetsDir:       cfg.AssetsDir,
 			priority:        2,
 		}, true
 	}
@@ -131,10 +180,23 @@ func pipelineFor(cfg *config.Config, t backend.ProofType) (p pipeline, ok bool) 
 
 // buildRunner builds the request-to-response runner for one pipeline, backed by an
 // in-process Core, and returns that Core for the caller to close.
-func buildRunner(version string, p pipeline) (*jobadapter.Runner, *backend.Core, error) {
+func buildRunner(version string, t backend.ProofType, p pipeline) (*jobadapter.Runner, *backend.Core, error) {
+	var gnarkAssets *backend.GnarkAssets
+	if usesGnarkAssets(t, p) {
+		loaded, err := assets.LoadGnarkDir(p.assetsDir, string(p.mode))
+		if err != nil {
+			return nil, nil, fmt.Errorf("loading gnark assets: %w", err)
+		}
+		gnarkAssets = &backend.GnarkAssets{CCS: loaded.CCS, PK: loaded.PK}
+	}
 	core, err := backend.New(backend.Config{
-		Mode: p.mode, GuestsDir: p.guestsDir, ShardSize: p.shardSize, ShardWorkers: p.shardWorkers, GoGen: p.gogen,
+		Mode:         p.mode,
+		GuestsDir:    p.guestsDir,
+		ShardWorkers: p.shardWorkers,
+		GoGen:        p.gogen,
+		GnarkAssets:  gnarkAssets,
 	})
+
 	if err != nil {
 		return nil, nil, fmt.Errorf("building prover core: %w", err)
 	}
@@ -195,6 +257,11 @@ func pipelineQueues(cfg *config.Config, path string) ([]filesystem.Queue, error)
 		}
 		for _, w := range warnings {
 			logrus.Warn(w)
+		}
+		if usesGnarkAssets(t, p) {
+			if _, err := assets.VerifyGnarkDir(p.assetsDir, string(p.mode)); err != nil {
+				return nil, fmt.Errorf("invalid config %q: %w", path, err)
+			}
 		}
 		queues = append(queues, filesystem.Queue{RequestsRootDir: p.requestsRootDir, Priority: p.priority})
 		if p.mode.IsDev() {
@@ -266,8 +333,12 @@ func runProve(args []string) error {
 	// os.Stdout.
 	respOut := os.Stdout
 	if *outPath == stdStream {
-		os.Stdout = os.Stderr
-		defer func() { os.Stdout = respOut }()
+		out, restore, err := reserveStdout()
+		if err != nil {
+			return err
+		}
+		defer restore()
+		respOut = out
 	}
 
 	cfg, path, err := loadConfig(*configPath)
@@ -287,7 +358,7 @@ func runProve(args []string) error {
 	if _, err := checkPipeline(proofType, p); err != nil {
 		return fmt.Errorf("invalid config %q: %w", path, err)
 	}
-	runner, core, err := buildRunner(cfg.Version, p)
+	runner, core, err := buildRunner(cfg.Version, proofType, p)
 	if err != nil {
 		return err
 	}
@@ -365,6 +436,27 @@ func readRequest(inPath string) ([]byte, error) {
 	return body, nil
 }
 
+// reserveStdout returns a copy of the stdout file descriptor and points file
+// descriptor 1 at stderr. All other output to stdout then goes to stderr,
+// including writers that took os.Stdout at package initialization. restore
+// points file descriptor 1 back at the original stdout.
+func reserveStdout() (out *os.File, restore func(), err error) {
+	fd, err := unix.Dup(unix.Stdout)
+	if err != nil {
+		return nil, nil, fmt.Errorf("reserving stdout: %w", err)
+	}
+	out = os.NewFile(uintptr(fd), "stdout")
+	if err := unix.Dup2(unix.Stderr, unix.Stdout); err != nil {
+		_ = out.Close()
+		return nil, nil, fmt.Errorf("redirecting stdout to stderr: %w", err)
+	}
+	restore = func() {
+		_ = unix.Dup2(fd, unix.Stdout)
+		_ = out.Close()
+	}
+	return out, restore, nil
+}
+
 func writeResponse(outPath string, stdout io.Writer, data []byte) error {
 	if outPath == stdStream {
 		if _, err := stdout.Write(data); err != nil {
@@ -395,5 +487,77 @@ func runProgramID(args []string, out io.Writer) error {
 	}
 	id := guests.ProgramID(elf)
 	_, err = fmt.Fprintf(out, "0x%x\n", id[:])
+	return err
+}
+
+// runSystemInfo prints either the proving system JSON (lineth.prover.system/v1)
+// for --mode, or host machine info (lineth.prover.machine/v1) for --machine-info.
+// It reads no config file.
+func runSystemInfo(args []string, out io.Writer) error {
+	fs := flag.NewFlagSet("prover system-info", flag.ContinueOnError)
+	mode := fs.String("mode", string(backend.ProverModeFull), "prover mode: full or dev-partial")
+	machineInfo := fs.Bool("machine-info", false, "print host machine info instead of proving system info")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected arguments: %v", fs.Args())
+	}
+	modeSet := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "mode" {
+			modeSet = true
+		}
+	})
+	if *machineInfo {
+		if modeSet {
+			return fmt.Errorf("--machine-info cannot be combined with --mode")
+		}
+		data, err := sysinfo.MachineInfo(context.Background())
+		if err != nil {
+			return err
+		}
+		_, err = out.Write(data)
+		return err
+	}
+	data, err := sysinfo.SystemInfo(*mode)
+	if err != nil {
+		return err
+	}
+	_, err = out.Write(data)
+	return err
+}
+
+// runGenerateVerifierAssets emits the verifier assets and canonical asset
+// manifest for --target and --mode into --output. It reads no config file.
+func runGenerateVerifierAssets(args []string) error {
+	fs := flag.NewFlagSet("prover generate-verifier-assets", flag.ContinueOnError)
+	targetStr := fs.String("target", "", "verifier target: zig or gnark (required)")
+	mode := fs.String("mode", string(backend.ProverModeFull), "prover mode: full or dev-partial")
+	outputDir := fs.String("output", "", "output directory for generated assets (required)")
+	srsPath := fs.String("srs", "", "canonical KZG SRS dump file (for --target gnark --mode full)")
+	srsLagrangePath := fs.String("srs-lagrange", "", "optional Lagrange KZG SRS dump file")
+	provingKeyPath := fs.String("proving-key", "", "existing PLONK proving key to derive .vk and _verifier.sol")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected arguments: %v", fs.Args())
+	}
+	if *targetStr == "" {
+		return fmt.Errorf("--target is required")
+	}
+	target, err := targets.Parse(*targetStr)
+	if err != nil {
+		return err
+	}
+	if *outputDir == "" {
+		return fmt.Errorf("--output is required")
+	}
+	_, err = assets.Generate(*mode, target, *outputDir, assets.GenerateOptions{
+		SRSPath:         *srsPath,
+		SRSLagrangePath: *srsLagrangePath,
+		ProvingKeyPath:  *provingKeyPath,
+	})
 	return err
 }

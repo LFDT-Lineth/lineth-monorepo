@@ -14,6 +14,7 @@ import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.util.stream.Stream
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -22,11 +23,35 @@ import kotlin.time.Instant
 class ConflationParsingTest {
   companion object {
     @JvmStatic
+    fun blocksLimitsOutOfOrder(): Stream<Arguments> =
+      Stream.of(
+        Arguments.of(
+          "[conflation.l2-executions]\nblocks-limit = 11\n[conflation.rollup]\nblocks-limit = 10",
+          "conflation.l2-executions.blocks-limit=11 must be <= conflation.rollup.blocks-limit=10",
+        ),
+        Arguments.of(
+          "[conflation.rollup]\nblocks-limit = 101\n[conflation.rollup-aggregation]\nblocks-limit = 100",
+          "conflation.rollup.blocks-limit=101 must be <= conflation.rollup-aggregation.blocks-limit=100",
+        ),
+        Arguments.of(
+          "[conflation.l2-executions]\nblocks-limit = 101\n[conflation.rollup]\n" +
+            "[conflation.rollup-aggregation]\nblocks-limit = 100",
+          "conflation.l2-executions.blocks-limit=101 must be <= conflation.rollup-aggregation.blocks-limit=100",
+        ),
+      )
+
+    @JvmStatic
     fun invalidL2ExecutionsSettings(): Stream<Arguments> =
       Stream.of(
         Arguments.of("blocks-limit = 0", "blocksLimit must be > 0"),
+        Arguments.of("blocks-limit = 2\nuncompressed-data-limit = 0", "uncompressedDataLimit must be > 0"),
+        Arguments.of("gas-limit = 0", "gasLimit must be > 0"),
+        Arguments.of("tx-count-limit = 0", "txCountLimit must be > 0"),
         Arguments.of("deadline = \"PT0S\"", "deadline must be > 0"),
-        Arguments.of("", "at least one of blocksLimit or deadline must be set"),
+        Arguments.of(
+          "",
+          "at least one of blocksLimit, uncompressedDataLimit, gasLimit, txCountLimit or deadline must be set",
+        ),
       )
 
     @JvmStatic
@@ -59,6 +84,9 @@ class ConflationParsingTest {
 
       [conflation.l2-executions]
       blocks-limit = 3
+      uncompressed-data-limit = 1048576
+      gas-limit = 60000000
+      tx-count-limit = 1000
 
       [conflation.blob-compression]
       blob-size-limit = 102_400 # 100KB
@@ -93,7 +121,12 @@ class ConflationParsingTest {
         forceStopConflationAtBlockInclusive = 5000u,
         forceStopConflationAtBlockTimestampInclusive = Instant.fromEpochSeconds(1758083130),
         riscvStartingBlockTimestampInclusive = Instant.fromEpochSeconds(1758083131),
-        l2Executions = ConflationToml.L2ExecutionsToml(blocksLimit = 3u),
+        l2Executions = ConflationToml.L2ExecutionsToml(
+          blocksLimit = 3u,
+          uncompressedDataLimit = 1_048_576UL,
+          gasLimit = 60_000_000UL,
+          txCountLimit = 1_000UL,
+        ),
         blobCompression =
         ConflationToml.BlobCompressionToml(
           blobSizeLimit = 102_400U,
@@ -228,7 +261,14 @@ class ConflationParsingTest {
       .isEqualTo(Instant.fromEpochSeconds(1758083131))
     assertThat(domainConfig.blocksLimit).isEqualTo(2u)
     assertThat(domainConfig.l2Executions)
-      .isEqualTo(ConflationConfig.L2Executions(blocksLimit = 3u))
+      .isEqualTo(
+        ConflationConfig.L2Executions(
+          blocksLimit = 3u,
+          uncompressedDataLimit = 1_048_576UL,
+          gasLimit = 60_000_000UL,
+          txCountLimit = 1_000UL,
+        ),
+      )
 
     val domainConfigMinimal = configMinimal.copy(l2Endpoint = "http://l2-node:8545".toURL()).reified(
       defaults = DefaultsToml(),
@@ -250,8 +290,9 @@ class ConflationParsingTest {
       blob-deadline = "PT10M"
       blob-target-end-blocks = [100, 200]
       conflations-limit = 10
+      blocks-limit = 1000
       deadline = "PT30M"
-      data-limit = 786432
+      uncompressed-data-limit = 786432
       gas-limit = 300000000
       tx-count-limit = 10000
       """.trimIndent()
@@ -266,8 +307,9 @@ class ConflationParsingTest {
         blobDeadline = 10.minutes,
         blobTargetEndBlocks = setOf(100UL, 200UL),
         conflationsLimit = 10u,
+        blocksLimit = 1000u,
         deadline = 30.minutes,
-        dataLimit = 786432UL,
+        uncompressedDataLimit = 786432UL,
         gasLimit = 300000000UL,
         txCountLimit = 10000UL,
       ),
@@ -357,59 +399,61 @@ class ConflationParsingTest {
     assertThat(error.message).contains("conflation.rollup-aggregation requires conflation.rollup")
   }
 
-  @Test
-  fun `should reject a rollup aggregation blocks limit below the largest rollup`() {
-    val withConflationsLimit =
-      """
-      [conflation.l2-executions]
-      blocks-limit = 100
-      [conflation.rollup]
-      conflations-limit = 10
-      [conflation.rollup-aggregation]
-      blocks-limit = 999
-      """.trimIndent()
-    val withoutConflationsLimit =
-      """
-      [conflation.l2-executions]
-      blocks-limit = 100
-      [conflation.rollup]
-      [conflation.rollup-aggregation]
-      blocks-limit = 99
-      """.trimIndent()
-
-    assertThat(assertThrows<ConfigException> { parseConfig<WrapperConfig>(withConflationsLimit) }.message)
-      .contains(
-        "conflation.rollup-aggregation.blocks-limit=999 must be >= " +
-          "conflation.l2-executions.blocks-limit × conflation.rollup.conflations-limit = 1000",
-      )
-    assertThat(assertThrows<ConfigException> { parseConfig<WrapperConfig>(withoutConflationsLimit) }.message)
-      .contains(
-        "conflation.rollup-aggregation.blocks-limit=99 must be >= conflation.l2-executions.blocks-limit = 100",
-      )
+  @ParameterizedTest
+  @MethodSource("blocksLimitsOutOfOrder")
+  fun `should reject blocks limits out of order`(toml: String, expectedMessage: String) {
+    assertThat(assertThrows<ConfigException> { parseConfig<WrapperConfig>(toml) }.message).contains(expectedMessage)
   }
 
   @Test
-  fun `should accept a rollup aggregation blocks limit that fits the largest rollup`() {
-    val atTheLimit =
+  fun `should accept equal blocks limits`() {
+    val toml =
       """
       [conflation.l2-executions]
       blocks-limit = 100
       [conflation.rollup]
-      conflations-limit = 10
+      blocks-limit = 100
+      [conflation.rollup-aggregation]
+      blocks-limit = 100
+      """.trimIndent()
+
+    assertThat(parseConfig<WrapperConfig>(toml).conflation.rollupAggregation!!.blocksLimit).isEqualTo(100u)
+  }
+
+  @Test
+  fun `should fall back to the rollup aggregation blocks limit for the rollup and the batch blocks limits`() {
+    val toml =
+      """
+      [conflation.l2-executions]
+      gas-limit = 60000000
+      [conflation.rollup]
       [conflation.rollup-aggregation]
       blocks-limit = 1000
       """.trimIndent()
-    val withoutL2Executions =
+
+    val conflation = parseConfig<WrapperConfig>(toml).conflation
+    val rollup = conflation.rollup!!.reified(conflation.rollupAggregation)
+    assertThat(rollup.blocksLimit).isEqualTo(1000u)
+    assertThat(conflation.l2Executions!!.reified(rollup).blocksLimit).isEqualTo(1000u)
+    assertThat(conflation.rollup.reified().blocksLimit).isNull()
+  }
+
+  @Test
+  fun `should fall back to the rollup blocks limit for the batch blocks limit`() {
+    val toml =
       """
+      [conflation.l2-executions]
+      gas-limit = 60000000
       [conflation.rollup]
-      conflations-limit = 10
+      blocks-limit = 10
       [conflation.rollup-aggregation]
-      blocks-limit = 1
+      blocks-limit = 1000
       """.trimIndent()
 
-    assertThat(parseConfig<WrapperConfig>(atTheLimit).conflation.rollupAggregation!!.blocksLimit).isEqualTo(1000u)
-    assertThat(parseConfig<WrapperConfig>(withoutL2Executions).conflation.rollupAggregation!!.blocksLimit)
-      .isEqualTo(1u)
+    val conflation = parseConfig<WrapperConfig>(toml).conflation
+    val rollup = conflation.rollup!!.reified(conflation.rollupAggregation)
+    assertThat(rollup.blocksLimit).isEqualTo(10u)
+    assertThat(conflation.l2Executions!!.reified(rollup).blocksLimit).isEqualTo(10u)
   }
 
   @ParameterizedTest
@@ -430,17 +474,26 @@ class ConflationParsingTest {
   }
 
   @Test
-  fun `should require the l2 executions section when the RISC-V cutover is set`() {
-    val toml =
-      """
-      [conflation]
-      riscv-starting-block-timestamp-inclusive = 1758083131
-      """.trimIndent()
+  fun `should take the batch limits from the rollup when the RISC-V cutover is set without an l2 executions section`() {
+    val domainConfig = configMinimal.copy(
+      l2Endpoint = "http://l2-node:8545".toURL(),
+      riscvStartingBlockTimestampInclusive = Instant.fromEpochSeconds(1758083131),
+      rollup = parseConfig<WrapperConfig>("[conflation.rollup]\ngas-limit = 300000000").conflation.rollup,
+    ).reified(defaults = DefaultsToml(), tracesCountersLimitsV5 = TracesCountersV5.EMPTY_TRACES_COUNT)
 
-    assertThat(assertThrows<ConfigException> { parseConfig<WrapperConfig>(toml) }.message)
-      .contains(
-        "conflation.l2-executions is required when conflation.riscv-starting-block-timestamp-inclusive is set",
-      )
+    assertThat(domainConfig.l2Executions).isEqualTo(ConflationConfig.L2Executions(gasLimit = 300_000_000UL))
+  }
+
+  @Test
+  fun `should reject the RISC-V cutover without an l2 executions section or a rollup limit`() {
+    val error = assertThrows<IllegalArgumentException> {
+      configMinimal.copy(
+        l2Endpoint = "http://l2-node:8545".toURL(),
+        riscvStartingBlockTimestampInclusive = Instant.fromEpochSeconds(1758083131),
+      ).reified(defaults = DefaultsToml(), tracesCountersLimitsV5 = TracesCountersV5.EMPTY_TRACES_COUNT)
+    }
+
+    assertThat(error.message).startsWith("at least one of blocksLimit")
   }
 
   @Test
@@ -452,8 +505,20 @@ class ConflationParsingTest {
       deadline = "PT6S"
       """.trimIndent()
 
-    assertThat(parseConfig<WrapperConfig>(toml).conflation.l2Executions!!.reified())
+    assertThat(parseConfig<WrapperConfig>(toml).conflation.l2Executions!!.reified(rollup = null))
       .isEqualTo(ConflationConfig.L2Executions(blocksLimit = 5u, deadline = 6.seconds))
+  }
+
+  @Test
+  fun `should accept an l2 executions section with only a data limit`() {
+    val toml =
+      """
+      [conflation.l2-executions]
+      uncompressed-data-limit = 1048576
+      """.trimIndent()
+
+    assertThat(parseConfig<WrapperConfig>(toml).conflation.l2Executions!!.reified(rollup = null))
+      .isEqualTo(ConflationConfig.L2Executions(uncompressedDataLimit = 1_048_576UL))
   }
 
   @Test
@@ -464,7 +529,7 @@ class ConflationParsingTest {
       deadline = "PT6S"
       """.trimIndent()
 
-    assertThat(parseConfig<WrapperConfig>(toml).conflation.l2Executions!!.reified())
+    assertThat(parseConfig<WrapperConfig>(toml).conflation.l2Executions!!.reified(rollup = null))
       .isEqualTo(ConflationConfig.L2Executions(deadline = 6.seconds))
   }
 
@@ -478,10 +543,78 @@ class ConflationParsingTest {
       """.trimIndent()
 
     val error = assertThrows<IllegalArgumentException> {
-      parseConfig<WrapperConfig>(toml).conflation.l2Executions!!.reified()
+      parseConfig<WrapperConfig>(toml).conflation.l2Executions!!.reified(rollup = null)
     }
 
     assertThat(error.message).isEqualTo(expectedMessage)
+  }
+
+  @Test
+  fun `should fall back to the rollup limits for the l2 executions limits left unset`() {
+    val toml =
+      """
+      [conflation.l2-executions]
+      blocks-limit = 2
+      gas-limit = 60000000
+      [conflation.rollup]
+      uncompressed-data-limit = 4194304
+      gas-limit = 300000000
+      tx-count-limit = 10000
+      """.trimIndent()
+
+    val conflation = parseConfig<WrapperConfig>(toml).conflation
+    assertThat(conflation.l2Executions!!.reified(conflation.rollup!!.reified()))
+      .isEqualTo(
+        ConflationConfig.L2Executions(
+          blocksLimit = 2u,
+          uncompressedDataLimit = 4_194_304UL,
+          gasLimit = 60_000_000UL,
+          txCountLimit = 10_000UL,
+        ),
+      )
+  }
+
+  @Test
+  fun `should accept an empty l2 executions section when a rollup limit is set`() {
+    val toml =
+      """
+      [conflation.l2-executions]
+      [conflation.rollup]
+      gas-limit = 300000000
+      """.trimIndent()
+
+    val conflation = parseConfig<WrapperConfig>(toml).conflation
+    assertThat(conflation.l2Executions!!.reified(conflation.rollup!!.reified()))
+      .isEqualTo(ConflationConfig.L2Executions(gasLimit = 300_000_000UL))
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = ["uncompressed-data-limit", "gas-limit", "tx-count-limit"])
+  fun `should reject a rollup limit below the l2 executions limit`(key: String) {
+    val toml =
+      """
+      [conflation.l2-executions]
+      $key = 1000
+      [conflation.rollup]
+      $key = 999
+      """.trimIndent()
+
+    assertThat(assertThrows<ConfigException> { parseConfig<WrapperConfig>(toml) }.message)
+      .contains("conflation.rollup.$key=999 must be >= conflation.l2-executions.$key=1000")
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = ["uncompressed-data-limit", "gas-limit", "tx-count-limit"])
+  fun `should accept a rollup limit at or above the l2 executions limit`(key: String) {
+    val toml =
+      """
+      [conflation.l2-executions]
+      $key = 1000
+      [conflation.rollup]
+      $key = 1000
+      """.trimIndent()
+
+    assertThat(parseConfig<WrapperConfig>(toml).conflation.rollup).isNotNull()
   }
 
   @Test

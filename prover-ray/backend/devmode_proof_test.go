@@ -20,10 +20,11 @@ var solidityPLONKProofPoints = []int{0, 64, 128, 192, 256, 320, 544, 640, 704}
 
 func TestDevmodeProof(t *testing.T) {
 	hash := bytes.Repeat([]byte{0xab}, guestOutputHashSize)
-	pub := executedPublicInputs(hash)
+	var programID [32]byte
+	pub := executedPublicInputs(hash, devProgramVK(programID))
 
 	t.Run("aggregation is a gnark PLONK proof", func(t *testing.T) {
-		got, err := devmodeProof(ProofTypeRollupAggregation, pub)
+		got, err := devmodeProof(ProofTypeRollupAggregation, pub, nil)
 		require.NoError(t, err)
 		require.Len(t, got, solidityPLONKProofSize, "the proof should have the Solidity layout")
 		for _, off := range solidityPLONKProofPoints {
@@ -35,9 +36,9 @@ func TestDevmodeProof(t *testing.T) {
 
 	for _, typ := range []ProofType{ProofTypeL2Execution, ProofTypeRollup} {
 		t.Run(string(typ)+" is a wiop devmode image", func(t *testing.T) {
-			got, err := devmodeProof(typ, pub)
+			got, err := devmodeProof(typ, pub, nil)
 			require.NoError(t, err)
-			assert.Equal(t, devmodeImage(t, hash), got)
+			assert.Equal(t, devmodeImage(t, hash, programID), got)
 		})
 	}
 }

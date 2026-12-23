@@ -6,11 +6,10 @@ import linea.clients.createRollupAggregationProofResponseV1
 import linea.contract.l1.FakeLinethRollupSmartContractClient
 import linea.contract.l1.FakeLinethRollupSmartContractClientReadOnly
 import linea.contract.l1.FinalizationDataV5
-import linea.contract.l1.LinethRollupFinalizedState
+import linea.contract.l1.LinethFinalizedState
 import linea.domain.AggregationV2
 import linea.domain.FinalizationSubmittedEvent
 import linea.domain.gas.GasPriceCaps
-import linea.kotlin.zeroHash32
 import lineth.gaspricing.GasPriceCapProviderV2
 import lineth.persistence.FakeAggregationsRepositoryV2
 import lineth.vertx.vertxTestOptions
@@ -30,10 +29,9 @@ import kotlin.time.Instant
 
 class AggregationFinalizationCoordinatorV2Test {
   private val genesisTimestamp = Instant.parse("2026-01-01T00:00:00Z")
-  private val proofType = 7u
 
   // blocks 1..10 are finalized on L1; aggregation2 and aggregation3 are to finalize
-  private val lastFinalizedState = LinethRollupFinalizedState(
+  private val lastFinalizedState = LinethFinalizedState(
     blockNumber = 10UL,
     blockTimestamp = genesisTimestamp.plus(10.seconds),
     messageNumber = 5UL,
@@ -43,7 +41,7 @@ class AggregationFinalizationCoordinatorV2Test {
   private val aggregation3 = aggregationProof(21UL..30UL)
 
   private lateinit var l1Contract: FakeLinethRollupSmartContractClientReadOnly
-  private lateinit var lineaSmartContractClient: FakeLinethRollupSmartContractClient
+  private lateinit var linethSmartContractClient: FakeLinethRollupSmartContractClient
   private lateinit var aggregationsRepository: FakeAggregationsRepositoryV2
   private lateinit var vertx: Vertx
   private val gasPriceCapTimestamps = CopyOnWriteArrayList<Instant>()
@@ -66,7 +64,7 @@ class AggregationFinalizationCoordinatorV2Test {
     l1Contract = FakeLinethRollupSmartContractClientReadOnly()
     l1Contract.setFinalizedBlock(number = 10UL, timestamp = lastFinalizedState.blockTimestamp)
     l1Contract.finalizedStateProvider.l1FinalizedState = lastFinalizedState
-    lineaSmartContractClient = FakeLinethRollupSmartContractClient(l1Contract)
+    linethSmartContractClient = FakeLinethRollupSmartContractClient(l1Contract)
     aggregationsRepository = FakeAggregationsRepositoryV2()
     vertx = Vertx.vertx(vertxTestOptions)
   }
@@ -95,11 +93,9 @@ class AggregationFinalizationCoordinatorV2Test {
       config = AggregationFinalizationCoordinatorV2.Config(
         pollingInterval = 100.milliseconds,
         proofSubmissionDelay = 0.seconds,
-        proofType = proofType,
       ),
       aggregationsRepository = aggregationsRepository,
-      lineaSmartContractClient = lineaSmartContractClient,
-      finalizedStateProvider = l1Contract,
+      linethSmartContractClient = linethSmartContractClient,
       gasPriceCapProvider = object : GasPriceCapProviderV2 {
         override fun getGasPriceCaps(timestamp: Instant): SafeFuture<GasPriceCaps?> {
           gasPriceCapTimestamps.add(timestamp)
@@ -114,7 +110,8 @@ class AggregationFinalizationCoordinatorV2Test {
       clock = FakeFixedClock(now),
     )
 
-  private fun finalizations(): List<FinalizationDataV5> = lineaSmartContractClient.finalizeBlocksV9Calls.map { it.data }
+  private fun finalizations(): List<FinalizationDataV5> =
+    linethSmartContractClient.finalizeBlocksCalls.map { it.data }
 
   @Test
   fun `finalizes the aggregation after the last finalized block, continuing from the last finalized state`() {
@@ -127,27 +124,25 @@ class AggregationFinalizationCoordinatorV2Test {
     assertThat(finalizations()).containsExactly(
       FinalizationDataV5(
         aggregatedProof = aggregation2.proof,
-        proofType = proofType,
+        verifierHash = aggregation2.verifierHash,
         parentBlockHash = pi.parentBlockHash,
         endBlockNumber = 20UL,
         lastFinalizedTimestamp = lastFinalizedState.blockTimestamp,
         finalTimestamp = pi.endBlockTimestamp,
-        lastFinalizedL1RollingHash = zeroHash32(),
-        l1RollingHash = zeroHash32(), // this will be removed in #4446,
         lastFinalizedL1RollingHashMessageNumber = 5UL,
         l1RollingHashMessageNumber = pi.endL1L2BridgeMessageNumber,
         l2MerkleTreesDepth = pi.l2L1TreeDepth.toUInt(),
         lastFinalizedForcedTransactionNumber = pi.parentFtxNumber,
         finalForcedTransactionNumber = pi.endFtxNumber,
-        lastFinalizedForcedTransactionRollingHash = zeroHash32(),
         finalBlockHash = pi.endBlockHash,
         parentDataRollingHash = pi.parentDataRollingHash,
         endDataRollingHash = pi.endDataRollingHash,
-        startOffset = pi.parentSharedBlobCarryOverTailBytes.toULong(),
-        endOffset = pi.finalSharedBlobCarryOverTailBytes.toULong(),
+        parentDataTailTakeBytes = pi.parentSharedBlobCarryOverTailBytes.toULong(),
+        finalDataTailDiscardBytes = pi.finalSharedBlobCarryOverTailBytes.toULong(),
+        aggregationProgramKey = aggregation2.programVk,
         l2MerkleRoots = pi.l2L1Roots,
         filteredAddresses = pi.filteredAddresses,
-        verifierKeys = pi.programVks,
+        programKeys = pi.programVks,
         l2MessagingBlocksOffsets = byteArrayOf(0x00, 0x01, 0x01, 0x2C),
       ),
     )

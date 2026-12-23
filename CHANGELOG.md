@@ -73,6 +73,9 @@
 - *(coordinator)* Count uncompressed block RLP bytes in the rollup data limit (#4795)
 - *(coordinator)* Add the conflation.l2-executions section for RISC-V batches (#4809)
 - *(coordinator)* Wire v2 submitters with L1RelayingAppOrchestrator (#4789)
+- *(coordinator)* Add uncompressed data, gas and tx count limits for RISC-V batches (#4810)
+- *(coordinator)* Add a rollup blocks limit and make the l2-executions section optional (#4862)
+- *(coordinator)* Fixed validium finalized state provider and gas price caps metric transition (#4845)
 
 ### 🐛 Bug Fixes
 
@@ -149,6 +152,9 @@
 - *(coordinator)* Seal the last pre-RISC-V batch at the RISC-V cutover without conflating the cutover block (#4770)
 - *(coordinator)* Review fixes for the riscv finalization coordinator (follow-up to #4768) (#4798)
 - *(coordinator)* End an aggregation before a hard fork when another trigger fires on the same unit (#4806)
+- *(misc)* Web3signer without TLS, signer timeouts (#4818)
+- *(coordinator)* Risc5 contract client update (#4822)
+- *(coordinator)* Log a stopped RISC-V stage once and check rollup proofs with isProofAlreadyDone (#4791)
 
 ### 🚜 Refactor
 
@@ -167,6 +173,7 @@
 - *(coordinator)* Rename the per-blob prevDataRollingHash to parentDataRollingHash (#4602)
 - *(postman)* Pollers, shutdown, metrics, RPC load (#4751)
 - *(postman)* Single direction pipeline, status table (#4771)
+- *(jvm-libs, coordinator, riscv-guest)* Share the FFM plumbing of the lineth_da binding, share the DA segment, chunk layout and C ABI conventions (#4793)
 
 ### ⚡ Performance
 
@@ -270,3 +277,5 @@
 - *(misc)* Use the LINETH prefix for env vars (#4722)
 - *(sequencer)* Ask eth_estimateGas for a strict estimate (#4470)
 - *(docker,misc)* Rename linea to lineth in local stack config names (#4784)
+- *(deps)* Bump node to 24.24.0 and pnpm to 12.29.0 (#4882)
+- *(coordinator)* Refactor smart contract client interfaces (#4893)

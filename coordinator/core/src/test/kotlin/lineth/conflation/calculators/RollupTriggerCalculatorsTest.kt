@@ -60,6 +60,19 @@ class RollupTriggerCalculatorsTest {
   }
 
   @Test
+  fun `blocks limit sums the blocks of every conflation`() {
+    val calculator = RollupTriggerCalculatorByBlocksLimit(10UL)
+    calculator.appendConflation(compressed(1UL, 3UL)) // 3 blocks
+    calculator.appendConflation(compressed(4UL, 7UL)) // 4 blocks
+
+    // 7 so far: 3 more blocks reach the limit exactly, 4 exceed it.
+    assertThat(calculator.checkOverflow(compressed(8UL, 10UL))).isNull()
+    assertThat(calculator.checkOverflow(compressed(8UL, 11UL))).isEqualTo(RollupTrigger.BLOCK_LIMIT)
+    calculator.reset()
+    assertThat(calculator.checkOverflow(compressed(8UL, 17UL))).isNull()
+  }
+
+  @Test
   fun `tx count limit sums the transactions of every block in every conflation`() {
     val calculator = RollupTriggerCalculatorByTxCount(10UL)
     calculator.appendConflation(compressed(1UL, 2UL, txsPerBlock = 2)) // 2 blocks: 4 txs

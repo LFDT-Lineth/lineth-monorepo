@@ -1,7 +1,7 @@
 package lineth.finalization
 
 import io.vertx.core.Vertx
-import linea.contract.l1.LineaSmartContractClient
+import linea.contract.l1.LinethSmartContractClient
 import linea.domain.BlobRecord
 import linea.domain.ProofToFinalize
 import linea.kotlin.trimToMinutePrecision
@@ -20,7 +20,7 @@ import kotlin.time.Duration
 
 class AggregationFinalizationCoordinator(
   private val config: Config,
-  private val lineaSmartContractClient: LineaSmartContractClient,
+  private val linethSmartContractClient: LinethSmartContractClient,
   private val aggregationsRepository: AggregationsRepository,
   private val blobsRepository: BlobsRepository,
   private val alreadySubmittedBlobsFilter: AsyncFilter<BlobRecord>,
@@ -41,8 +41,8 @@ class AggregationFinalizationCoordinator(
   )
 
   override fun action(): SafeFuture<Unit> {
-    return lineaSmartContractClient.updateNonceAndReferenceBlockToLastL1Block()
-      .thenComposeCombined(lineaSmartContractClient.finalizedL2BlockNumber()) { _, lastFinalizedBlock ->
+    return linethSmartContractClient.updateNonceAndReferenceBlockToLastL1Block()
+      .thenComposeCombined(linethSmartContractClient.finalizedL2BlockNumber()) { _, lastFinalizedBlock ->
         log.debug("fetching aggregation proofs for finalization: lastFinalizedBlock={}", lastFinalizedBlock)
         val endBlockCreatedBefore = clock.now().minus(config.proofSubmissionDelay).trimToMinutePrecision()
         fetchAggregationData(lastFinalizedBlock)
@@ -214,7 +214,7 @@ class AggregationFinalizationCoordinator(
       config: Config,
       aggregationsRepository: AggregationsRepository,
       blobsRepository: BlobsRepository,
-      lineaSmartContractClient: LineaSmartContractClient,
+      linethSmartContractClient: LinethSmartContractClient,
       alreadySubmittedBlobFilter: AsyncFilter<BlobRecord>,
       aggregationSubmitter: AggregationSubmitter,
       vertx: Vertx,
@@ -222,7 +222,7 @@ class AggregationFinalizationCoordinator(
     ): AggregationFinalizationCoordinator {
       return AggregationFinalizationCoordinator(
         config = config,
-        lineaSmartContractClient = lineaSmartContractClient,
+        linethSmartContractClient = linethSmartContractClient,
         aggregationsRepository = aggregationsRepository,
         blobsRepository = blobsRepository,
         aggregationSubmitter = aggregationSubmitter,

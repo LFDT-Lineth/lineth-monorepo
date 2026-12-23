@@ -2,9 +2,7 @@ package lineth.coordinator.app
 
 import io.vertx.core.Vertx
 import linea.LongRunningService
-import linea.contract.l1.LineaSmartContractClient
-import linea.contract.l1.LinethFinalizationSmartContractClient
-import linea.contract.l1.LinethRollupSmartContractClientReadOnlyFinalizedStateProvider
+import linea.contract.l1.LinethSmartContractClient
 import linea.ethapi.EthApiClient
 import linea.web3j.SmartContractErrors
 import linea.web3j.createWeb3jHttpClient
@@ -55,8 +53,6 @@ class L1RelayingAppV2(
   private val l1FeeHistoriesRepository: FeeHistoriesRepositoryWithCache,
   private val riscvRollupsDao: RiscvRollupsDao,
   private val aggregationsRepository: AggregationsRepositoryV2,
-  /** The `_proofType` of `finalizeBlocks`: the index of the L1 verifier of the RISC-V aggregation proofs. */
-  private val aggregationProofType: UInt = DEFAULT_AGGREGATION_PROOF_TYPE,
   private val signerFactory: SignerFactory = DefaultSignerFactory,
   private val clock: Clock = Clock.System,
   private val l1EthApiClient: EthApiClient = createEthApiClient(
@@ -78,7 +74,7 @@ class L1RelayingAppV2(
       priorityFeeWmaCoefficient = 1.0,
     ),
   ),
-  private val lineaSmartContractClientForDataSubmission: LineaSmartContractClient = createLineaContractClient(
+  private val linethSmartContractClientForDataSubmission: LinethSmartContractClient = createLinethContractClient(
     l1ChainId = l1ChainId,
     contractAddress = configs.protocol.l1.contractAddress,
     smartContractErrors = smartContractErrors,
@@ -92,10 +88,11 @@ class L1RelayingAppV2(
     gasConfig = l1SubmissionConfig.blob.gas,
     l1MinPriorityFeeCalculator = l1MinPriorityFeeCalculator,
     dataAvailabilityType = l1SubmissionConfig.dataAvailability,
+    contractDeploymentBlockNumber = configs.protocol.l1.contractDeploymentBlockNumber,
     signerFactory = signerFactory,
     useEthEstimateGas = false,
   ),
-  private val lineaSmartContractClientForFinalization: LineaSmartContractClient = createLineaContractClient(
+  private val linethSmartContractClientForFinalization: LinethSmartContractClient = createLinethContractClient(
     l1ChainId = l1ChainId,
     contractAddress = configs.protocol.l1.contractAddress,
     smartContractErrors = smartContractErrors,
@@ -109,15 +106,12 @@ class L1RelayingAppV2(
     gasConfig = l1SubmissionConfig.aggregation.gas,
     l1MinPriorityFeeCalculator = l1MinPriorityFeeCalculator,
     dataAvailabilityType = l1SubmissionConfig.dataAvailability,
+    contractDeploymentBlockNumber = configs.protocol.l1.contractDeploymentBlockNumber,
     signerFactory = signerFactory,
     useEthEstimateGas = true,
   ),
   private val log: Logger = LogManager.getLogger(L1RelayingAppV2::class.java),
 ) : LongRunningService {
-  companion object {
-    /** The verifier that the L1 contract registers at its initialization. */
-    const val DEFAULT_AGGREGATION_PROOF_TYPE: UInt = 0u
-  }
 
   init {
     if (l1SubmissionConfig.blob.isDisabled()) {
@@ -156,7 +150,8 @@ class L1RelayingAppV2(
       null
     }
 
-  // Same hard caps and metric names as L1RelayingAppV1's GasPriceCapProviderForDataSubmission/ForFinalization.
+  // Same hard caps as L1RelayingAppV1's GasPriceCapProviderForDataSubmission/ForFinalization, and the same gauges,
+  // shared through relayingMetrics, so the gauges follow V2's caps after the switch.
   private val gasPriceCapProviderForDataSubmission: GasPriceCapProviderV2? =
     gasPriceCapProvider?.let { provider ->
       GasPriceCapProviderWithHardCapsV2(
@@ -168,6 +163,7 @@ class L1RelayingAppV2(
         ),
         delegate = provider,
         metricsFacade = metricsFacade,
+        gauges = relayingMetrics.blobSubmissionGasPriceCapsGauges,
       )
     }
 
@@ -182,6 +178,7 @@ class L1RelayingAppV2(
         ),
         delegate = provider,
         metricsFacade = metricsFacade,
+        gauges = relayingMetrics.finalizationGasPriceCapsGauges,
       )
     }
 
@@ -200,7 +197,7 @@ class L1RelayingAppV2(
         ),
         riscvRollupsDao = riscvRollupsDao,
         aggregationsRepository = aggregationsRepository,
-        lineaSmartContractClient = lineaSmartContractClientForDataSubmission,
+        linethSmartContractClient = linethSmartContractClientForDataSubmission,
         gasPriceCapProvider = gasPriceCapProviderForDataSubmission,
         blobSubmittedEventDispatcher = relayingMetrics.blobSubmittedEventDispatcher(),
         vertx = vertx,
@@ -212,24 +209,14 @@ class L1RelayingAppV2(
     if (l1SubmissionConfig.isDisabled() || l1SubmissionConfig.aggregation.isDisabled()) {
       DisabledLongRunningService
     } else {
-      val finalizationClient = lineaSmartContractClientForFinalization
-      check(
-        finalizationClient is LinethFinalizationSmartContractClient &&
-          finalizationClient is LinethRollupSmartContractClientReadOnlyFinalizedStateProvider,
-      ) {
-        "RISC-V finalization is not supported with data availability=${l1SubmissionConfig.dataAvailability}: " +
-          "its L1 contract client ${finalizationClient::class.java.simpleName} " +
-          "does not provide the last finalized state"
-      }
+      val finalizationClient = linethSmartContractClientForFinalization
       AggregationFinalizationCoordinatorV2.create(
         config = AggregationFinalizationCoordinatorV2.Config(
           pollingInterval = l1SubmissionConfig.aggregation.submissionTickInterval,
           proofSubmissionDelay = l1SubmissionConfig.aggregation.submissionDelay,
-          proofType = aggregationProofType,
         ),
         aggregationsRepository = aggregationsRepository,
-        lineaSmartContractClient = finalizationClient,
-        finalizedStateProvider = finalizationClient,
+        linethSmartContractClient = finalizationClient,
         gasPriceCapProvider = gasPriceCapProviderForFinalization,
         aggregationSubmittedEventConsumer = relayingMetrics.finalizationSubmittedEventDispatcher(),
         vertx = vertx,

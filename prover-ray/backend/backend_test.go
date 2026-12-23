@@ -8,9 +8,11 @@ import (
 
 	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/embedded"
 	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/predecoding"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/profile"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/targets"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver"
 	minimal_elf "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/minimal-elf"
-	"github.com/sirupsen/logrus"
-	logtest "github.com/sirupsen/logrus/hooks/test"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -115,6 +117,35 @@ func TestNew_Errors(t *testing.T) {
 		{"DevZkVMMissingGuestsDir",
 			Config{Mode: ProverModeDevZkVM},
 			"guests folder"},
+		{"DevMockRejectsProfile",
+			Config{Mode: ProverModeDevMock, Profile: profile.Test()},
+			"does not use a system profile"},
+		{"DevZkVMRejectsProfile",
+			Config{Mode: ProverModeDevZkVM, GuestsDir: t.TempDir(), Profile: profile.Test()},
+			"does not use a system profile"},
+		{"InvalidProfile",
+			Config{Mode: ProverModeFull, GuestsDir: t.TempDir(), Profile: profile.Test().WithShardSizes(0, 100)},
+			"invalid system profile"},
+		{"FullRejectsUnsharded",
+			Config{Mode: ProverModeFull, GuestsDir: t.TempDir(), Profile: profile.Test().WithoutSharding()},
+			"full mode requires sharding"},
+		{"FullRejectsNilShardPCS",
+			Config{Mode: ProverModeFull, GuestsDir: t.TempDir(), Profile: profile.DevPartial()},
+			"no shard PCS options"},
+		{"FullRejectsNilNodePCS",
+			Config{Mode: ProverModeFull, GuestsDir: t.TempDir(), Profile: func() profile.SystemProfile {
+				p := profile.Test()
+				p.Node = nil
+				return p
+			}()},
+			"no node PCS options"},
+		{"FullRejectsEmptyRoots",
+			Config{Mode: ProverModeFull, GuestsDir: t.TempDir(), Profile: func() profile.SystemProfile {
+				p := profile.Test()
+				p.Roots = nil
+				return p
+			}()},
+			"no root PCS options"},
 	}
 
 	for _, tc := range cases {
@@ -126,27 +157,82 @@ func TestNew_Errors(t *testing.T) {
 	}
 }
 
-// TestNew_WarnsWithoutShardSize checks that full and dev-partial warn when
-// shard_size is not set, and only then.
-func TestNew_WarnsWithoutShardSize(t *testing.T) {
+// TestNew_DefaultProfileSharding checks that full and dev-partial load their
+// compiled-in profiles: full compiles its shard PCS from profile.Full, and both
+// split shard 0 after one R5 cycle and subsequent shards at 1,000,000 cycles.
+func TestNew_DefaultProfileSharding(t *testing.T) {
+	dir := t.TempDir()
+	elf, _ := minimal_elf.AllInOneElfProgram()
+	id := writeGuest(t, dir, elf)
+
 	for _, mode := range []ProverMode{ProverModeFull, ProverModeDevPartial} {
-		for _, shardSize := range []uint64{0, 100} {
-			t.Run(fmt.Sprintf("%s shard_size=%d", mode, shardSize), func(t *testing.T) {
-				hook := new(logtest.Hook)
-				hooks := logrus.StandardLogger().ReplaceHooks(logrus.LevelHooks{})
-				logrus.AddHook(hook)
-				t.Cleanup(func() { logrus.StandardLogger().ReplaceHooks(hooks) })
+		t.Run(string(mode), func(t *testing.T) {
+			c, err := New(Config{Mode: mode, GuestsDir: dir})
+			require.NoError(t, err)
 
-				_, err := New(Config{Mode: mode, GuestsDir: t.TempDir(), ShardSize: shardSize})
-				require.NoError(t, err)
+			assert.Equal(t, uint64(1), c.profile.FirstShardSize)
+			assert.Equal(t, uint64(1_000_000), c.profile.ShardSize)
+			if mode == ProverModeFull {
+				assert.Equal(t, 2, pcs.RSBlowup(c.sys))
+				assert.Equal(t, 229, pcs.FRINumQueries(c.sys))
+			}
 
-				want := string(mode) + " without shard_size: a real block does not fit in one shard"
-				warned := false
-				for _, e := range hook.AllEntries() {
-					warned = warned || (e.Level == logrus.WarnLevel && e.Message == want)
-				}
-				assert.Equal(t, shardSize == 0, warned, "warned %q", want)
-			})
+			g, err := c.loadGuest(id)
+			require.NoError(t, err)
+			inputs, err := c.encodeGuestInputs(Job{GuestProgramID: id}, g)
+			require.NoError(t, err)
+			// Trace with the driver's TracingConfig directly (without
+			// PadToMinSizes, which pads every module to at least 4 rows) to
+			// observe the raw cycle count in shard 0.
+			_, lazyOpt, errs := c.driver.BinaryFile.Trace(inputs, c.driver.TracingConfig)
+			require.Empty(t, errs)
+			lazyTrace := lazyOpt.Unwrap()
+			require.Equal(t, uint(2), lazyTrace.Len(), "a ~300-cycle guest with (1, 1_000_000) splits into 2 shards")
+
+			shard0, err := traceShard(lazyTrace, 0)
+			require.NoError(t, err)
+			shard1, err := traceShard(lazyTrace, 1)
+			require.NoError(t, err)
+			// Shard 0 holds the single first R5 cycle; shard 1 holds the rest.
+			assert.Equal(t, uint(1), interpreterHeight(t, shard0), "shard 0 should hold 1 R5 cycle")
+			assert.Greater(t, interpreterHeight(t, shard1), uint(1), "shard 1 should hold the remaining cycles")
+
+		})
+	}
+}
+
+func TestProofType_Target(t *testing.T) {
+	cases := []struct {
+		pt      ProofType
+		want    targets.Target
+		wantErr bool
+	}{
+		{ProofTypeL2Execution, targets.Zig, false},
+		{ProofTypeRollup, targets.Zig, false},
+		{ProofTypeRollupAggregation, targets.Gnark, false},
+		{"", "", true},
+		{"unknown", "", true},
+	}
+	for _, tc := range cases {
+		got, err := tc.pt.Target()
+		if tc.wantErr {
+			require.Error(t, err, "proof type %q", tc.pt)
+			continue
+		}
+		require.NoError(t, err, "proof type %q", tc.pt)
+		assert.Equal(t, tc.want, got, "proof type %q", tc.pt)
+	}
+}
+
+// interpreterHeight returns the unpadded height of the interpreter module in shard.
+func interpreterHeight(t *testing.T, shard zkcdriver.Shard) uint {
+	t.Helper()
+	for i := range shard.Width() {
+		mod := shard.Module(i)
+		if mod.Name() == "interpreter" {
+			return mod.Height()
 		}
 	}
+	require.FailNow(t, "interpreter module not found in shard")
+	return 0
 }

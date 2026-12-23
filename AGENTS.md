@@ -58,8 +58,8 @@ Lineth zkEVM monorepo — the principal repository for [Linea](https://linea.bui
 
 | Tool | Version | Notes |
 |------|---------|-------|
-| Node.js | >= 24.22.3 | See `.nvmrc` |
-| pnpm | >= 12.17.0 | Enforced via `preinstall` |
+| Node.js | >= 24.24.0 | See `.nvmrc` |
+| pnpm | >= 12.29.0 | Enforced via `preinstall` |
 | JDK | 25 | Coordinator, Besu plugins, transaction-exclusion-api — enforced by Gradle; JDK 25+ required |
 | Gradle | 9.6+ | use the root ./gradlew <task> (single wrapper for all JVM projects) |
 | Go | 1.25.7 | Prover |
@@ -327,7 +327,7 @@ These require human approval and follow the release process:
 3. Prefer built-in language, framework, library, and repository helpers over hand-rolled replacements when equivalent functionality already exists
 4. Extend or compose existing helpers before introducing a new utility when that keeps the implementation smaller and clearer
 5. Plan the minimal change needed
-6. **Plan review**: Before starting implementation, review the plan using a separate agent with isolated context — give it only the original user request and the plan document, not the planning conversation or exploration history. This ensures the reviewer cannot inherit reasoning errors made during planning.
+6. **Plan review** (only for cross-package changes, or behavior changes in `contracts`, `coordinator`, `prover`, `prover-ray`, `verifier-ray`, `arithmetization`, `tracer`, `tracer-constraints`, `riscv-guests`, `maru`, `postman`, `linea-besu` or `jvm-libs`): if your tool supports subagents, have one with a fresh context review the plan. Give it only the request and the plan, not your conversation. Its feedback is advisory: check each point against the code, then decide. If an objection on storage layout, upgrade logic or constraint soundness stays open, ask the user.
 7. Implement with tests
 8. Run the package-specific lint and test commands
 9. Verify no secrets or credentials are exposed
@@ -346,7 +346,7 @@ These require human approval and follow the release process:
 
 | Name | Type | Stack | Purpose |
 |------|------|-------|---------|
-| `contracts` | Smart contracts | Solidity 0.8.33, Hardhat, Foundry | Core protocol contracts (rollup, messaging, bridge, tokens) |
+| `contracts` | Smart contracts | Solidity 0.8.39, Hardhat, Foundry | Core protocol contracts (rollup, messaging, bridge, tokens) |
 | `coordinator` | Backend service | Kotlin 2.4.0, Gradle, Vertx | Orchestrates proof submission, blob submission, finalization |
 | `prover` | Backend service | Go 1.25.7 | ZK proof generation (gnark, gnark-crypto) |
 | `postman` | Backend service | TypeScript, Express, TypeORM | Bridge message execution service |

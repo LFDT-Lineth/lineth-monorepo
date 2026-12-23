@@ -44,11 +44,19 @@ data class ConflationConfig(
    */
   data class L2Executions(
     val blocksLimit: UInt? = null,
+    val uncompressedDataLimit: ULong? = null,
+    val gasLimit: ULong? = null,
+    val txCountLimit: ULong? = null,
     val deadline: Duration? = null,
   ) {
     init {
-      require(blocksLimit != null || deadline != null) { "at least one of blocksLimit or deadline must be set" }
+      require(listOf(blocksLimit, uncompressedDataLimit, gasLimit, txCountLimit, deadline).any { it != null }) {
+        "at least one of blocksLimit, uncompressedDataLimit, gasLimit, txCountLimit or deadline must be set"
+      }
       require(blocksLimit == null || blocksLimit > 0u) { "blocksLimit must be > 0" }
+      require(uncompressedDataLimit == null || uncompressedDataLimit > 0UL) { "uncompressedDataLimit must be > 0" }
+      require(gasLimit == null || gasLimit > 0UL) { "gasLimit must be > 0" }
+      require(txCountLimit == null || txCountLimit > 0UL) { "txCountLimit must be > 0" }
       require(deadline == null || deadline.isPositive()) { "deadline must be > 0" }
     }
   }
@@ -61,14 +69,17 @@ data class ConflationConfig(
     val blobDeadline: Duration? = null,
     val blobTargetEndBlocks: Set<ULong> = emptySet(),
     val conflationsLimit: UInt? = null,
+    /** Maximum blocks a rollup spans, so every rollup fits in an aggregation. */
+    val blocksLimit: UInt? = null,
     val deadline: Duration? = null,
-    val dataLimit: ULong? = null,
+    val uncompressedDataLimit: ULong? = null,
     val gasLimit: ULong? = null,
     val txCountLimit: ULong? = null,
   ) {
     init {
       require(maxConflationsToFeedPerTick > 0u) { "maxConflationsToFeedPerTick must be > 0" }
       require(conflationsLimit == null || conflationsLimit > 0u) { "conflationsLimit must be > 0" }
+      require(blocksLimit == null || blocksLimit > 0u) { "blocksLimit must be > 0" }
     }
   }
 

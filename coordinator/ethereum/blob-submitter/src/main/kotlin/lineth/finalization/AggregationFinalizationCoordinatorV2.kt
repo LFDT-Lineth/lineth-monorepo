@@ -3,14 +3,12 @@ package lineth.finalization
 import io.vertx.core.Vertx
 import linea.clients.RollupAggregationProofResponseV1
 import linea.contract.l1.FinalizationDataV5
-import linea.contract.l1.LinethFinalizationSmartContractClient
-import linea.contract.l1.LinethRollupFinalizedState
-import linea.contract.l1.LinethRollupSmartContractClientReadOnlyFinalizedStateProvider
+import linea.contract.l1.LinethFinalizedState
+import linea.contract.l1.LinethSmartContractClient
 import linea.domain.BlockParameter
 import linea.domain.FinalizationSubmittedEvent
 import linea.kotlin.encodeHex
 import linea.kotlin.trimToMinutePrecision
-import linea.kotlin.zeroHash32
 import linea.timer.TimerSchedule
 import linea.timer.VertxPeriodicPollingService
 import lineth.gaspricing.GasPriceCapProviderV2
@@ -35,8 +33,7 @@ import kotlin.time.Instant
  */
 class AggregationFinalizationCoordinatorV2(
   private val config: Config,
-  private val lineaSmartContractClient: LinethFinalizationSmartContractClient,
-  private val finalizedStateProvider: LinethRollupSmartContractClientReadOnlyFinalizedStateProvider,
+  private val linethSmartContractClient: LinethSmartContractClient,
   private val aggregationsRepository: AggregationsRepositoryV2,
   private val aggregationSubmitter: AggregationSubmitterV2,
   private val vertx: Vertx,
@@ -49,25 +46,21 @@ class AggregationFinalizationCoordinatorV2(
   name = "AggregationFinalizationCoordinatorV2",
   timerSchedule = TimerSchedule.FIXED_DELAY,
 ) {
-  /**
-   * @property proofType the `_proofType` of `finalizeBlocks`: the index of the verifier of the aggregation proofs
-   */
   class Config(
     val pollingInterval: Duration,
     val proofSubmissionDelay: Duration,
-    val proofType: UInt,
   )
 
   /** An aggregation to finalize, and the last finalized state on L1 that it continues from. */
   internal data class AggregationToFinalize(
     val aggregation: RollupAggregationProofResponseV1,
     val startBlockTimestamp: Instant,
-    val lastFinalizedState: LinethRollupFinalizedState,
+    val lastFinalizedState: LinethFinalizedState,
   )
 
   override fun action(): SafeFuture<Unit> {
-    return lineaSmartContractClient.updateNonceAndReferenceBlockToLastL1Block()
-      .thenCompose { finalizedStateProvider.getLatestFinalizedState(BlockParameter.Tag.LATEST) }
+    return linethSmartContractClient.updateNonceAndReferenceBlockToLastL1Block()
+      .thenCompose { linethSmartContractClient.getLatestFinalizedState(BlockParameter.Tag.LATEST) }
       .thenCompose(::getAggregationToFinalize)
       .thenCompose { aggregationToFinalize ->
         if (aggregationToFinalize == null) {
@@ -79,7 +72,7 @@ class AggregationFinalizationCoordinatorV2(
   }
 
   private fun getAggregationToFinalize(
-    lastFinalizedState: LinethRollupFinalizedState,
+    lastFinalizedState: LinethFinalizedState,
   ): SafeFuture<AggregationToFinalize?> {
     val lastFinalizedBlockNumber = lastFinalizedState.blockNumber
     val endBlockCreatedBefore = clock.now().minus(config.proofSubmissionDelay).trimToMinutePrecision()
@@ -117,7 +110,7 @@ class AggregationFinalizationCoordinatorV2(
   private fun finalizeOnceDataIsOnL1(aggregationToFinalize: AggregationToFinalize): SafeFuture<Unit> {
     val aggregation = aggregationToFinalize.aggregation
     val endDataRollingHash = aggregation.publicInputs.endDataRollingHash
-    return lineaSmartContractClient.dataRollingHashExists(dataRollingHash = endDataRollingHash)
+    return linethSmartContractClient.dataRollingHashExists(dataRollingHash = endDataRollingHash)
       .thenCompose { endDataRollingHashExists ->
         if (!endDataRollingHashExists) {
           log.debug(
@@ -131,7 +124,7 @@ class AggregationFinalizationCoordinatorV2(
             startBlockNumber = aggregation.startBlockNumber,
             endBlockNumber = aggregation.endBlockNumber,
             startBlockTimestamp = aggregationToFinalize.startBlockTimestamp,
-            finalizationData = toFinalizationData(aggregationToFinalize, config.proofType),
+            finalizationData = toFinalizationData(aggregationToFinalize),
           ).thenApply { }
         }
       }
@@ -145,38 +138,34 @@ class AggregationFinalizationCoordinatorV2(
     /**
      * Maps an aggregation proof to the `finalizeBlocks` data, following `finalize_rollup` in
      * `rollup_spec/src/rollup_spec/l1_rollup.py`. `lastFinalizedTimestamp` and `lastFinalizedL1RollingHashMessageNumber`
-     * come from the last finalized state on L1. `lastFinalizedL1RollingHash` is the zero hash: it is to be
-     * removed from the contract.
+     * come from the last finalized state on L1.
      */
     internal fun toFinalizationData(
       aggregationToFinalize: AggregationToFinalize,
-      proofType: UInt,
     ): FinalizationDataV5 {
       val (aggregation, _, lastFinalizedState) = aggregationToFinalize
       val pi = aggregation.publicInputs
       return FinalizationDataV5(
         aggregatedProof = aggregation.proof,
-        proofType = proofType,
+        verifierHash = aggregation.verifierHash,
         parentBlockHash = pi.parentBlockHash,
         endBlockNumber = pi.endBlockNumber,
         lastFinalizedTimestamp = lastFinalizedState.blockTimestamp,
         finalTimestamp = pi.endBlockTimestamp,
-        lastFinalizedL1RollingHash = zeroHash32(), // this will be removed in #4446
-        l1RollingHash = zeroHash32(), // this will be removed in #4446
         lastFinalizedL1RollingHashMessageNumber = lastFinalizedState.messageNumber,
         l1RollingHashMessageNumber = pi.endL1L2BridgeMessageNumber,
         l2MerkleTreesDepth = pi.l2L1TreeDepth.toUInt(),
         lastFinalizedForcedTransactionNumber = lastFinalizedState.forcedTransactionNumber,
         finalForcedTransactionNumber = pi.endFtxNumber,
-        lastFinalizedForcedTransactionRollingHash = zeroHash32(), // this will be removed in #4446
         finalBlockHash = pi.endBlockHash,
         parentDataRollingHash = pi.parentDataRollingHash,
         endDataRollingHash = pi.endDataRollingHash,
-        startOffset = pi.parentSharedBlobCarryOverTailBytes.toULong(),
-        endOffset = pi.finalSharedBlobCarryOverTailBytes.toULong(),
+        parentDataTailTakeBytes = pi.parentSharedBlobCarryOverTailBytes.toULong(),
+        finalDataTailDiscardBytes = pi.finalSharedBlobCarryOverTailBytes.toULong(),
+        aggregationProgramKey = aggregation.programVk,
         l2MerkleRoots = pi.l2L1Roots,
         filteredAddresses = pi.filteredAddresses,
-        verifierKeys = pi.programVks,
+        programKeys = pi.programVks,
         l2MessagingBlocksOffsets = encodeL2MessagingBlocksOffsets(pi.l2MessagingBlocksOffsets),
       )
     }
@@ -195,8 +184,7 @@ class AggregationFinalizationCoordinatorV2(
     fun create(
       config: Config,
       aggregationsRepository: AggregationsRepositoryV2,
-      lineaSmartContractClient: LinethFinalizationSmartContractClient,
-      finalizedStateProvider: LinethRollupSmartContractClientReadOnlyFinalizedStateProvider,
+      linethSmartContractClient: LinethSmartContractClient,
       gasPriceCapProvider: GasPriceCapProviderV2?,
       aggregationSubmittedEventConsumer: Consumer<FinalizationSubmittedEvent>,
       vertx: Vertx,
@@ -204,11 +192,10 @@ class AggregationFinalizationCoordinatorV2(
     ): AggregationFinalizationCoordinatorV2 {
       return AggregationFinalizationCoordinatorV2(
         config = config,
-        lineaSmartContractClient = lineaSmartContractClient,
-        finalizedStateProvider = finalizedStateProvider,
+        linethSmartContractClient = linethSmartContractClient,
         aggregationsRepository = aggregationsRepository,
         aggregationSubmitter = AggregationSubmitterV2Impl(
-          lineaSmartContractClient = lineaSmartContractClient,
+          linethSmartContractClient = linethSmartContractClient,
           gasPriceCapProvider = gasPriceCapProvider,
           aggregationSubmittedEventConsumer = aggregationSubmittedEventConsumer,
           clock = clock,

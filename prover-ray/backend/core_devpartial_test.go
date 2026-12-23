@@ -7,12 +7,15 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/backend/devmode"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/conglomeration"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/profile"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/targets"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver"
 	minimal_elf "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/minimal-elf"
@@ -21,19 +24,21 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// devmodeImage is the devmode proof image dev-partial must return for the guest
-// output hash: the hash bytes and a zero program VK as the public inputs.
-func devmodeImage(t *testing.T, hash []byte) []byte {
+// devmodeImage is the devmode proof image the dev modes must return for the
+// guest output hash and the guest's Program ID: the hash bytes and the limbs of
+// its dev program VK as the public inputs.
+func devmodeImage(t *testing.T, hash []byte, programID [32]byte) []byte {
 	t.Helper()
 	sys, err := devmode.NewSystem()
 	require.NoError(t, err)
-	pub := make(wiop.PublicInput, devmode.NumPublicInputs)
-	for i := range pub {
+	pub := make(wiop.PublicInput, 0, devmode.NumPublicInputs)
+	for _, b := range hash {
 		var e field.Element
-		if i < len(hash) {
-			e.SetUint64(uint64(hash[i]))
-		}
-		pub[i] = field.ElemFromBase(e)
+		e.SetUint64(uint64(b))
+		pub = append(pub, field.ElemFromBase(e))
+	}
+	for _, limb := range devProgramVK(programID) {
+		pub = append(pub, field.ElemFromBase(limb))
 	}
 	proof, pub, err := devmode.Prove(sys, pub)
 	require.NoError(t, err)
@@ -46,7 +51,11 @@ func devmodeImage(t *testing.T, hash []byte) []byte {
 // constraints are encoded and decoded. A flat RAM copies the whole memory at
 // each sharding checkpoint (zkc #2345).
 func TestNewDevPartial_RAMIsPaged(t *testing.T) {
-	c, err := New(Config{Mode: ProverModeDevPartial, GuestsDir: t.TempDir(), ShardSize: devPartialShardSize})
+	c, err := New(Config{
+		Mode:      ProverModeDevPartial,
+		GuestsDir: t.TempDir(),
+		Profile:   profile.DevPartial().WithShardSize(devPartialShardSize),
+	})
 	require.NoError(t, err)
 	for name, prog := range map[string]func() bool{
 		"execution": func() bool { return ramIsPaged(c.driver.BinaryFile.ExecutionProgram()) },
@@ -92,9 +101,9 @@ func TestProveDevPartial(t *testing.T) {
 		result := prove(valid)
 		require.Equal(t, ResultStatusOK, result.Status, "prove err: %v", result.Err)
 		assert.Equal(t, slices.Concat(hash, framed), result.GuestOutput, "the guest output should be returned for the response")
-		assert.Equal(t, devmodeImage(t, hash), result.ProofBytes, "the proof should be a devmode proof of the output hash")
-		assert.Equal(t, [32]byte{}, result.ProgramVK,
-			"the VK should be the one in the devmode proof, zero as nothing is committed")
+		assert.Equal(t, devmodeImage(t, hash, valid), result.ProofBytes, "the proof should be a devmode proof of the output hash")
+		assert.Equal(t, field.OctupletToBytes(devProgramVK(valid)), result.ProgramVK,
+			"the VK should be the one in the devmode proof, the guest's dev program VK")
 	})
 
 	t.Run("hash does not match the frame", func(t *testing.T) {
@@ -122,13 +131,17 @@ func TestDevmodePublicInputs(t *testing.T) {
 		pub[i] = field.ElemFromBase(field.Element{})
 	}
 
-	got, err := c.devmodePublicInputs(pub, make([]byte, guestOutputHashSize))
+	vk := devProgramVK([32]byte{31: 1})
+	got, err := c.devmodePublicInputs(pub, make([]byte, guestOutputHashSize), vk)
 	require.NoError(t, err)
-	assert.Len(t, got, devmode.NumPublicInputs)
+	require.Len(t, got, devmode.NumPublicInputs)
+	for i, limb := range vk {
+		assert.Equal(t, field.ElemFromBase(limb), got[guestOutputHashSize+i], "VK cell %d should hold the dev program VK", i)
+	}
 
 	hash := make([]byte, guestOutputHashSize)
 	hash[3] = 1
-	_, err = c.devmodePublicInputs(pub, hash)
+	_, err = c.devmodePublicInputs(pub, hash, vk)
 	assert.ErrorContains(t, err, "traced guest output byte 3")
 }
 
@@ -137,7 +150,11 @@ func TestDevmodePublicInputs(t *testing.T) {
 // evaluations the PCS would open, which the check runs in the clear.
 func TestNewDevPartial_OnlyEvaluationsLeft(t *testing.T) {
 	for _, shardSize := range []uint64{0, devPartialShardSize} {
-		c, err := New(Config{Mode: ProverModeDevPartial, GuestsDir: t.TempDir(), ShardSize: shardSize})
+		c, err := New(Config{
+			Mode:      ProverModeDevPartial,
+			GuestsDir: t.TempDir(),
+			Profile:   profile.DevPartial().WithShardSize(shardSize),
+		})
 		require.NoError(t, err)
 		queries := c.sys.UnreducedQueries()
 		require.NotEmpty(t, queries)
@@ -161,12 +178,20 @@ func TestProveDevPartial_Sharded(t *testing.T) {
 	id := writeGuest(t, dir, minimal_elf.OutputAndLogELF(hash, framed))
 	job := devPartialJob(id)
 
-	unsharded, err := New(Config{Mode: ProverModeDevPartial, GuestsDir: dir})
+	unsharded, err := New(Config{
+		Mode:      ProverModeDevPartial,
+		GuestsDir: dir,
+		Profile:   profile.DevPartial().WithoutSharding(),
+	})
 	require.NoError(t, err)
 	want := unsharded.Prove(context.Background(), job)
 	require.Equal(t, ResultStatusOK, want.Status, "prove err: %v", want.Err)
 
-	c, err := New(Config{Mode: ProverModeDevPartial, GuestsDir: dir, ShardSize: devPartialShardSize})
+	c, err := New(Config{
+		Mode:      ProverModeDevPartial,
+		GuestsDir: dir,
+		Profile:   profile.DevPartial().WithShardSize(devPartialShardSize),
+	})
 	require.NoError(t, err)
 	got := c.Prove(context.Background(), job)
 	require.Equal(t, ResultStatusOK, got.Status, "prove err: %v", got.Err)
@@ -184,7 +209,12 @@ func TestProveDevPartial_GoGen(t *testing.T) {
 	id := writeGuest(t, dir, minimal_elf.OutputAndLogELF(hash, framed))
 	job := devPartialJob(id)
 	core := func(gogen bool) *Core {
-		c, err := New(Config{Mode: ProverModeDevPartial, GuestsDir: dir, ShardSize: devPartialShardSize, GoGen: gogen})
+		c, err := New(Config{
+			Mode:      ProverModeDevPartial,
+			GuestsDir: dir,
+			Profile:   profile.DevPartial().WithShardSize(devPartialShardSize),
+			GoGen:     gogen,
+		})
 		require.NoError(t, err)
 		t.Cleanup(func() { assert.NoError(t, c.Close()) })
 		return c
@@ -207,7 +237,12 @@ const parallelShardSize = 100
 // shards at a time. It checks that the trace has more shards than workers.
 func parallelCore(t *testing.T, dir string, id [32]byte, workers int) *Core {
 	t.Helper()
-	c, err := New(Config{Mode: ProverModeDevPartial, GuestsDir: dir, ShardSize: parallelShardSize, ShardWorkers: workers})
+	c, err := New(Config{
+		Mode:         ProverModeDevPartial,
+		GuestsDir:    dir,
+		Profile:      profile.DevPartial().WithShardSize(parallelShardSize),
+		ShardWorkers: workers,
+	})
 	require.NoError(t, err)
 	g, err := c.loadGuest(id)
 	require.NoError(t, err)
@@ -266,14 +301,18 @@ func TestProveDevPartial_ParallelShards_BrokenConstraint(t *testing.T) {
 	c := parallelCore(t, dir, id, 4)
 	inv := interpreterColumn(t, c, "(inv ")
 	tamper := tamperAfterTrace(t, c)
+	var tampered atomic.Bool
 	tamper.f = func(rt *wiop.Runtime) {
-		setInterpreterRows(t, rt, []*wiop.Column{inv}, func(rows []field.Element, row int) {
+		if setInterpreterRows(rt, []*wiop.Column{inv}, func(rows []field.Element, row int) {
 			one := field.One()
 			rows[row].Add(&rows[row], &one)
-		})
+		}) {
+			tampered.Store(true)
+		}
 	}
 
 	result := c.Prove(context.Background(), devPartialJob(id))
+	require.True(t, tampered.Load(), "at least one shard must have been tampered")
 	assert.Equal(t, ResultStatusFailed, result.Status)
 	assert.ErrorContains(t, result.Err, "global quotient check failed")
 }
@@ -292,7 +331,7 @@ func TestRunProve_ParallelShards_Cancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, _, err = c.runProve(ctx, &zkcdriver.PreReadInputs{Inputs: inputs}, nil)
+	_, _, err = c.runProve(ctx, &zkcdriver.PreReadInputs{Inputs: inputs}, nil, targets.Zig)
 	require.ErrorIs(t, err, context.Canceled)
 	require.ErrorContains(t, err, "before shard 0")
 }
@@ -332,15 +371,25 @@ func TestProveDevPartial_Sharded_UnbalancedBus(t *testing.T) {
 	hash, framed := referenceFrame(t)
 	dir := t.TempDir()
 	id := writeGuest(t, dir, minimal_elf.OutputAndLogELF(hash, framed))
-	c, err := New(Config{Mode: ProverModeDevPartial, GuestsDir: dir, ShardSize: devPartialShardSize})
+	c, err := New(Config{
+		Mode:      ProverModeDevPartial,
+		GuestsDir: dir,
+		Profile:   profile.DevPartial().WithShardSize(devPartialShardSize),
+	})
 	require.NoError(t, err)
 	interpreter := interpreterColumns(t, c)
+	mailbox := mailboxPermutation(t, c)
 	tamper := tamperAfterTrace(t, c)
+	var tampered atomic.Bool
 	tamper.f = func(rt *wiop.Runtime) {
-		setInterpreterRows(t, rt, interpreter, func(rows []field.Element, row int) { rows[row] = rows[row-1] })
+		if setInterpreterRows(rt, interpreter, func(rows []field.Element, row int) { rows[row] = rows[row-1] }) {
+			redeliverMailbox(t, rt, mailbox)
+			tampered.Store(true)
+		}
 	}
 
 	result := c.Prove(context.Background(), devPartialJob(id))
+	require.True(t, tampered.Load(), "at least one shard must have been tampered")
 	assert.Equal(t, ResultStatusFailed, result.Status)
 	assert.ErrorContains(t, result.Err, "does not balance across the shards")
 }
@@ -372,9 +421,10 @@ func interpreterColumn(t *testing.T, c *Core, name string) *wiop.Column {
 }
 
 // setInterpreterRows overrides the interpreter columns with edit applied to
-// their rows, at a row that differs from the one before.
-func setInterpreterRows(t *testing.T, rt *wiop.Runtime, interpreter []*wiop.Column, edit func(rows []field.Element, row int)) {
-	t.Helper()
+// their rows, at a row that differs from the one before. It returns false when
+// every row is identical (as in a 1-cycle shard 0 padded to the minimum module
+// height).
+func setInterpreterRows(rt *wiop.Runtime, interpreter []*wiop.Column, edit func(rows []field.Element, row int)) bool {
 	row := -1
 	for _, col := range interpreter {
 		rows := rt.GetColumnAssignment(col).Plain.AsBase()
@@ -384,10 +434,8 @@ func setInterpreterRows(t *testing.T, rt *wiop.Runtime, interpreter []*wiop.Colu
 			}
 		}
 	}
-	// This may run in a shard worker goroutine, where require cannot stop the
-	// test: report and return instead.
-	if !assert.Positive(t, row, "two interpreter rows should differ") {
-		return
+	if row <= 0 {
+		return false
 	}
 	for _, col := range interpreter {
 		v := rt.GetColumnAssignment(col)
@@ -395,6 +443,73 @@ func setInterpreterRows(t *testing.T, rt *wiop.Runtime, interpreter []*wiop.Colu
 		edit(rows, row)
 		rt.OverrideColumn(col, &wiop.ConcreteVector{Plain: field.VecFromBase(rows), Padding: v.Padding})
 	}
+	return true
+}
+
+// mailboxPermutation returns the permutation between the mailbox of the
+// interpreter and the rows calling or running it. The mailbox is its A side.
+// The message bus reads the mailbox, so a tampered interpreter row reaches the
+// bus through this permutation.
+func mailboxPermutation(t *testing.T, c *Core) *wiop.TableRelationQuery {
+	t.Helper()
+	var perms []*wiop.TableRelationQuery
+	for _, q := range c.sys.TableRelations {
+		if q.Kind == wiop.KindPermutation {
+			perms = append(perms, q)
+		}
+	}
+	require.Len(t, perms, 1, "the interpreter mailbox should be the only permutation")
+	require.Len(t, perms[0].A, 1, "the mailbox should be the A side of its permutation")
+	return perms[0]
+}
+
+// redeliverMailbox rewrites the mailbox as zkc fills it: one row per active
+// row of the B side of perm. A trace tampered on the B side then still
+// satisfies perm, and its mailbox carries the tampered messages to the bus.
+func redeliverMailbox(t *testing.T, rt *wiop.Runtime, perm *wiop.TableRelationQuery) {
+	t.Helper()
+	at := func(tab wiop.Table, e wiop.TableEntry, row int) field.Element {
+		if c, ok := wiop.EntryConst(e); ok {
+			return c
+		}
+		view, _ := wiop.EntryView(e)
+		require.Zero(t, view.ShiftingOffset, "the mailbox permutation should read unshifted columns")
+		m := tab.Module()
+		return rt.GetColumnAssignment(view.Column).ElementAtN(m.Padding, m.RuntimeSize(rt), row).AsBase()
+	}
+
+	var messages [][]field.Element
+	for _, tab := range perm.B {
+		for row := range tab.Module().RuntimeSize(rt) {
+			if sel := at(tab, tab.Selector, row); sel.IsZero() {
+				continue
+			}
+			message := make([]field.Element, len(tab.Columns))
+			for i, e := range tab.Columns {
+				message[i] = at(tab, e, row)
+			}
+			messages = append(messages, message)
+		}
+	}
+
+	var (
+		mailbox = perm.A[0]
+		size    = mailbox.Module().RuntimeSize(rt)
+		active  = make([]field.Element, size)
+	)
+	require.LessOrEqual(t, len(messages), size, "the mailbox should have a row for every message")
+	for i, e := range mailbox.Columns {
+		view, _ := wiop.EntryView(e)
+		rows := make([]field.Element, size)
+		for k, message := range messages {
+			rows[k] = message[i]
+		}
+		rt.OverrideColumn(view.Column, &wiop.ConcreteVector{Plain: field.VecFromBase(rows)})
+	}
+	for k := range messages {
+		active[k].SetOne()
+	}
+	rt.OverrideColumn(mailbox.Selector.Column, &wiop.ConcreteVector{Plain: field.VecFromBase(active)})
 }
 
 // tamperAction runs f, if set, on the trace round after the trace is assigned.
@@ -426,7 +541,14 @@ func TestCheckAssignment(t *testing.T) {
 	hash, framed := referenceFrame(t)
 	dir := t.TempDir()
 	id := writeGuest(t, dir, minimal_elf.OutputAndLogELF(hash, framed))
-	c, err := New(Config{Mode: ProverModeDevPartial, GuestsDir: dir})
+	// Unsharded so the single shard runs both row constraints and the in-shard
+	// message-bus check (sharded runs check the bus across shards via MockMerger).
+	c, err := New(Config{
+		Mode:      ProverModeDevPartial,
+		GuestsDir: dir,
+		Profile:   profile.DevPartial().WithoutSharding(),
+	})
+
 	require.NoError(t, err)
 	tamper := tamperAfterTrace(t, c)
 
@@ -442,7 +564,7 @@ func TestCheckAssignment(t *testing.T) {
 
 	interpreter := interpreterColumns(t, c)
 	set := func(rt *wiop.Runtime, edit func(rows []field.Element, row int)) {
-		setInterpreterRows(t, rt, interpreter, edit)
+		require.True(t, setInterpreterRows(rt, interpreter, edit), "two interpreter rows should differ")
 	}
 
 	t.Run("honest trace", func(t *testing.T) {
@@ -455,19 +577,22 @@ func TestCheckAssignment(t *testing.T) {
 		// An inverse column is in a row constraint only, no lookup or bus.
 		inv := interpreterColumn(t, c, "(inv ")
 		tamper.f = func(rt *wiop.Runtime) {
-			setInterpreterRows(t, rt, []*wiop.Column{inv}, func(rows []field.Element, row int) {
+			require.True(t, setInterpreterRows(rt, []*wiop.Column{inv}, func(rows []field.Element, row int) {
 				one := field.One()
 				rows[row].Add(&rows[row], &one)
-			})
+			}), "two interpreter rows should differ")
 		}
 		_, _, err := c.checkAssignment(assign)
 		assert.ErrorContains(t, err, "global quotient check failed")
 	})
 
 	t.Run("unbalanced message bus", func(t *testing.T) {
-		// A copied row keeps every row constraint but sends its messages twice.
+		// A copied row keeps every row constraint, and the mailbox delivers
+		// its messages to the bus a second time.
+		mailbox := mailboxPermutation(t, c)
 		tamper.f = func(rt *wiop.Runtime) {
 			set(rt, func(rows []field.Element, row int) { rows[row] = rows[row-1] })
+			redeliverMailbox(t, rt, mailbox)
 		}
 		_, _, err := c.checkAssignment(assign)
 		assert.ErrorContains(t, err, "product is")

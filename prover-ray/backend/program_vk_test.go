@@ -7,6 +7,7 @@ import (
 
 	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/embedded"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/profile"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/messagebus"
@@ -23,17 +24,17 @@ func TestProgramVK(t *testing.T) {
 	dir := t.TempDir()
 	elf, _ := minimal_elf.AllInOneElfProgram()
 	id := writeGuest(t, dir, elf)
-	c, err := New(Config{GuestsDir: dir})
+	c, err := New(Config{GuestsDir: dir, Profile: profile.Test().WithShardSizes(1000, 1000)})
 	require.NoError(t, err)
 
-	proof, pub, err := proveJob(c, Job{GuestProgramID: id})
+	proof, pub, err := proveShard0(c, Job{GuestProgramID: id})
 	require.NoError(t, err)
 	vk := risc5.GetProgramVK(c.sys, pub)
 	assert.Equal(t, proof.Commitments[zkcdriver.ProgramRound], vk)
 	assert.NotEqual(t, field.Octuplet{}, vk, "the program round must be committed")
 
 	t.Run("same program", func(t *testing.T) {
-		other, otherPub, err := proveJob(c, Job{GuestProgramID: id, Payload: make([]byte, 1<<12)})
+		other, otherPub, err := proveShard0(c, Job{GuestProgramID: id, Payload: make([]byte, 1<<12)})
 		require.NoError(t, err)
 		require.NotEqual(t, proof.Commitments[1], other.Commitments[1], "the two executions must differ")
 		assert.Equal(t, vk, risc5.GetProgramVK(c.sys, otherPub))
@@ -42,7 +43,7 @@ func TestProgramVK(t *testing.T) {
 	t.Run("other program on the same Core", func(t *testing.T) {
 		otherElf, _ := minimal_elf.OutputELF(risc5.NumGuestPublicOutputs)
 		otherID := writeGuest(t, dir, otherElf)
-		_, otherPub, err := proveJob(c, Job{GuestProgramID: otherID})
+		_, otherPub, err := proveShard0(c, Job{GuestProgramID: otherID})
 		require.NoError(t, err)
 		assert.NotEqual(t, vk, risc5.GetProgramVK(c.sys, otherPub), "each job must prove the guest named by its own ID")
 	})
@@ -117,4 +118,20 @@ func TestProgramVKMisuse(t *testing.T) {
 		))
 		assert.Panics(t, func() { risc5.CheckPublicInputs(sys) })
 	})
+}
+
+// TestDevProgramVK checks that the dev program VK reduces each limb of the
+// Program ID into the field, as the guests read only canonical limbs, and
+// differs per guest.
+func TestDevProgramVK(t *testing.T) {
+	var high [32]byte
+	for i := range high {
+		high[i] = 0xff
+	}
+	// 0xffffffff mod (2^31 - 2^24 + 1) = 0x01fffffd.
+	want := bytes.Repeat([]byte{0x01, 0xff, 0xff, 0xfd}, 8)
+	got := field.OctupletToBytes(devProgramVK(high))
+	assert.Equal(t, want, got[:], "every limb above the modulus should be reduced")
+	assert.NotEqual(t, devProgramVK([32]byte{31: 1}), devProgramVK([32]byte{31: 2}),
+		"two Program IDs should give two VKs")
 }

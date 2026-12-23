@@ -4,7 +4,7 @@ import linea.contract.ValidiumV1
 import linea.contract.ValidiumV2
 import linea.contract.ValidiumV3
 import linea.contract.l1.FinalizationDataV5
-import linea.contract.l1.LineaValidiumContractVersion
+import linea.contract.l1.LinethValidiumContractVersion
 import linea.domain.BlobRecord
 import linea.domain.ProofToFinalize
 import linea.kotlin.encodeHex
@@ -18,13 +18,13 @@ import org.web3j.abi.datatypes.generated.Uint256
 import java.util.Arrays
 
 internal object Web3JLineaValidiumFunctionBuilders {
-  fun buildAcceptShnarfDataFunction(version: LineaValidiumContractVersion, blobs: List<BlobRecord>): Function {
+  fun buildAcceptShnarfDataFunction(version: LinethValidiumContractVersion, blobs: List<BlobRecord>): Function {
     return when (version) {
       // acceptShnarfData is byte-identical in V1 and V2, so both use the V1 encoding.
-      LineaValidiumContractVersion.V1,
-      LineaValidiumContractVersion.V2,
+      LinethValidiumContractVersion.V1,
+      LinethValidiumContractVersion.V2,
       -> buildAcceptShnarfDataFunctionV1(blobs)
-      LineaValidiumContractVersion.V3 ->
+      LinethValidiumContractVersion.V3 ->
         throw UnsupportedOperationException(
           "version=$version not supported, please use buildAcceptDataRollingHashFunction instead",
         )
@@ -51,18 +51,18 @@ internal object Web3JLineaValidiumFunctionBuilders {
   }
 
   fun buildAcceptDataRollingHashFunction(
-    version: LineaValidiumContractVersion,
+    version: LinethValidiumContractVersion,
     parentDataRollingHash: ByteArray,
     storedDataRollingHash: ByteArray,
   ): Function {
     return when (version) {
-      LineaValidiumContractVersion.V1,
-      LineaValidiumContractVersion.V2,
+      LinethValidiumContractVersion.V1,
+      LinethValidiumContractVersion.V2,
       -> throw UnsupportedOperationException(
         "version=$version not supported, please use buildAcceptShnarfDataFunction instead",
       )
 
-      LineaValidiumContractVersion.V3 -> buildAcceptDataRollingHashFunctionV1(
+      LinethValidiumContractVersion.V3 -> buildAcceptDataRollingHashFunctionV1(
         parentDataRollingHash,
         storedDataRollingHash,
       )
@@ -90,14 +90,14 @@ internal object Web3JLineaValidiumFunctionBuilders {
   }
 
   fun buildFinalizeBlocksFunction(
-    version: LineaValidiumContractVersion,
+    version: LinethValidiumContractVersion,
     aggregationProof: ProofToFinalize,
     aggregationLastBlob: BlobRecord,
     parentL1RollingHash: ByteArray,
     parentL1RollingHashMessageNumber: Long,
   ): Function {
     when (version) {
-      LineaValidiumContractVersion.V1 -> {
+      LinethValidiumContractVersion.V1 -> {
         return buildFinalizeBlockFunctionV1(
           aggregationProof,
           aggregationLastBlob,
@@ -105,7 +105,7 @@ internal object Web3JLineaValidiumFunctionBuilders {
           parentL1RollingHashMessageNumber,
         )
       }
-      LineaValidiumContractVersion.V2 -> {
+      LinethValidiumContractVersion.V2 -> {
         return buildFinalizeBlockFunctionV2(
           aggregationProof,
           aggregationLastBlob,
@@ -113,7 +113,7 @@ internal object Web3JLineaValidiumFunctionBuilders {
           parentL1RollingHashMessageNumber,
         )
       }
-      LineaValidiumContractVersion.V3 ->
+      LinethValidiumContractVersion.V3 ->
         throw UnsupportedOperationException(
           "version=$version not supported, please use buildFinalizeBlocksFunctionV3 instead",
         )
@@ -272,21 +272,21 @@ internal object Web3JLineaValidiumFunctionBuilders {
   }
 
   fun buildFinalizeBlocksFunctionV3(
-    version: LineaValidiumContractVersion,
+    version: LinethValidiumContractVersion,
     finalization: FinalizationDataV5,
   ): Function {
     return when (version) {
-      LineaValidiumContractVersion.V1 -> {
+      LinethValidiumContractVersion.V1 -> {
         throw UnsupportedOperationException(
           "version=$version not supported, please use buildFinalizeBlocksFunctionV1 instead",
         )
       }
-      LineaValidiumContractVersion.V2 -> {
+      LinethValidiumContractVersion.V2 -> {
         throw UnsupportedOperationException(
           "version=$version not supported, please use buildFinalizeBlocksFunctionV2 instead",
         )
       }
-      LineaValidiumContractVersion.V3 ->
+      LinethValidiumContractVersion.V3 ->
         buildFinalizeBlocksFunctionV3(finalization)
     }
   }
@@ -294,7 +294,7 @@ internal object Web3JLineaValidiumFunctionBuilders {
   /**
    * function finalizeBlocks(
    *   bytes calldata _aggregatedProof,
-   *   uint256 _proofType,
+   *   bytes32 _verifierHash,
    *   FinalizationDataV5 calldata _finalizationData
    * )
    */
@@ -311,10 +311,6 @@ internal object Web3JLineaValidiumFunctionBuilders {
         finalization.lastFinalizedTimestamp.epochSeconds.toBigInteger(),
         // finalTimestamp
         finalization.finalTimestamp.epochSeconds.toBigInteger(),
-        // lastFinalizedL1RollingHash
-        finalization.lastFinalizedL1RollingHash,
-        // l1RollingHash
-        finalization.l1RollingHash,
         // lastFinalizedL1RollingHashMessageNumber
         finalization.lastFinalizedL1RollingHashMessageNumber.toBigInteger(),
         // l1RollingHashMessageNumber
@@ -325,18 +321,18 @@ internal object Web3JLineaValidiumFunctionBuilders {
         finalization.lastFinalizedForcedTransactionNumber.toBigInteger(),
         // finalForcedTransactionNumber
         finalization.finalForcedTransactionNumber.toBigInteger(),
-        // lastFinalizedForcedTransactionRollingHash
-        finalization.lastFinalizedForcedTransactionRollingHash,
         // finalBlockHash
         finalization.finalBlockHash,
         // parentDataRollingHash
         finalization.parentDataRollingHash,
         // endDataRollingHash
         finalization.endDataRollingHash,
-        // startOffset
-        finalization.startOffset.toBigInteger(),
-        // endOffset
-        finalization.endOffset.toBigInteger(),
+        // parentDataTailTakeBytes
+        finalization.parentDataTailTakeBytes.toBigInteger(),
+        // finalDataTailDiscardBytes
+        finalization.finalDataTailDiscardBytes.toBigInteger(),
+        // aggregationProgramKey
+        finalization.aggregationProgramKey,
         // l2MerkleRoots
         finalization.l2MerkleRoots,
         // filteredAddresses
@@ -344,8 +340,8 @@ internal object Web3JLineaValidiumFunctionBuilders {
           require(address.size == 20) { "filteredAddresses[$i] must be 20 bytes (address), got ${address.size}" }
           address.encodeHex()
         },
-        // verifierKeys
-        finalization.verifierKeys,
+        // programKeys
+        finalization.programKeys,
         // l2MessagingBlocksOffsets
         finalization.l2MessagingBlocksOffsets,
       )
@@ -354,7 +350,7 @@ internal object Web3JLineaValidiumFunctionBuilders {
       ValidiumV3.FUNC_FINALIZEBLOCKS,
       listOf(
         DynamicBytes(finalization.aggregatedProof),
-        Uint256(finalization.proofType.toLong()),
+        Bytes32(finalization.verifierHash),
         finalizationData,
       ),
       emptyList<TypeReference<*>>(),

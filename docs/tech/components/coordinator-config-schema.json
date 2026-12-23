@@ -227,7 +227,7 @@
         "section": true,
         "required": false,
         "default": null,
-        "description": "Batches: the conflations whose blocks one l2-execution proof covers. Required when riscv-starting-block-timestamp-inclusive is set; every limit is optional, but at least one must be set.",
+        "description": "Batches: the conflations whose blocks one l2-execution proof covers. Used when riscv-starting-block-timestamp-inclusive is set. Every limit is optional, but at least one must be set, here or as a conflation.rollup or conflation.rollup-aggregation limit that a batch falls back to; the section can be omitted when those are enough.",
         "example": null,
         "deprecated": false,
         "replacement": null
@@ -237,7 +237,7 @@
         "section": false,
         "required": false,
         "default": null,
-        "description": "Maximum number of L2 blocks in a batch. Omit for no block-count limit.",
+        "description": "Maximum number of L2 blocks in a batch. Omit to use conflation.rollup.blocks-limit, or for no limit when that is not set either.",
         "example": "2",
         "deprecated": false,
         "replacement": null
@@ -249,6 +249,36 @@
         "default": null,
         "description": "Ends the open batch once its first block is this old and no newer block has come within conflation.conflation-deadline-last-block-confirmation-delay; checked every conflation.conflation-deadline-check-interval. Omit to disable it.",
         "example": "PT6S",
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.l2-executions.gas-limit": {
+        "type": "ULong?",
+        "section": false,
+        "required": false,
+        "default": null,
+        "description": "Maximum gas used in a batch. A single block over the limit forms a batch on its own. Omit to use conflation.rollup.gas-limit, or for no limit when that is not set either.",
+        "example": "60000000",
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.l2-executions.tx-count-limit": {
+        "type": "ULong?",
+        "section": false,
+        "required": false,
+        "default": null,
+        "description": "Maximum number of transactions in a batch. A single block over the limit forms a batch on its own. Omit to use conflation.rollup.tx-count-limit, or for no limit when that is not set either.",
+        "example": "1000",
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.l2-executions.uncompressed-data-limit": {
+        "type": "ULong?",
+        "section": false,
+        "required": false,
+        "default": null,
+        "description": "Maximum uncompressed bytes in a batch: the RLP of its blocks. A single block over the limit forms a batch on its own. Omit to use conflation.rollup.uncompressed-data-limit, or for no limit when that is not set either.",
+        "example": "1048576",
         "deprecated": false,
         "replacement": null
       },
@@ -497,7 +527,7 @@
         "section": false,
         "required": false,
         "default": "65535",
-        "description": "Maximum number of blocks an aggregation spans, at most 65535: its L2 messaging block offsets are 16-bit. When conflation.l2-executions.blocks-limit is set, must be at least conflation.l2-executions.blocks-limit × conflation.rollup.conflations-limit (or conflation.l2-executions.blocks-limit without a conflations limit), so every rollup fits.",
+        "description": "Maximum number of blocks an aggregation spans, at most 65535: its L2 messaging block offsets are 16-bit. Also the default conflation.rollup.blocks-limit, so every rollup fits; must be at least conflation.rollup.blocks-limit when that is set.",
         "example": null,
         "deprecated": false,
         "replacement": null
@@ -562,6 +592,16 @@
         "deprecated": false,
         "replacement": null
       },
+      "conflation.rollup.blocks-limit": {
+        "type": "UInt?",
+        "section": false,
+        "required": false,
+        "default": null,
+        "description": "Maximum number of L2 blocks in a rollup. A batch over the limit forms a rollup on its own. Omit to use conflation.rollup-aggregation.blocks-limit, so every rollup fits in an aggregation, or for no limit without a rollup aggregation stage.",
+        "example": "1000",
+        "deprecated": false,
+        "replacement": null
+      },
       "conflation.rollup.conflations-limit": {
         "type": "UInt?",
         "section": false,
@@ -579,16 +619,6 @@
         "default": "v0.1.0",
         "description": "DA stream codec version: `v0.1.0`, or `fake-v1` for the pure-Kotlin stand-in used in tests.",
         "example": null,
-        "deprecated": false,
-        "replacement": null
-      },
-      "conflation.rollup.data-limit": {
-        "type": "ULong?",
-        "section": false,
-        "required": false,
-        "default": null,
-        "description": "Maximum uncompressed bytes in a rollup: the RLP of its blocks. Omit for no limit.",
-        "example": "4194304",
         "deprecated": false,
         "replacement": null
       },
@@ -639,6 +669,16 @@
         "default": null,
         "description": "Maximum number of transactions in a rollup. Omit for no limit.",
         "example": "10000",
+        "deprecated": false,
+        "replacement": null
+      },
+      "conflation.rollup.uncompressed-data-limit": {
+        "type": "ULong?",
+        "section": false,
+        "required": false,
+        "default": null,
+        "description": "Maximum uncompressed bytes in a rollup: the RLP of its blocks. Omit for no limit.",
+        "example": "4194304",
         "deprecated": false,
         "replacement": null
       },

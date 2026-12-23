@@ -206,6 +206,35 @@ func TestIntegration_ProveStdinStdout(t *testing.T) {
 	assert.Equal(t, "t-dev-mock", resp["proverVersion"])
 }
 
+// reserveStdoutChildEnv makes TestReserveStdout_EarlyWriter run as the child.
+const reserveStdoutChildEnv = "PROVER_TEST_RESERVE_STDOUT_CHILD"
+
+// TestReserveStdout_EarlyWriter runs itself as a child process. The child
+// writes through a writer taken from os.Stdout before the reservation, like a
+// logger created at package initialization.
+func TestReserveStdout_EarlyWriter(t *testing.T) {
+	if os.Getenv(reserveStdoutChildEnv) == "1" {
+		early := os.Stdout
+		out, _, err := reserveStdout()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Fprint(early, "log line")
+		fmt.Fprint(out, "response")
+		os.Exit(0)
+	}
+
+	cmd := exec.Command(os.Args[0], //nolint:gosec // G204: re-executes this test binary
+		"-test.run=^TestReserveStdout_EarlyWriter$")
+	cmd.Env = append(os.Environ(), reserveStdoutChildEnv+"=1")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	require.NoError(t, cmd.Run(), "stderr: %s", stderr.String())
+	assert.Equal(t, "response", stdout.String())
+	assert.Contains(t, stderr.String(), "log line")
+}
+
 func TestIntegration_SubprocessCommand_DevMock(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the binary and spawns child processes")
@@ -345,10 +374,9 @@ func TestPipelineFor_GuestsDir(t *testing.T) {
 	}
 }
 
-// TestPipelineFor_Shards checks that the top-level shard settings reach every pipeline.
-func TestPipelineFor_Shards(t *testing.T) {
+// TestPipelineFor_ShardWorkers checks that top-level shard_workers reaches every pipeline.
+func TestPipelineFor_ShardWorkers(t *testing.T) {
 	cfg := &config.Config{
-		ShardSize:    500000,
 		ShardWorkers: 10,
 		Execution:    config.Execution{ProverMode: string(backend.ProverModeDevPartial)},
 		Rollup:       config.Pipeline{ProverMode: string(backend.ProverModeDevMock)},
@@ -357,7 +385,6 @@ func TestPipelineFor_Shards(t *testing.T) {
 	for _, typ := range proofTypes {
 		p, ok := pipelineFor(cfg, typ)
 		require.True(t, ok, "%s should be configured", typ)
-		assert.Equal(t, uint64(500000), p.shardSize, "%s should use the top-level shard_size", typ)
 		assert.Equal(t, 10, p.shardWorkers, "%s should use the top-level shard_workers", typ)
 	}
 }

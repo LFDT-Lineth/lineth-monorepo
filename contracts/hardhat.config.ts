@@ -5,6 +5,7 @@ import * as dotenv from "dotenv";
 import "hardhat-deploy";
 import "hardhat-storage-layout";
 // import "hardhat-tracer"; // This plugin does not work with the latest hardhat version
+import { TASK_COMPILE_SOLIDITY_COMPILE_JOBS } from "hardhat/builtin-tasks/task-names";
 import { HardhatUserConfig, subtask } from "hardhat/config";
 import { TASK_DEPLOY_RUN_DEPLOY } from "hardhat-deploy";
 import { createRequire } from "node:module";
@@ -41,6 +42,11 @@ subtask(TASK_DEPLOY_RUN_DEPLOY).setAction(async (args, hre, runSuper) => {
   return signerUiHardhatDeployRunSubtaskAction(args, hre, runSuper);
 });
 
+// Parallel coverage compile jobs contend for OZ upgrades' validations.json lock (~3s retry budget) and fail.
+subtask(TASK_COMPILE_SOLIDITY_COMPILE_JOBS).setAction(async (args, _hre, runSuper) =>
+  runSuper(process.env.SOLIDITY_COVERAGE === "true" ? { ...args, concurrency: 1 } : args),
+);
+
 const BLOCKCHAIN_TIMEOUT = parseInt(process.env.BLOCKCHAIN_TIMEOUT_MS ?? "300000");
 
 /**
@@ -69,7 +75,7 @@ const config: HardhatUserConfig = {
     /// @dev Please see the overrides file for a list of files not targetting the default EVM version of Prague.
     compilers: [
       {
-        version: "0.8.33",
+        version: "0.8.39",
         settings: {
           viaIR: useViaIR,
           optimizer: {
@@ -184,6 +190,8 @@ const config: HardhatUserConfig = {
       "security/reentrancy/TransientStorageReentrancyGuardUpgradeable.sol",
       "tokens",
       "verifiers",
+      // solidity-docgen cannot parse @return tags for `$`/`$$` return names (\w+ only)
+      "yield/YieldManagerStorageLayout.sol",
     ],
     pages: "files",
     outputDir: "docs/api/",

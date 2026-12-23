@@ -1,4 +1,4 @@
-import { network } from "hardhat";
+import { ethers, network } from "hardhat";
 import { DeployFunction } from "hardhat-deploy/types";
 
 import {
@@ -10,8 +10,10 @@ import {
   ADDRESS_ZERO,
 } from "../common/constants";
 import {
+  assertVerifierHash,
   generateRoleAssignments,
   getEnvVarOrDefault,
+  getOptionalEnvVarList,
   getRequiredEnvVar,
   requireAddressFromRegistryOrEnv,
   requireAddressesFromRegistryOrEnv,
@@ -27,7 +29,10 @@ const func: DeployFunction = withSignerUiSession("03_deploy_LinethRollup.ts", as
   // LinethRollup DEPLOYED AS UPGRADEABLE PROXY (OpenZeppelin transparent). Hardhat Upgrades may reuse an
   // implementation and/or ProxyAdmin from `.openzeppelin/` for this network, so you might sign fewer than three txs.
   const verifierAddress = requireAddressFromRegistryOrEnv(network.name, "PlonkVerifier", "VERIFIER_ADDRESS");
-  const linethRollupInitialStateRootHash = getRequiredEnvVar("INITIAL_L2_STATE_ROOT_HASH");
+  const verifierHash = getRequiredEnvVar("VERIFIER_HASH");
+  // Initialization does not check the hash. Also reverts for a verifier without VERIFIER_HASH(), such as a legacy one.
+  await assertVerifierHash(await ethers.getContractAt("IPlonkVerifierRiscV", verifierAddress), verifierHash);
+  const linethRollupInitialBlockHash = getRequiredEnvVar("INITIAL_L2_BLOCK_HASH");
   const linethRollupInitialL2BlockNumber = getRequiredEnvVar("INITIAL_L2_BLOCK_NUMBER");
   const linethRollupSecurityCouncil = requireAddressFromRegistryOrEnv(
     network.name,
@@ -56,22 +61,25 @@ const func: DeployFunction = withSignerUiSession("03_deploy_LinethRollup.ts", as
   const yieldManagerAddress = requireAddressFromRegistryOrEnv(network.name, "YieldManager", "YIELD_MANAGER_ADDRESS");
 
   const addressFilter = requireAddressFromRegistryOrEnv(network.name, "AddressFilter", "LINETH_ROLLUP_ADDRESS_FILTER");
+  const programKeys = getOptionalEnvVarList("LINETH_ROLLUP_PROGRAM_KEYS");
 
   const contract = await deployUpgradableFromFactory(
     "LinethRollup",
     [
       {
-        initialStateRootHash: linethRollupInitialStateRootHash,
+        initialBlockHash: linethRollupInitialBlockHash,
         initialL2BlockNumber: linethRollupInitialL2BlockNumber,
         genesisTimestamp: linethRollupGenesisTimestamp,
         defaultVerifier: verifierAddress,
+        defaultVerifierHash: verifierHash,
         rateLimitPeriodInSeconds: linethRollupRateLimitPeriodInSeconds,
         rateLimitAmountInWei: linethRollupRateLimitAmountInWei,
         roleAddresses,
         pauseTypeRoles,
         unpauseTypeRoles,
+        programKeys,
         defaultAdmin: linethRollupSecurityCouncil,
-        shnarfProvider: ADDRESS_ZERO,
+        dataRollingHashProvider: ADDRESS_ZERO,
         addressFilter,
       },
       livenessRecoveryOperator,

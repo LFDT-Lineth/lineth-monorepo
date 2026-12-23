@@ -1,9 +1,11 @@
 package lineth.contract.l1
 
+import linea.contract.LinethRollupV9
 import linea.contract.ValidiumV1
 import linea.contract.ValidiumV2
-import linea.contract.l1.LineaValidiumContractVersion
+import linea.contract.l1.FinalizationDataV5
 import linea.contract.l1.LinethRollupContractVersion
+import linea.contract.l1.LinethValidiumContractVersion
 import linea.domain.createBlobRecord
 import linea.domain.createProofToFinalize
 import org.assertj.core.api.Assertions.assertThat
@@ -11,6 +13,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.web3j.abi.FunctionEncoder
 import org.web3j.tx.TransactionManager
+import java.math.BigInteger
+import kotlin.time.Instant
 
 class FinalizationFunctionBuildersTest {
   private val blob = createBlobRecord(startBlockNumber = 1UL, endBlockNumber = 2UL)
@@ -45,7 +49,7 @@ class FinalizationFunctionBuildersTest {
   fun `builds Validium finalization with a compression proof`() {
     assertThat(
       Web3JLineaValidiumFunctionBuilders.buildFinalizeBlocksFunction(
-        LineaValidiumContractVersion.V1,
+        LinethValidiumContractVersion.V1,
         aggregation,
         blob,
         ByteArray(32),
@@ -54,7 +58,7 @@ class FinalizationFunctionBuildersTest {
     ).isNotNull()
     assertThat(
       Web3JLineaValidiumFunctionBuilders.buildFinalizeBlocksFunction(
-        LineaValidiumContractVersion.V2,
+        LinethValidiumContractVersion.V2,
         aggregation,
         blob,
         ByteArray(32),
@@ -137,7 +141,7 @@ class FinalizationFunctionBuildersTest {
         finalStateRootHash = finalStateRootHash,
       ),
     )
-    listOf(LineaValidiumContractVersion.V1, LineaValidiumContractVersion.V2).forEach { version ->
+    listOf(LinethValidiumContractVersion.V1, LinethValidiumContractVersion.V2).forEach { version ->
       val encoded = FunctionEncoder.encode(
         Web3JLineaValidiumFunctionBuilders.buildAcceptShnarfDataFunction(version, listOf(blobWithDistinctShnarfData)),
       )
@@ -169,7 +173,7 @@ class FinalizationFunctionBuildersTest {
       },
       {
         Web3JLineaValidiumFunctionBuilders.buildFinalizeBlocksFunction(
-          LineaValidiumContractVersion.V1,
+          LinethValidiumContractVersion.V1,
           aggregation,
           unprovenBlob,
           ByteArray(32),
@@ -178,7 +182,7 @@ class FinalizationFunctionBuildersTest {
       },
       {
         Web3JLineaValidiumFunctionBuilders.buildFinalizeBlocksFunction(
-          LineaValidiumContractVersion.V2,
+          LinethValidiumContractVersion.V2,
           aggregation,
           unprovenBlob,
           ByteArray(32),
@@ -191,6 +195,94 @@ class FinalizationFunctionBuildersTest {
         .hasMessage(
           "aggregationLastBlob.blobCompressionProof must be set when building the finalization function",
         )
+    }
+  }
+
+  // Every field gets a DISTINCT value so a swapped or misplaced argument (the two timestamps, the two tail bytes,
+  // parentDataRollingHash vs endDataRollingHash, ...) changes the encoding or fails an assertion.
+  private fun distinctlyPopulatedFinalizationV5() = FinalizationDataV5(
+    aggregatedProof = ByteArray(8) { 0x01 },
+    verifierHash = ByteArray(32) { 0x11 },
+    parentBlockHash = ByteArray(32) { 0x02 },
+    endBlockNumber = 200UL,
+    lastFinalizedTimestamp = Instant.fromEpochSeconds(1_000),
+    finalTimestamp = Instant.fromEpochSeconds(2_000),
+    lastFinalizedL1RollingHashMessageNumber = 10UL,
+    l1RollingHashMessageNumber = 11UL,
+    l2MerkleTreesDepth = 5u,
+    lastFinalizedForcedTransactionNumber = 12UL,
+    finalForcedTransactionNumber = 13UL,
+    finalBlockHash = ByteArray(32) { 0x06 },
+    parentDataRollingHash = ByteArray(32) { 0x07 },
+    endDataRollingHash = ByteArray(32) { 0x08 },
+    parentDataTailTakeBytes = 14UL,
+    finalDataTailDiscardBytes = 15UL,
+    aggregationProgramKey = ByteArray(32) { 0x10 },
+    l2MerkleRoots = listOf(ByteArray(32) { 0x09 }, ByteArray(32) { 0x0a }),
+    filteredAddresses = listOf(ByteArray(20) { 0x0b }),
+    programKeys = listOf(ByteArray(32) { 0x0c }, ByteArray(32) { 0x0d }),
+    l2MessagingBlocksOffsets = byteArrayOf(0x00, 0x01, 0x00, 0x02),
+  )
+
+  @Test
+  fun `builds V9 finalization with the domain data mapped onto the contract struct`() {
+    val finalization = distinctlyPopulatedFinalizationV5()
+
+    val function = FunctionBuildersV9.buildFinalizeBlocksFunctionV9(finalization)
+
+    val struct = function.inputParameters[2] as LinethRollupV9.FinalizationDataV5
+    assertThat(struct.parentBlockHash).isEqualTo(finalization.parentBlockHash)
+    assertThat(struct.endBlockNumber).isEqualTo(BigInteger.valueOf(200))
+    assertThat(struct.lastFinalizedTimestamp).isEqualTo(BigInteger.valueOf(1_000))
+    assertThat(struct.finalTimestamp).isEqualTo(BigInteger.valueOf(2_000))
+    assertThat(struct.lastFinalizedL1RollingHashMessageNumber).isEqualTo(BigInteger.valueOf(10))
+    assertThat(struct.l1RollingHashMessageNumber).isEqualTo(BigInteger.valueOf(11))
+    assertThat(struct.l2MerkleTreesDepth).isEqualTo(BigInteger.valueOf(5))
+    assertThat(struct.lastFinalizedForcedTransactionNumber).isEqualTo(BigInteger.valueOf(12))
+    assertThat(struct.finalForcedTransactionNumber).isEqualTo(BigInteger.valueOf(13))
+    assertThat(struct.finalBlockHash).isEqualTo(finalization.finalBlockHash)
+    assertThat(struct.parentDataRollingHash).isEqualTo(finalization.parentDataRollingHash)
+    assertThat(struct.endDataRollingHash).isEqualTo(finalization.endDataRollingHash)
+    assertThat(struct.parentDataTailTakeBytes).isEqualTo(BigInteger.valueOf(14))
+    assertThat(struct.finalDataTailDiscardBytes).isEqualTo(BigInteger.valueOf(15))
+    assertThat(struct.aggregationProgramKey).isEqualTo(finalization.aggregationProgramKey)
+    assertThat(struct.l2MerkleRoots).containsExactlyElementsOf(finalization.l2MerkleRoots)
+    assertThat(struct.filteredAddresses).containsExactly("0x" + "0b".repeat(20))
+    assertThat(struct.programKeys).containsExactlyElementsOf(finalization.programKeys)
+    assertThat(struct.l2MessagingBlocksOffsets).isEqualTo(finalization.l2MessagingBlocksOffsets)
+
+    // The function name and parameter types must be the ones of the generated wrapper (i.e. the ABI):
+    // encodeFunctionCall builds the calldata without a connection.
+    val zeroAddress = "0x0000000000000000000000000000000000000000"
+    val reference = LinethRollupV9.load(zeroAddress, null, null as TransactionManager?, null)
+      .finalizeBlocks(finalization.aggregatedProof, finalization.verifierHash, struct)
+      .encodeFunctionCall()
+    assertThat(FunctionEncoder.encode(function)).isEqualTo(reference)
+  }
+
+  @Test
+  fun `Validium V3 finalization parameters encode identically to rollup V9`() {
+    // Validium V3's FinalizationDataV5 is the same tuple as rollup V9's, so the (positionally encoded)
+    // parameter payload must match byte for byte. This pins the struct field ORDER of the Validium builder.
+    val finalization = distinctlyPopulatedFinalizationV5()
+
+    val v3 = FunctionEncoder.encode(Web3JLineaValidiumFunctionBuilders.buildFinalizeBlocksFunctionV3(finalization))
+    val v9 = FunctionEncoder.encode(FunctionBuildersV9.buildFinalizeBlocksFunctionV9(finalization))
+
+    // strip the 4-byte selectors ("0x" + 8 hex chars); the parameter encoding must be identical
+    assertThat(v3.substring(10)).isEqualTo(v9.substring(10))
+  }
+
+  @Test
+  fun `V9 and Validium V3 finalization reject filtered addresses that are not 20 bytes`() {
+    val finalization = distinctlyPopulatedFinalizationV5().copy(filteredAddresses = listOf(ByteArray(32)))
+
+    listOf<() -> Unit>(
+      { FunctionBuildersV9.buildFinalizeBlocksFunctionV9(finalization) },
+      { Web3JLineaValidiumFunctionBuilders.buildFinalizeBlocksFunctionV3(finalization) },
+    ).forEach { buildFunction ->
+      assertThat(assertThrows<IllegalArgumentException> { buildFunction() })
+        .hasMessage("filteredAddresses[0] must be 20 bytes (address), got 32")
     }
   }
 }

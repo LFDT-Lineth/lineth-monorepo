@@ -91,7 +91,7 @@ interface MaruAppFactoryCreator {
     clock: Clock = Clock.systemUTC(),
     overridingP2PNetwork: P2PNetwork? = null,
     overridingFinalizationProvider: FinalizationProvider? = null,
-    overridingLineaContractClient: LinethRollupSmartContractClientReadOnly? = null,
+    overridingLinethContractClient: LinethRollupSmartContractClientReadOnly? = null,
     overridingApiServer: ApiServer? = null,
     p2pNetworkFactory: (
       ByteArray,
@@ -123,7 +123,7 @@ class MaruAppFactory(
     clock: Clock,
     overridingP2PNetwork: P2PNetwork?,
     overridingFinalizationProvider: FinalizationProvider?,
-    overridingLineaContractClient: LinethRollupSmartContractClientReadOnly?,
+    overridingLinethContractClient: LinethRollupSmartContractClientReadOnly?,
     overridingApiServer: ApiServer?,
     p2pNetworkFactory: (
       ByteArray,
@@ -168,7 +168,7 @@ class MaruAppFactory(
         validatorSigner = validatorSigner,
         overridingP2PNetwork = overridingP2PNetwork,
         overridingFinalizationProvider = overridingFinalizationProvider,
-        overridingLineaContractClient = overridingLineaContractClient,
+        overridingLinethContractClient = overridingLinethContractClient,
         overridingApiServer = overridingApiServer,
         p2pNetworkFactory = p2pNetworkFactory,
       )
@@ -191,7 +191,7 @@ class MaruAppFactory(
     validatorSigner: CloseableSigner<Secp256k1Signature>?,
     overridingP2PNetwork: P2PNetwork?,
     overridingFinalizationProvider: FinalizationProvider?,
-    overridingLineaContractClient: LinethRollupSmartContractClientReadOnly?,
+    overridingLinethContractClient: LinethRollupSmartContractClientReadOnly?,
     overridingApiServer: ApiServer?,
     p2pNetworkFactory: (
       ByteArray,
@@ -304,7 +304,7 @@ class MaruAppFactory(
     val peersHeadBlockProvider = P2PPeersHeadBlockProvider(p2pNetwork.getPeerLookup())
     val finalizationProvider =
       overridingFinalizationProvider
-        ?: setupFinalizationProvider(config, overridingLineaContractClient, vertx, timerFactory)
+        ?: setupFinalizationProvider(config, overridingLinethContractClient, vertx, timerFactory)
     syncControllerImpl = if (config.p2p != null) {
       val elSyncBlockImportHandlers =
         Helpers.createForkAwareBlockImportHandlers(
@@ -415,7 +415,7 @@ class MaruAppFactory(
 
     private fun setupFinalizationProvider(
       config: MaruConfig,
-      overridingLineaContractClient: LinethRollupSmartContractClientReadOnly?,
+      overridingLinethContractClient: LinethRollupSmartContractClientReadOnly?,
       vertx: Vertx,
       timerFactory: TimerFactory,
     ): FinalizationProvider =
@@ -427,7 +427,7 @@ class MaruAppFactory(
               log = LogManager.getLogger("clients.l1.eth.ftx"),
             )
           val contractClient =
-            overridingLineaContractClient
+            overridingLinethContractClient
               ?: Web3JLinethRollupSmartContractClientReadOnly(
                 web3j = web3jClient,
                 contractAddress = lineaConfig.contractAddress.encodeHex(),

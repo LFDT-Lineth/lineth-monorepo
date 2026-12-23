@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/profile"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver"
 	minimal_elf "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/minimal-elf"
@@ -25,8 +26,9 @@ func TestRunProve_SplitTraceRound(t *testing.T) {
 	elf, _ := minimal_elf.AllInOneElfProgram()
 	id := writeGuest(t, dir, elf)
 
-	cfg := Config{GuestsDir: dir}
+	cfg := Config{GuestsDir: dir, Profile: profile.Test().WithShardSizes(1000, 1000)}
 	c, err := New(cfg)
+
 	require.NoError(t, err)
 
 	// Every committed column of the decoded module is in the program round, and
@@ -61,7 +63,7 @@ func TestRunProve_SplitTraceRound(t *testing.T) {
 	require.NoError(t, err)
 	want := make([]wiop.Proof, len(jobs))
 	for i, job := range jobs {
-		want[i], _, err = proveJob(fresh, job)
+		want[i], _, err = proveShard0(fresh, job)
 		require.NoError(t, err)
 	}
 	require.NotEqual(t, want[0].DynamicSizes, want[1].DynamicSizes, "the two jobs must have different traces")
@@ -105,8 +107,9 @@ func TestRunProve_SplitTraceRound(t *testing.T) {
 	}
 }
 
-// proveJob proves and verifies job on c.
-func proveJob(c *Core, job Job) (wiop.Proof, wiop.PublicInput, error) {
+// proveShard0 traces job on c and proves and verifies shard 0 directly on
+// c.sys, without entering the recursion merger.
+func proveShard0(c *Core, job Job) (wiop.Proof, wiop.PublicInput, error) {
 	g, err := c.loadGuest(job.GuestProgramID)
 	if err != nil {
 		return wiop.Proof{}, nil, err
@@ -115,6 +118,10 @@ func proveJob(c *Core, job Job) (wiop.Proof, wiop.PublicInput, error) {
 	if err != nil {
 		return wiop.Proof{}, nil, err
 	}
-	node, _, err := c.runProve(context.Background(), &zkcdriver.PreReadInputs{Inputs: inputs}, job.ShardIndexes)
+	lazyTrace, err := c.driver.TryTraceZkcInputs(&zkcdriver.PreReadInputs{Inputs: inputs})
+	if err != nil {
+		return wiop.Proof{}, nil, err
+	}
+	node, err := c.proveOneShard(context.Background(), lazyTrace, 0)
 	return node.Proof, node.Pub, err
 }

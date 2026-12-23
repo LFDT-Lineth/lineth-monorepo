@@ -41,6 +41,22 @@ func GnarkSetup() (constraint.ConstraintSystem, plonk.ProvingKey, plonk.Verifyin
 // GnarkProve proves [GnarkCircuit] with PLONK over BN254 for the devmode public
 // inputs pub, under the keys of [GnarkSetup].
 func GnarkProve(pub wiop.PublicInput) (plonk.Proof, error) {
+	ccs, pk, _, err := GnarkSetup()
+	if err != nil {
+		return nil, err
+	}
+	return GnarkProveWithKeys(ccs, pk, pub)
+}
+
+// GnarkProveWithKeys returns a PLONK proof of [GnarkCircuit] for pub using an
+// already-loaded constraint system and proving key, without compiling the
+// circuit or running setup. The proof is verified against pk's verifying key
+// before returning.
+func GnarkProveWithKeys(
+	ccs constraint.ConstraintSystem,
+	pk plonk.ProvingKey,
+	pub wiop.PublicInput,
+) (plonk.Proof, error) {
 	if len(pub) != NumPublicInputs {
 		return nil, fmt.Errorf("devmode: GnarkProve: got %d public inputs, want %d", len(pub), NumPublicInputs)
 	}
@@ -49,10 +65,6 @@ func GnarkProve(pub wiop.PublicInput) (plonk.Proof, error) {
 			return nil, fmt.Errorf("devmode: GnarkProve: public input %d must be a base-field element", i)
 		}
 	}
-	ccs, pk, _, err := GnarkSetup()
-	if err != nil {
-		return nil, err
-	}
 	w, err := frontend.NewWitness(NewGnarkAssignment(pub), ecc.BN254.ScalarField())
 	if err != nil {
 		return nil, fmt.Errorf("devmode: gnark witness: %w", err)
@@ -60,6 +72,17 @@ func GnarkProve(pub wiop.PublicInput) (plonk.Proof, error) {
 	proof, err := plonk.Prove(ccs, pk, w)
 	if err != nil {
 		return nil, fmt.Errorf("devmode: PLONK prove: %w", err)
+	}
+	vk, ok := pk.VerifyingKey().(plonk.VerifyingKey)
+	if !ok {
+		return nil, fmt.Errorf("devmode: proving key carries %T, not a plonk.VerifyingKey", pk.VerifyingKey())
+	}
+	pubW, err := w.Public()
+	if err != nil {
+		return nil, fmt.Errorf("devmode: gnark public witness: %w", err)
+	}
+	if err := plonk.Verify(proof, vk, pubW); err != nil {
+		return nil, fmt.Errorf("devmode: PLONK self-verify: %w", err)
 	}
 	return proof, nil
 }

@@ -1,4 +1,4 @@
-## [unreleased]
+## [2.0.0] - 2026-12-18
 
 ### 🚀 Features
 
@@ -8,6 +8,7 @@
 
 - *(postman)* Claim recovery, L1 fee cap, blocked claims (#4583)
 - *(postman)* Dead code, config defaults, linea estimate gas default (#4762)
+- *(misc)* Web3signer without TLS, signer timeouts (#4818)
 
 ### 🚜 Refactor
 
@@ -17,6 +18,7 @@
 ### ⚙️ Miscellaneous Tasks
 
 - *(misc)* Use the LINETH prefix for env vars (#4722)
+- *(deps)* Bump node to 24.24.0 and pnpm to 12.29.0 (#4882)
 ## [1.0.3] - 2026-11-12
 
 ### 🐛 Bug Fixes

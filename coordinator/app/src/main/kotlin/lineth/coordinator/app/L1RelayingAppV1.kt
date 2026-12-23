@@ -2,7 +2,7 @@ package lineth.coordinator.app
 
 import io.vertx.core.Vertx
 import linea.LongRunningService
-import linea.contract.l1.LineaSmartContractClient
+import linea.contract.l1.LinethSmartContractClient
 import linea.ethapi.EthApiClient
 import linea.web3j.SmartContractErrors
 import linea.web3j.createWeb3jHttpClient
@@ -76,16 +76,17 @@ open class L1RelayingAppV1(
       priorityFeeWmaCoefficient = 1.0,
     ),
   ),
-  private val lineaSmartContractClientForDataSubmission: LineaSmartContractClient = run {
+  private val linethSmartContractClientForDataSubmission: LinethSmartContractClient = run {
     val l1Web3jClient = createWeb3jHttpClient(
       rpcUrl = l1SubmissionConfig.blob.l1Endpoint.toString(),
       log = LogManager.getLogger("clients.l1.eth.data-submission"),
     )
-    createLineaContractClient(
+    createLinethContractClient(
       vertx = vertx,
       contractAddress = configs.protocol.l1.contractAddress,
       smartContractErrors = smartContractErrors,
       dataAvailabilityType = l1SubmissionConfig.dataAvailability,
+      contractDeploymentBlockNumber = configs.protocol.l1.contractDeploymentBlockNumber,
       l1Web3jClient = l1Web3jClient,
       l1ChainId = l1ChainId,
       l1MinPriorityFeeCalculator = l1MinPriorityFeeCalculator,
@@ -96,16 +97,17 @@ open class L1RelayingAppV1(
       useEthEstimateGas = false,
     )
   },
-  private val lineaSmartContractClientForFinalization: LineaSmartContractClient = run {
+  private val linethSmartContractClientForFinalization: LinethSmartContractClient = run {
     val l1Web3jClient = createWeb3jHttpClient(
       rpcUrl = l1SubmissionConfig.aggregation.l1Endpoint.toString(),
       log = LogManager.getLogger("clients.l1.eth.finalization"),
     )
-    createLineaContractClient(
+    createLinethContractClient(
       vertx = vertx,
       contractAddress = configs.protocol.l1.contractAddress,
       smartContractErrors = smartContractErrors,
       dataAvailabilityType = l1SubmissionConfig.dataAvailability,
+      contractDeploymentBlockNumber = configs.protocol.l1.contractDeploymentBlockNumber,
       l1Web3jClient = l1Web3jClient,
       l1ChainId = l1ChainId,
       l1MinPriorityFeeCalculator = l1MinPriorityFeeCalculator,
@@ -133,7 +135,7 @@ open class L1RelayingAppV1(
 
   private val alreadySubmittedBlobsFilter =
     L1ShnarfBasedAlreadySubmittedBlobsFilter(
-      lineaSmartContractClientReadOnly = lineaSmartContractClientForDataSubmission,
+      linethSmartContractClientReadOnly = linethSmartContractClientForDataSubmission,
       acceptedBlobEndBlockNumberConsumer = { relayingMetrics.highestAcceptedBlobTracker(it) },
     )
 
@@ -191,6 +193,7 @@ open class L1RelayingAppV1(
         ),
         gasPriceCapProvider = provider,
         metricsFacade = metricsFacade,
+        gauges = relayingMetrics.blobSubmissionGasPriceCapsGauges,
       )
     }
 
@@ -203,6 +206,7 @@ open class L1RelayingAppV1(
         ),
         gasPriceCapProvider = provider,
         metricsFacade = metricsFacade,
+        gauges = relayingMetrics.finalizationGasPriceCapsGauges,
       )
     }
 
@@ -221,7 +225,7 @@ open class L1RelayingAppV1(
         ),
         blobsRepository = blobsRepository,
         aggregationsRepository = aggregationsRepository,
-        lineaSmartContractClient = lineaSmartContractClientForDataSubmission,
+        linethSmartContractClient = linethSmartContractClientForDataSubmission,
         gasPriceCapProvider = gasPriceCapProviderForDataSubmission,
         alreadySubmittedBlobsFilter = alreadySubmittedBlobsFilter,
         blobSubmittedEventDispatcher = relayingMetrics.blobSubmittedEventDispatcher(),
@@ -242,10 +246,10 @@ open class L1RelayingAppV1(
         ),
         aggregationsRepository = aggregationsRepository,
         blobsRepository = blobsRepository,
-        lineaSmartContractClient = lineaSmartContractClientForFinalization,
+        linethSmartContractClient = linethSmartContractClientForFinalization,
         alreadySubmittedBlobFilter = alreadySubmittedBlobsFilter,
         aggregationSubmitter = AggregationSubmitterImpl(
-          lineaSmartContractClient = lineaSmartContractClientForFinalization,
+          linethSmartContractClient = linethSmartContractClientForFinalization,
           gasPriceCapProvider = gasPriceCapProviderForFinalization,
           aggregationSubmittedEventConsumer = relayingMetrics.finalizationSubmittedEventDispatcher(),
         ),

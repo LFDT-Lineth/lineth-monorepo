@@ -59,8 +59,9 @@ func TestNewAggregationResponse_MatchesReferenceValues(t *testing.T) {
 	}
 
 	result := backend.Result{
-		ProofBytes: mustHex(t, want[proofKey].(string)),
-		ProgramVK:  [32]byte(mustHex(t, want[programVkKey].(string))),
+		ProofBytes:   mustHex(t, want[proofKey].(string)),
+		ProgramVK:    [32]byte(mustHex(t, want[programVkKey].(string))),
+		VerifierHash: [32]byte(mustHex(t, want["verifierHash"].(string))),
 		AggregationPublicInputs: backend.AggregationPublicInputs{
 			EndBlockNumber:                        number(endBlockNumberKey),
 			EndBlockTimestamp:                     number("endBlockTimestamp"),

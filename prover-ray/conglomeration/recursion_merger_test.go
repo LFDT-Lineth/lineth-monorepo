@@ -3,30 +3,36 @@ package conglomeration
 import (
 	"testing"
 
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/fri"
 	multisethashing "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/crypto/koalabear/multiset_hashing"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/profile"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursion/verifier/verifiertest"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/recursionguests/node"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/targets"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/messagebus"
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
-	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/wioptest"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/risc5"
 	"github.com/stretchr/testify/require"
 )
 
 const errGoVerify = "verifying the proof in Go"
 
-// newTestRecursionMerger returns the recursion merger over sys and a root
-// over it, all compiled with the testing options.
+// newTestRecursionMerger returns the recursion merger over sys and a Zig root
+// over it, compiled with [profile.Test].
 func newTestRecursionMerger(t *testing.T, sys *wiop.System) (*RecursionMerger, *RecursionRoot) {
 	t.Helper()
-	opts := wioptest.TestingCompileOptions()
-	merger, err := NewRecursionMerger(sys, verifiertest.NewMock, opts...)
+	return newTestRecursionMergerWithArities(t, sys, profile.Test().Arities)
+}
+
+func newTestRecursionMergerWithArities(
+	t *testing.T, sys *wiop.System, arities profile.Arities,
+) (*RecursionMerger, *RecursionRoot) {
+	t.Helper()
+	prof := profile.Test()
+	merger, err := NewRecursionMerger(sys, arities, verifiertest.NewMock, compilers.ConfigurePCS(prof.Node...))
 	require.NoError(t, err)
-	root, err := merger.NewRoot(opts...)
+	root, err := merger.NewRoot(compilers.ConfigurePCS(prof.Roots[targets.Zig]...))
 	require.NoError(t, err)
 	return merger, root
 }
@@ -76,7 +82,7 @@ func TestRecursionMerger_Merge(t *testing.T) {
 	})
 
 	t.Run("full arity, then two merged nodes", func(t *testing.T) {
-		children := make([]Node, RecursionLeafArity)
+		children := make([]Node, merger.Arities().Leaf)
 		for i := range children {
 			children[i] = shardNode(sys, uint(i), elem(2))
 		}
@@ -221,7 +227,8 @@ func TestRecursionMerger_SharedRandomness(t *testing.T) {
 func TestRecursionMerger_Reduce(t *testing.T) {
 	sys := testSystem(true)
 	merger, finalizer := newTestRecursionMerger(t, sys)
-	const numShards = RecursionTreeArity*RecursionLeafArity + 1
+	arities := merger.Arities()
+	numShards := arities.Internal*arities.Leaf + 1
 	contributions := make([]multisethashing.MSetHash, numShards)
 	sum := multisethashing.Identity()
 	for i := range contributions {
@@ -241,7 +248,7 @@ func TestRecursionMerger_Reduce(t *testing.T) {
 		product = product.Mul(bus)
 	}
 
-	last := func(children []Node) (Node, error) { return finalizer.Finalize(children, numShards) }
+	last := func(children []Node) (Node, error) { return finalizer.Finalize(children, uint(numShards)) }
 	root, err := reduceWith(merger, 2, last, nodes...)
 	require.NoError(t, err)
 	require.NoError(t, finalizer.Verify(root), "the root proof should verify")
@@ -268,20 +275,11 @@ func TestRecursionMerger_RootOptions(t *testing.T) {
 	internal, err := merger.Merge([]Node{balanced, third})
 	require.NoError(t, err, "the internal merge should prove")
 
-	cases := []struct {
-		name string
-		opts []compilers.Option
-	}{
-		{name: "zig", opts: []compilers.Option{compilers.ConfigurePCS(
-			pcs.WithColumnElision(), pcs.WithOptimalMerkleCap(), pcs.WithFRINumQueries(2),
-		)}},
-		{name: "gnark", opts: []compilers.Option{compilers.ConfigurePCS(
-			pcs.WithMerkleHash(fri.MerkleHashBNPacked), pcs.WithFRINumQueries(2),
-		)}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			finalizer, err := merger.NewRoot(tc.opts...)
+	prof := profile.Test()
+	for _, target := range []targets.Target{targets.Zig, targets.Gnark} {
+
+		t.Run(string(target), func(t *testing.T) {
+			finalizer, err := merger.NewRoot(compilers.ConfigurePCS(prof.Roots[target]...))
 			require.NoError(t, err, "the root should compile with the target options")
 			root, err := finalizer.Finalize([]Node{internal}, 3)
 			require.NoError(t, err, "the root should finalize")
@@ -290,4 +288,30 @@ func TestRecursionMerger_RootOptions(t *testing.T) {
 			requireStatement(t, sys, finalizer, internal, root)
 		})
 	}
+}
+
+// TestRecursionMerger_CustomArities checks that non-default arities flow from
+// NewRecursionMerger through leaf, internal, and root programs, and that
+// invalid arities are rejected.
+func TestRecursionMerger_CustomArities(t *testing.T) {
+	sys := testSystem(false)
+	_, err := NewRecursionMerger(sys, profile.Arities{}, verifiertest.NewMock)
+	require.ErrorContains(t, err, "invalid arities")
+
+	arities := profile.Arities{Leaf: 2, Internal: 3, Root: 2}
+	merger, finalizer := newTestRecursionMergerWithArities(t, sys, arities)
+	inv := elem(5).Inverse()
+	a, err := merger.Merge([]Node{shardNode(sys, 0, elem(5)), shardNode(sys, 1, elem(1))})
+	require.NoError(t, err)
+	b, err := merger.Merge([]Node{shardNode(sys, 2, inv)})
+	require.NoError(t, err)
+
+	// Root accepts 2 leaf nodes directly when Root == 2.
+	root, err := finalizer.Finalize([]Node{a, b}, 3)
+	require.NoError(t, err)
+	require.NoError(t, finalizer.Verify(root))
+	requireStatement(t, sys, finalizer, a, root)
+
+	_, err = merger.Merge([]Node{shardNode(sys, 0, elem(1)), shardNode(sys, 1, elem(1)), shardNode(sys, 2, elem(1))})
+	require.ErrorContains(t, err, "merging 3 nodes, want 1 to 2")
 }

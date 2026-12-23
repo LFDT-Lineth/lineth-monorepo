@@ -40,6 +40,7 @@ class RollupAggregationProofSpecConformanceTest {
     )
 
     assertThat(domain.programVk).isEqualTo(response["programVk"].asText().decodeHex())
+    assertThat(domain.verifierHash).isEqualTo(response["verifierHash"].asText().decodeHex())
     assertThat(domain.endBlockNumber).isEqualTo(pi["endBlockNumber"].asLong().toULong())
     assertThat(domain.publicInputs.l2L1TreeDepth).isEqualTo(pi["l2L1TreeDepth"].asLong().toULong())
     assertThat(domain.publicInputs.l2L1Roots).hasSize(pi["l2L1Roots"].size())
