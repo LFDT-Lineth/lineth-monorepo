@@ -11,6 +11,9 @@ export const MESSAGE_SENT_EVENT_SIGNATURE = "0xe856c2b8bd4eb0027ce32eeaf595c21b0
 export const HASH_ZERO = zeroHash;
 export const EMPTY_CONTRACT_CODE = "0x";
 export const TRANSACTION_CALLDATA_LIMIT = 30_000;
+// Payload bytes one blob carries in the RISC-V DA codec: 4096 field elements of 254 usable bits, minus the terminal
+// byte (DaConstants.BLOB_PAYLOAD_CAPACITY). A block whose compressed form is larger spans several blobs.
+export const BLOB_PAYLOAD_CAPACITY = (4096 * 254) / 8 - 1;
 export const MAX_PRIORITY_FEE_PER_GAS_FALLBACK = parseGwei("1");
 export const MAX_FEE_PER_GAS_FALLBACK = parseGwei("10");
 
