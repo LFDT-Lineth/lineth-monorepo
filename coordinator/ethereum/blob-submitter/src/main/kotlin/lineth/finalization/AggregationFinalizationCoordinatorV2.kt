@@ -3,9 +3,8 @@ package lineth.finalization
 import io.vertx.core.Vertx
 import linea.clients.RollupAggregationProofResponseV1
 import linea.contract.l1.FinalizationDataV5
-import linea.contract.l1.LinethFinalizationSmartContractClient
-import linea.contract.l1.LinethRollupFinalizedState
-import linea.contract.l1.LinethRollupSmartContractClientReadOnlyFinalizedStateProvider
+import linea.contract.l1.LinethFinalizedState
+import linea.contract.l1.LinethSmartContractClient
 import linea.domain.BlockParameter
 import linea.domain.FinalizationSubmittedEvent
 import linea.kotlin.encodeHex
@@ -34,8 +33,7 @@ import kotlin.time.Instant
  */
 class AggregationFinalizationCoordinatorV2(
   private val config: Config,
-  private val lineaSmartContractClient: LinethFinalizationSmartContractClient,
-  private val finalizedStateProvider: LinethRollupSmartContractClientReadOnlyFinalizedStateProvider,
+  private val linethSmartContractClient: LinethSmartContractClient,
   private val aggregationsRepository: AggregationsRepositoryV2,
   private val aggregationSubmitter: AggregationSubmitterV2,
   private val vertx: Vertx,
@@ -57,12 +55,12 @@ class AggregationFinalizationCoordinatorV2(
   internal data class AggregationToFinalize(
     val aggregation: RollupAggregationProofResponseV1,
     val startBlockTimestamp: Instant,
-    val lastFinalizedState: LinethRollupFinalizedState,
+    val lastFinalizedState: LinethFinalizedState,
   )
 
   override fun action(): SafeFuture<Unit> {
-    return lineaSmartContractClient.updateNonceAndReferenceBlockToLastL1Block()
-      .thenCompose { finalizedStateProvider.getLatestFinalizedState(BlockParameter.Tag.LATEST) }
+    return linethSmartContractClient.updateNonceAndReferenceBlockToLastL1Block()
+      .thenCompose { linethSmartContractClient.getLatestFinalizedState(BlockParameter.Tag.LATEST) }
       .thenCompose(::getAggregationToFinalize)
       .thenCompose { aggregationToFinalize ->
         if (aggregationToFinalize == null) {
@@ -74,7 +72,7 @@ class AggregationFinalizationCoordinatorV2(
   }
 
   private fun getAggregationToFinalize(
-    lastFinalizedState: LinethRollupFinalizedState,
+    lastFinalizedState: LinethFinalizedState,
   ): SafeFuture<AggregationToFinalize?> {
     val lastFinalizedBlockNumber = lastFinalizedState.blockNumber
     val endBlockCreatedBefore = clock.now().minus(config.proofSubmissionDelay).trimToMinutePrecision()
@@ -112,7 +110,7 @@ class AggregationFinalizationCoordinatorV2(
   private fun finalizeOnceDataIsOnL1(aggregationToFinalize: AggregationToFinalize): SafeFuture<Unit> {
     val aggregation = aggregationToFinalize.aggregation
     val endDataRollingHash = aggregation.publicInputs.endDataRollingHash
-    return lineaSmartContractClient.dataRollingHashExists(dataRollingHash = endDataRollingHash)
+    return linethSmartContractClient.dataRollingHashExists(dataRollingHash = endDataRollingHash)
       .thenCompose { endDataRollingHashExists ->
         if (!endDataRollingHashExists) {
           log.debug(
@@ -186,8 +184,7 @@ class AggregationFinalizationCoordinatorV2(
     fun create(
       config: Config,
       aggregationsRepository: AggregationsRepositoryV2,
-      lineaSmartContractClient: LinethFinalizationSmartContractClient,
-      finalizedStateProvider: LinethRollupSmartContractClientReadOnlyFinalizedStateProvider,
+      linethSmartContractClient: LinethSmartContractClient,
       gasPriceCapProvider: GasPriceCapProviderV2?,
       aggregationSubmittedEventConsumer: Consumer<FinalizationSubmittedEvent>,
       vertx: Vertx,
@@ -195,11 +192,10 @@ class AggregationFinalizationCoordinatorV2(
     ): AggregationFinalizationCoordinatorV2 {
       return AggregationFinalizationCoordinatorV2(
         config = config,
-        lineaSmartContractClient = lineaSmartContractClient,
-        finalizedStateProvider = finalizedStateProvider,
+        linethSmartContractClient = linethSmartContractClient,
         aggregationsRepository = aggregationsRepository,
         aggregationSubmitter = AggregationSubmitterV2Impl(
-          lineaSmartContractClient = lineaSmartContractClient,
+          linethSmartContractClient = linethSmartContractClient,
           gasPriceCapProvider = gasPriceCapProvider,
           aggregationSubmittedEventConsumer = aggregationSubmittedEventConsumer,
           clock = clock,

@@ -33,7 +33,7 @@ internal fun resolveBlockNumber(web3j: Web3j, blockParameter: BlockParameter): S
 }
 
 /** Reads the finalized state from the storage of this contract, all at the L1 block the wrapper is loaded at. */
-internal fun LinethRollupV9.getLatestFinalizedStateFromStorage(): SafeFuture<LinethRollupFinalizedState> =
+internal fun LinethRollupV9.getLatestFinalizedStateFromStorage(): SafeFuture<LinethFinalizedState> =
   getLatestFinalizedStateFromStorage(
     contractAddress = contractAddress,
     currentL2BlockNumber = currentL2BlockNumber(),
@@ -43,7 +43,7 @@ internal fun LinethRollupV9.getLatestFinalizedStateFromStorage(): SafeFuture<Lin
   )
 
 /** Reads the finalized state from the storage of this contract, all at the L1 block the wrapper is loaded at. */
-internal fun ValidiumV3.getLatestFinalizedStateFromStorage(): SafeFuture<LinethRollupFinalizedState> =
+internal fun ValidiumV3.getLatestFinalizedStateFromStorage(): SafeFuture<LinethFinalizedState> =
   getLatestFinalizedStateFromStorage(
     contractAddress = contractAddress,
     currentL2BlockNumber = currentL2BlockNumber(),
@@ -59,7 +59,7 @@ private fun getLatestFinalizedStateFromStorage(
   currentFinalizedTimestamp: RemoteFunctionCall<BigInteger>,
   currentFinalizedL1RollingHashMessageNumber: RemoteFunctionCall<BigInteger>,
   currentFinalizedForcedTransactionNumber: RemoteFunctionCall<BigInteger>,
-): SafeFuture<LinethRollupFinalizedState> {
+): SafeFuture<LinethFinalizedState> {
   val blockNumber = currentL2BlockNumber.read("currentL2BlockNumber", contractAddress)
   val timestamp = currentFinalizedTimestamp.read("currentFinalizedTimestamp", contractAddress)
   val messageNumber =
@@ -68,7 +68,7 @@ private fun getLatestFinalizedStateFromStorage(
     currentFinalizedForcedTransactionNumber.read("currentFinalizedForcedTransactionNumber", contractAddress)
   return SafeFuture.allOf(blockNumber, timestamp, messageNumber, forcedTransactionNumber)
     .thenApply {
-      LinethRollupFinalizedState(
+      LinethFinalizedState(
         blockNumber = blockNumber.join(),
         blockTimestamp = Instant.fromEpochSeconds(timestamp.join().toLong()),
         messageNumber = messageNumber.join(),

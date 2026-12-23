@@ -278,3 +278,4 @@
 - *(sequencer)* Ask eth_estimateGas for a strict estimate (#4470)
 - *(docker,misc)* Rename linea to lineth in local stack config names (#4784)
 - *(deps)* Bump node to 24.24.0 and pnpm to 12.29.0 (#4882)
+- *(coordinator)* Refactor smart contract client interfaces (#4893)

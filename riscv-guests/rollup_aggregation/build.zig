@@ -12,7 +12,7 @@ pub fn build(b: *std.Build) void {
     if (!options.host_tools) return;
 
     const crypto = common.HostCrypto.forTarget(b, options.host_target, options.crypto) orelse return;
-    const host = Host.init(b, options.host_target);
+    const host = Host.init(b, options.host_target, options.verifier_system);
     addHostTests(b, host, crypto);
     addFixtureStep(b, host, crypto);
     common.addZkcSmokeStep(b, host.native.target, host.native.optimize);
@@ -24,6 +24,8 @@ const Options = struct {
     optimize: std.lang.Optimize,
     crypto: common.CryptoOptions,
     host_tools: bool,
+    /// Generated Zig verifier system file forwarded to `lineth_recursion` and `rollup`.
+    verifier_system: ?std.Build.LazyPath,
     host_target: std.Build.ResolvedTarget,
 
     fn parse(b: *std.Build) Options {
@@ -31,11 +33,13 @@ const Options = struct {
         const target = common.standardGuestTarget(b);
         const optimize = common.standardGuestOptimize(b);
         const host_tools = b.option(bool, "host-tools", "Build native test and helper targets") orelse false;
+        const verifier_system = b.option(std.Build.LazyPath, "verifier-system", "Path to the generated Zig verifier system file (defaults to verifier_ray's devmode_system)");
         return .{
             .target = target,
             .optimize = optimize,
             .crypto = common.CryptoOptions.parse(b),
             .host_tools = host_tools,
+            .verifier_system = verifier_system,
             .host_target = b.resolveTargetQuery(.{}),
         };
     }
@@ -51,9 +55,18 @@ const Deps = struct {
     package: []const Import,
 
     /// `host_tools` also builds the test-side modules `lineth_recursion` exposes to its consumers.
-    fn init(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, host_tools: bool) Deps {
+    fn init(
+        b: *std.Build,
+        target: std.Build.ResolvedTarget,
+        optimize: std.lang.Optimize,
+        host_tools: bool,
+        verifier_system: ?std.Build.LazyPath,
+    ) Deps {
         const guest_common = b.dependency("guest_common", .{ .target = target, .optimize = optimize });
-        const lineth_recursion = b.dependency("lineth_recursion", .{ .target = target, .optimize = optimize, .@"host-tools" = host_tools });
+        const lineth_recursion = if (verifier_system) |path|
+            b.dependency("lineth_recursion", .{ .target = target, .optimize = optimize, .@"host-tools" = host_tools, .@"verifier-system" = path })
+        else
+            b.dependency("lineth_recursion", .{ .target = target, .optimize = optimize, .@"host-tools" = host_tools });
         // The same instance `guest_common` imports, so one compilation holds the module once.
         const zkvm_calls = common.zkvmAbi(b, target).module("zkvm_calls");
         return .{
@@ -74,7 +87,7 @@ const Deps = struct {
 /// The self-contained rv64im guest ELF (aggregation statement, recursion, crypto, input I/O).
 fn addGuestProgram(b: *std.Build, options: Options) void {
     const accelerators = common.acceleratorsDependency(b, options.target, options.optimize, options.crypto);
-    const deps = Deps.init(b, options.target, options.optimize, false);
+    const deps = Deps.init(b, options.target, options.optimize, false, options.verifier_system);
     const package = common.createPackageModule(b, options.target, options.optimize, deps.package);
     common.addGuest(b, .{
         .name = "rollup_aggregation_guest",
@@ -93,11 +106,14 @@ fn addGuestProgram(b: *std.Build, options: Options) void {
 const Host = struct {
     native: common.NativeOptions,
 
-    fn init(b: *std.Build, target: std.Build.ResolvedTarget) Host {
-        const deps = Deps.init(b, target, .debug, true);
+    fn init(b: *std.Build, target: std.Build.ResolvedTarget, verifier_system: ?std.Build.LazyPath) Host {
+        const deps = Deps.init(b, target, .debug, true, verifier_system);
         const package = common.createPackageModule(b, target, .debug, deps.package);
         const devmode_prover = deps.lineth_recursion.module("devmode_prover");
-        const rollup = b.dependency("rollup", .{ .target = target, .optimize = .debug, .@"host-tools" = true });
+        const rollup = if (verifier_system) |path|
+            b.dependency("rollup", .{ .target = target, .optimize = .debug, .@"host-tools" = true, .@"verifier-system" = path })
+        else
+            b.dependency("rollup", .{ .target = target, .optimize = .debug, .@"host-tools" = true });
         const scenario = b.createModule(.{
             .root_source_file = b.path("test/support/scenario.zig"),
             .target = target,

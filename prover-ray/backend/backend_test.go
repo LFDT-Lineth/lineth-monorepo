@@ -9,6 +9,7 @@ import (
 	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/embedded"
 	"github.com/LFDT-Lineth/lineth-monorepo/arithmetization/gopkg/predecoding"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/profile"
+	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/targets"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop/compilers/pcs"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver"
 	minimal_elf "github.com/LFDT-Lineth/lineth-monorepo/prover-ray/zkcdriver/minimal-elf"
@@ -125,9 +126,26 @@ func TestNew_Errors(t *testing.T) {
 		{"InvalidProfile",
 			Config{Mode: ProverModeFull, GuestsDir: t.TempDir(), Profile: profile.Test().WithShardSizes(0, 100)},
 			"invalid system profile"},
+		{"FullRejectsUnsharded",
+			Config{Mode: ProverModeFull, GuestsDir: t.TempDir(), Profile: profile.Test().WithoutSharding()},
+			"full mode requires sharding"},
 		{"FullRejectsNilShardPCS",
 			Config{Mode: ProverModeFull, GuestsDir: t.TempDir(), Profile: profile.DevPartial()},
 			"no shard PCS options"},
+		{"FullRejectsNilNodePCS",
+			Config{Mode: ProverModeFull, GuestsDir: t.TempDir(), Profile: func() profile.SystemProfile {
+				p := profile.Test()
+				p.Node = nil
+				return p
+			}()},
+			"no node PCS options"},
+		{"FullRejectsEmptyRoots",
+			Config{Mode: ProverModeFull, GuestsDir: t.TempDir(), Profile: func() profile.SystemProfile {
+				p := profile.Test()
+				p.Roots = nil
+				return p
+			}()},
+			"no root PCS options"},
 	}
 
 	for _, tc := range cases {
@@ -180,6 +198,29 @@ func TestNew_DefaultProfileSharding(t *testing.T) {
 			assert.Greater(t, interpreterHeight(t, shard1), uint(1), "shard 1 should hold the remaining cycles")
 
 		})
+	}
+}
+
+func TestProofType_Target(t *testing.T) {
+	cases := []struct {
+		pt      ProofType
+		want    targets.Target
+		wantErr bool
+	}{
+		{ProofTypeL2Execution, targets.Zig, false},
+		{ProofTypeRollup, targets.Zig, false},
+		{ProofTypeRollupAggregation, targets.Gnark, false},
+		{"", "", true},
+		{"unknown", "", true},
+	}
+	for _, tc := range cases {
+		got, err := tc.pt.Target()
+		if tc.wantErr {
+			require.Error(t, err, "proof type %q", tc.pt)
+			continue
+		}
+		require.NoError(t, err, "proof type %q", tc.pt)
+		assert.Equal(t, tc.want, got, "proof type %q", tc.pt)
 	}
 }
 

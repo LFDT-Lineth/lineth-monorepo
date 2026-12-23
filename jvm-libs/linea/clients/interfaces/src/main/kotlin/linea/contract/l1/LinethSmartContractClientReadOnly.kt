@@ -17,18 +17,18 @@ enum class LinethRollupContractVersion : Comparable<LinethRollupContractVersion>
   }
 }
 
-enum class LineaValidiumContractVersion : Comparable<LineaValidiumContractVersion> {
+enum class LinethValidiumContractVersion : Comparable<LinethValidiumContractVersion> {
   V1,
   V2, // forced transactions + address filter (FinalizationDataV4)
   V3, // RISCV
   ;
 
   companion object {
-    val latest: LineaValidiumContractVersion = entries.last()
+    val latest: LinethValidiumContractVersion = entries.last()
   }
 }
 
-interface LineaSmartContractClientReadOnly {
+interface LinethSmartContractClientReadOnly {
 
   fun getAddress(): String
 
@@ -36,11 +36,6 @@ interface LineaSmartContractClientReadOnly {
    * Get the current L2 block number
    */
   fun finalizedL2BlockNumber(blockParameter: BlockParameter = BlockParameter.Tag.LATEST): SafeFuture<ULong>
-
-  fun getMessageRollingHash(
-    blockParameter: BlockParameter = BlockParameter.Tag.LATEST,
-    messageNumber: Long,
-  ): SafeFuture<ByteArray>
 
   /**
    * Checks if a blob's shnarf is already present in the smart contract
@@ -51,12 +46,6 @@ interface LineaSmartContractClientReadOnly {
     blockParameter: BlockParameter = BlockParameter.Tag.LATEST,
     shnarf: ByteArray,
   ): SafeFuture<Boolean>
-
-  /**
-   * Gets Type 2 StateRootHash for a Lineth block.
-   * The [lineaL2BlockNumber] parameter name is kept for backwards compatibility.
-   */
-  fun blockStateRootHash(blockParameter: BlockParameter, lineaL2BlockNumber: ULong): SafeFuture<ByteArray>
 
   /**
    * Data rolling hash of the last finalized block, the parent the next finalization must continue from. Before V9 it is
@@ -76,17 +65,17 @@ interface LineaSmartContractClientReadOnly {
 }
 
 interface LinethRollupSmartContractClientReadOnly :
-  LineaSmartContractClientReadOnly,
+  LinethSmartContractClientReadOnly,
   ContractVersionProvider<LinethRollupContractVersion>
 
-data class LinethRollupFinalizedState(
+data class LinethFinalizedState(
   val blockNumber: ULong,
   val blockTimestamp: Instant,
   val messageNumber: ULong,
   val forcedTransactionNumber: ULong,
 )
 
-interface LinethRollupSmartContractClientReadOnlyFinalizedStateProvider {
+interface LinethSmartContractFinalizedStateProvider {
   /**
    * Provides the latest finalized state, as of [blockParameter]. Every field is read at the same L1 block.
    * The contract version used is the one at [blockParameter], not necessarily the latest one.
@@ -98,12 +87,12 @@ interface LinethRollupSmartContractClientReadOnlyFinalizedStateProvider {
    */
   fun getLatestFinalizedState(
     blockParameter: BlockParameter = BlockParameter.Tag.LATEST,
-  ): SafeFuture<LinethRollupFinalizedState>
+  ): SafeFuture<LinethFinalizedState>
 }
 
-interface LineaValidiumSmartContractClientReadOnly :
-  LineaSmartContractClientReadOnly,
-  ContractVersionProvider<LineaValidiumContractVersion>
+interface LinethValidiumSmartContractClientReadOnly :
+  LinethSmartContractClientReadOnly,
+  ContractVersionProvider<LinethValidiumContractVersion>
 
 /**
  * A read-only client that also provides the finalized state data the finalization monitor consumes.
@@ -111,7 +100,7 @@ interface LineaValidiumSmartContractClientReadOnly :
  * without a runtime cast.
  */
 interface FinalizedStateDataClientReadOnly :
-  LineaSmartContractClientReadOnly,
+  LinethSmartContractClientReadOnly,
   FinalizedStateDataProvider
 
 /**

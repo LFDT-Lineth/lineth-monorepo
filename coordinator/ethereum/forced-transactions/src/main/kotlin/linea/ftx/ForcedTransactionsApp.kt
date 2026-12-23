@@ -8,7 +8,7 @@ import linea.contract.Web3JContractVersionAwaiter
 import linea.contract.events.ForcedTransactionAddedEvent
 import linea.contract.l1.ContractVersionProvider
 import linea.contract.l1.LinethRollupContractVersion
-import linea.contract.l1.LinethRollupSmartContractClientReadOnlyFinalizedStateProvider
+import linea.contract.l1.LinethSmartContractFinalizedStateProvider
 import linea.domain.BlockParameter
 import linea.domain.ConflationTrigger
 import linea.ethapi.EthApiClient
@@ -66,7 +66,7 @@ interface ForcedTransactionsApp : LongRunningService {
       vertx: Vertx,
       l1EthApiClient: EthApiClient,
       l2EthApiClient: EthApiClient,
-      finalizedStateProvider: LinethRollupSmartContractClientReadOnlyFinalizedStateProvider,
+      finalizedStateProvider: LinethSmartContractFinalizedStateProvider,
       contractVersionProvider: ContractVersionProvider<LinethRollupContractVersion>,
       ftxClient: ForcedTransactionsClient,
       ftxDao: ForcedTransactionsDao,
@@ -104,7 +104,7 @@ internal class ForcedTransactionsAppImpl(
   private val vertx: Vertx,
   private val l1EthApiClient: EthApiClient,
   private val l2EthApiClient: EthApiClient,
-  private val finalizedStateProvider: LinethRollupSmartContractClientReadOnlyFinalizedStateProvider,
+  private val finalizedStateProvider: LinethSmartContractFinalizedStateProvider,
   private val contractVersionProvider: ContractVersionProvider<LinethRollupContractVersion>,
   private val ftxClient: ForcedTransactionsClient,
   private val ftxDao: ForcedTransactionsDao,

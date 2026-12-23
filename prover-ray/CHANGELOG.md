@@ -1,3 +1,22 @@
+## [unreleased]
+
+### 🚀 Features
+
+- *(prover-ray)* Stamp binary version and add prover system-info (#4834)
+- *(prover-ray)* Add verifier asset generation, full-mode roots, and guest VERIFIER_SYSTEM (#4856)
+- *(prover-ray)* Add production gnark asset generation, assets_dir verification, and pre-loaded aggregation proving (#4857)
+- *(prover-ray)* Update prover-ray to ZkC v1.2.39 (#4896)
+
+### 🐛 Bug Fixes
+
+- *(prover-ray)* Treat zkc constant registers as constants (#4908)
+- *(prover-ray)* Support native mulmod modules on ZkC v1.2.39 (#4910)
+## [1.6.0] - 2026-12-21
+
+### 🚀 Features
+
+- *(prover-ray)* Run the real aggregation guest on made-up rollup proofs (#4858)
+- *(prover-ray)* Contract fixtures from the real aggregation guest (#4864)
 ## [1.5.0] - 2026-12-17
 
 ### 🚀 Features

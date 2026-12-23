@@ -1,6 +1,6 @@
 package lineth.coordinator.app.conflation
 
-import linea.contract.l1.LineaSmartContractClientReadOnly
+import linea.contract.l1.LinethSmartContractClientReadOnly
 import linea.domain.BlockParameter
 import linea.domain.RiscvGenesisDataRollingHashProvider
 import linea.kotlin.encodeHex
@@ -18,7 +18,7 @@ import tech.pegasys.teku.infrastructure.async.SafeFuture
  * All three reads are at [l1QueryBlockTag], the tag the L1 finalization monitor reads finalization at.
  */
 class L1FinalizedGenesisDataRollingHashProvider(
-  private val contractClient: LineaSmartContractClientReadOnly,
+  private val contractClient: LinethSmartContractClientReadOnly,
   private val cutover: RiscvCutoverStatus.LastPreRiscvBlockFinalized,
   private val l1QueryBlockTag: BlockParameter,
 ) : RiscvGenesisDataRollingHashProvider {

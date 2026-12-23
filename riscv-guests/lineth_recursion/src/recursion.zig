@@ -7,7 +7,7 @@
 
 const std = @import("std");
 const verifier_ray = @import("verifier_ray");
-const devmode_system = @import("devmode_system");
+const verifier_system = @import("verifier_system");
 
 const Allocator = std.mem.Allocator;
 const koalabear = verifier_ray.field.koalabear;
@@ -23,10 +23,10 @@ pub const Error = error{
 const hash_cells = 32;
 const vk_limbs = 8;
 comptime {
-    std.debug.assert(devmode_system.system_0_public_input.refs.len == hash_cells + vk_limbs);
+    std.debug.assert(verifier_system.system_0_public_input.refs.len == hash_cells + vk_limbs);
 }
 
-const Workspace = verifier.Workspace(devmode_system.system_0_public_input);
+const Workspace = verifier.Workspace(verifier_system.system_0_public_input);
 
 /// The memory of verifying one proof after the other: the aligned copy a proof image is relocated
 /// in, sized to the longest proof, and the verifier's workspace.
@@ -61,6 +61,6 @@ pub const Verifier = struct {
         verifier_ray.image_relocation.rebase(image.ptr, image.len, verifier_ray.image_relocation.guest_base, address);
         verifier_ray.image_relocation.validateImage(image.ptr, image.len, address) catch return error.RecursiveProofRejected;
         const input: *const verifier.VerifyInput = @ptrCast(@alignCast(image.ptr));
-        verifier.verifyWithWorkspace(devmode_system.system_0_spec, devmode_system.system_0_systems, input.proof, &cells, self.workspace) catch return error.RecursiveProofRejected;
+        verifier.verifyWithWorkspace(verifier_system.system_0_spec, verifier_system.system_0_systems, input.proof, &cells, self.workspace) catch return error.RecursiveProofRejected;
     }
 };

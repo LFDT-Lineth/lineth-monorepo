@@ -7,13 +7,15 @@ import tech.pegasys.teku.infrastructure.async.SafeFuture
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * [LineaSmartContractClient] whose reads come from [readOnlyClient]. It tracks a nonce, advanced by subclasses on each
+ * [LinethSmartContractClient] whose reads come from [readOnlyClient]. It tracks a nonce, advanced by subclasses on each
  * submitted transaction, and an L1 block number, advanced on each [updateNonceAndReferenceBlockToLastL1Block].
  * Finalization is not supported.
  */
-open class FakeLineaSmartContractClient(
+open class FakeLinethSmartContractClient(
   val readOnlyClient: FakeLinethRollupSmartContractClientReadOnly = FakeLinethRollupSmartContractClientReadOnly(),
-) : LineaSmartContractClient, LineaSmartContractClientReadOnly by readOnlyClient {
+) : LinethSmartContractClient,
+  LinethSmartContractClientReadOnly by readOnlyClient,
+  LinethSmartContractFinalizedStateProvider by readOnlyClient {
   protected val nonce = AtomicLong(0)
   private val l1BlockNumber = AtomicLong(0)
 
@@ -40,4 +42,10 @@ open class FakeLineaSmartContractClient(
     gasPriceCaps: GasPriceCaps?,
   ): SafeFuture<String> =
     SafeFuture.failedFuture(UnsupportedOperationException("finalizeBlocksAfterEthCall is not supported"))
+
+  override fun finalizeBlocksRiscv(
+    data: FinalizationDataV5,
+    gasPriceCaps: GasPriceCaps?,
+    preflightWithEthCall: Boolean,
+  ): SafeFuture<String> = SafeFuture.failedFuture(UnsupportedOperationException("finalizeBlocksRiscv is not supported"))
 }

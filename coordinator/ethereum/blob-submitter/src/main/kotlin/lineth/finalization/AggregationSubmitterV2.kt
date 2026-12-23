@@ -1,7 +1,7 @@
 package lineth.finalization
 
 import linea.contract.l1.FinalizationDataV5
-import linea.contract.l1.LinethFinalizationSmartContractClient
+import linea.contract.l1.LinethSmartContractClient
 import linea.domain.CommonDomainFunctions
 import linea.domain.FinalizationSubmittedEvent
 import lineth.gaspricing.GasPriceCapProviderV2
@@ -28,7 +28,7 @@ interface AggregationSubmitterV2 {
 }
 
 class AggregationSubmitterV2Impl(
-  private val lineaSmartContractClient: LinethFinalizationSmartContractClient,
+  private val linethSmartContractClient: LinethSmartContractClient,
   private val gasPriceCapProvider: GasPriceCapProviderV2?,
   private val aggregationSubmittedEventConsumer: Consumer<FinalizationSubmittedEvent> =
     Consumer<FinalizationSubmittedEvent> { },
@@ -48,8 +48,8 @@ class AggregationSubmitterV2Impl(
       gasPriceCapProvider?.getGasPriceCaps(startBlockTimestamp)
         ?: SafeFuture.completedFuture(null)
       ).thenCompose { gasPriceCaps ->
-      val nonce = lineaSmartContractClient.currentNonce()
-      lineaSmartContractClient.finalizeBlocksV9(
+      val nonce = linethSmartContractClient.currentNonce()
+      linethSmartContractClient.finalizeBlocksRiscv(
         data = finalizationData,
         gasPriceCaps = gasPriceCaps,
         preflightWithEthCall = true,

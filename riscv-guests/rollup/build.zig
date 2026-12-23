@@ -12,7 +12,7 @@ pub fn build(b: *std.Build) void {
     addGuestProgram(b, options);
     if (!options.host_tools) return;
 
-    const unit = Host.init(b, options.host_target, .debug, null, .public);
+    const unit = Host.init(b, options.host_target, .debug, null, options.verifier_system, .public);
     const crypto = common.HostCrypto.forTarget(b, options.host_target, options.crypto) orelse return;
     const tools = addHostTools(b, unit, crypto);
     addHostTests(b, options, unit, crypto);
@@ -29,6 +29,8 @@ const Options = struct {
     host_tools: bool,
     /// Directory holding the EF zkevm fixtures; its `blockchain_tests/` is the corpus.
     zkevm_fixtures: ?std.Build.LazyPath,
+    /// Generated Zig verifier system file forwarded to `lineth_recursion`.
+    verifier_system: ?std.Build.LazyPath,
     host_target: std.Build.ResolvedTarget,
 
     fn parse(b: *std.Build) Options {
@@ -37,12 +39,14 @@ const Options = struct {
         const optimize = common.standardGuestOptimize(b);
         const host_tools = b.option(bool, "host-tools", "Build native test and helper targets") orelse false;
         const zkevm_fixtures = b.option(std.Build.LazyPath, "zkevm-fixtures", "Directory holding the EF zkevm fixtures; enables the test/reference suites");
+        const verifier_system = b.option(std.Build.LazyPath, "verifier-system", "Path to the generated Zig verifier system file (defaults to verifier_ray's devmode_system)");
         return .{
             .target = target,
             .optimize = optimize,
             .crypto = common.CryptoOptions.parse(b),
             .host_tools = host_tools,
             .zkevm_fixtures = zkevm_fixtures,
+            .verifier_system = verifier_system,
             .host_target = b.resolveTargetQuery(.{}),
         };
     }
@@ -59,10 +63,19 @@ const Deps = struct {
     package: []const Import,
 
     /// `host_tools` also builds the test-side modules `lineth_da` exposes to its consumers.
-    fn init(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, host_tools: bool) Deps {
+    fn init(
+        b: *std.Build,
+        target: std.Build.ResolvedTarget,
+        optimize: std.lang.Optimize,
+        host_tools: bool,
+        verifier_system: ?std.Build.LazyPath,
+    ) Deps {
         const guest_common = b.dependency("guest_common", .{ .target = target, .optimize = optimize });
         const lineth_da = b.dependency("lineth_da", .{ .target = target, .optimize = optimize, .@"host-tools" = host_tools });
-        const lineth_recursion = b.dependency("lineth_recursion", .{ .target = target, .optimize = optimize, .@"host-tools" = host_tools });
+        const lineth_recursion = if (verifier_system) |path|
+            b.dependency("lineth_recursion", .{ .target = target, .optimize = optimize, .@"host-tools" = host_tools, .@"verifier-system" = path })
+        else
+            b.dependency("lineth_recursion", .{ .target = target, .optimize = optimize, .@"host-tools" = host_tools });
         // The same instance `lineth_da` and `guest_common` import, so one compilation holds the module once.
         const zkvm_calls = common.zkvmAbi(b, target).module("zkvm_calls");
         return .{
@@ -86,7 +99,7 @@ const Deps = struct {
 /// input I/O).
 fn addGuestProgram(b: *std.Build, options: Options) void {
     const accelerators = common.acceleratorsDependency(b, options.target, options.optimize, options.crypto);
-    const deps = Deps.init(b, options.target, options.optimize, false);
+    const deps = Deps.init(b, options.target, options.optimize, false, options.verifier_system);
     const package = common.createPackageModule(b, options.target, options.optimize, deps.package);
     common.addGuest(b, .{
         .name = "rollup_guest",
@@ -115,9 +128,10 @@ const Host = struct {
         target: std.Build.ResolvedTarget,
         optimize: std.lang.Optimize,
         fixtures: ?std.Build.LazyPath,
+        verifier_system: ?std.Build.LazyPath,
         visibility: Visibility,
     ) Host {
-        const deps = Deps.init(b, target, optimize, true);
+        const deps = Deps.init(b, target, optimize, true, verifier_system);
         const package = module(b, visibility, "rollup", common.packageModuleOptions(b, target, optimize, deps.package));
         const da_support = deps.lineth_da.module("support");
         const zstd_encoder = deps.lineth_da.module("zstd_encoder");
@@ -219,7 +233,7 @@ fn addHostTests(b: *std.Build, options: Options, unit: Host, crypto: common.Host
         if (b.pkg_hash.len == 0) std.log.warn("test/reference skipped: pass -Dzkevm-fixtures=<dir> (`make test` does)", .{});
         return;
     };
-    const reference = Host.init(b, options.host_target, .safe, fixtures, .private);
+    const reference = Host.init(b, options.host_target, .safe, fixtures, options.verifier_system, .private);
     crypto.linkAll(common.addTests(b, test_step, reference.native, .{ .dir = "test/reference" }));
 }
 

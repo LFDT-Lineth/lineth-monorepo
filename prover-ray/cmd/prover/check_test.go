@@ -21,6 +21,11 @@ func TestCheckPipeline_Rejects(t *testing.T) {
 		"invalid mode": {
 			backend.ProofTypeL2Execution, pipeline{mode: "bogus"}, "invalid prover_mode \"bogus\"",
 		},
+		"aggregation in full without assets_dir": {
+			backend.ProofTypeRollupAggregation,
+			pipeline{mode: backend.ProverModeFull},
+			`assets_dir must be set for aggregation.prover_mode "full"`,
+		},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -47,7 +52,7 @@ func TestCheckPipeline_Accepts(t *testing.T) {
 		"aggregation in dev-zkvm":    {backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeDevZkVM}},
 		"aggregation in dev-partial": {backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeDevPartial}},
 		// full is not ready on any layer, but stays startable while it is built.
-		"aggregation in full": {backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeFull}},
+		"aggregation in full": {backend.ProofTypeRollupAggregation, pipeline{mode: backend.ProverModeFull, assetsDir: "/assets"}},
 		"dev-partial, 10 shard workers": {
 			backend.ProofTypeL2Execution, pipeline{mode: backend.ProverModeDevPartial, shardWorkers: 10},
 		},
