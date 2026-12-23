@@ -22,8 +22,8 @@ The coordinator is the central backend service that drives the Lineth proving an
 | CoordinatorApp | `coordinator/app/` | Main application entry point |
 | L1DependentApp | `coordinator/app/` | L1 submission pipeline (blobs, aggregations, gas pricing) |
 | ConflationApp | `coordinator/app/` | Conflation orchestration |
-| BlobSubmissionCoordinator | `coordinator/ethereum/blob-submitter/` | Periodic blob submission to L1 |
-| AggregationFinalizationCoordinator | `coordinator/ethereum/blob-submitter/` | Periodic finalization after aggregation |
+| BlobSubmissionCoordinator | `coordinator/ethereum/l1-submitter/` | Periodic blob submission to L1 |
+| AggregationFinalizationCoordinator | `coordinator/ethereum/l1-submitter/` | Periodic finalization after aggregation |
 | Message Anchoring | `coordinator/ethereum/message-anchoring/` | L1→L2 message anchoring |
 | Gas Pricing | `coordinator/ethereum/gas-pricing/` | L1 fee-based gas price computation |
 | Finalization Monitor | `coordinator/ethereum/finalization-monitor/` | Monitors finalization status |
@@ -305,7 +305,7 @@ Stops one in-progress backtesting job. `params` must be a JSON array containing 
 | Test File | Runner | Validates |
 |-----------|--------|-----------|
 | `coordinator/` unit tests | JUnit 5 | Conflation calculators, aggregation triggers, gas pricing |
-| `coordinator/ethereum/blob-submitter/` integration | JUnit 5 | `BlobAndAggregationFinalizationIntTest` |
+| `coordinator/ethereum/l1-submitter/` integration | JUnit 5 | `BlobAndAggregationFinalizationIntTest` |
 | `e2e/src/submission-finalization.spec.ts` | Jest | End-to-end submission and finalization |
 | `e2e/src/restart.spec.ts` | Jest | Resume after coordinator restart |
 

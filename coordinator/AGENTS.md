@@ -61,7 +61,7 @@ coordinator/
 ├── config/       TOML config parsing (lineth.coordinator.config.v2)
 ├── core/         Core business logic
 ├── clients/      Client implementations (prover, smart-contract, web3signer, traces-generator)
-├── ethereum/     Ethereum modules (gas-pricing, blob-submitter, finalization-monitor, message-anchoring)
+├── ethereum/     Ethereum modules (gas-pricing, l1-submitter, finalization-monitor, message-anchoring)
 ├── persistence/  Database persistence (aggregation, batch, blob, fee history)
 └── utilities/    Shared utilities
 ```
