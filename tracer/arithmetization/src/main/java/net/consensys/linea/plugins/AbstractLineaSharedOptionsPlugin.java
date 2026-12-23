@@ -21,6 +21,7 @@ import net.consensys.linea.plugins.config.LineaL1L2BridgeSharedCliOptions;
 import net.consensys.linea.plugins.config.LineaL1L2BridgeSharedConfiguration;
 import net.consensys.linea.plugins.config.LineaTracerSharedCliOptions;
 import net.consensys.linea.plugins.config.LineaTracerSharedConfiguration;
+import org.hyperledger.besu.plugin.StartContext;
 
 /** In this class we put CLI options that are shared with other plugins not defined here */
 @Slf4j
@@ -54,7 +55,7 @@ public abstract class AbstractLineaSharedOptionsPlugin extends AbstractLineaOpti
   }
 
   @Override
-  public void start() {
-    super.start();
+  public void start(final StartContext context) {
+    super.start(context);
   }
 }

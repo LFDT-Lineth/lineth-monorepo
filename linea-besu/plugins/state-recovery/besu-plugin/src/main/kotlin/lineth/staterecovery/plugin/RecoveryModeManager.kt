@@ -48,6 +48,22 @@ class RecoveryModeManager(
   }
 
   /**
+   * Brings the stored head up to date from a fresh read of the chain and re-checks the target.
+   * Called once this manager is subscribed to block events, to cover the blocks imported between
+   * its construction and the subscription, which reached neither the stored head nor the listener.
+   * A number below the head already seen is ignored.
+   *
+   * @param blockNumber the chain head read after subscribing
+   */
+  @Synchronized
+  fun refreshHead(blockNumber: ULong) {
+    if (blockNumber > headBlockNumber) {
+      headBlockNumber = blockNumber
+    }
+    enableRecoveryModeIfNecessary()
+  }
+
+  /**
    * Called when a block is added.
    *
    * @param addedBlockContext the context of the added block

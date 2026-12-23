@@ -5,30 +5,41 @@ flowchart LR
         MetaInf["META-INF/<br/>services/"]
     end
 
-    subgraph Register["2. Register"]
-        RegisterFn["register()"]
-        GetServices["- Get services"]
-        RegisterCLI["- Register CLI"]
-        RegisterRPC["- Register RPC"]
+    subgraph DefineOptions["2. Define options"]
+        DefineOptionsFn["defineOptions(PicoCLIOptions)"]
+        AddCLI["- Add CLI options"]
     end
 
-    subgraph Start["3. Start"]
-        StartFn["start()"]
-        Initialize["- Initialize"]
-        StartWorkers["- Start workers"]
-        BeginProcessing["- Begin processing"]
+    subgraph Register["3. Register"]
+        RegisterFn["register(RegistrationContext)"]
+        OptionsBound["- Options are bound"]
+        RegistrationServices["- Registration-tier services"]
+        RegisterThings["- Register RPC, factories,<br/>rules, metric categories"]
+        PublishServices["- Publish plugin services"]
     end
 
-    subgraph Running["4. Running"]
+    subgraph Start["4. Start"]
+        StartFn["start(StartContext)"]
+        StartServices["- Start-tier services"]
+        Initialize["- Initialize, subscribe"]
+        BeforePorts["- Before any port opens"]
+    end
+
+    subgraph AfterMainLoop["5. After main loop"]
+        AfterMainLoopFn["afterMainLoop(RunningContext)"]
+        RunningServices["- Running-tier services:<br/>sync, P2P, mining, tx pool"]
+    end
+
+    subgraph Running["6. Running"]
         ProcessBlocks["Process blocks"]
         HandleRequests["Handle requests"]
-        ValidateTxs["Validate txs"]
+        ValidateTxs["Validate and select txs"]
     end
 
-    subgraph Stop["5. Stop"]
+    subgraph Stop["7. Stop"]
         StopFn["stop()"]
-        Cleanup["- Cleanup"]
-        CloseConns["- Close conns"]
+        ReverseOrder["- Reverse start order"]
+        Limit["- 30 s limit per plugin"]
     end
 
-    Discovery --> Register --> Start --> Running --> Stop
+    Discovery --> DefineOptions --> Register --> Start --> AfterMainLoop --> Running --> Stop

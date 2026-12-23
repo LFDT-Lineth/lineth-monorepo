@@ -13,15 +13,6 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
-import de.undercouch.gradle.tasks.download.Download
-
-buildscript {
-  ext {
-    besuShomeiPluginVersion = "${libs.versions.besuShomeiPluginVersion.get()}"
-    besuShomeiPluginBaseUrl = "https://github.com/Consensys/besu-shomei-plugin/releases/download/"
-  }
-}
-
 apply plugin: 'jacoco'
 jacoco {
   toolVersion = libs.versions.jacoco.get()
@@ -362,20 +353,18 @@ tasks.register("copyTracerPlugin", Copy) {
   duplicatesStrategy = DuplicatesStrategy.FAIL
 }
 
-tasks.register("downloadShomeiBesuPlugin", Download) {
-  src "${besuShomeiPluginBaseUrl}${besuShomeiPluginVersion}/besu-shomei-plugin-${besuShomeiPluginVersion}.zip"
-  dest project.layout.buildDirectory.get()
-  overwrite false
-}
-
+// TEMPORARY (see the shomei section of linea-besu/besu/build.gradle): until besu-shomei-plugin is
+// released for the plugin-api-refactor lifecycle, the zip comes from that source build at the
+// commit pinned in gradle/libs.versions.toml instead of a GitHub release download.
 tasks.register("extractShomeiBesuPlugin", Copy) {
-    dependsOn "downloadShomeiBesuPlugin"
-    //
-    from zipTree("${project.layout.buildDirectory.get()}/besu-shomei-plugin-${besuShomeiPluginVersion}.zip")
-    into besuPluginsDir
-    eachFile { fcp ->
-        fcp.relativePath = new RelativePath(true, fcp.file.name)
-    }
-    includeEmptyDirs = false
-    duplicatesStrategy = DuplicatesStrategy.FAIL
+  dependsOn(":linea-besu:besu:buildShomeiPlugin")
+  from {
+    zipTree(project(":linea-besu:besu").tasks.named("buildShomeiPlugin").get().outputs.files.singleFile)
+  }
+  into besuPluginsDir
+  eachFile { fcp ->
+    fcp.relativePath = new RelativePath(true, fcp.file.name)
+  }
+  includeEmptyDirs = false
+  duplicatesStrategy = DuplicatesStrategy.FAIL
 }

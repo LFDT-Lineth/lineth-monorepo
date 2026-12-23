@@ -19,11 +19,13 @@ import com.google.auto.service.AutoService;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import net.consensys.linea.plugins.AbstractLineaRequiredPlugin;
-import net.consensys.linea.plugins.BesuServiceProvider;
 import net.consensys.linea.plugins.LineaOptionsPluginConfiguration;
 import org.hyperledger.besu.plugin.BesuPlugin;
-import org.hyperledger.besu.plugin.ServiceManager;
-import org.hyperledger.besu.plugin.services.RpcEndpointService;
+import org.hyperledger.besu.plugin.RegistrationContext;
+import org.hyperledger.besu.plugin.StartContext;
+import org.hyperledger.besu.plugin.services.BlockchainService;
+import org.hyperledger.besu.plugin.services.RpcEndpointRegistry;
+import org.hyperledger.besu.plugin.services.TraceService;
 
 /**
  * Registers RPC endpoints .This class provides an RPC endpoint named
@@ -34,29 +36,29 @@ import org.hyperledger.besu.plugin.services.RpcEndpointService;
 @AutoService(BesuPlugin.class)
 @Slf4j
 public class CaptureEndpointServicePlugin extends AbstractLineaRequiredPlugin {
+  private CaptureToFile method;
 
   /**
    * Register the RPC service.
    *
-   * @param context the BesuContext to be used.
+   * @param context the registration-phase context
    */
   @Override
-  public void doRegister(final ServiceManager context) {
-    CaptureToFile method = new CaptureToFile(context);
+  public void doRegister(final RegistrationContext context) {
+    method = new CaptureToFile();
 
-    RpcEndpointService service = BesuServiceProvider.getRpcEndpointService(context);
-    createAndRegister(method, service);
+    createAndRegister(method, context.getBesuService(RpcEndpointRegistry.class));
   }
 
   /**
    * Create and register the RPC service.
    *
    * @param method the RollupGenerateConflatedTracesToFileV0 method to be used.
-   * @param rpcEndpointService the RpcEndpointService to be registered.
+   * @param rpcEndpointRegistry the registry to register the endpoint with.
    */
   private void createAndRegister(
-      final CaptureToFile method, final RpcEndpointService rpcEndpointService) {
-    rpcEndpointService.registerRPCEndpoint(
+      final CaptureToFile method, final RpcEndpointRegistry rpcEndpointRegistry) {
+    rpcEndpointRegistry.registerRPCEndpoint(
         method.getNamespace(), method.getName(), method::execute);
   }
 
@@ -65,7 +67,16 @@ public class CaptureEndpointServicePlugin extends AbstractLineaRequiredPlugin {
     return Map.of();
   }
 
-  /** Start the RPC service. This method loads the OpCodes. */
+  /**
+   * Provides the RPC method with the Besu services it uses, which exist only from this phase.
+   *
+   * @param context the start-phase context
+   */
   @Override
-  public void start() {}
+  public void start(final StartContext context) {
+    super.start(context);
+    method.init(
+        context.getBesuService(TraceService.class),
+        context.getBesuService(BlockchainService.class));
+  }
 }

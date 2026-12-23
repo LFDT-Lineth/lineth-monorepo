@@ -21,6 +21,7 @@ import org.apache.tuweni.units.bigints.UInt256;
 import org.hyperledger.besu.evm.account.Account;
 import org.hyperledger.besu.evm.frame.MessageFrame;
 import org.hyperledger.besu.evm.gascalculator.GasCalculator;
+import org.hyperledger.besu.evm.internal.AddressStorageSlotKey;
 
 public final class SStore extends GasProjection {
   final GasCalculator gc;
@@ -48,7 +49,9 @@ public final class SStore extends GasProjection {
 
   @Override
   public long storageWarmth() {
-    if (frame.getWarmedUpStorage().contains(frame.getRecipientAddress(), key)) {
+    if (frame
+        .getWarmedUpStorage()
+        .contains(new AddressStorageSlotKey(frame.getRecipientAddress(), key))) {
       return 0L;
     } else {
       return GAS_CONST_G_COLD_SLOAD;
