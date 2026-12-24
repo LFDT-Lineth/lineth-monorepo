@@ -9,6 +9,7 @@ import lineth.conflation.ZERO_COINBASE
 import lineth.conflation.calculators.BlockConflationCalculator
 import lineth.conflation.calculators.ConflationTriggerCalculatorByBlockLimit
 import lineth.conflation.calculators.GlobalBlockConflationCalculator
+import lineth.metrics.ConflationMetrics
 import net.consensys.linea.traces.TracesCountersV5
 import net.consensys.linea.traces.fakeTracesCountersV5
 import org.assertj.core.api.Assertions.assertThat
@@ -46,7 +47,7 @@ class ConflationServiceImplTest {
     conflationService = ConflationServiceImpl(
       calculator = conflationCalculator,
       safeBlockNumberProvider = AlwaysSafeBlockNumberProvider(),
-      metricsFacade = mock(defaultAnswer = RETURNS_DEEP_STUBS),
+      conflationMetrics = ConflationMetrics(mock(defaultAnswer = RETURNS_DEEP_STUBS)),
     )
   }
 
@@ -179,7 +180,7 @@ class ConflationServiceImplTest {
     conflationService = ConflationServiceImpl(
       calculator = failingConflationCalculator,
       safeBlockNumberProvider = AlwaysSafeBlockNumberProvider(),
-      metricsFacade = mock(defaultAnswer = RETURNS_DEEP_STUBS),
+      conflationMetrics = ConflationMetrics(mock(defaultAnswer = RETURNS_DEEP_STUBS)),
     )
     val block = createBlock(number = 1UL, gasLimit = 20_000_000UL)
 

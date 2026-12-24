@@ -17,9 +17,8 @@ import lineth.conflation.ConflationHandler
 import lineth.coordination.proofcreation.BatchProofHandler
 import lineth.coordination.proofcreation.BatchProofRequestHandler
 import lineth.coordination.proofcreation.ZkProofCreationCoordinator
-import lineth.metrics.LineaMetricsCategory
+import lineth.metrics.ConflationMetrics
 import net.consensys.linea.async.AsyncRetryer
-import net.consensys.linea.metrics.MetricsFacade
 import org.apache.logging.log4j.LogManager
 import org.apache.logging.log4j.Logger
 import tech.pegasys.teku.infrastructure.async.SafeFuture
@@ -34,7 +33,7 @@ class ProofGeneratingConflationHandlerImpl(
   private val vertx: Vertx,
   private val config: Config,
   private val log: Logger = LogManager.getLogger(ProofGeneratingConflationHandlerImpl::class.java),
-  metricsFacade: MetricsFacade,
+  conflationMetrics: ConflationMetrics,
 ) : ConflationHandler,
   VertxPeriodicPollingService(
     vertx = vertx,
@@ -53,12 +52,7 @@ class ProofGeneratingConflationHandlerImpl(
   private val proofRequestsInProgress = ConcurrentLinkedDeque<ExecutionProofIndex>()
 
   init {
-    metricsFacade.createGauge(
-      category = LineaMetricsCategory.BATCH,
-      name = "prover.pendingproofs",
-      description = "Number of execution proof waiting responses",
-      measurementSupplier = { proofRequestsInProgress.size },
-    )
+    conflationMetrics.batch.proverPendingProofs.addReporter { proofRequestsInProgress.size }
   }
 
   private fun pollProofIndex(proofIndex: ExecutionProofIndex): SafeFuture<*> {

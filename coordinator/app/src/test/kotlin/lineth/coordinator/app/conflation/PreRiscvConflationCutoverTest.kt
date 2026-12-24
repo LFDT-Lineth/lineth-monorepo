@@ -23,6 +23,7 @@ import lineth.coordination.conflation.ConflationServiceImpl
 import lineth.coordinator.config.v2.CoordinatorConfig
 import lineth.coordinator.config.v2.toml.loadConfigs
 import lineth.encoding.BlockRLPEncoder
+import lineth.metrics.ConflationMetrics
 import net.consensys.linea.metrics.micrometer.MicrometerMetricsFacade
 import net.consensys.linea.traces.TracesCounters
 import org.assertj.core.api.Assertions.assertThat
@@ -98,7 +99,7 @@ class PreRiscvConflationCutoverTest {
   @Test
   fun `the cutover block seals the last pre-RISC-V batch and is not conflated`(vertx: Vertx) {
     val configs = configs()
-    val metricsFacade = MicrometerMetricsFacade(SimpleMeterRegistry(), "linea")
+    val conflationMetrics = ConflationMetrics(MicrometerMetricsFacade(SimpleMeterRegistry(), "linea"))
     val blobCompressor = CountingBlobCompressor()
     val genesis = BlockHeaderSummary(number = 0UL, hash = ByteArrayExt.random32(), timestamp = genesisTimestamp)
     val calculators = createPreRiscvConflationCalculators(
@@ -109,14 +110,14 @@ class PreRiscvConflationCutoverTest {
       extraSyncCalculators = emptyList(),
       timerFactory = mock(),
       safeBlockProvider = mock(),
-      metricsFacade = metricsFacade,
+      conflationMetrics = conflationMetrics,
       clock = Clock.System,
     )
     calculators.blockConflationCalculator.onBlobCreation { SafeFuture.completedFuture(Unit) }
     val conflationService = ConflationServiceImpl(
       calculator = calculators.blockConflationCalculator,
       safeBlockNumberProvider = AlwaysSafeBlockNumberProvider(),
-      metricsFacade = metricsFacade,
+      conflationMetrics = conflationMetrics,
     )
     val conflations = CopyOnWriteArrayList<ConflationCalculationResult>()
     conflationService.onConflatedBatch {
