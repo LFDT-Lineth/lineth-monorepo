@@ -60,7 +60,7 @@ func TestListOfChecksumsMatchesObjectChecksum(t *testing.T) {
 	curves := []ecc.ID{
 		ecc.BLS12_377, // used by execution/decompression payload circuits
 		ecc.BW6_761,   // used by aggregation circuits
-		ecc.BN254,     // used by emulation circuits
+		ecc.BLS12_381, // used by the emulation (wrapper) circuit
 	}
 
 	for _, curveID := range curves {

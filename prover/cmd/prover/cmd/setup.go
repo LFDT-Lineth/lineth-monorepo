@@ -407,7 +407,7 @@ func createCircuitBuilder(c circuits.CircuitID, cfg *config.Config, args SetupAr
 
 	case circuits.EmulationDummyCircuitID:
 		// we can get the Verifier.sol from there.
-		return dummy.NewBuilder(circuits.MockCircuitIDEmulation, ecc.BN254.ScalarField()), extraFlags, nil
+		return dummy.NewBuilder(circuits.MockCircuitIDEmulation, ecc.BLS12_381.ScalarField()), extraFlags, nil
 
 	default:
 		return nil, nil, fmt.Errorf("unsupported circuit: %s", c)
@@ -472,7 +472,7 @@ func getDummyCircuitParams(cID string) (ecc.ID, circuits.MockCircuitID, error) {
 	case circuits.DataAvailabilityDummyCircuitID:
 		return ecc.BLS12_377, circuits.MockCircuitIDDecompression, nil
 	case circuits.EmulationDummyCircuitID:
-		return ecc.BN254, circuits.MockCircuitIDEmulation, nil
+		return ecc.BLS12_381, circuits.MockCircuitIDEmulation, nil
 	case circuits.InvalidityNonceBalanceDummyCircuitID:
 		return ecc.BLS12_377, circuits.MockCircuitIDInvalidityNonceBalance, nil
 	case circuits.InvalidityPrecompileLogsDummyCircuitID:

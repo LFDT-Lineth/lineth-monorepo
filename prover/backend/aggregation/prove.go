@@ -27,7 +27,7 @@ import (
 	"github.com/consensys/gnark-crypto/ecc"
 	frBW6 "github.com/consensys/gnark-crypto/ecc/bw6-761/fr"
 
-	frBn254 "github.com/consensys/gnark-crypto/ecc/bn254/fr"
+	frBls12381 "github.com/consensys/gnark-crypto/ecc/bls12-381/fr"
 )
 
 func Prove(cfg *config.Config, req *Request) (*Response, error) {
@@ -62,12 +62,12 @@ func makeProof(
 		return "", fmt.Errorf("error when running the BW6 proof: %w", err)
 	}
 
-	proofBn254, err := makeBn254Proof(cfg, setupPos, proofBW6, publicInput)
+	proofWrapper, err := makeWrapperProof(cfg, setupPos, proofBW6, publicInput)
 	if err != nil {
-		return "", fmt.Errorf("error when running the Bn254 proof (aggregation setupPos=%v): %w", setupPos, err)
+		return "", fmt.Errorf("error when running the BLS12-381 wrapper proof (aggregation setupPos=%v): %w", setupPos, err)
 	}
 
-	return circuits.SerializeProofSolidityBn254(proofBn254), nil
+	return circuits.SerializeProofSolidity(proofWrapper), nil
 }
 
 func (cf CollectedFields) AggregationPublicInput(cfg *config.Config) public_input.Aggregation {
@@ -151,12 +151,12 @@ func makeDummyProof(cfg *config.Config, input string, circID circuits.MockCircui
 		panic(err)
 	}
 
-	setup, err := dummy.MakeUnsafeSetup(srsProvider, circID, ecc.BN254.ScalarField())
+	setup, err := dummy.MakeUnsafeSetup(srsProvider, circID, ecc.BLS12_381.ScalarField())
 	if err != nil {
 		panic(err)
 	}
 	var (
-		x      frBn254.Element
+		x      frBls12381.Element
 		xBytes []byte
 	)
 
@@ -280,8 +280,9 @@ func makeBw6Proof(
 		return nil, 0, err
 	}
 
-	// Although the public input is restrained to fit on the BN254 scalar field,
-	// the BW6 field is larger. This allows us to represent the public input as a
+	// The public input is restrained to fit on the BN254 scalar field (this is
+	// how it is computed on L1), which also fits in the BLS12-381 scalar field
+	// of the wrapper circuit. The BW6 field is larger. This allows us to represent the public input as a
 	// single field element.
 
 	var (
@@ -306,35 +307,35 @@ func makeBw6Proof(
 	return proofBW6, setupPos, nil
 }
 
-func makeBn254Proof(
+// makeWrapperProof runs the BLS12-381 emulation circuit, wrapping the BW6
+// aggregation proof into a proof that can be verified on L1.
+func makeWrapperProof(
 	cfg *config.Config,
 	setupPos int,
 	proofBw6 plonk.Proof,
 	publicInput string,
 ) (proof plonk.Proof, err error) {
 
-	logrus.Infof("reading the BN254 setup from disk...")
+	logrus.Infof("reading the BLS12-381 setup from disk...")
 
 	setup, err := circuits.LoadSetup(cfg, circuits.EmulationCircuitID)
 	if err != nil {
-		return nil, fmt.Errorf("could not read the BN254 setup: %w", err)
+		return nil, fmt.Errorf("could not read the BLS12-381 setup: %w", err)
 	}
 
-	logrus.Infof("running the prover for the BN254 circuit...")
-
-	var piBn254 frBn254.Element
-	_, err = piBn254.SetString(publicInput)
+	var pi frBls12381.Element
+	_, err = pi.SetString(publicInput)
 	if err != nil {
 		return nil, fmt.Errorf("could not parse the public input: %w", err)
 	}
 
-	logrus.Infof("running the BN254 emulation prover with aggregation setupPos=%v", setupPos)
+	logrus.Infof("running the BLS12-381 emulation prover with aggregation setupPos=%v", setupPos)
 
-	proofBn254, err := emulation.MakeProof(&setup, setupPos, proofBw6, piBn254)
+	proofWrapper, err := emulation.MakeProof(&setup, setupPos, proofBw6, pi)
 	if err != nil {
-		return nil, fmt.Errorf("(for Bn254) gnark's plonk Prover failed with error: %w", err)
+		return nil, fmt.Errorf("(for BLS12-381) gnark's plonk Prover failed with error: %w", err)
 	}
-	return proofBn254, nil
+	return proofWrapper, nil
 
 }
 

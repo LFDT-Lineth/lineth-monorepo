@@ -18,6 +18,7 @@ import (
 	"github.com/sirupsen/logrus"
 
 	kzg377 "github.com/consensys/gnark-crypto/ecc/bls12-377/kzg"
+	kzg381 "github.com/consensys/gnark-crypto/ecc/bls12-381/kzg"
 	kzg254 "github.com/consensys/gnark-crypto/ecc/bn254/kzg"
 	kzgbw6 "github.com/consensys/gnark-crypto/ecc/bw6-761/kzg"
 )
@@ -47,10 +48,11 @@ func NewSRSStore(rootDir string) (*SRSStore, error) {
 		entries: make(map[ecc.ID][]fsEntry),
 	}
 	srsStore.entries[ecc.BLS12_377] = []fsEntry{}
+	srsStore.entries[ecc.BLS12_381] = []fsEntry{}
 	srsStore.entries[ecc.BN254] = []fsEntry{}
 	srsStore.entries[ecc.BW6_761] = []fsEntry{}
 
-	srsRegexp := regexp.MustCompile(`^(kzg_srs)_(canonical|lagrange)_(\d+)_(bls12377|bn254|bw6761)_(aleo|aztec|celo)\.memdump$`)
+	srsRegexp := regexp.MustCompile(`^(kzg_srs)_(canonical|lagrange)_(\d+)_(bls12377|bls12381|bn254|bw6761)_(aleo|aztec|celo|ethereum)\.memdump$`)
 
 	for _, entry := range dir {
 		if entry.IsDir() {
@@ -72,6 +74,8 @@ func NewSRSStore(rootDir string) (*SRSStore, error) {
 		switch matches[4] {
 		case "bls12377":
 			curveID = ecc.BLS12_377
+		case "bls12381":
+			curveID = ecc.BLS12_381
 		case "bn254":
 			curveID = ecc.BN254
 		case "bw6761":
@@ -160,6 +164,10 @@ func toLagrange(srs kzg.SRS, sizeLagrange int) (kzg.SRS, error) {
 	case *kzg254.SRS:
 		lagrange := &kzg254.SRS{}
 		lagrange.Pk.G1, err = kzg254.ToLagrangeG1(srs.Pk.G1[:sizeLagrange])
+		return lagrange, err
+	case *kzg381.SRS:
+		lagrange := &kzg381.SRS{}
+		lagrange.Pk.G1, err = kzg381.ToLagrangeG1(srs.Pk.G1[:sizeLagrange])
 		return lagrange, err
 	case *kzg377.SRS:
 		lagrange := &kzg377.SRS{}
