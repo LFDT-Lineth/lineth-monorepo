@@ -1,8 +1,6 @@
 package zkcdriver
 
 import (
-	"unsafe"
-
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/maths/koalabear/field"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/utils/parallel"
 	"github.com/LFDT-Lineth/lineth-monorepo/prover-ray/wiop"
@@ -12,11 +10,6 @@ import (
 	"github.com/sirupsen/logrus"
 	"golang.org/x/sync/errgroup"
 )
-
-// Compile-time check: unsafe cast between koalabear.Element and field.Element
-// assumes identical layout ([1]uint32).
-var _ [1]uint32 = koalabear.Element{}
-var _ [1]uint32 = field.Element{}
 
 // AssignFromTraceShard assigns the [ProgramRound] columns of the trace to the
 // given runtime, and stores the shard in the runtime so that the
@@ -117,13 +110,8 @@ func assignShardRound(
 						continue
 					}
 
-					// Use unsafe cast to avoid per-element Bytes()/SetBytes()
-					// round-trip.
 					plain := make([]field.Element, col.Len())
-					for i := range plain {
-						v := col.Get(uint(i))
-						plain[i] = *(*field.Element)(unsafe.Pointer(&v))
-					}
+					copyColumn(plain, col)
 
 					// Done
 					run.AssignColumn(
