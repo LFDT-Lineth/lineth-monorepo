@@ -39,9 +39,32 @@ test "a frame decodes to the payload the encoder was given" {
         defer gpa.free(frame);
         const out = try gpa.alloc(u8, bytes.len);
         defer gpa.free(out);
-        try decoder.decompress(frame, out);
+        try decoder.decompress(try decoder.validate(frame), out);
         try std.testing.expectEqualSlices(u8, bytes, out);
     }
+}
+
+test "a validated frame carries the content size its header declares" {
+    const decoder = try zstd_decoder.Decoder.init(gpa, dictionary);
+    defer decoder.deinit();
+    const incompressible = try randomBytes(500_000, 7);
+    defer gpa.free(incompressible);
+    for ([_][]const u8{ "", sample, incompressible }) |bytes| {
+        const frame = try encode(bytes);
+        defer gpa.free(frame);
+        const checked = try decoder.validate(frame);
+        try std.testing.expectEqual(bytes.len, checked.content_size);
+        try std.testing.expectEqual(frame.ptr, checked.bytes.ptr);
+        try std.testing.expectEqual(frame.len, checked.bytes.len);
+    }
+
+    const no_content_size = try variant(sample, .{ .dictionary = dictionary, .content_size = false });
+    defer gpa.free(no_content_size);
+    try std.testing.expectError(error.MissingContentSize, decoder.validate(no_content_size));
+    const frame = try encode(sample);
+    defer gpa.free(frame);
+    try std.testing.expectError(error.TruncatedFrame, decoder.validate(frame[0..2]));
+    try std.testing.expectError(error.MalformedFrame, decoder.validate("not a zstd frame"));
 }
 
 test "a frame that breaks a rule of the form is rejected under that rule" {
@@ -51,27 +74,28 @@ test "a frame that breaks a rule of the form is rejected under that rule" {
 
     const no_content_size = try variant(sample, .{ .dictionary = dictionary, .content_size = false });
     defer gpa.free(no_content_size);
-    try std.testing.expectError(error.MissingContentSize, decoder.decompress(no_content_size, &out));
+    try std.testing.expectError(error.MissingContentSize, decoder.validate(no_content_size));
 
     const frame = try encode(sample);
     defer gpa.free(frame);
-    try std.testing.expectError(error.ContentSizeMismatch, decoder.decompress(frame, out[0 .. out.len - 1]));
+    const checked = try decoder.validate(frame);
+    try std.testing.expectError(error.ContentSizeMismatch, decoder.decompress(checked, out[0 .. out.len - 1]));
     var longer: [sample.len + 1]u8 = undefined;
-    try std.testing.expectError(error.ContentSizeMismatch, decoder.decompress(frame, &longer));
+    try std.testing.expectError(error.ContentSizeMismatch, decoder.decompress(checked, &longer));
 
     const no_dictionary_id = try variant(sample, .{ .dictionary = dictionary, .dictionary_id = false });
     defer gpa.free(no_dictionary_id);
-    try std.testing.expectError(error.MissingDictionaryId, decoder.decompress(no_dictionary_id, &out));
+    try std.testing.expectError(error.MissingDictionaryId, decoder.validate(no_dictionary_id));
 
     const other = try zstd_frames.dictionaryWithId(gpa, dictionary, 0x1234_5678);
     defer gpa.free(other);
     const other_dictionary = try variant(sample, .{ .dictionary = other });
     defer gpa.free(other_dictionary);
-    try std.testing.expectError(error.DictionaryMismatch, decoder.decompress(other_dictionary, &out));
+    try std.testing.expectError(error.DictionaryMismatch, decoder.validate(other_dictionary));
 
     const checksummed = try variant(sample, .{ .dictionary = dictionary, .checksum = true });
     defer gpa.free(checksummed);
-    try std.testing.expectError(error.ChecksumPresent, decoder.decompress(checksummed, &out));
+    try std.testing.expectError(error.ChecksumPresent, decoder.validate(checksummed));
 }
 
 test "a frame is single-segment: its window is its content size" {
@@ -83,54 +107,44 @@ test "a frame is single-segment: its window is its content size" {
     defer gpa.free(bytes);
     const frame = try variant(bytes, .{ .dictionary = dictionary, .window_log = 10 });
     defer gpa.free(frame);
-    const out = try gpa.alloc(u8, bytes.len);
-    defer gpa.free(out);
     try std.testing.expect(!(try zstd_frames.header(frame)).single_segment);
     try std.testing.expectEqual(@as(u64, 1 << 10), (try zstd_frames.header(frame)).window);
-    try std.testing.expectError(error.WindowDescriptorPresent, decoder.decompress(frame, out));
+    try std.testing.expectError(error.WindowDescriptorPresent, decoder.validate(frame));
 
     zstd_frames.patchWindowDescriptor(frame, 0x88);
     try std.testing.expectEqual(@as(u64, 1 << 27), (try zstd_frames.header(frame)).window);
-    try std.testing.expectError(error.WindowDescriptorPresent, decoder.decompress(frame, out));
+    try std.testing.expectError(error.WindowDescriptorPresent, decoder.validate(frame));
 }
 
 test "a frame holds at most 2^27 + 1 bytes" {
     const decoder = try zstd_decoder.Decoder.init(gpa, dictionary);
     defer decoder.deinit();
 
-    // A single-segment header with an 8-byte content size and a 4-byte dictionary ID.
-    var frame: [17]u8 = undefined;
-    frame[0..5].* = .{ 0x28, 0xb5, 0x2f, 0xfd, 0xe3 };
-    frame[5..9].* = dictionary[4..8].*;
-    std.mem.writeInt(u64, frame[9..17], zstd_decoder.max_content_size + 1, .little);
-    try std.testing.expect((try zstd_frames.header(&frame)).single_segment);
-    try std.testing.expectEqual(zstd_decoder.max_content_size + 1, (try zstd_frames.header(&frame)).window);
-
-    // The decoder rejects the header before it writes to `out`, so its pages are never touched.
-    const out = try std.heap.page_allocator.alloc(u8, zstd_decoder.max_content_size + 1);
-    defer std.heap.page_allocator.free(out);
-    try std.testing.expectError(error.ContentTooLarge, decoder.decompress(&frame, out));
+    const frame = try zstd_frames.declaringContentSize(gpa, dictionary, zstd_decoder.max_content_size + 1);
+    defer gpa.free(frame);
+    try std.testing.expect((try zstd_frames.header(frame)).single_segment);
+    try std.testing.expectEqual(zstd_decoder.max_content_size + 1, (try zstd_frames.header(frame)).window);
+    try std.testing.expectError(error.ContentTooLarge, decoder.validate(frame));
 }
 
 test "the input has to be exactly one complete frame" {
     const decoder = try zstd_decoder.Decoder.init(gpa, dictionary);
     defer decoder.deinit();
-    var out: [sample.len]u8 = undefined;
 
     const frame = try encode(sample);
     defer gpa.free(frame);
-    try std.testing.expectError(error.TruncatedFrame, decoder.decompress(&.{}, &out));
-    try std.testing.expectError(error.TruncatedFrame, decoder.decompress(frame[0 .. frame.len / 2], &out));
+    try std.testing.expectError(error.TruncatedFrame, decoder.validate(&.{}));
+    try std.testing.expectError(error.TruncatedFrame, decoder.validate(frame[0 .. frame.len / 2]));
 
     const skippable = [_]u8{ 0x50, 0x2a, 0x4d, 0x18, 0, 0, 0, 0 };
     for ([_][]const u8{ &.{0}, frame, &skippable }) |suffix| {
         const concatenated = try std.mem.concat(gpa, u8, &.{ frame, suffix });
         defer gpa.free(concatenated);
-        try std.testing.expectError(error.TrailingBytes, decoder.decompress(concatenated, &out));
+        try std.testing.expectError(error.TrailingBytes, decoder.validate(concatenated));
     }
 
-    try std.testing.expectError(error.MalformedFrame, decoder.decompress("not a zstd frame", &out));
-    try std.testing.expectError(error.MalformedFrame, decoder.decompress(&skippable, out[0..0]));
+    try std.testing.expectError(error.MalformedFrame, decoder.validate("not a zstd frame"));
+    try std.testing.expectError(error.MalformedFrame, decoder.validate(&skippable));
 }
 
 test "bytes that are not a usable zstd dictionary are rejected" {
