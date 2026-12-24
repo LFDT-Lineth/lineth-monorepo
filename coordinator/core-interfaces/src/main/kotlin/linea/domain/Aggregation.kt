@@ -23,6 +23,9 @@ data class ProofsToAggregate(
   val parentAggregationLastL1RollingHash: ByteArray,
   val parentAggregationLastFtxNumber: ULong,
   val parentAggregationLastFtxRollingHash: ByteArray,
+  // Reference to the parent blob's compression proof, whose response holds
+  // the parent shnarf's keccak preimage. Null for the genesis aggregation.
+  val parentCompressionProofIndex: CompressionProofIndex?,
   override val startBlockTimestamp: Instant,
 ) : BlockInterval, StartBlockTimestampProvider {
   override val startBlockNumber = compressionProofIndexes.first().startBlockNumber
@@ -43,6 +46,7 @@ data class ProofsToAggregate(
     if (!parentAggregationLastL1RollingHash.contentEquals(other.parentAggregationLastL1RollingHash)) return false
     if (parentAggregationLastFtxNumber != other.parentAggregationLastFtxNumber) return false
     if (!parentAggregationLastFtxRollingHash.contentEquals(other.parentAggregationLastFtxRollingHash)) return false
+    if (parentCompressionProofIndex != other.parentCompressionProofIndex) return false
     if (startBlockNumber != other.startBlockNumber) return false
     if (endBlockNumber != other.endBlockNumber) return false
     if (startBlockTimestamp != other.startBlockTimestamp) return false
@@ -59,6 +63,7 @@ data class ProofsToAggregate(
     result = 31 * result + parentAggregationLastL1RollingHash.contentHashCode()
     result = 31 * result + parentAggregationLastFtxNumber.hashCode()
     result = 31 * result + parentAggregationLastFtxRollingHash.contentHashCode()
+    result = 31 * result + parentCompressionProofIndex.hashCode()
     result = 31 * result + startBlockNumber.hashCode()
     result = 31 * result + endBlockNumber.hashCode()
     result = 31 * result + startBlockTimestamp.hashCode()
@@ -77,7 +82,8 @@ data class ProofsToAggregate(
       "parentAggregationLastL1RollingHashMessageNumber=$parentAggregationLastL1RollingHashMessageNumber, " +
       "parentAggregationLastL1RollingHash=${parentAggregationLastL1RollingHash.encodeHex()}, " +
       "parentAggregationLastFtxNumber=$parentAggregationLastFtxNumber, " +
-      "parentAggregationLastFtxRollingHash=${parentAggregationLastFtxRollingHash.encodeHex()})"
+      "parentAggregationLastFtxRollingHash=${parentAggregationLastFtxRollingHash.encodeHex()}, " +
+      "parentCompressionProofIndex=$parentCompressionProofIndex)"
   }
 }
 
