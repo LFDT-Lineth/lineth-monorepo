@@ -49,10 +49,14 @@ export class MessageClaimingProcessor implements IMessageClaimingProcessor {
       });
 
       if (messageStatus === OnChainMessageStatus.CLAIMED) {
-        this.logger.info("Found already claimed message.", { messageHash: nextMessageToClaim.messageHash });
-
+        const fromStatus = nextMessageToClaim.status;
         nextMessageToClaim.edit({ status: MessageStatus.CLAIMED_SUCCESS });
         await this.messageRepository.updateMessage(nextMessageToClaim);
+        this.logger.info("Found already claimed message.", {
+          messageHash: nextMessageToClaim.messageHash,
+          fromStatus,
+          toStatus: MessageStatus.CLAIMED_SUCCESS,
+        });
         return;
       }
 
@@ -99,8 +103,8 @@ export class MessageClaimingProcessor implements IMessageClaimingProcessor {
 
       this.logger.debug("Executing claim transaction.", {
         messageHash: nextMessageToClaim.messageHash,
-        nonce,
-        gasLimit: estimatedGasLimit!.toString(),
+        claimTxNonce: nonce,
+        gasLimit: estimatedGasLimit,
       });
 
       await this.executeClaimTransaction(
@@ -141,16 +145,18 @@ export class MessageClaimingProcessor implements IMessageClaimingProcessor {
       },
     );
 
+    // Logged before the DB write: the tx is on-chain even if the write below fails.
     this.logger.info("Claim transaction submitted.", {
       messageHash: message.messageHash,
-      txHash: tx.hash,
-      nonce,
-      gasLimit: gasLimit.toString(),
-      maxFeePerGas: maxFeePerGas.toString(),
-      maxPriorityFeePerGas: maxPriorityFeePerGas.toString(),
+      claimTxHash: tx.hash,
+      claimTxNonce: nonce,
+      gasLimit,
+      maxFeePerGas,
+      maxPriorityFeePerGas,
     });
 
     // Single DB write: set PENDING with all tx details atomically
+    const fromStatus = message.status;
     message.edit({
       claimTxCreationDate,
       claimTxNonce: nonce,
@@ -162,15 +168,24 @@ export class MessageClaimingProcessor implements IMessageClaimingProcessor {
       ...(isRetry ? { claimNumberOfRetry: message.claimNumberOfRetry + 1, claimLastRetriedAt: new Date() } : {}),
     });
     await this.messageRepository.updateMessage(message);
+    this.logger.info("Message claim transaction is pending.", {
+      messageHash: message.messageHash,
+      fromStatus,
+      toStatus: MessageStatus.PENDING,
+      claimTxHash: tx.hash,
+    });
   }
 
   private async handleZeroFee(hasZeroFee: boolean, message: Message): Promise<boolean> {
     if (hasZeroFee) {
-      this.logger.warn("Found message with zero fee. This message will not be processed.", {
-        messageHash: message.messageHash,
-      });
+      const fromStatus = message.status;
       message.edit({ status: MessageStatus.ZERO_FEE });
       await this.messageRepository.updateMessage(message);
+      this.logger.warn("Found message with zero fee. This message will not be processed.", {
+        messageHash: message.messageHash,
+        fromStatus,
+        toStatus: MessageStatus.ZERO_FEE,
+      });
       return true;
     }
     return false;
@@ -178,14 +193,18 @@ export class MessageClaimingProcessor implements IMessageClaimingProcessor {
 
   private async handleNonExecutable(message: Message, estimatedGasLimit: bigint | null): Promise<boolean> {
     if (!estimatedGasLimit) {
-      this.logger.warn("Estimated gas limit is higher than the max allowed gas limit for this message.", {
-        messageHash: message.messageHash,
-        messageInfo: message.toString(),
-        estimatedGasLimit: estimatedGasLimit?.toString(),
-        maxAllowedGasLimit: this.config.maxClaimGasLimit.toString(),
-      });
+      const fromStatus = message.status;
       message.edit({ status: MessageStatus.NON_EXECUTABLE });
       await this.messageRepository.updateMessage(message);
+      this.logger.warn("Estimated gas limit is higher than the max allowed gas limit for this message.", {
+        messageHash: message.messageHash,
+        fromStatus,
+        toStatus: MessageStatus.NON_EXECUTABLE,
+        maxAllowedGasLimit: this.config.maxClaimGasLimit,
+        fee: message.fee,
+        value: message.value,
+        destination: message.destination,
+      });
       return true;
     }
     return false;
@@ -198,19 +217,24 @@ export class MessageClaimingProcessor implements IMessageClaimingProcessor {
     maxFeePerGas: bigint,
   ): Promise<boolean> {
     if (isUnderPriced) {
-      if (message.status !== MessageStatus.FEE_UNDERPRICED) {
+      const fromStatus = message.status;
+      // claimLastRetriedAt holds the message back for retryDelay so the next message can be claimed.
+      message.edit({ status: MessageStatus.FEE_UNDERPRICED, claimLastRetriedAt: new Date() });
+      await this.messageRepository.updateMessage(message);
+      if (fromStatus !== MessageStatus.FEE_UNDERPRICED) {
         this.logger.warn("Fee underpriced found in this message.", {
           messageHash: message.messageHash,
-          messageInfo: message.toString(),
-          transactionGasLimit: estimatedGasLimit?.toString(),
-          maxFeePerGas: maxFeePerGas.toString(),
+          fromStatus,
+          toStatus: MessageStatus.FEE_UNDERPRICED,
+          transactionGasLimit: estimatedGasLimit,
+          maxFeePerGas,
+          fee: message.fee,
+          value: message.value,
+          destination: message.destination,
         });
       } else {
         this.logger.warn("Message is underpriced, will retry later.", { messageHash: message.messageHash });
       }
-      // claimLastRetriedAt holds the message back for retryDelay so the next message can be claimed.
-      message.edit({ status: MessageStatus.FEE_UNDERPRICED, claimLastRetriedAt: new Date() });
-      await this.messageRepository.updateMessage(message);
       return true;
     }
     return false;
@@ -232,10 +256,19 @@ export class MessageClaimingProcessor implements IMessageClaimingProcessor {
     const { retryable } = this.errorParser.parse(e);
 
     if (!retryable && message) {
+      const fromStatus = message.status;
       message.edit({ status: MessageStatus.NON_EXECUTABLE });
       await this.messageRepository.updateMessage(message);
+      this.logger.warn("Non-retryable error processing message claim. Message marked as non-executable.", {
+        messageHash: message.messageHash,
+        fromStatus,
+        toStatus: MessageStatus.NON_EXECUTABLE,
+        error: e,
+      });
+      return;
     }
 
+    // Stays error even when retryable: the parser marks every non-viem error (DB down, code bug) retryable.
     this.logger.error("Error processing message claim.", {
       ...(message ? { messageHash: message.messageHash } : {}),
       retryable,

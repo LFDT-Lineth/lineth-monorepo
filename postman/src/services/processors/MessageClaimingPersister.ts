@@ -31,11 +31,13 @@ export class MessageClaimingPersister implements IMessageClaimingPersister {
       }
 
       if (!firstPendingMessage.claimTxHash) {
-        this.logger.warn("Found pending message without claim tx hash, resetting to allow retry.", {
-          messageHash: firstPendingMessage.messageHash,
-        });
         firstPendingMessage.edit({ status: MessageStatus.SENT });
         await this.messageRepository.updateMessage(firstPendingMessage);
+        this.logger.warn("Found pending message without claim tx hash, resetting to allow retry.", {
+          messageHash: firstPendingMessage.messageHash,
+          fromStatus: MessageStatus.PENDING,
+          toStatus: MessageStatus.SENT,
+        });
         return;
       }
 
@@ -53,16 +55,19 @@ export class MessageClaimingPersister implements IMessageClaimingPersister {
       if (!this.isMessageExceededSubmissionTimeout(firstPendingMessage)) return;
 
       if (firstPendingMessage.claimCycleCount >= this.config.maxCycles) {
-        this.logger.error("Max retry cycles exceeded. Manual intervention is needed.", {
-          messageHash: firstPendingMessage.messageHash,
-          claimCycleCount: firstPendingMessage.claimCycleCount,
-        });
         firstPendingMessage.edit({ status: MessageStatus.NEEDS_MANUAL_INTERVENTION });
         await this.messageRepository.updateMessage(firstPendingMessage);
+        this.logger.error("Max retry cycles exceeded. Manual intervention is needed.", {
+          messageHash: firstPendingMessage.messageHash,
+          fromStatus: MessageStatus.PENDING,
+          toStatus: MessageStatus.NEEDS_MANUAL_INTERVENTION,
+          claimCycleCount: firstPendingMessage.claimCycleCount,
+          maxCycles: this.config.maxCycles,
+        });
         return;
       }
 
-      this.logger.warn("Retrying to claim message.", { messageHash: firstPendingMessage.messageHash });
+      this.logger.info("Retrying to claim message.", { messageHash: firstPendingMessage.messageHash });
 
       if (firstPendingMessage.claimNumberOfRetry >= this.config.maxBumpsPerCycle) {
         const cancelReceipt = await this.transactionLifecycleManager.cancelAndResetMessage(firstPendingMessage);
@@ -75,9 +80,9 @@ export class MessageClaimingPersister implements IMessageClaimingPersister {
       const retryReceipt = await this.transactionLifecycleManager.retryWithBump(firstPendingMessage);
       if (!retryReceipt) return;
 
-      this.logger.warn("Retried claim message transaction succeed.", {
+      this.logger.info("Claim transaction mined after fee bump.", {
         messageHash: firstPendingMessage.messageHash,
-        transactionHash: retryReceipt.hash,
+        claimTxHash: retryReceipt.hash,
       });
       await this.receiptStatusResolver.resolveReceiptStatus(firstPendingMessage, retryReceipt, new Date());
     } catch (e) {

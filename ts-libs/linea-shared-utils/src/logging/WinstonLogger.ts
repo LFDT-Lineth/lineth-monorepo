@@ -141,6 +141,8 @@ export class WinstonLogger implements ILogger {
   constructor(loggerName: string, options?: WinstonLoggerOptions) {
     const { combine, colorize, timestamp, printf, errors, label, splat } = format;
     const colorizer = colorize();
+    // ANSI codes in piped output end up inside `level=` and break level filtering in log backends.
+    const useColor = process.stdout.isTTY === true;
 
     const { redact, ...winstonOptions } = options ?? {};
     const keys = new Set<string>(DEFAULT_REDACT_KEYS);
@@ -170,7 +172,7 @@ export class WinstonLogger implements ILogger {
         splat(),
         label({ label: loggerName }),
         printf(({ timestamp, level, label, message, stack, ...metadata }) => {
-          const coloredLevel = colorizer.colorize(level, level.toUpperCase());
+          const coloredLevel = useColor ? colorizer.colorize(level, level.toUpperCase()) : level.toUpperCase();
           // `message` is free-form text. Strip URLs so `RpcRequestError`-style
           // errors (which embed the request URL into `error.message`, and
           // therefore into the first line of `error.stack`) cannot leak them.

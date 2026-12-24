@@ -1,5 +1,12 @@
 import { ILogger } from "@lfdt-lineth/shared-utils";
-import { BlockNumber, type BlockTag, type PublicClient } from "viem";
+import {
+  BlockNotFoundError,
+  BlockNumber,
+  type BlockTag,
+  type PublicClient,
+  TransactionNotFoundError,
+  TransactionReceiptNotFoundError,
+} from "viem";
 
 import { IProvider } from "../../../../core/clients/blockchain/IProvider";
 import {
@@ -35,7 +42,7 @@ export class ViemProvider implements IProvider {
       const receipt = await this.client.getTransactionReceipt({ hash: txHash });
       return mapViemReceiptToCoreReceipt(receipt);
     } catch (error) {
-      this.logger.debug("Failed to fetch transaction receipt.", { txHash, error });
+      this.logFetchError("Failed to fetch transaction receipt.", { txHash }, error);
       return null;
     }
   }
@@ -50,7 +57,7 @@ export class ViemProvider implements IProvider {
       }
       return mapViemBlockToCoreBlock(block);
     } catch (error) {
-      this.logger.debug("Failed to fetch block.", { blockNumber, error });
+      this.logFetchError("Failed to fetch block.", { blockNumber }, error);
       return null;
     }
   }
@@ -72,8 +79,17 @@ export class ViemProvider implements IProvider {
       const tx = await this.client.getTransaction({ hash: transactionHash });
       return mapViemTransactionToCoreSubmission(tx);
     } catch (error) {
-      this.logger.debug("Failed to fetch transaction.", { transactionHash, error });
+      this.logFetchError("Failed to fetch transaction.", { txHash: transactionHash }, error);
       return null;
     }
+  }
+
+  // Not-found is expected while a tx is in flight; anything else (RPC down, timeout) is worth seeing.
+  private logFetchError(message: string, meta: Record<string, unknown>, error: unknown): void {
+    const notFound =
+      error instanceof TransactionReceiptNotFoundError ||
+      error instanceof BlockNotFoundError ||
+      error instanceof TransactionNotFoundError;
+    this.logger[notFound ? "debug" : "warn"](message, { ...meta, error });
   }
 }

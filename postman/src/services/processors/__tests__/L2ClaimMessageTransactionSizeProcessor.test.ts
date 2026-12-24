@@ -52,10 +52,10 @@ describe("L2ClaimMessageTransactionSizeProcessor", () => {
       expect(transactionSizeCalculatorSpy).toHaveBeenCalledTimes(0);
     });
 
-    it("Should log as error when calculateTransactionSize failed", async () => {
+    it("Should log a NON_EXECUTABLE status change when calculateTransactionSize failed", async () => {
       const testGasLimit = 50_000n;
 
-      const loggerErrorSpy = jest.spyOn(logger, "error");
+      const loggerWarnSpy = jest.spyOn(logger, "warn");
       jest
         .spyOn(databaseService, "getNFirstMessagesByStatus")
         .mockResolvedValue([testMessage({ status: MessageStatus.ANCHORED })]);
@@ -70,16 +70,20 @@ describe("L2ClaimMessageTransactionSizeProcessor", () => {
 
       await transactionSizeProcessor.process();
 
-      expect(loggerErrorSpy).toHaveBeenCalledTimes(1);
-      expect(loggerErrorSpy).toHaveBeenCalledWith("Non-retryable error computing transaction size.", {
-        error: new Error("calculation failed."),
-        retryable: false,
-        messageHash: testMessage().messageHash,
-      });
+      expect(loggerWarnSpy).toHaveBeenCalledTimes(1);
+      expect(loggerWarnSpy).toHaveBeenCalledWith(
+        "Non-retryable error computing transaction size. Message marked as non-executable.",
+        {
+          messageHash: testMessage().messageHash,
+          fromStatus: MessageStatus.ANCHORED,
+          toStatus: MessageStatus.NON_EXECUTABLE,
+          error: new Error("calculation failed."),
+        },
+      );
     });
 
-    it("Should log as error when estimateClaimGasFees failed", async () => {
-      const loggerErrorSpy = jest.spyOn(logger, "error");
+    it("Should log a NON_EXECUTABLE status change when estimateClaimGasFees failed", async () => {
+      const loggerWarnSpy = jest.spyOn(logger, "warn");
       jest
         .spyOn(databaseService, "getNFirstMessagesByStatus")
         .mockResolvedValue([testMessage({ status: MessageStatus.ANCHORED })]);
@@ -88,15 +92,19 @@ describe("L2ClaimMessageTransactionSizeProcessor", () => {
 
       await transactionSizeProcessor.process();
 
-      expect(loggerErrorSpy).toHaveBeenCalledTimes(1);
-      expect(loggerErrorSpy).toHaveBeenCalledWith("Non-retryable error computing transaction size.", {
-        error,
-        retryable: false,
-        messageHash: testMessage().messageHash,
-      });
+      expect(loggerWarnSpy).toHaveBeenCalledTimes(1);
+      expect(loggerWarnSpy).toHaveBeenCalledWith(
+        "Non-retryable error computing transaction size. Message marked as non-executable.",
+        {
+          messageHash: testMessage().messageHash,
+          fromStatus: MessageStatus.ANCHORED,
+          toStatus: MessageStatus.NON_EXECUTABLE,
+          error,
+        },
+      );
     });
 
-    it("Should log generic error when error is retryable", async () => {
+    it("Should log an error when the error is retryable", async () => {
       errorParser.parse.mockReturnValue({ retryable: true, message: "rate limited" });
       const loggerErrorSpy = jest.spyOn(logger, "error");
       const error = new Error("rate limit hit");
@@ -144,6 +152,7 @@ describe("L2ClaimMessageTransactionSizeProcessor", () => {
     it("Should compute the rest of the batch when marking a message non-executable fails", async () => {
       errorParser.parse.mockReturnValue({ retryable: false, message: "" });
       const loggerErrorSpy = jest.spyOn(logger, "error");
+      const loggerWarnSpy = jest.spyOn(logger, "warn");
       const messages = [1, 2].map((id) => generateMessage({ id, status: MessageStatus.ANCHORED }));
       jest.spyOn(databaseService, "getNFirstMessagesByStatus").mockResolvedValue(messages);
       jest
@@ -164,6 +173,10 @@ describe("L2ClaimMessageTransactionSizeProcessor", () => {
         messageHash: messages[0].messageHash,
         error: updateError,
       });
+      expect(loggerWarnSpy).not.toHaveBeenCalledWith(
+        "Non-retryable error computing transaction size. Message marked as non-executable.",
+        expect.objectContaining({ messageHash: messages[0].messageHash }),
+      );
       expect(databaseService.updateMessage).toHaveBeenCalledTimes(2);
       expect(messages.map((m) => m.status)).toEqual([
         MessageStatus.NON_EXECUTABLE,
@@ -209,8 +222,10 @@ describe("L2ClaimMessageTransactionSizeProcessor", () => {
       expect(loggerInfoSpy).toHaveBeenCalledTimes(1);
       expect(loggerInfoSpy).toHaveBeenCalledWith("Message transaction size and gas limit have been computed.", {
         messageHash: testMessage().messageHash,
+        fromStatus: MessageStatus.ANCHORED,
+        toStatus: MessageStatus.TRANSACTION_SIZE_COMPUTED,
         transactionSize: testTransactionSize,
-        gasLimit: testGasLimit.toString(),
+        gasLimit: testGasLimit,
       });
       expect(testMessageEditSpy).toHaveBeenCalledTimes(1);
       expect(testMessageEditSpy).toHaveBeenCalledWith({
