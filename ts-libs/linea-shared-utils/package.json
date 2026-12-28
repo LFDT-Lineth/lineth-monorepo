@@ -42,7 +42,7 @@
     "axios": "catalog:",
     "express": "catalog:",
     "neverthrow": "catalog:",
-    "node-forge": "1.4.4",
+    "node-forge": "1.5.0",
     "prom-client": "catalog:",
     "viem": "catalog:",
     "winston": "catalog:"
