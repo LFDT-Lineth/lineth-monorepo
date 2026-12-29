@@ -1,14 +1,15 @@
-// The bn254 package provides an implementation of a gnark circuit that can
+// The emulation package provides an implementation of a gnark circuit that can
 // recursively verify a PLONK proof on the BW6 field with an arithmetization
-// over the BN254 curve. This circuit is used as the final step before we
-// submit a proof to Ethereum.
+// over the BLS12-381 curve. This circuit is used as the final step before we
+// submit a proof to Ethereum, where it is verified using the EIP-2537
+// BLS12-381 precompiles.
 package emulation
 
 import (
 	"fmt"
 
 	"github.com/consensys/gnark-crypto/ecc"
-	"github.com/consensys/gnark-crypto/ecc/bn254/fr"
+	"github.com/consensys/gnark-crypto/ecc/bls12-381/fr"
 	frbw6 "github.com/consensys/gnark-crypto/ecc/bw6-761/fr"
 	"github.com/consensys/gnark/backend/plonk"
 	"github.com/consensys/gnark/backend/witness"
@@ -35,7 +36,7 @@ type (
 )
 
 // The outer-circuits converts a proof over the BW6-761 field into a proof over
-// the BN254 field.
+// the BLS12-381 field.
 type CircuitEmulation struct {
 	CircuitVkeys []emCircVkey      `gnark:"-"`
 	BaseVKey     emBaseVKey        `gnark:"-"`
@@ -84,7 +85,7 @@ func (c *CircuitEmulation) Define(api frontend.API) error {
 	return nil
 }
 
-// Produces a proof for the outer-proof outside on the BN field
+// Produces a proof for the outer-proof on the BLS12-381 field
 func MakeProof(
 	setup *circuits.Setup,
 	circuitID int,

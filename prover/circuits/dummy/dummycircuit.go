@@ -6,6 +6,7 @@ import (
 
 	"github.com/consensys/gnark-crypto/ecc"
 	fr377 "github.com/consensys/gnark-crypto/ecc/bls12-377/fr"
+	fr381 "github.com/consensys/gnark-crypto/ecc/bls12-381/fr"
 	fr254 "github.com/consensys/gnark-crypto/ecc/bn254/fr"
 	frbw6 "github.com/consensys/gnark-crypto/ecc/bw6-761/fr"
 	emPlonk "github.com/consensys/gnark/std/recursion/plonk"
@@ -66,6 +67,12 @@ func Assign(id circuits.MockCircuitID, x_ any) *CircuitDummy {
 		c.SetInt64(int64(id))
 		x5.Add(&x5, &c)
 		return &CircuitDummy{X: x, X5: x5, ID: int(id)}
+	case fr381.Element:
+		var x5, c fr381.Element
+		x5.Exp(x, big.NewInt(5))
+		c.SetInt64(int64(id))
+		x5.Add(&x5, &c)
+		return &CircuitDummy{X: x, X5: x5, ID: int(id)}
 	case fr377.Element:
 		var x5, c fr377.Element
 		x5.Exp(x, big.NewInt(5))
@@ -111,6 +118,8 @@ func MakeProof(setup *circuits.Setup, x any, circID circuits.MockCircuitID) stri
 	switch x_ := x.(type) {
 	case fr254.Element:
 		xString = "FrBn254:" + x_.String()
+	case fr381.Element:
+		xString = "FrBls12-381:" + x_.String()
 	case fr377.Element:
 		xString = "FrBls12-377:" + x_.String()
 	case frbw6.Element:
@@ -119,9 +128,9 @@ func MakeProof(setup *circuits.Setup, x any, circID circuits.MockCircuitID) stri
 
 	logrus.Infof("generated dummy-circuit proof `%++v` for public input `%v`", proof, xString)
 
-	if setup.CurveID() == ecc.BN254 {
+	if circuits.HasSolidityVerifier(setup.CurveID()) {
 		// Write the serialized proof
-		return circuits.SerializeProofSolidityBn254(proof)
+		return circuits.SerializeProofSolidity(proof)
 	}
 
 	return circuits.SerializeProofRaw(proof)

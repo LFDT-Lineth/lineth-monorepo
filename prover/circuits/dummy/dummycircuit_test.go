@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/consensys/gnark-crypto/ecc"
-	"github.com/consensys/gnark-crypto/ecc/bn254/fr"
+	"github.com/consensys/gnark-crypto/ecc/bls12-381/fr"
 	"github.com/consensys/linea-monorepo/prover/circuits"
 	"github.com/consensys/linea-monorepo/prover/circuits/dummy"
 	"github.com/stretchr/testify/require"
@@ -19,7 +19,7 @@ func TestDummyCircuitProofGen(t *testing.T) {
 	srsProvider := circuits.NewUnsafeSRSProvider()
 
 	for _, id := range []circuits.MockCircuitID{0, 1, 0xfff, 78970} {
-		pp, err := dummy.MakeUnsafeSetup(srsProvider, id, ecc.BN254.ScalarField())
+		pp, err := dummy.MakeUnsafeSetup(srsProvider, id, ecc.BLS12_381.ScalarField())
 		assert.NoError(err)
 
 		_ = dummy.MakeProof(&pp, x, id)
