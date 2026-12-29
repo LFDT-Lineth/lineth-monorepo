@@ -1,4 +1,4 @@
-## [unreleased]
+## [3.6.1] - 2026-12-29
 
 ### ⚙️ Miscellaneous Tasks
 
