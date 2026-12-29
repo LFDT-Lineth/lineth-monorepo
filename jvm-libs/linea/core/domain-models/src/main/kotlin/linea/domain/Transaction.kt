@@ -52,7 +52,7 @@ enum class TransactionType(private val typeValue: Int) {
 }
 
 data class AuthorizationTuple(
-  val chainId: ULong,
+  val chainId: BigInteger,
   val address: ByteArray,
   val nonce: ULong,
   val v: Byte,

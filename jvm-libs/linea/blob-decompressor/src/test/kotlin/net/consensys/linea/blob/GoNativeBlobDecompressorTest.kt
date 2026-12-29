@@ -34,7 +34,7 @@ class GoNativeBlobDecompressorTest {
     GoNativeBlobDecompressorFactory.getInstance(BlobDecompressorVersion.V3)
   private val dummyAuthorizationList =
     AuthorizationTuple(
-      chainId = 1337u,
+      chainId = 1337.toBigInteger(),
       address = "0xdeadbeef00000000000000000000000000000000".decodeHex(),
       nonce = 17u,
       v = 27,
@@ -197,7 +197,7 @@ class GoNativeBlobDecompressorTest {
     // Besu's CodeDelegation class does not implement equals/hashCode, so we convert to the Lineth domain model to compare
     return AuthorizationTuple(
       address = this.address().bytes.toArray(),
-      chainId = this.chainId().toULong(),
+      chainId = this.chainId(),
       nonce = this.nonce().toULong(),
       v = this.signature().recId,
       r = this.signature().r,

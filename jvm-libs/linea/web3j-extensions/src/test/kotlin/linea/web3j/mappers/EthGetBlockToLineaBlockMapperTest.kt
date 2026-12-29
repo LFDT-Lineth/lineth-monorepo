@@ -14,10 +14,13 @@ import org.assertj.core.api.Assertions
 import org.hyperledger.besu.datatypes.Address
 import org.hyperledger.besu.datatypes.Wei
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.web3j.protocol.ObjectMapperFactory
 import org.web3j.protocol.core.methods.response.EthBlock
 import kotlin.jvm.optionals.getOrElse
 import kotlin.jvm.optionals.getOrNull
+import org.hyperledger.besu.ethereum.core.Transaction as BesuTransaction
 
 class EthGetBlockToLineaBlockMapperTest {
   // using raw JSON from eth_getBlockByNumber responses because realistically represens our use case
@@ -321,7 +324,7 @@ class EthGetBlockToLineaBlockMapperTest {
         accessList = null,
         authorizationList = listOf(
           AuthorizationTuple(
-            chainId = 0x53aUL,
+            chainId = 0x53aUL.toBigInteger(),
             address = "0x484be06b591d7bca761444e04e35acdf269a7873".decodeHex(),
             nonce = 15uL,
             v = 1,
@@ -370,6 +373,60 @@ class EthGetBlockToLineaBlockMapperTest {
         "0x19b739390989da89acbd16d3eb937863dfe863744fe1101b95d37a412bd3a606".toBigIntegerFromHex(),
       )
     }
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+    strings = [
+      "0x0",
+      "0xffffffffffffffff", // 2^64 - 1
+      "0x10000000000000000", // 2^64
+      "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", // 2^256 - 1
+    ],
+  )
+  fun `should map CodeDelegation chainId up to 256 bits without loss`(authorizationChainId: String) {
+    val txWeb3j = serialize(
+      """
+      {
+        "accessList": [],
+        "authorizationList": [
+          {
+            "chainId": "$authorizationChainId",
+            "address": "0x484be06b591d7bca761444e04e35acdf269a7873",
+            "nonce": "0xf",
+            "yParity": "0x1",
+            "r": "0x981f39bf086898f5a236f60dab3a4d56a14bc2b083ec52d3dec5238d2e8cc116",
+            "s": "0x19b739390989da89acbd16d3eb937863dfe863744fe1101b95d37a412bd3a606"
+          }
+        ],
+        "chainId": "0x539",
+        "gas": "0x30d40",
+        "input": "0x",
+        "nonce": "0x0",
+        "to": "0x8d97689c9818892b700e27f316cc3e41e17fbeb9",
+        "type": "0x4",
+        "maxFeePerGas": "0x1017df87",
+        "maxPriorityFeePerGas": "0x1017df87",
+        "value": "0x2386f26fc10000",
+        "yParity": "0x1",
+        "v": "0x1",
+        "r": "0x4f24ed24207bec8591c8172584dc3b57cdf3ee96afbd5e63905a90a704ff33f0",
+        "s": "0x6277bb9d2614843a4791ff2c192e70876438ec940c39d92deb504591b83dfeb3"
+      }
+      """.trimIndent(),
+    )
+    val expectedChainId = authorizationChainId.toBigIntegerFromHex()
+
+    val domainTx = txWeb3j.toDomain()
+    Assertions.assertThat(domainTx.authorizationList!!.single().chainId).isEqualTo(expectedChainId)
+
+    val besuTx = domainTx.toBesu()
+    Assertions.assertThat(besuTx.codeDelegationList.get().single().chainId()).isEqualTo(expectedChainId)
+
+    // the value must also survive the RLP encoding used downstream
+    val decodedTx = BesuTransaction.readFrom(besuTx.encoded())
+    Assertions.assertThat(decodedTx.codeDelegationList.get().single().chainId()).isEqualTo(expectedChainId)
+    Assertions.assertThat(decodedTx.hash).isEqualTo(besuTx.hash)
   }
 
   @Test
