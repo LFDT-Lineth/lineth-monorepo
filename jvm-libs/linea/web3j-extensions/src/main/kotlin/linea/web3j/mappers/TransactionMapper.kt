@@ -37,7 +37,7 @@ fun org.web3j.protocol.core.methods.response.Transaction.toDomain(): Transaction
 
   val authorizationList = this.authorizationList?.map { authorizationTuple ->
     AuthorizationTuple(
-      chainId = authorizationTuple.chainId.toULong(),
+      chainId = authorizationTuple.chainId,
       address = authorizationTuple.address.decodeHex(),
       nonce = authorizationTuple.nonce.toULong(),
       v = authorizationTuple.yParity.toByte(),

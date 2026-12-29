@@ -202,7 +202,7 @@ object MapperLineaDomainToBesu {
     return CodeDelegation.builder()
       .address(Address.wrap(Bytes.wrap(this.address)))
       .nonce(this.nonce.toLong())
-      .chainId(this.chainId.toBigInteger())
+      .chainId(this.chainId)
       .signature(SECPSignature(this.r, this.s, this.v))
       .build()
   }
