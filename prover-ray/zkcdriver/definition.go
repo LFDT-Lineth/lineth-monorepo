@@ -70,6 +70,19 @@ func PublicOutputs(sys *wiop.System) PublicOutput {
 	return outputs
 }
 
+// ZkcColumnNames returns the zkc name, "module.register", of every column
+// [Define] declared in sys, by column ID: the registers of the zkc modules,
+// of the native ones and of the static ones. The columns the compilers add
+// have no zkc name and are absent.
+func ZkcColumnNames(sys *wiop.System) map[wiop.ObjectID]string {
+	ids, _ := sys.Annotations[corsetColumnMapAnnotationKey].(map[string]wiop.ObjectID)
+	names := make(map[wiop.ObjectID]string, len(ids))
+	for name, id := range ids {
+		names[id] = name
+	}
+	return names
+}
+
 // schemaScanner is a transient scanner structure whose goal is to port the
 // content of an [air.Schema] inside of a pre-initialized [wiop.System]
 type schemaScanner struct {
