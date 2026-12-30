@@ -1,3 +1,5 @@
+import axios, { AxiosError } from "axios";
+import https from "node:https";
 import { Writable } from "node:stream";
 import { format, transports } from "winston";
 
@@ -746,6 +748,240 @@ describe("WinstonLogger", () => {
       const output = getLogOutput();
       expect(output).not.toContain("code=ECONNREFUSED");
       expect(output).not.toContain("errno=-61");
+    });
+  });
+
+  describe("axios errors", () => {
+    const BODY_SECRET = "body-secret-marker";
+    const PFX_MARKER = "pfx-bytes-marker";
+    const SET_COOKIE_MARKER = "set-cookie-marker";
+
+    // Runs a real axios request whose adapter fails, so `config.data` holds the body as axios serialized it.
+    async function captureAxiosError(opts: { status?: number; responseData?: unknown } = {}): Promise<AxiosError> {
+      const client = axios.create({
+        adapter: async (config) => {
+          const response =
+            opts.status === undefined
+              ? undefined
+              : {
+                  data: opts.responseData,
+                  status: opts.status,
+                  statusText: "",
+                  headers: { "set-cookie": [SET_COOKIE_MARKER] }, // axios types set-cookie as string[]
+                  config,
+                  request: {},
+                };
+          const code = opts.status === undefined ? "ECONNABORTED" : "ERR_BAD_REQUEST";
+          throw new AxiosError("request failed", code, config, {}, response);
+        },
+      });
+      const httpsAgent = new https.Agent({ pfx: Buffer.from(PFX_MARKER) });
+      return client.post("https://api.example.test/resource", { secret: BODY_SECRET }, { httpsAgent }).then(
+        () => {
+          throw new Error("expected the request to fail");
+        },
+        (err: AxiosError) => err,
+      );
+    }
+
+    // A Buffer renders as an index map ({"0":112,...}), so assert absent keys, not only absent markers.
+    function expectNoRequestLeak(output: string): void {
+      expect(output).not.toContain(BODY_SECRET);
+      expect(output).not.toContain(SET_COOKIE_MARKER);
+      expect(output).not.toContain("pfx");
+      expect(output).not.toContain("httpsAgent");
+      expect(output).not.toMatch(/\bconfig\\?"?[:=]/);
+      expect(output).not.toContain("api.example.test"); // no URL in the summary
+    }
+
+    it("summarizes an axios error passed as a metadata value", async () => {
+      const error = await captureAxiosError({
+        status: 401,
+        responseData: { error: "invalid_request", access_token: "token-marker" },
+      });
+      makeLogger("Test").warn("request failed", { error });
+      const output = getLogOutput();
+      expect(output).toContain('code\\":\\"ERR_BAD_REQUEST\\"');
+      expect(output).toContain('status\\":401');
+      expect(output).toContain('method\\":\\"POST\\"');
+      expect(output).toContain("invalid_request"); // response body is kept
+      expect(output).not.toContain("token-marker"); // key redaction inside the body still applies
+      expectNoRequestLeak(output);
+    });
+
+    it("summarizes an axios error that has no response", async () => {
+      makeLogger("Test").error("request failed", { error: await captureAxiosError() });
+      const output = getLogOutput();
+      expect(output).toContain('code\\":\\"ECONNABORTED\\"');
+      expect(output).not.toContain('status\\":');
+      expect(output).not.toContain('response\\":');
+      expectNoRequestLeak(output);
+    });
+
+    it.each([
+      ["a cause", (e: Error) => new Error("outer", { cause: e })],
+      ["an AggregateError", (e: Error) => new AggregateError([e], "outer")],
+    ])("summarizes an axios error reached through %s", async (_label, wrap) => {
+      const error = await captureAxiosError({ status: 503 });
+      makeLogger("Test").error("request failed", { error: wrap(error) });
+      const output = getLogOutput();
+      expect(output).toContain('status\\":503');
+      expectNoRequestLeak(output);
+    });
+
+    it("logs an axios error built without config or response", () => {
+      makeLogger("Test").error("request failed", { error: new AxiosError("bare failure") });
+      const output = getLogOutput();
+      expect(output).toContain("AxiosError: bare failure");
+      expect(output).not.toContain('method\\":');
+    });
+
+    it.each([
+      ["a nested object", (e: Error) => ({ context: { error: e } })],
+      ["an array", (e: Error) => ({ failures: [e] })],
+    ])("summarizes an axios error inside %s", async (_label, wrap) => {
+      const error = await captureAxiosError({ status: 401 });
+      makeLogger("Test").warn("request failed", wrap(error));
+      const output = getLogOutput();
+      expect(output).toContain('name\\":\\"AxiosError\\"');
+      expect(output).toContain('message\\":\\"request failed\\"');
+      expect(output).toContain('status\\":401');
+      expectNoRequestLeak(output);
+    });
+
+    it("renders an object whose isAxiosError is not exactly true as before", () => {
+      makeLogger("Test").info("payload", { payload: { isAxiosError: "true", config: { method: "get" } } });
+      expect(getLogOutput()).toContain('config\\":{\\"method\\":\\"get\\"}');
+    });
+
+    it("summarizes an axios error passed as the message", async () => {
+      const error = await captureAxiosError({ status: 401, responseData: { error: "invalid_request" } });
+      makeLogger("Test").error(error);
+      const output = getLogOutput();
+      expect(output).toContain('msg="request failed"');
+      expect(output).toContain('status\\":401');
+      expect(output).toContain('method\\":\\"POST\\"');
+      expect(output).toContain("invalid_request");
+      expectNoRequestLeak(output);
+    });
+
+    it.each([
+      ["after a plain object", (e: Error) => ["request failed", { a: 1 }, e]],
+      ["before a plain object", (e: Error) => ["request failed", e, { x: 1 }]],
+    ])("summarizes an axios error passed %s", async (_label, buildArgs) => {
+      const error = await captureAxiosError({ status: 401 });
+      const [message, ...params] = buildArgs(error) as [string, ...unknown[]];
+      makeLogger("Test").error(message, ...params);
+      const output = getLogOutput();
+      expect(output).toContain('status\\":401');
+      expectNoRequestLeak(output);
+    });
+
+    it("does not let format tokens in an axios error message expand the error", async () => {
+      const error = await captureAxiosError({ status: 401 });
+      error.message = "bad %o here %j";
+      makeLogger("Test").error(error);
+      const output = getLogOutput();
+      expect(output).toContain('msg="bad %o here %j"');
+      expect(output).toContain('status\\":401');
+      expectNoRequestLeak(output);
+    });
+
+    it("keeps the summary when an axios error message contains %s", async () => {
+      const error = await captureAxiosError({ status: 401 });
+      error.message = "value %s";
+      makeLogger("Test").error(error);
+      const output = getLogOutput();
+      expect(output).toContain('msg="value %s"');
+      expect(output).toContain('status\\":401');
+      expectNoRequestLeak(output);
+    });
+
+    it("does not throw when an axios error message is not a string", () => {
+      const error = Object.assign(new Error("ignored"), { isAxiosError: true, message: undefined });
+      expect(() => makeLogger("Test").error(error)).not.toThrow();
+      expect(getLogOutput()).toContain("msg=");
+    });
+
+    it("replaces a response body that references its request with a placeholder", () => {
+      const HEADER_MARKER = "raw-header-marker";
+      class BodyWithRequest {
+        req = {
+          _header: `GET /resource HTTP/1.1\r\nX-Marker: ${HEADER_MARKER}`,
+          agent: { options: { pfx: "pfx-value" } },
+        };
+      }
+      const error = Object.assign(new Error("stream failed"), {
+        isAxiosError: true,
+        response: { status: 500, data: new BodyWithRequest() },
+      });
+      makeLogger("Test").error("request failed", { error });
+      const output = getLogOutput();
+      expect(output).toContain('data\\":\\"[BodyWithRequest]\\"');
+      expect(output).toContain('status\\":500');
+      expect(output).not.toContain(HEADER_MARKER);
+      expect(output).not.toContain("pfx");
+      expect(output).not.toMatch(/\breq\\?"?[:=]/);
+    });
+
+    it("keeps a response body that is a plain object, an array, or a string", () => {
+      const withBody = (data: unknown) =>
+        Object.assign(new Error("failed"), { isAxiosError: true, response: { status: 400, data } });
+      makeLogger("Test").error("request failed", {
+        object: withBody({ detail: "object-body" }),
+        array: withBody(["array-body"]),
+        text: withBody("string-body"),
+        nullPrototype: withBody(Object.assign(Object.create(null), { detail: "null-proto-body" })),
+      });
+      const output = getLogOutput();
+      for (const body of ["object-body", "array-body", "string-body", "null-proto-body"]) {
+        expect(output).toContain(body);
+      }
+    });
+
+    it("summarizes an axios error whose marker is inherited when it is the message", () => {
+      class ProtoAxiosError extends Error {
+        config = { method: "post", data: BODY_SECRET };
+        request = { body: BODY_SECRET };
+        response = { status: 429, data: { reason: "rate-limited" } };
+      }
+      (ProtoAxiosError.prototype as unknown as { isAxiosError: boolean }).isAxiosError = true;
+      makeLogger("Test").error(new ProtoAxiosError("inherited marker"));
+      const output = getLogOutput();
+      expect(output).toContain('msg="inherited marker"');
+      expect(output).toContain('status\\":429');
+      expect(output).toContain("rate-limited");
+      expect(output).not.toContain("request");
+      expectNoRequestLeak(output);
+    });
+
+    it("takes the status from the response and skips a code or method that is not a string", () => {
+      const withResponseStatus = Object.assign(new Error("failed"), {
+        isAxiosError: true,
+        response: { status: 418 },
+      });
+      const withBadTypes = Object.assign(new Error("failed"), {
+        isAxiosError: true,
+        code: 123,
+        config: { method: 42 },
+      });
+      makeLogger("Test").error("request failed", { error: withResponseStatus });
+      expect(getLogOutput()).toContain('status\\":418');
+      buffer = "";
+      makeLogger("Test").error("request failed", { error: withBadTypes });
+      const output = getLogOutput();
+      expect(output).not.toContain('code\\":');
+      expect(output).not.toContain('method\\":');
+    });
+
+    it("keeps child-logger context when an axios error is the message", async () => {
+      makeLogger("Test")
+        .child({ component: "fetcher" })
+        .warn(await captureAxiosError({ status: 401 }));
+      const output = getLogOutput();
+      expect(output).toContain("component=fetcher");
+      expect(output).toContain('status\\":401');
+      expectNoRequestLeak(output);
     });
   });
 
