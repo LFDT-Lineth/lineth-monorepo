@@ -9,6 +9,7 @@ import linea.domain.createBlock
 import lineth.conflation.AlwaysSafeBlockNumberProvider
 import lineth.conflation.ConflationService
 import lineth.coordination.blockcreation.BlockCreated
+import lineth.metrics.ConflationMetrics
 import net.consensys.linea.traces.TracesCountersV5
 import org.apache.logging.log4j.LogManager
 import org.apache.logging.log4j.Logger
@@ -32,7 +33,7 @@ class BlockToBatchSubmissionCoordinatorTest {
   companion object {
     private val defaultConflationService = ConflationServiceImpl(
       calculator = mock(),
-      metricsFacade = mock(),
+      conflationMetrics = ConflationMetrics(mock()),
       safeBlockNumberProvider = AlwaysSafeBlockNumberProvider(),
     )
     private val randomBlock = createBlock(number = 100UL)

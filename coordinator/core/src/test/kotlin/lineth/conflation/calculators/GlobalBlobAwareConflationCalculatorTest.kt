@@ -10,6 +10,7 @@ import linea.kotlin.ByteArrayExt
 import lineth.conflation.SafeBlockProvider
 import lineth.conflation.ZERO_COINBASE
 import lineth.coordination.blob.FakeBlobCompressor
+import lineth.metrics.ConflationMetrics
 import lineth.metrics.LineaMetricsCategory
 import net.consensys.FakeFixedClock
 import net.consensys.linea.metrics.FakeHistogram
@@ -191,7 +192,7 @@ class GlobalBlobAwareConflationCalculatorTest {
     calculatorByTraces =
       ConflationTriggerCalculatorByExecutionTraces(
         tracesCountersLimit = fakeTracesCountersV5(100u),
-        metricsFacade = mock(defaultAnswer = Mockito.RETURNS_DEEP_STUBS),
+        conflationMetrics = ConflationMetrics(mock(defaultAnswer = Mockito.RETURNS_DEEP_STUBS)),
       )
     conflationTargetEndBlockNumbers.clear()
     calculatorByTargetBlockNumber =
@@ -220,7 +221,7 @@ class GlobalBlobAwareConflationCalculatorTest {
         conflationCalculator = globalCalculator,
         blobCalculator = calculatorByDataCompressed,
         batchesLimit = defaultBatchesLimit,
-        metricsFacade = metricsFacade,
+        conflationMetrics = ConflationMetrics(metricsFacade),
         aggregationTargetEndBlocks = aggregationTargetEndBlockNumbers,
       )
     conflations = mutableListOf()

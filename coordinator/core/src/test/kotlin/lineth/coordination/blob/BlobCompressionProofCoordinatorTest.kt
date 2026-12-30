@@ -11,6 +11,7 @@ import linea.domain.CompressionProofIndex
 import linea.domain.ConflationCalculationResult
 import linea.domain.ConflationTrigger
 import linea.domain.ShnarfResult
+import lineth.metrics.ConflationMetrics
 import net.consensys.FakeFixedClock
 import net.consensys.linea.traces.TracesCountersV5
 import org.awaitility.Awaitility
@@ -94,7 +95,7 @@ class BlobCompressionProofCoordinatorTest {
         pollingInterval = blobHandlerPollingInterval,
       ),
       blobCompressionProofHandler = { _ -> SafeFuture.completedFuture(Unit) },
-      metricsFacade = mock(defaultAnswer = Mockito.RETURNS_DEEP_STUBS),
+      conflationMetrics = ConflationMetrics(mock(defaultAnswer = Mockito.RETURNS_DEEP_STUBS)),
     )
     blobCompressionProofCoordinator.start()
   }

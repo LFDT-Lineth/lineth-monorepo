@@ -3,9 +3,8 @@ package lineth.conflation.calculators
 import linea.domain.AggregationInterval
 import linea.domain.AggregationUnit
 import linea.domain.BlobCounters
-import lineth.metrics.LineaMetricsCategory
+import lineth.metrics.ConflationMetrics
 import net.consensys.linea.metrics.Counter
-import net.consensys.linea.metrics.MetricsFacade
 import org.apache.logging.log4j.LogManager
 import org.apache.logging.log4j.Logger
 import java.util.PriorityQueue
@@ -14,29 +13,18 @@ import kotlin.time.Instant
 /**
  * Groups consecutive units of type [T] into aggregations, as its triggers decide.
  *
- * @param metricsNames names of this calculator's metrics: two calculators running side by side (pre-RISC-V and RISC-V
- *   during the cutover) need distinct names.
+ * @param unitMetrics the per-unit metrics (`calculator.<unit>.accepted`, `<unit>.ready`): blobs before RISC-V, rollups
+ *   with RISC-V. The other metrics are shared: while both calculators run during the cutover, they report to the same
+ *   [ConflationMetrics] gauges, which sum their values.
  */
 class GlobalAggregationCalculator<T : AggregationUnit>(
   private var lastBlockNumber: ULong,
   private val syncAggregationTrigger: List<SyncAggregationTriggerCalculator<T>>,
   private val deferredAggregationTrigger: List<DeferredAggregationTriggerCalculator<T>>,
-  metricsFacade: MetricsFacade,
+  conflationMetrics: ConflationMetrics,
   private val aggregationSizeMultipleOf: UInt,
-  metricsNames: MetricsNames = MetricsNames.BLOBS,
+  unitMetrics: ConflationMetrics.AggregationUnitMetrics = conflationMetrics.aggregation.blobs,
 ) : AggregationCalculator<T> {
-  /**
-   * Metric names, as `<prefix><name>`; [unitName] names the units (e.g. "blobs") in the per-unit metrics.
-   */
-  data class MetricsNames(val prefix: String, val unitName: String) {
-    companion object {
-      /** The pre-RISC-V calculator's names, unprefixed. */
-      val BLOBS = MetricsNames(prefix = "", unitName = "blobs")
-
-      /** The RISC-V calculator's names. */
-      val RISCV_ROLLUPS = MetricsNames(prefix = "riscv.", unitName = "rollups")
-    }
-  }
 
   private var aggregationHandler: AggregationHandler = AggregationHandler.NOOP_HANDLER
 
@@ -45,46 +33,21 @@ class GlobalAggregationCalculator<T : AggregationUnit>(
     u1.startBlockNumber.compareTo(u2.startBlockNumber)
   }
 
-  private val unitsCounter: Counter = metricsFacade.createCounter(
-    category = LineaMetricsCategory.AGGREGATION,
-    name = "${metricsNames.prefix}calculator.${metricsNames.unitName}.accepted",
-    description = "Number of ${metricsNames.unitName} accepted by aggregation calculator",
-  )
-  private val batchesCounter: Counter = metricsFacade.createCounter(
-    category = LineaMetricsCategory.AGGREGATION,
-    name = "${metricsNames.prefix}calculator.batches.accepted",
-    description = "Number of batches accepted by aggregation calculator",
-  )
+  private val unitsCounter: Counter = unitMetrics.accepted
+  private val batchesCounter: Counter = conflationMetrics.aggregation.calculatorBatchesAccepted
 
   init {
     require(syncAggregationTrigger.size + deferredAggregationTrigger.size > 0) { "Specify at least one trigger" }
     deferredAggregationTrigger.forEach { it.onAggregationTrigger(this::handleAggregationTrigger) }
     // pendingUnits is a non thread-safe PriorityQueue mutated under this object's monitor,
     // so gauges must read it under the same lock
-    metricsFacade.createGauge(
-      category = LineaMetricsCategory.AGGREGATION,
-      name = "${metricsNames.prefix}proofs.ready",
-      description = "Number of proofs pending for aggregation",
-      measurementSupplier = {
-        synchronized(this) { pendingUnits.sumOf { it.proofsCount }.toLong() }
-      },
-    )
-    metricsFacade.createGauge(
-      category = LineaMetricsCategory.AGGREGATION,
-      name = "${metricsNames.prefix}batches.ready",
-      description = "Number of batches pending for aggregation",
-      measurementSupplier = {
-        synchronized(this) { pendingUnits.sumOf { it.batchesCount }.toLong() }
-      },
-    )
-    metricsFacade.createGauge(
-      category = LineaMetricsCategory.AGGREGATION,
-      name = "${metricsNames.prefix}${metricsNames.unitName}.ready",
-      description = "Number of ${metricsNames.unitName} pending for aggregation",
-      measurementSupplier = {
-        synchronized(this) { pendingUnits.size }
-      },
-    )
+    conflationMetrics.aggregation.proofsReady.addReporter {
+      synchronized(this) { pendingUnits.sumOf { it.proofsCount }.toLong() }
+    }
+    conflationMetrics.aggregation.batchesReady.addReporter {
+      synchronized(this) { pendingUnits.sumOf { it.batchesCount }.toLong() }
+    }
+    unitMetrics.ready.addReporter { synchronized(this) { pendingUnits.size } }
   }
 
   private fun processUnit(unit: T) {
@@ -232,7 +195,7 @@ class GlobalAggregationCalculator<T : AggregationUnit>(
       aggregationBlobLimit: UInt?,
       aggregationSizeMultipleOf: UInt,
       aggregationDeadlineCalculator: DeferredAggregationTriggerCalculator<BlobCounters>? = null,
-      metricsFacade: MetricsFacade,
+      conflationMetrics: ConflationMetrics,
     ): GlobalAggregationCalculator<BlobCounters> {
       val syncAggregationTriggerCalculators = mutableListOf<SyncAggregationTriggerCalculator<BlobCounters>>(
         AggregationTriggerCalculatorByProofLimit(maxProofsPerAggregation = aggregationProofsLimit),
@@ -253,7 +216,7 @@ class GlobalAggregationCalculator<T : AggregationUnit>(
         lastBlockNumber = lastAggregatedBlockNumber,
         syncAggregationTrigger = syncAggregationTriggerCalculators,
         deferredAggregationTrigger = listOfNotNull(aggregationDeadlineCalculator),
-        metricsFacade = metricsFacade,
+        conflationMetrics = conflationMetrics,
         aggregationSizeMultipleOf = aggregationSizeMultipleOf,
       )
     }

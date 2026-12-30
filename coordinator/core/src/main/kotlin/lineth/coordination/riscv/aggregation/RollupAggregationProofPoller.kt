@@ -6,8 +6,7 @@ import linea.clients.RollupAggregationProverClientV1
 import linea.domain.BlockIntervalProofIndex
 import linea.timer.TimerSchedule
 import linea.timer.VertxPeriodicPollingService
-import lineth.metrics.LineaMetricsCategory
-import net.consensys.linea.metrics.MetricsFacade
+import lineth.metrics.ConflationMetrics
 import org.apache.logging.log4j.LogManager
 import org.apache.logging.log4j.Logger
 import tech.pegasys.teku.infrastructure.async.SafeFuture
@@ -31,7 +30,7 @@ class RollupAggregationProofPoller(
   private val proofHandler: RollupAggregationProofHandler,
   vertx: Vertx,
   private val config: Config,
-  metricsFacade: MetricsFacade,
+  conflationMetrics: ConflationMetrics,
   private val log: Logger = LogManager.getLogger(RollupAggregationProofPoller::class.java),
 ) : VertxPeriodicPollingService(
   vertx = vertx,
@@ -60,12 +59,7 @@ class RollupAggregationProofPoller(
   private val proofRequestsInProgress = ConcurrentLinkedDeque<ProofContext>()
 
   init {
-    metricsFacade.createGauge(
-      category = LineaMetricsCategory.AGGREGATION,
-      name = "prover.riscv.aggregation.pendingproofs",
-      description = "Number of rollup aggregation proof requests waiting for responses",
-      measurementSupplier = { proofRequestsInProgress.size },
-    )
+    conflationMetrics.aggregation.proverPendingProofs.addReporter { proofRequestsInProgress.size }
   }
 
   fun addProofInProgress(context: ProofContext) {

@@ -55,7 +55,7 @@ import lineth.coordinator.clients.prover.ProverClientFactory
 import lineth.coordinator.config.toJsonRpcRetry
 import lineth.coordinator.config.v2.CoordinatorConfig
 import lineth.encoding.BlockRLPEncoder
-import lineth.metrics.LineaMetricsCategory
+import lineth.metrics.ConflationMetrics
 import lineth.persistence.AggregationsRepository
 import lineth.persistence.BatchesRepository
 import lineth.persistence.BlobsRepository
@@ -85,6 +85,7 @@ class ConflationAppV1(
   private val lastProcessedBlocks: LastProcessedBlocks,
   private val configs: CoordinatorConfig,
   private val metricsFacade: MetricsFacade,
+  private val conflationMetrics: ConflationMetrics,
   private val httpJsonRpcClientFactory: VertxHttpJsonRpcClientFactory,
   private val proverClientFactory: ProverClientFactory,
   val l2EthClient: EthApiClient = createEthApiClient(
@@ -138,7 +139,7 @@ class ConflationAppV1(
       ethApiBlockClient = l2EthClient,
       blocksToFinalization = 0UL,
     ),
-    metricsFacade = metricsFacade,
+    conflationMetrics = conflationMetrics,
     clock = clock,
   ),
   private val targetCheckpointPauseController: ConflationTargetCheckpointPauseController,
@@ -188,18 +189,13 @@ class ConflationAppV1(
     ConflationServiceImpl(
       calculator = conflationCalculators.blockConflationCalculator,
       safeBlockNumberProvider = forcedTransactionsApp.conflationSafeBlockNumberProvider,
-      metricsFacade = metricsFacade,
+      conflationMetrics = conflationMetrics,
     )
 
   private val blobCompressionProofCoordinator = run {
     val maxProvenBlobCache = run {
       val highestProvenBlobTracker = HighestProvenBlobTracker(lastConflatedBlock.number)
-      metricsFacade.createGauge(
-        category = LineaMetricsCategory.BLOB,
-        name = "proven.highest.block.number",
-        description = "Highest proven blob compression block number",
-        measurementSupplier = highestProvenBlobTracker,
-      )
+      conflationMetrics.blob.provenHighestBlockNumber.addReporter(highestProvenBlobTracker)
       highestProvenBlobTracker
     }
     val blobCompressionProofHandler: (BlobRecord) -> SafeFuture<*> = SimpleCompositeSafeFutureHandler(
@@ -227,15 +223,10 @@ class ConflationAppV1(
         pollingInterval = configs.conflation.blobCompression.handlerPollingInterval,
       ),
       blobCompressionProofHandler = blobCompressionProofHandler,
-      metricsFacade = metricsFacade,
+      conflationMetrics = conflationMetrics,
     )
     val highestUnprovenBlobTracker = HighestUnprovenBlobTracker(lastConflatedBlock.number)
-    metricsFacade.createGauge(
-      category = LineaMetricsCategory.BLOB,
-      name = "unproven.highest.block.number",
-      description = "Block number of highest unproven blob produced",
-      measurementSupplier = highestUnprovenBlobTracker,
-    )
+    conflationMetrics.blob.unprovenHighestBlockNumber.addReporter(highestUnprovenBlobTracker)
 
     val compositeSafeFutureHandler = SimpleCompositeSafeFutureHandler(
       listOf(
@@ -253,28 +244,13 @@ class ConflationAppV1(
       lastConflatedBlock.number,
     )
 
-    metricsFacade.createGauge(
-      category = LineaMetricsCategory.BLOB,
-      name = "proven.highest.consecutive.block.number",
-      description = "Highest consecutive proven blob compression block number",
-      measurementSupplier = maxBlobEndBlockNumberTracker,
-    )
+    conflationMetrics.blob.provenHighestConsecutiveBlockNumber.addReporter(maxBlobEndBlockNumberTracker)
 
     val highestAggregationTracker = HighestULongTracker(lastAggregatedBlock.number)
-    metricsFacade.createGauge(
-      category = LineaMetricsCategory.AGGREGATION,
-      name = "proven.highest.block.number",
-      description = "Highest proven aggregation block number",
-      measurementSupplier = highestAggregationTracker,
-    )
+    conflationMetrics.aggregation.provenHighestBlockNumber.addReporter(highestAggregationTracker)
 
     val highestConsecutiveAggregationTracker = HighestULongTracker(lastAggregatedBlock.number)
-    metricsFacade.createGauge(
-      category = LineaMetricsCategory.AGGREGATION,
-      name = "proven.highest.consecutive.block.number",
-      description = "Highest consecutive proven aggregation block number",
-      measurementSupplier = highestConsecutiveAggregationTracker,
-    )
+    conflationMetrics.aggregation.provenHighestConsecutiveBlockNumber.addReporter(highestConsecutiveAggregationTracker)
 
     ProofAggregationCoordinatorService
       .create(
@@ -303,19 +279,14 @@ class ConflationAppV1(
         ),
         consecutiveProvenBlobsProvider = maxBlobEndBlockNumberTracker,
         proofAggregationClient = proofAggregationClient,
-        metricsFacade = metricsFacade,
+        conflationMetrics = conflationMetrics,
       )
   }
 
   val proofGeneratingConflationHandlerImpl = run {
     val maxProvenBatchCache = run {
       val highestProvenBatchTracker = HighestProvenBatchTracker(lastConflatedBlock.number)
-      metricsFacade.createGauge(
-        category = LineaMetricsCategory.BATCH,
-        name = "proven.highest.block.number",
-        description = "Highest proven batch execution block number",
-        measurementSupplier = highestProvenBatchTracker,
-      )
+      conflationMetrics.batch.provenHighestBlockNumber.addReporter(highestProvenBatchTracker)
       highestProvenBatchTracker
     }
 
@@ -342,24 +313,15 @@ class ConflationAppV1(
         conflationAndProofGenerationRetryBackoffDelay = 5.seconds,
         executionProofPollingInterval = 100.milliseconds,
       ),
-      metricsFacade = metricsFacade,
+      conflationMetrics = conflationMetrics,
     )
   }
 
   private val block2BatchCoordinator = run {
     val blobsConflationHandler: (BlocksConflation) -> SafeFuture<*> = run {
       val highestConflationTracker = HighestConflationTracker(lastConflatedBlock.number)
-      metricsFacade.createGauge(
-        category = LineaMetricsCategory.CONFLATION,
-        name = "last.block.number",
-        description = "Last conflated block number",
-        measurementSupplier = highestConflationTracker,
-      )
-      val conflationsCounter = metricsFacade.createCounter(
-        category = LineaMetricsCategory.CONFLATION,
-        name = "counter",
-        description = "Counter of new conflations",
-      )
+      conflationMetrics.conflation.lastBlockNumber.addReporter(highestConflationTracker)
+      val conflationsCounter = conflationMetrics.conflation.counter
 
       SimpleCompositeSafeFutureHandler(
         listOf(
@@ -446,7 +408,7 @@ internal fun createPreRiscvConflationCalculators(
   extraSyncCalculators: List<ConflationTriggerCalculator>,
   timerFactory: TimerFactory,
   safeBlockProvider: SafeBlockProvider,
-  metricsFacade: MetricsFacade,
+  conflationMetrics: ConflationMetrics,
   clock: Clock,
 ): ConflationCalculators =
   CalculatorsFactory.create(
@@ -478,6 +440,6 @@ internal fun createPreRiscvConflationCalculators(
     } else {
       0.seconds
     },
-    metricsFacade = metricsFacade,
+    conflationMetrics = conflationMetrics,
     clock = clock,
   )

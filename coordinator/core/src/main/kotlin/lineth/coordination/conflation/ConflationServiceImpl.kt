@@ -8,8 +8,7 @@ import lineth.conflation.ConflationHandler
 import lineth.conflation.ConflationSafeBlockNumberProvider
 import lineth.conflation.ConflationService
 import lineth.conflation.calculators.BlockConflationCalculator
-import lineth.metrics.LineaMetricsCategory
-import net.consensys.linea.metrics.MetricsFacade
+import lineth.metrics.ConflationMetrics
 import org.apache.logging.log4j.LogManager
 import org.apache.logging.log4j.Logger
 import tech.pegasys.teku.infrastructure.async.SafeFuture
@@ -18,7 +17,7 @@ import java.util.concurrent.PriorityBlockingQueue
 class ConflationServiceImpl(
   private val calculator: BlockConflationCalculator,
   private val safeBlockNumberProvider: ConflationSafeBlockNumberProvider,
-  metricsFacade: MetricsFacade,
+  conflationMetrics: ConflationMetrics,
   private val log: Logger = LogManager.getLogger(ConflationServiceImpl::class.java),
 ) :
   ConflationService {
@@ -36,32 +35,12 @@ class ConflationServiceImpl(
 
   internal val blocksToConflate = PriorityBlockingQueue<PayloadAndBlockCounters>()
 
-  private val blocksCounter =
-    metricsFacade.createCounter(
-      category = LineaMetricsCategory.CONFLATION,
-      name = "blocks.imported",
-      description = "New blocks arriving to conflation service counter",
-    )
-  private val batchSizeInBlocksHistogram =
-    metricsFacade.createHistogram(
-      category = LineaMetricsCategory.CONFLATION,
-      name = "blocks.size",
-      description = "Number of blocks in each conflated batch",
-    )
+  private val blocksCounter = conflationMetrics.conflation.blocksImported
+  private val batchSizeInBlocksHistogram = conflationMetrics.conflation.blocksSize
 
   init {
-    metricsFacade.createGauge(
-      category = LineaMetricsCategory.CONFLATION,
-      name = "inprogress.blocks",
-      description = "Number of blocks in progress of conflation",
-      measurementSupplier = { blocksInProgress.size },
-    )
-    metricsFacade.createGauge(
-      category = LineaMetricsCategory.CONFLATION,
-      name = "queue.size",
-      description = "Number of blocks in conflation queue",
-      measurementSupplier = { blocksToConflate.size },
-    )
+    conflationMetrics.conflation.inProgressBlocks.addReporter { blocksInProgress.size }
+    conflationMetrics.conflation.queueSize.addReporter { blocksToConflate.size }
     calculator.onConflatedBatch(this::handleConflation)
   }
 

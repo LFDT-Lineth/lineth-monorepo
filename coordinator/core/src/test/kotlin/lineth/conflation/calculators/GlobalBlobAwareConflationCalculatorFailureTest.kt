@@ -5,6 +5,7 @@ import linea.domain.ConflationCalculationResult
 import linea.domain.ConflationTrigger
 import lineth.conflation.ZERO_COINBASE
 import lineth.coordination.blob.FakeBlobCompressor
+import lineth.metrics.ConflationMetrics
 import net.consensys.linea.metrics.micrometer.MicrometerMetricsFacade
 import net.consensys.linea.traces.TracesCountersV5
 import net.consensys.linea.traces.fakeTracesCountersV5
@@ -29,7 +30,7 @@ class GlobalBlobAwareConflationCalculatorFailureTest {
       conflationCalculator = conflationCalculator,
       blobCalculator = blobCalculator,
       batchesLimit = 1U,
-      metricsFacade = MicrometerMetricsFacade(SimpleMeterRegistry(), "linea"),
+      conflationMetrics = ConflationMetrics(MicrometerMetricsFacade(SimpleMeterRegistry(), "linea")),
       aggregationTargetEndBlocks = mutableSetOf(),
     )
     val blockCounters = BlockCounters(

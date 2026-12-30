@@ -27,7 +27,7 @@ import lineth.coordinator.clients.ForcedTransactionsJsonRpcClient
 import lineth.coordinator.clients.prover.ProverClientFactoryBuilder
 import lineth.coordinator.config.toJsonRpcRetry
 import lineth.coordinator.config.v2.CoordinatorConfig
-import lineth.metrics.LineaMetricsCategory
+import lineth.metrics.ConflationMetrics
 import lineth.persistence.AggregationsRepository
 import lineth.persistence.AggregationsRepositoryV2
 import lineth.persistence.BatchesRepository
@@ -88,6 +88,12 @@ class ConflationAppOrchestrator(
 ) : LongRunningService {
 
   private val log = LogManager.getLogger(ConflationAppOrchestrator::class.java)
+
+  /**
+   * Shared by both conflation apps: across a live RISC-V transition, a metric both report to, e.g.
+   * `batch.prover.pendingproofs`, is one metric that combines their values.
+   */
+  private val conflationMetrics = ConflationMetrics(metricsFacade)
 
   private val riscvCutoverTimestamp = configs.conflation.riscvStartingBlockTimestampInclusive
   private val lastFinalizedBlockTimestamp: Instant = if (lastFinalizedBlock == 0UL) {
@@ -341,12 +347,9 @@ class ConflationAppOrchestrator(
       lastFinalizedBlock.toLong(),
       batchesRepository,
     )
-    metricsFacade.createGauge(
-      category = LineaMetricsCategory.BATCH,
-      name = "proven.highest.consecutive.block.number",
-      description = "Highest proven consecutive execution batch block number",
-      measurementSupplier = { lastProvenConsecutiveBatchBlockNumberProvider.getLastKnownProvenBlockNumber() },
-    )
+    conflationMetrics.batch.provenHighestConsecutiveBlockNumber.addReporter {
+      lastProvenConsecutiveBatchBlockNumberProvider.getLastKnownProvenBlockNumber()
+    }
     lastProvenConsecutiveBatchBlockNumberProvider
   }
 
@@ -407,6 +410,7 @@ class ConflationAppOrchestrator(
       forcedTransactionsDao = forcedTransactionsDao,
       configs = configs,
       metricsFacade = metricsFacade,
+      conflationMetrics = conflationMetrics,
       proverClientFactory = inputs.proverClientFactory,
       httpJsonRpcClientFactory = httpJsonRpcClientFactory,
       l2EthClient = l2EthClient,
@@ -428,7 +432,7 @@ class ConflationAppOrchestrator(
         configs = configs,
         forcedTransactionsApp = forcedTransactionsApp,
         forcedTransactionsDao = forcedTransactionsDao,
-        metricsFacade = metricsFacade,
+        conflationMetrics = conflationMetrics,
         proverClientFactory = proverClientFactory,
         lastProvenBlockNumberProvider = lastProvenBlockNumberProvider,
         targetCheckpointPauseController = targetCheckpointPauseControllerV2,

@@ -11,9 +11,8 @@ import linea.domain.BlocksConflation
 import linea.timer.TimerSchedule
 import linea.timer.VertxPeriodicPollingService
 import lineth.conflation.ConflationHandler
-import lineth.metrics.LineaMetricsCategory
+import lineth.metrics.ConflationMetrics
 import net.consensys.linea.async.AsyncRetryer
-import net.consensys.linea.metrics.MetricsFacade
 import org.apache.logging.log4j.LogManager
 import org.apache.logging.log4j.Logger
 import tech.pegasys.teku.infrastructure.async.SafeFuture
@@ -35,7 +34,7 @@ class ExecutionProofGeneratingCoordinator(
   private val vertx: Vertx,
   private val config: Config,
   private val log: Logger = LogManager.getLogger(ExecutionProofGeneratingCoordinator::class.java),
-  metricsFacade: MetricsFacade,
+  conflationMetrics: ConflationMetrics,
 ) : ConflationHandler,
   VertxPeriodicPollingService(
     vertx = vertx,
@@ -54,12 +53,7 @@ class ExecutionProofGeneratingCoordinator(
   private val proofRequestsInProgress = ConcurrentLinkedDeque<BlockIntervalProofIndex>()
 
   init {
-    metricsFacade.createGauge(
-      category = LineaMetricsCategory.BATCH,
-      name = "prover.pendingproofs",
-      description = "Number of l2-execution proof requests waiting for responses",
-      measurementSupplier = { proofRequestsInProgress.size },
-    )
+    conflationMetrics.batch.proverPendingProofs.addReporter { proofRequestsInProgress.size }
   }
 
   private fun pollProofIndex(proofIndex: BlockIntervalProofIndex): SafeFuture<*> {

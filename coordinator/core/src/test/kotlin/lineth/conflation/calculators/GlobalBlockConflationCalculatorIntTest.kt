@@ -7,6 +7,7 @@ import linea.kotlin.ByteArrayExt
 import lineth.conflation.SafeBlockProvider
 import lineth.conflation.ZERO_COINBASE
 import lineth.coordination.blob.FakeBlobCompressor
+import lineth.metrics.ConflationMetrics
 import net.consensys.FakeFixedClock
 import net.consensys.linea.metrics.MetricsFacade
 import net.consensys.linea.traces.TracesCountersV5
@@ -76,7 +77,7 @@ class GlobalBlockConflationCalculatorIntTest {
     calculatorByTraces =
       ConflationTriggerCalculatorByExecutionTraces(
         tracesCountersLimit = fakeTracesCountersV5(100u),
-        metricsFacade = mock<MetricsFacade>(defaultAnswer = Mockito.RETURNS_DEEP_STUBS),
+        conflationMetrics = ConflationMetrics(mock<MetricsFacade>(defaultAnswer = Mockito.RETURNS_DEEP_STUBS)),
       )
     calculatorByHardFork =
       ConflationTriggerCalculatorByHardForkTimestamp(

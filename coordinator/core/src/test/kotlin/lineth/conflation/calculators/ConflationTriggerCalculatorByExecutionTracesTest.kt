@@ -3,6 +3,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import linea.domain.BlockCounters
 import linea.domain.ConflationTrigger
 import lineth.conflation.ZERO_COINBASE
+import lineth.metrics.ConflationMetrics
 import net.consensys.linea.metrics.micrometer.MicrometerMetricsFacade
 import net.consensys.linea.traces.TracesCounters
 import net.consensys.linea.traces.TracesCountersV5
@@ -21,7 +22,7 @@ class ConflationTriggerCalculatorByExecutionTracesTest {
   private val calculator =
     ConflationTriggerCalculatorByExecutionTraces(
       tracesCountersLimit = tracesLimit,
-      metricsFacade = MicrometerMetricsFacade(testMeterRegistry, "test"),
+      conflationMetrics = ConflationMetrics(MicrometerMetricsFacade(testMeterRegistry, "test")),
     )
   private lateinit var conflationTriggerConsumer: ConflationTriggerConsumer
 

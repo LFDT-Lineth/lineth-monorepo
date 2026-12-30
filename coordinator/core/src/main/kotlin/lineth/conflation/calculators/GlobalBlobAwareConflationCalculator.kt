@@ -7,8 +7,7 @@ import linea.domain.ConflationCalculationResult
 import linea.domain.ConflationTrigger
 import linea.domain.toBlockIntervalsString
 import lineth.conflation.BlobCreationHandler
-import lineth.metrics.LineaMetricsCategory
-import net.consensys.linea.metrics.MetricsFacade
+import lineth.metrics.ConflationMetrics
 import org.apache.logging.log4j.LogManager
 import org.apache.logging.log4j.Logger
 import tech.pegasys.teku.infrastructure.async.SafeFuture
@@ -26,7 +25,7 @@ class GlobalBlobAwareConflationCalculator(
   private val conflationCalculator: GlobalBlockConflationCalculator,
   private val blobCalculator: ConflationTriggerCalculatorByDataCompressed,
   private val batchesLimit: UInt,
-  metricsFacade: MetricsFacade,
+  conflationMetrics: ConflationMetrics,
   private val aggregationTargetEndBlocks: MutableSet<ULong>,
   private val blobCutOffTiggers: Set<ConflationTrigger> = setOf(
     ConflationTrigger.DATA_LIMIT,
@@ -49,54 +48,14 @@ class GlobalBlobAwareConflationCalculator(
   override val lastBlockNumber: ULong
     get() = conflationCalculator.lastBlockNumber
 
-  private val gasUsedInBlobHistogram =
-    metricsFacade.createHistogram(
-      category = LineaMetricsCategory.BLOB,
-      name = "gas",
-      description = "Total gas in each blob",
-    )
-  private val compressedDataSizeInBlobHistogram =
-    metricsFacade.createHistogram(
-      category = LineaMetricsCategory.BLOB,
-      name = "compressed.data.size",
-      description = "Compressed L2 data size in bytes of each blob",
-    )
-  private val uncompressedDataSizeInBlobHistogram =
-    metricsFacade.createHistogram(
-      category = LineaMetricsCategory.BLOB,
-      name = "uncompressed.data.size",
-      description = "Uncompressed L2 data size in bytes of each blob",
-    )
-  private val gasUsedInBatchHistogram =
-    metricsFacade.createHistogram(
-      category = LineaMetricsCategory.BATCH,
-      name = "gas",
-      description = "Total gas in each batch",
-    )
-  private val compressedDataSizeInBatchHistogram =
-    metricsFacade.createHistogram(
-      category = LineaMetricsCategory.BATCH,
-      name = "compressed.data.size",
-      description = "Compressed L2 data size in bytes of each batch",
-    )
-  private val uncompressedDataSizeInBatchHistogram =
-    metricsFacade.createHistogram(
-      category = LineaMetricsCategory.BATCH,
-      name = "uncompressed.data.size",
-      description = "Uncompressed L2 data size in bytes of each batch",
-    )
-  private val avgCompressedTxDataSizeInBatchHistogram =
-    metricsFacade.createHistogram(
-      category = LineaMetricsCategory.BATCH,
-      name = "avg.compressed.tx.data.size",
-      description = "Average compressed transaction data size in bytes of each batch",
-    )
-  private val avgUncompressedTxDataSizeInBatchHistogram =
-    metricsFacade.createHistogram(
-      category = LineaMetricsCategory.BATCH,
-      name = "avg.uncompressed.tx.data.size",
-      description = "Average uncompressed transaction data size in bytes of each batch",
-    )
+  private val gasUsedInBlobHistogram = conflationMetrics.blob.gas
+  private val compressedDataSizeInBlobHistogram = conflationMetrics.blob.compressedDataSize
+  private val uncompressedDataSizeInBlobHistogram = conflationMetrics.blob.uncompressedDataSize
+  private val gasUsedInBatchHistogram = conflationMetrics.batch.gas
+  private val compressedDataSizeInBatchHistogram = conflationMetrics.batch.compressedDataSize
+  private val uncompressedDataSizeInBatchHistogram = conflationMetrics.batch.uncompressedDataSize
+  private val avgCompressedTxDataSizeInBatchHistogram = conflationMetrics.batch.avgCompressedTxDataSize
+  private val avgUncompressedTxDataSizeInBatchHistogram = conflationMetrics.batch.avgUncompressedTxDataSize
 
   init {
     conflationCalculator.onConflatedBatch(this::handleBatchTrigger)
