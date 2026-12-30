@@ -364,6 +364,7 @@ Lineth protocol contract addresses and genesis settings.
 | `protocol.l1.contract-deployment-block-number` | L1 block number at which the rollup contract was deployed. Omit if not applicable. Example: `3`. | `ULong?` | no | - | active |
 | `protocol.l2.contract-address` | Address of the Lineth contract on L2. Example: `0xe537D669CA013d86EBeF1D64e40fC74CADC91987`. | `String` | yes | - | active |
 | `protocol.l2.contract-deployment-block-number` | L2 block number at which the contract was deployed. Omit if not applicable. Example: `3`. | `ULong?` | no | - | active |
+| `protocol.l2.evm-forks` | RISC-V only. EVM forks of the L2, each with its `activation-timestamp` and its `system-contracts` keyed by `eth_config` name. Needed only for a fork the node's `eth_config` no longer reports, when the coordinator restarts with batches from that fork still to be proven. Example: `[{ activation-timestamp = "2027-01-01T00:00:00Z", system-contracts = { BEACON_ROOTS_ADDRESS = "0x...", ... } }]`. | `List<EvmForkToml>` | no | `[]` | active |
 
 ### `prover`
 
