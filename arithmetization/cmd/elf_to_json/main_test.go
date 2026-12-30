@@ -160,9 +160,9 @@ func TestWriteJSONPreservesPartialByte(t *testing.T) {
 	inputs := map[string]bit.Array{
 		predecoding.EntryPointAndBlobsCountInput: mustDecodeHex(t, "0080000000000002"),
 		predecoding.BlobsOffsetAndSizeInput: mustDecodeHex(t, "0080000000000004"+
-			"0880000000000001"),
+			"0880000000000004"),
 		predecoding.BlobsExecutableInput: predecoding.BitArrayFromBytes(0x80),
-		predecoding.BlobsDataInput:       predecoding.BitArrayFromBytes(1, 2, 3, 4, 5),
+		predecoding.BlobsDataInput:       predecoding.BitArrayFromBytes(1, 2, 3, 4, 5, 6, 7, 8),
 		predecoding.InstructionBaseInput: mustDecodeHex(t, "00800000"),
 		predecoding.DecodedInput:         bit.NewArray([]byte{0xaa, 0xba}, 15, bit.BigEndian),
 	}
@@ -180,6 +180,26 @@ func TestWriteJSONPreservesPartialByte(t *testing.T) {
 	}
 	if !decoded.Equals(inputs[predecoding.DecodedInput]) {
 		t.Fatalf("decoded input lost bits or bit length: %s", decoded.String())
+	}
+}
+
+func TestSplitBlobDataSwapsWordBytes(t *testing.T) {
+	data := []byte{0x13, 0x00, 0x00, 0x00, 0x97, 0x02, 0x00, 0x00, 0xaa, 0xbb, 0xcc, 0xdd}
+	metadata, _ := hex.DecodeString("0080000000000008" + "0880000000000004")
+	got, err := splitBlobData(data, metadata)
+	if err != nil {
+		t.Fatalf("splitBlobData() error = %v", err)
+	}
+	want := []string{"00000013" + "00000297", "ddccbbaa"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("splitBlobData() = %v, want %v", got, want)
+	}
+}
+
+func TestSplitBlobDataRejectsPartialWord(t *testing.T) {
+	metadata, _ := hex.DecodeString("0080000000000005")
+	if _, err := splitBlobData([]byte{1, 2, 3, 4, 5}, metadata); err == nil {
+		t.Fatal("splitBlobData(5-byte blob) error = nil")
 	}
 }
 

@@ -366,8 +366,11 @@ func splitBlobData(data, metadata []byte) ([]string, error) {
 		if size > uint64(len(data)) {
 			return nil, fmt.Errorf("blob metadata exceeds encoded data")
 		}
+		if size%wordSize != 0 {
+			return nil, fmt.Errorf("blob size %d is not a multiple of %d", size, wordSize)
+		}
 		if size != 0 {
-			records = append(records, hex.EncodeToString(data[:size]))
+			records = append(records, hex.EncodeToString(swapWordBytes(data[:size])))
 		}
 		data = data[size:]
 	}
@@ -375,4 +378,17 @@ func splitBlobData(data, metadata []byte) ([]string, error) {
 		return nil, fmt.Errorf("encoded blob data exceeds metadata")
 	}
 	return records, nil
+}
+
+// swapWordBytes returns a copy of data, whose length must be a multiple of
+// wordSize, with the bytes of every wordSize-byte word reversed. Blob bytes
+// are in memory order, so each word is little-endian; ZkC parses each
+// blobs_data element as a big-endian u32, so after the swap the element is
+// the word's value and main.zkc can write it to RAM with write_32 as is.
+func swapWordBytes(data []byte) []byte {
+	swapped := make([]byte, len(data))
+	for i := 0; i < len(data); i += wordSize {
+		binary.BigEndian.PutUint32(swapped[i:], binary.LittleEndian.Uint32(data[i:]))
+	}
+	return swapped
 }
