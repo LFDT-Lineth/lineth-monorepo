@@ -290,6 +290,21 @@ export async function buildPostmanServices(
   const infra = await buildSharedInfrastructure(config, db, logger);
   const services: PostmanServices = {};
 
+  // Fields picked one by one: the config also holds RPC URLs and signer secrets, which must not be logged.
+  logger.info("Postman starting.", {
+    l1L2AutoClaimEnabled: config.l1L2AutoClaimEnabled,
+    l2L1AutoClaimEnabled: config.l2L1AutoClaimEnabled,
+    l1ChainId: infra.l1.chainId,
+    l2ChainId: infra.l2.chainId,
+    l1MessageServiceAddress: l1Config.messageServiceContractAddress,
+    l2MessageServiceAddress: l2Config.messageServiceContractAddress,
+    l1SignerAddress: infra.l1.account.address,
+    l2SignerAddress: infra.l2.account.address,
+    l1PollingInterval: l1Config.listener.pollingInterval,
+    l2PollingInterval: l2Config.listener.pollingInterval,
+    logLevel: config.loggerOptions?.level ?? "info",
+  });
+
   if (config.l1L2AutoClaimEnabled) {
     services.l1ToL2App = await buildL1ToL2Pipeline(
       infra,

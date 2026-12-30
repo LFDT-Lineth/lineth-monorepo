@@ -1,11 +1,10 @@
 import { describe, it, expect, beforeEach } from "@jest/globals";
 import { mock } from "jest-mock-extended";
+import { TransactionReceiptNotFoundError, type PublicClient } from "viem";
 
 import { TEST_ADDRESS_1, TEST_TRANSACTION_HASH } from "../../../../../utils/testing/constants";
 import { TestLogger } from "../../../../../utils/testing/helpers";
 import { ViemProvider } from "../ViemProvider";
-
-import type { PublicClient } from "viem";
 
 describe("ViemProvider", () => {
   let publicClient: ReturnType<typeof mock<PublicClient>>;
@@ -69,13 +68,25 @@ describe("ViemProvider", () => {
       });
     });
 
-    it("returns null and logs warning when receipt not found", async () => {
-      const rpcError = new Error("not found");
-      publicClient.getTransactionReceipt.mockRejectedValue(rpcError);
+    it("returns null and logs debug when the receipt is not found", async () => {
+      const notFound = new TransactionReceiptNotFoundError({ hash: TEST_TRANSACTION_HASH });
+      publicClient.getTransactionReceipt.mockRejectedValue(notFound);
       const loggerDebugSpy = jest.spyOn(logger, "debug");
 
       await expect(provider.getTransactionReceipt(TEST_TRANSACTION_HASH)).resolves.toBeNull();
       expect(loggerDebugSpy).toHaveBeenCalledWith("Failed to fetch transaction receipt.", {
+        txHash: TEST_TRANSACTION_HASH,
+        error: notFound,
+      });
+    });
+
+    it("returns null and logs warning on any other error", async () => {
+      const rpcError = new Error("connection refused");
+      publicClient.getTransactionReceipt.mockRejectedValue(rpcError);
+      const loggerWarnSpy = jest.spyOn(logger, "warn");
+
+      await expect(provider.getTransactionReceipt(TEST_TRANSACTION_HASH)).resolves.toBeNull();
+      expect(loggerWarnSpy).toHaveBeenCalledWith("Failed to fetch transaction receipt.", {
         txHash: TEST_TRANSACTION_HASH,
         error: rpcError,
       });
@@ -129,12 +140,12 @@ describe("ViemProvider", () => {
     });
 
     it("returns null and logs warning on error", async () => {
-      const rpcError = new Error("block not found");
+      const rpcError = new Error("connection refused");
       publicClient.getBlock.mockRejectedValue(rpcError);
-      const loggerDebugSpy = jest.spyOn(logger, "debug");
+      const loggerWarnSpy = jest.spyOn(logger, "warn");
 
       await expect(provider.getBlock(9999n)).resolves.toBeNull();
-      expect(loggerDebugSpy).toHaveBeenCalledWith("Failed to fetch block.", {
+      expect(loggerWarnSpy).toHaveBeenCalledWith("Failed to fetch block.", {
         blockNumber: 9999n,
         error: rpcError,
       });
@@ -184,14 +195,14 @@ describe("ViemProvider", () => {
       });
     });
 
-    it("returns null and logs warning when transaction not found", async () => {
-      const rpcError = new Error("not found");
+    it("returns null and logs warning on error", async () => {
+      const rpcError = new Error("connection refused");
       publicClient.getTransaction.mockRejectedValue(rpcError);
-      const loggerDebugSpy = jest.spyOn(logger, "debug");
+      const loggerWarnSpy = jest.spyOn(logger, "warn");
 
       await expect(provider.getTransaction(TEST_TRANSACTION_HASH)).resolves.toBeNull();
-      expect(loggerDebugSpy).toHaveBeenCalledWith("Failed to fetch transaction.", {
-        transactionHash: TEST_TRANSACTION_HASH,
+      expect(loggerWarnSpy).toHaveBeenCalledWith("Failed to fetch transaction.", {
+        txHash: TEST_TRANSACTION_HASH,
         error: rpcError,
       });
     });

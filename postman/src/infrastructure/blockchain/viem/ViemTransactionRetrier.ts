@@ -16,7 +16,7 @@ export class ViemTransactionRetrier implements ITransactionRetrier {
   ) {}
 
   public async retryWithHigherFee(transactionHash: Hash, attempt: number): Promise<TransactionSubmission> {
-    this.logger.debug("Retrying transaction with higher fee.", { transactionHash, attempt });
+    this.logger.debug("Retrying transaction with higher fee.", { claimTxHash: transactionHash, attempt });
 
     const transaction = await this.publicClient.getTransaction({ hash: transactionHash });
     if (!transaction) {
@@ -30,10 +30,10 @@ export class ViemTransactionRetrier implements ITransactionRetrier {
     );
 
     this.logger.debug("Bumped fees computed.", {
-      transactionHash,
+      claimTxHash: transactionHash,
       attempt,
-      maxFeePerGas: maxFeePerGas.toString(),
-      maxPriorityFeePerGas: maxPriorityFeePerGas.toString(),
+      maxFeePerGas,
+      maxPriorityFeePerGas,
     });
 
     const txHash = await this.walletClient.sendTransaction({
@@ -61,7 +61,7 @@ export class ViemTransactionRetrier implements ITransactionRetrier {
     nonce: number,
     stuckFees?: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint },
   ): Promise<Hash> {
-    this.logger.warn("Cancelling transaction.", { nonce, signerAddress: this.account.address });
+    this.logger.warn("Cancelling transaction.", { claimTxNonce: nonce, signerAddress: this.account.address });
 
     const aggressive = await this.getAggressiveFees();
 

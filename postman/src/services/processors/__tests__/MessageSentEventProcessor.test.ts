@@ -95,11 +95,12 @@ describe("TestMessageSentEventProcessor", () => {
 
       await messageSentEventProcessor.process();
 
-      expect(loggerInfoSpy).toHaveBeenCalledTimes(3);
+      expect(loggerInfoSpy).toHaveBeenCalledTimes(2);
       expect(loggerInfoSpy).toHaveBeenCalledWith("MessageSent event stored.", {
         messageHash: testMessageSentEvent.messageHash,
+        toStatus: MessageStatus.SENT,
         blockNumber: testMessageSentEvent.blockNumber,
-        transactionHash: testMessageSentEvent.transactionHash,
+        sentTxHash: testMessageSentEvent.transactionHash,
       });
       expect(loggerInfoSpy).toHaveBeenCalledWith("Fetched and stored MessageSent events.", {
         total: 1,
@@ -142,7 +143,7 @@ describe("TestMessageSentEventProcessor", () => {
 
       await messageSentEventProcessor.process();
 
-      expect(loggerInfoSpy).toHaveBeenCalledTimes(2);
+      expect(loggerInfoSpy).toHaveBeenCalledTimes(1);
       expect(loggerInfoSpy).not.toHaveBeenCalledWith("MessageSent event stored.", expect.anything());
       expect(loggerInfoSpy).toHaveBeenCalledWith("Fetched and stored MessageSent events.", {
         total: 1,
@@ -217,12 +218,13 @@ describe("TestMessageSentEventProcessor", () => {
 
       await messageSentEventProcessor.process();
 
-      // 1 "Fetching events." + 1 per-event log (only the sent one) + 1 summary
-      expect(loggerInfoSpy).toHaveBeenCalledTimes(3);
+      // 1 per-event log (only the sent one) + 1 summary; "Fetching events." is debug
+      expect(loggerInfoSpy).toHaveBeenCalledTimes(2);
       expect(loggerInfoSpy).toHaveBeenCalledWith("MessageSent event stored.", {
         messageHash: testMessageSentEvent.messageHash,
+        toStatus: MessageStatus.SENT,
         blockNumber: testMessageSentEvent.blockNumber,
-        transactionHash: testMessageSentEvent.transactionHash,
+        sentTxHash: testMessageSentEvent.transactionHash,
       });
       expect(loggerInfoSpy).toHaveBeenCalledWith("Fetched and stored MessageSent events.", {
         total: 2,
@@ -266,11 +268,12 @@ describe("TestMessageSentEventProcessor", () => {
 
       await messageSentEventProcessor.process();
 
-      expect(loggerInfoSpy).toHaveBeenCalledTimes(3);
+      expect(loggerInfoSpy).toHaveBeenCalledTimes(2);
       expect(loggerInfoSpy).toHaveBeenCalledWith("MessageSent event stored.", {
         messageHash: testMessageSentEventWithCallData.messageHash,
+        toStatus: MessageStatus.SENT,
         blockNumber: testMessageSentEventWithCallData.blockNumber,
-        transactionHash: testMessageSentEventWithCallData.transactionHash,
+        sentTxHash: testMessageSentEventWithCallData.transactionHash,
       });
       expect(messageRepositoryInsertSpy).toHaveBeenCalledTimes(1);
       expect(messageRepositoryInsertSpy).toHaveBeenCalledWith(expectedMessageToInsert);
@@ -303,10 +306,18 @@ describe("TestMessageSentEventProcessor", () => {
       databaseService.getLatestMessageSent.mockResolvedValue(testMessage({ sentBlockNumber: 50 }));
       provider.getBlockNumber.mockResolvedValue(1000);
       l1LogClientMock.getMessageSentEvents.mockResolvedValue([]);
+      const loggerInfoSpy = jest.spyOn(logger, "info");
+      const loggerDebugSpy = jest.spyOn(logger, "debug");
 
       await processor.process();
       await processor.process();
 
+      expect(loggerInfoSpy).not.toHaveBeenCalledWith("Fetched and stored MessageSent events.", expect.anything());
+      expect(loggerDebugSpy).toHaveBeenCalledWith("Fetched and stored MessageSent events.", {
+        total: 0,
+        sentCount: 0,
+        excludedCount: 0,
+      });
       expect(fromBlockOf(0)).toBe(50);
       expect(fromBlockOf(1)).toBe(61); // 50 + maxBlocksToFetchLogs + 1
     });

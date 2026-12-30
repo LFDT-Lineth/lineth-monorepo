@@ -64,9 +64,9 @@ export class ViemLineaGasProvider implements ILineaGasProvider {
     const rawMaxFeePerGas = latestBaseFee * 2n + maxPriorityFeePerGas;
 
     this.logger.debug("Gas fees estimated via standard eth_estimateGas + getFeeHistory.", {
-      gasLimit: gasLimit.toString(),
-      maxPriorityFeePerGas: maxPriorityFeePerGas.toString(),
-      rawMaxFeePerGas: rawMaxFeePerGas.toString(),
+      gasLimit,
+      maxPriorityFeePerGas,
+      rawMaxFeePerGas,
     });
 
     return this.applyFeeCap(gasLimit, rawMaxFeePerGas, maxPriorityFeePerGas);
@@ -78,8 +78,8 @@ export class ViemLineaGasProvider implements ILineaGasProvider {
 
     if (capped) {
       this.logger.debug("Gas fee capped to maxFeePerGasCap.", {
-        rawMaxFeePerGas: rawMaxFeePerGas.toString(),
-        cappedMaxFeePerGas: maxFeePerGas.toString(),
+        rawMaxFeePerGas,
+        cappedMaxFeePerGas: maxFeePerGas,
       });
     }
 

@@ -79,9 +79,10 @@ export class MessageSentEventProcessor implements IMessageSentEventProcessor {
         const rejected = e.rejectedEntity as Message & { logIndex: number };
         this.cursor = { fromBlock: rejected.sentBlockNumber, fromBlockLogIndex: rejected.logIndex };
         this.logger.warn("Something went wrong with database access. Restarting.", {
-          fromBlockNum: this.cursor.fromBlock,
-          fromLogIndex: this.cursor.fromBlockLogIndex,
-          errorMessage: e.message,
+          fromBlock: this.cursor.fromBlock,
+          fromBlockLogIndex: this.cursor.fromBlockLogIndex,
+          messageHash: rejected.messageHash,
+          error: e.cause,
         });
       } else {
         this.logger.error("Unexpected error processing events.", { error: e });
@@ -110,7 +111,7 @@ export class MessageSentEventProcessor implements IMessageSentEventProcessor {
       return { fromBlock, fromBlockLogIndex };
     }
 
-    this.logger.info("Fetching events.", { fromBlock, toBlock });
+    this.logger.debug("Fetching events.", { fromBlock, toBlock });
 
     const events = await this.logClient.getMessageSentEvents({
       filters: {
@@ -142,19 +143,20 @@ export class MessageSentEventProcessor implements IMessageSentEventProcessor {
 
       if (shouldBeProcessed) {
         sentCount++;
-        // Per-event info log: keeps full message-hash traceability without
+        // Per-event line: keeps full message-hash traceability without
         // emitting a multi-MB single line for the whole batch.
         this.logger.info("MessageSent event stored.", {
           messageHash: event.messageHash,
+          toStatus: MessageStatus.SENT,
           blockNumber: event.blockNumber,
-          transactionHash: event.transactionHash,
+          sentTxHash: event.transactionHash,
         });
       } else {
         excludedCount++;
       }
     }
 
-    this.logger.info("Fetched and stored MessageSent events.", {
+    this.logger[events.length === 0 ? "debug" : "info"]("Fetched and stored MessageSent events.", {
       total: events.length,
       sentCount,
       excludedCount,
@@ -210,7 +212,7 @@ export class MessageSentEventProcessor implements IMessageSentEventProcessor {
       this.logger.debug("Message has been excluded because it does not match the criteria.", {
         criteria: filters.criteriaExpression,
         messageHash: event.messageHash,
-        transactionHash: event.transactionHash,
+        sentTxHash: event.transactionHash,
       });
       return false;
     }
