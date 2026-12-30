@@ -203,6 +203,7 @@ tasks.named('clean').configure { t ->
   doLast {
     [
       new File(rootPath, 'tmp/besu-eth'),
+      new File(rootPath, 'tmp/besu-shomei-plugin'), // TEMPORARY, see the shomei section below
       new File(mavenLocalBasePath, 'besu'),
       new File(mavenLocalBasePath, 'org/hyperledger/besu/bom')
     ].each { f ->
@@ -221,6 +222,122 @@ tasks.named('clean').configure { t ->
       t.logger.lifecycle("Deleted: ${cachedResolvedFilePath}")
     }
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// TEMPORARY: besu-shomei-plugin built from source at a pinned commit.
+//
+// The plugin's port to the plugin-api-refactor lifecycle is
+// Consensys-Incorporated/besu-shomei-plugin#110, not yet merged or released. Until a release
+// exists, the tracer tests and the package take the plugin from this build: the commit pinned as
+// besuShomeiPluginCommit in gradle/libs.versions.toml is checked out under tmp/besu-shomei-plugin
+// (next to tmp/besu-eth) and built with its own Gradle against the Besu this module publishes to
+// Maven local and the arithmetization module published alongside, so no release of either is
+// needed. The checkout script never runs git outside a verified clone of the plugin repository.
+//
+// Revert once the release exists: delete this section and scripts/checkout-shomei-plugin.sh,
+// put besuShomeiPluginVersion back in gradle/libs.versions.toml, restore the download task in
+// tracer/gradle/tests.gradle, the wget in linea-besu/package/scripts/assemble-packages.sh and
+// the shomei lines of linea-besu/package/Makefile, and set SHOMEI_PLUGIN_VERSION in
+// linea-besu/package/versions.env to the release.
+// ---------------------------------------------------------------------------------------------
+// The fork carrying the port; switch to Consensys-Incorporated/besu-shomei-plugin once #110 merges.
+def shomeiPluginRepo = 'https://github.com/vivek-0509/besu-shomei-plugin.git'
+def shomeiPluginCommit = rootProject.libs.versions.besuShomeiPluginCommit.get()
+// 'v' + short commit keeps the besu-shomei-plugin-v<version>.jar name the package expects
+def shomeiPluginVersion = "v${shomeiPluginCommit.take(7)}"
+def shomeiCheckoutDir = new File(rootDirFile, 'tmp/besu-shomei-plugin')
+def shomeiDistZip = new File(shomeiCheckoutDir, "build/distributions/besu-shomei-plugin-${shomeiPluginVersion}.zip")
+// Task outputs stay under build/: Gradle pre-creates declared output directories, and a
+// pre-created (empty) .git under the checkout would make git resolve to this repository.
+def shomeiCheckoutMarker = layout.buildDirectory.file('shomei-plugin/checkout-commit')
+def shomeiBuiltZip = layout.buildDirectory.file("shomei-plugin/besu-shomei-plugin-${shomeiPluginVersion}.zip")
+def shomeiInstallDir = layout.buildDirectory.dir('install/besu-shomei-plugin')
+// The plugin's build requires Java 25, like this repository: hand it the same toolchain.
+def shomeiJavaHome = javaToolchains.launcherFor {
+  languageVersion = JavaLanguageVersion.of(25)
+}.map { it.metadata.installationPath.asFile.absolutePath }
+// Resolved lazily: the Besu version may build Besu on demand, and the arithmetization version is
+// the one its publishToMavenLocal publishes (dev-<commit> or the release version).
+def shomeiBesuVersion = providers.provider { rootProject.ext.resolveBesuVersion() }
+def shomeiArithmetizationVersion = providers.provider {
+  project(':tracer:arithmetization').publishing.publications.mavenJava.version
+}
+
+def checkoutShomeiPlugin = tasks.register('checkoutShomeiPlugin', Exec) { t ->
+  group = 'Build'
+  description = 'TEMPORARY: checks out besu-shomei-plugin at the pinned commit under tmp/besu-shomei-plugin'
+  inputs.property('pluginRepo', shomeiPluginRepo)
+  inputs.property('pluginCommit', shomeiPluginCommit)
+  outputs.file(shomeiCheckoutMarker)
+  // a checkout removed by hand or by clean is redone even when the marker is current
+  outputs.upToDateWhen { new File(shomeiCheckoutDir, '.git/HEAD').isFile() }
+  environment PLUGIN_DIR: shomeiCheckoutDir.absolutePath,
+      PLUGIN_REPO: shomeiPluginRepo,
+      PLUGIN_COMMIT: shomeiPluginCommit
+  commandLine 'bash', new File(projectDir, 'scripts/checkout-shomei-plugin.sh').absolutePath
+  doLast {
+    def marker = shomeiCheckoutMarker.get().asFile
+    marker.parentFile.mkdirs()
+    marker.text = shomeiPluginCommit
+  }
+}
+
+def buildShomeiPlugin = tasks.register('buildShomeiPlugin', Exec) { t ->
+  group = 'Build'
+  description = 'TEMPORARY: builds the besu-shomei-plugin distribution zip against the locally published Besu and arithmetization'
+  dependsOn checkoutShomeiPlugin
+  dependsOn tasks.named('buildAndPublishBesu')
+  dependsOn ':tracer:arithmetization:publishToMavenLocal'
+  inputs.property('pluginCommit', shomeiPluginCommit)
+  inputs.property('pluginVersion', shomeiPluginVersion)
+  inputs.property('besuVersion', shomeiBesuVersion)
+  inputs.property('arithmetizationVersion', shomeiArithmetizationVersion)
+  outputs.file(shomeiBuiltZip)
+  workingDir shomeiCheckoutDir
+  executable './gradlew'
+  doFirst {
+    if (!new File(shomeiCheckoutDir, 'gradlew').isFile()) {
+      throw new GradleException("${shomeiCheckoutDir} holds no besu-shomei-plugin checkout; run checkoutShomeiPlugin")
+    }
+    environment 'JAVA_HOME', shomeiJavaHome.get()
+    args = [
+      '--no-daemon',
+      '--console=plain',
+      '-Dorg.gradle.jvmargs=-Xmx1g',
+      'distZip',
+      '-x', 'test',
+      "-PbesuVersion=${shomeiBesuVersion.get()}",
+      "-ParithmetizationVersion=${shomeiArithmetizationVersion.get()}",
+      "-PreleaseVersion=${shomeiPluginVersion}",
+    ]
+    t.logger.lifecycle("Building besu-shomei-plugin {} at {} against Besu {} and arithmetization {}",
+        shomeiPluginVersion, shomeiPluginCommit, shomeiBesuVersion.get(), shomeiArithmetizationVersion.get())
+  }
+  doLast {
+    if (!shomeiDistZip.isFile()) {
+      throw new GradleException("the besu-shomei-plugin build produced no ${shomeiDistZip}")
+    }
+    def target = shomeiBuiltZip.get().asFile
+    target.parentFile.mkdirs()
+    java.nio.file.Files.copy(shomeiDistZip.toPath(), target.toPath(),
+        java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+  }
+}
+
+// The plugin's zip holds its jar and runtime dependencies under a versioned folder; flattened,
+// it is the plugins-directory layout the package copies, like the sequencer and tracer
+// build/install folders. Sync, so a previous version's jars do not linger.
+tasks.register('installShomeiPlugin', Sync) {
+  group = 'Build'
+  description = 'TEMPORARY: unpacks the besu-shomei-plugin distribution into build/install/besu-shomei-plugin'
+  from(buildShomeiPlugin.map { zipTree(it.outputs.files.singleFile) })
+  into shomeiInstallDir
+  eachFile { fcp ->
+    fcp.relativePath = new RelativePath(true, fcp.file.name)
+  }
+  includeEmptyDirs = false
+  duplicatesStrategy = DuplicatesStrategy.FAIL
 }
 
 /**

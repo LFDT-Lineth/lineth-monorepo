@@ -19,11 +19,9 @@ import static net.consensys.linea.plugins.rpc.LineCounterGenerator.createLineCou
 
 import com.google.common.base.Stopwatch;
 import java.util.Map;
-import java.util.Optional;
 import java.util.TreeMap;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import net.consensys.linea.plugins.BesuServiceProvider;
 import net.consensys.linea.plugins.config.LineaL1L2BridgeSharedConfiguration;
 import net.consensys.linea.plugins.config.LineaTracerSharedConfiguration;
 import net.consensys.linea.plugins.rpc.RequestLimiter;
@@ -31,7 +29,7 @@ import net.consensys.linea.plugins.rpc.Validator;
 import net.consensys.linea.plugins.rpc.tracegeneration.TraceRequestParams;
 import net.consensys.linea.zktracer.LineCountingTracer;
 import net.consensys.linea.zktracer.json.JsonConverter;
-import org.hyperledger.besu.plugin.ServiceManager;
+import org.hyperledger.besu.plugin.services.BlockchainService;
 import org.hyperledger.besu.plugin.services.TraceService;
 import org.hyperledger.besu.plugin.services.rpc.PluginRpcRequest;
 
@@ -46,10 +44,25 @@ import org.hyperledger.besu.plugin.services.rpc.PluginRpcRequest;
 public class ConflatedCountTracesV2 {
   private static final JsonConverter CONVERTER = JsonConverter.builder().build();
   private final RequestLimiter requestLimiter;
-  private final ServiceManager besuContext;
   private final LineaL1L2BridgeSharedConfiguration l1L2BridgeSharedConfiguration;
   private final LineaTracerSharedConfiguration tracerSharedConfiguration;
   private TraceService traceService;
+  private BlockchainService blockchainService;
+
+  /**
+   * Provides the Besu services this method uses. Called from the plugin's start phase, since the
+   * services exist only from there; the endpoint itself is registered earlier.
+   *
+   * @param traceService the trace service
+   * @param blockchainService the blockchain service
+   * @return this method object
+   */
+  public ConflatedCountTracesV2 init(
+      final TraceService traceService, final BlockchainService blockchainService) {
+    this.traceService = traceService;
+    this.blockchainService = blockchainService;
+    return this;
+  }
 
   public String getNamespace() {
     return "linea";
@@ -72,9 +85,6 @@ public class ConflatedCountTracesV2 {
   private ConflatedLineCounts countConflation(PluginRpcRequest request) {
     final Stopwatch sw = Stopwatch.createStarted();
 
-    this.traceService =
-        Optional.ofNullable(traceService).orElse(BesuServiceProvider.getTraceService(besuContext));
-
     final Object[] rawParams = request.getParams();
 
     Validator.validatePluginRpcRequestParams(rawParams);
@@ -88,7 +98,7 @@ public class ConflatedCountTracesV2 {
     final long toBlock = params.endBlockNumber();
     final LineCountingTracer counter =
         createLineCountingTracer(
-            besuContext,
+            blockchainService,
             tracerSharedConfiguration,
             l1L2BridgeSharedConfiguration,
             fromBlock,

@@ -22,16 +22,16 @@ import io.vertx.core.http.HttpServerOptions;
 import io.vertx.core.json.JsonObject;
 import io.vertx.ext.web.Router;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.extern.slf4j.Slf4j;
 import net.consensys.linea.plugins.AbstractLineaOptionsPlugin;
-import net.consensys.linea.plugins.BesuServiceProvider;
 import net.consensys.linea.plugins.LineaOptionsPluginConfiguration;
 import net.consensys.linea.plugins.rpc.RequestLimiter;
 import net.consensys.linea.plugins.rpc.RequestLimiterDispatcher;
 import org.hyperledger.besu.plugin.BesuPlugin;
-import org.hyperledger.besu.plugin.ServiceManager;
+import org.hyperledger.besu.plugin.RegistrationContext;
+import org.hyperledger.besu.plugin.RunningContext;
+import org.hyperledger.besu.plugin.StartContext;
 import org.hyperledger.besu.plugin.services.sync.SynchronizationService;
 
 @Slf4j
@@ -43,18 +43,20 @@ public class TracerReadinessPlugin extends AbstractLineaOptionsPlugin {
 
   private SynchronizationService synchronizationService;
   private HttpServer server;
-  private ServiceManager besuContext;
   private TracerReadinessConfiguration configuration;
 
   /**
-   * Register the needed Besu services.
+   * Reads the plugin configuration, whose option values are bound when registration runs.
    *
-   * @param context the BesuContext to be used.
+   * @param context the registration-phase context
    */
   @Override
-  public void register(final ServiceManager context) {
+  public void register(final RegistrationContext context) {
     super.register(context);
-    this.besuContext = context;
+
+    this.configuration =
+        (TracerReadinessConfiguration)
+            getConfigurationByKey(TracerReadinessCliOptions.CONFIG_KEY).optionsConfig();
   }
 
   @Override
@@ -65,22 +67,13 @@ public class TracerReadinessPlugin extends AbstractLineaOptionsPlugin {
   }
 
   @Override
-  public void beforeExternalServices() {
-    super.beforeExternalServices();
-
-    this.configuration =
-        (TracerReadinessConfiguration)
-            getConfigurationByKey(TracerReadinessCliOptions.CONFIG_KEY).optionsConfig();
-  }
-
-  @Override
-  public void start() {
-    super.start();
+  public void start(final StartContext context) {
+    super.start(context);
 
     // TODO: Checking for isInMaxBlockBehindRange is temporarily disabled until we find a way for
     // more frequent sync status updates, because currently they happen only if the node loses a
     // peer.
-    //    BesuServiceProvider.getBesuEventsService(this.besuContext)
+    //    context.getBesuService(BesuEvents.class)
     //        .addSyncStatusListener(
     //            syncStatus ->
     //                syncStatus.ifPresent(
@@ -97,6 +90,20 @@ public class TracerReadinessPlugin extends AbstractLineaOptionsPlugin {
     //
     //                      isInSync.set(isInMaxBlockBehindRange);
     //                    }));
+  }
+
+  /**
+   * Opens the readiness endpoint once the main loop is up. The endpoint reports the initial sync
+   * status, which is a running-phase fact, so the server is started here rather than in {@link
+   * #start(StartContext)}: a probe before this point gets a refused connection instead of DOWN.
+   *
+   * @param context the running-phase context
+   */
+  @Override
+  public void afterMainLoop(final RunningContext context) {
+    super.afterMainLoop(context);
+
+    synchronizationService = context.getBesuService(SynchronizationService.class);
 
     // Initialize Vertx
     final Vertx vertx = Vertx.vertx();
@@ -159,11 +166,6 @@ public class TracerReadinessPlugin extends AbstractLineaOptionsPlugin {
   }
 
   private boolean isTracerReady() {
-    // This service cannot be initialized in register method.
-    this.synchronizationService =
-        Optional.ofNullable(synchronizationService)
-            .orElse(BesuServiceProvider.getSynchronizationService(besuContext));
-
     final RequestLimiter requestLimiter =
         RequestLimiterDispatcher.getLimiter(
             RequestLimiterDispatcher.SINGLE_INSTANCE_REQUEST_LIMITER_KEY);
@@ -177,6 +179,11 @@ public class TracerReadinessPlugin extends AbstractLineaOptionsPlugin {
   @Override
   public void stop() {
     super.stop();
+    // stop() runs for every plugin whose start() returned, also when the node failed before
+    // afterMainLoop(), in which case the server was never opened
+    if (server == null) {
+      return;
+    }
     try {
       server.close().toCompletionStage().toCompletableFuture().get();
     } catch (Exception e) {

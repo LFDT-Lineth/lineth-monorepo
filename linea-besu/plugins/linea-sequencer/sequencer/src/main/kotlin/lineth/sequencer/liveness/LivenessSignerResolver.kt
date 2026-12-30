@@ -11,13 +11,13 @@ import linea.crypto.Signer
 import lineth.config.LineaLivenessServiceConfiguration
 import lineth.config.LineaLivenessServiceConfiguration.SignerType
 import lineth.signing.SignerService
-import org.hyperledger.besu.plugin.ServiceManager
+import org.hyperledger.besu.plugin.StartContext
 import org.web3j.crypto.Keys
 import org.web3j.utils.Numeric
 import java.math.BigInteger
 
 /** Resolves and validates the signer configured for liveness transactions. */
-class LivenessSignerResolver(private val serviceManager: ServiceManager) {
+class LivenessSignerResolver(private val context: StartContext) {
   fun resolve(
     configuration: LineaLivenessServiceConfiguration,
   ): Signer<Secp256k1Signature> {
@@ -25,8 +25,8 @@ class LivenessSignerResolver(private val serviceManager: ServiceManager) {
       when (configuration.signerType()) {
         SignerType.WEB3SIGNER -> Web3SignerDigestSigner(configuration)
         SignerType.CUSTOM ->
-          serviceManager
-            .getService(SignerService::class.java)
+          context
+            .getPluginService(SignerService::class.java)
             .orElseThrow {
               IllegalStateException(
                 "No SignerService is registered for CUSTOM liveness signing",

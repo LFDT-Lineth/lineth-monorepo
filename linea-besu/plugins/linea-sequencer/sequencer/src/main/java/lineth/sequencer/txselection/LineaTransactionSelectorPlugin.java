@@ -30,7 +30,8 @@ import lineth.sequencer.txselection.selectors.ProfitableTransactionSelector;
 import lombok.extern.slf4j.Slf4j;
 import net.consensys.linea.plugins.config.LineaL1L2BridgeSharedConfiguration;
 import org.hyperledger.besu.plugin.BesuPlugin;
-import org.hyperledger.besu.plugin.ServiceManager;
+import org.hyperledger.besu.plugin.RegistrationContext;
+import org.hyperledger.besu.plugin.StartContext;
 import org.hyperledger.besu.plugin.services.TransactionSelectionService;
 
 /**
@@ -41,20 +42,24 @@ import org.hyperledger.besu.plugin.services.TransactionSelectionService;
 @Slf4j
 @AutoService(BesuPlugin.class)
 public class LineaTransactionSelectorPlugin extends AbstractLineaRequiredPlugin {
-  private TransactionSelectionService transactionSelectionService;
-  private LivenessSignerResolver livenessSignerResolver;
+  private final ForwardingTransactionSelectorFactory selectorFactory =
+      new ForwardingTransactionSelectorFactory(
+          LineaTransactionSelectorFactory.class.getSimpleName());
   private Optional<JsonRpcManager> rejectedTxJsonRpcManager = Optional.empty();
 
   @Override
-  public void doRegister(final ServiceManager serviceManager) {
-    livenessSignerResolver = new LivenessSignerResolver(serviceManager);
-    transactionSelectionService =
-        serviceManager
-            .getService(TransactionSelectionService.class)
-            .orElseThrow(
-                () ->
-                    new RuntimeException(
-                        "Failed to obtain TransactionSelectionService from the ServiceManager."));
+  public void doRegister(final RegistrationContext context) {
+    // option values are bound when registration runs: a missing configuration is rejected here,
+    // before the database is opened
+    if (l1L2BridgeSharedConfiguration().equals(LineaL1L2BridgeSharedConfiguration.TEST_DEFAULT)) {
+      throw new IllegalArgumentException("L1L2 bridge settings have not been defined.");
+    }
+
+    // Besu accepts the factory only during registration, while the real factory is built from
+    // start-phase services: the forwarder is registered here and given its target in doStart()
+    context
+        .getBesuService(TransactionSelectionService.class)
+        .registerPluginTransactionSelectorFactory(selectorFactory);
 
     metricCategoryRegistry.addMetricCategory(SEQUENCER_PROFITABILITY);
     metricCategoryRegistry.addMetricCategory(SEQUENCER_LIVENESS);
@@ -62,11 +67,12 @@ public class LineaTransactionSelectorPlugin extends AbstractLineaRequiredPlugin 
   }
 
   @Override
-  public void doStart() {
-    if (l1L2BridgeSharedConfiguration().equals(LineaL1L2BridgeSharedConfiguration.TEST_DEFAULT)) {
-      throw new IllegalArgumentException("L1L2 bridge settings have not been defined.");
-    }
+  protected boolean usesInProcessRpc() {
+    return livenessServiceConfiguration().enabled();
+  }
 
+  @Override
+  public void doStart(final StartContext context) {
     final LineaTransactionSelectorConfiguration txSelectorConfiguration =
         transactionSelectorConfiguration();
 
@@ -104,12 +110,13 @@ public class LineaTransactionSelectorPlugin extends AbstractLineaRequiredPlugin 
             ? Optional.of(
                 new LineaLivenessService(
                     livenessServiceConfiguration(),
-                    rpcEndpointService,
+                    inProcessRpcService,
                     new LineaLivenessTxBuilder(
                         livenessServiceConfiguration(),
                         blockchainService,
                         chainId,
-                        livenessSignerResolver.resolve(livenessServiceConfiguration())),
+                        new LivenessSignerResolver(context)
+                            .resolve(livenessServiceConfiguration())),
                     metricCategoryRegistry,
                     metricsSystem))
             : Optional.empty();
@@ -120,7 +127,7 @@ public class LineaTransactionSelectorPlugin extends AbstractLineaRequiredPlugin 
     final BlobCompressorSelectorByTimestamp blobCompressorSelector =
         txSelectorConfiguration.blobSizeLimit() != null ? blobCompressorSelectorByTimestamp : null;
 
-    transactionSelectionService.registerPluginTransactionSelectorFactory(
+    selectorFactory.setTarget(
         new LineaTransactionSelectorFactory(
             blockchainService,
             txSelectorConfiguration,

@@ -43,13 +43,24 @@ public class LineaSendBundle {
           .maximumSize(MAX_TRACKED_SEEN_REQUESTS)
           .expireAfterAccess(Duration.ofMinutes(1))
           .build();
-  private final BlockchainService blockchainService;
+  private BlockchainService blockchainService;
   private BundlePoolService bundlePool;
   private PluginTransactionPoolValidator txPoolValidator;
 
+  /**
+   * Provides what this method needs from the plugin's start phase. The blockchain service exists
+   * only from there, while the endpoint itself is registered earlier.
+   *
+   * @param blockchainService the blockchain service
+   * @param bundlePoolService the bundle pool
+   * @param txPoolValidator the validator applied to bundle transactions
+   * @return this method object
+   */
   public LineaSendBundle init(
+      final BlockchainService blockchainService,
       final BundlePoolService bundlePoolService,
       final PluginTransactionPoolValidator txPoolValidator) {
+    this.blockchainService = blockchainService;
     this.bundlePool = bundlePoolService;
     this.txPoolValidator = txPoolValidator;
     return this;

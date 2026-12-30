@@ -19,22 +19,26 @@ import lineth.AbstractLineaRequiredPlugin;
 import lineth.utils.PriorityThreadPoolExecutor;
 import okhttp3.OkHttpClient;
 import org.hyperledger.besu.plugin.BesuPlugin;
-import org.hyperledger.besu.plugin.ServiceManager;
+import org.hyperledger.besu.plugin.RegistrationContext;
+import org.hyperledger.besu.plugin.StartContext;
 
 @AutoService(BesuPlugin.class)
 public class ForwardBundlesPlugin extends AbstractLineaRequiredPlugin {
 
   @Override
-  public void doRegister(final ServiceManager serviceManager) {}
-
-  @Override
-  public void doStart() {
-    final var config = bundleConfiguration();
-    final var forwardUrls = config.forwardUrls();
-    if (forwardUrls.isEmpty()) {
+  public void doRegister(final RegistrationContext context) {
+    // option values are bound when registration runs: a missing configuration is rejected here,
+    // before the database is opened
+    if (bundleConfiguration().forwardUrls().isEmpty()) {
       throw new IllegalArgumentException(
           "ForwardBundlesPlugin requires at least one forward URL to be configured via --plugin-linea-bundles-forward-urls");
     }
+  }
+
+  @Override
+  public void doStart(final StartContext context) {
+    final var config = bundleConfiguration();
+    final var forwardUrls = config.forwardUrls();
     final var rpcClient = createRpcClient(config.timeoutMillis());
     final var retryScheduler = createRetryScheduler();
     forwardUrls.stream()

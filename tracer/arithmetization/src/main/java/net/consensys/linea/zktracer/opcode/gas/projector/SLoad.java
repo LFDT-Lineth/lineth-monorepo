@@ -21,6 +21,7 @@ import static net.consensys.linea.zktracer.Trace.GAS_CONST_G_WARM_ACCESS;
 import org.apache.tuweni.units.bigints.UInt256;
 import org.hyperledger.besu.evm.frame.MessageFrame;
 import org.hyperledger.besu.evm.gascalculator.GasCalculator;
+import org.hyperledger.besu.evm.internal.AddressStorageSlotKey;
 
 public final class SLoad extends GasProjection {
   final GasCalculator gc;
@@ -40,7 +41,9 @@ public final class SLoad extends GasProjection {
     if (key == null) {
       return 0;
     } else {
-      if (frame.getWarmedUpStorage().contains(frame.getRecipientAddress(), key)) {
+      if (frame
+          .getWarmedUpStorage()
+          .contains(new AddressStorageSlotKey(frame.getRecipientAddress(), key))) {
         return GAS_CONST_G_WARM_ACCESS;
       } else {
         return GAS_CONST_G_COLD_SLOAD;

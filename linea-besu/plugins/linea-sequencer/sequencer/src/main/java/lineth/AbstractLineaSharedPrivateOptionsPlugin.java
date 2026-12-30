@@ -55,12 +55,14 @@ import net.consensys.linea.plugins.LineaOptionsPluginConfiguration;
 import net.consensys.linea.plugins.config.LineaTracerSharedCliOptions;
 import net.consensys.linea.plugins.config.LineaTracerSharedConfiguration;
 import org.hyperledger.besu.datatypes.Address;
-import org.hyperledger.besu.plugin.ServiceManager;
+import org.hyperledger.besu.plugin.RegistrationContext;
+import org.hyperledger.besu.plugin.StartContext;
 import org.hyperledger.besu.plugin.services.BesuConfiguration;
 import org.hyperledger.besu.plugin.services.BesuEvents;
 import org.hyperledger.besu.plugin.services.BlockchainService;
+import org.hyperledger.besu.plugin.services.InProcessRpcService;
 import org.hyperledger.besu.plugin.services.MetricsSystem;
-import org.hyperledger.besu.plugin.services.RpcEndpointService;
+import org.hyperledger.besu.plugin.services.RpcEndpointRegistry;
 import org.hyperledger.besu.plugin.services.WorldStateService;
 import org.hyperledger.besu.plugin.services.metrics.MetricCategoryRegistry;
 
@@ -89,7 +91,8 @@ public abstract class AbstractLineaSharedPrivateOptionsPlugin
   protected static BundlePoolService bundlePoolService;
   protected static ForcedTransactionPoolService forcedTransactionPoolService;
   protected static MetricCategoryRegistry metricCategoryRegistry;
-  protected static RpcEndpointService rpcEndpointService;
+  protected static RpcEndpointRegistry rpcEndpointRegistry;
+  protected static InProcessRpcService inProcessRpcService;
   protected static InvalidTransactionByLineCountCache invalidTransactionByLineCountCache;
   protected static BlobCompressorSelectorByTimestamp blobCompressorSelectorByTimestamp;
   protected static TransactionCompressor transactionCompressor;
@@ -106,8 +109,6 @@ public abstract class AbstractLineaSharedPrivateOptionsPlugin
   private static final AtomicBoolean sharedRegisterTasksDone = new AtomicBoolean(false);
   private static final AtomicBoolean sharedStartTasksDone = new AtomicBoolean(false);
   private static final AtomicBoolean reloadInProgress = new AtomicBoolean(false);
-
-  private ServiceManager serviceManager;
 
   @Override
   public Map<String, LineaOptionsPluginConfiguration> getLineaPluginConfigMap() {
@@ -206,63 +207,54 @@ public abstract class AbstractLineaSharedPrivateOptionsPlugin
   }
 
   @Override
-  public synchronized void register(final ServiceManager serviceManager) {
-    super.register(serviceManager);
-
-    this.serviceManager = serviceManager;
+  public synchronized void register(final RegistrationContext context) {
+    super.register(context);
 
     if (sharedRegisterTasksDone.compareAndSet(false, true)) {
-      performSharedRegisterTasksOnce(serviceManager);
+      performSharedRegisterTasksOnce(context);
     }
   }
 
-  protected static void performSharedRegisterTasksOnce(final ServiceManager serviceManager) {
-    besuConfiguration =
-        serviceManager
-            .getService(BesuConfiguration.class)
-            .orElseThrow(
-                () ->
-                    new RuntimeException(
-                        "Failed to obtain BesuConfiguration from the ServiceManager."));
-    blockchainService =
-        serviceManager
-            .getService(BlockchainService.class)
-            .orElseThrow(
-                () ->
-                    new RuntimeException(
-                        "Failed to obtain BlockchainService from the ServiceManager."));
-
-    metricCategoryRegistry =
-        serviceManager
-            .getService(MetricCategoryRegistry.class)
-            .orElseThrow(
-                () ->
-                    new RuntimeException(
-                        "Failed to obtain MetricCategoryRegistry from the ServiceManager."));
-
-    rpcEndpointService =
-        serviceManager
-            .getService(RpcEndpointService.class)
-            .orElseThrow(
-                () ->
-                    new RuntimeException(
-                        "Failed to obtain RpcEndpointService from the ServiceManager."));
+  protected static void performSharedRegisterTasksOnce(final RegistrationContext context) {
+    besuConfiguration = context.getBesuService(BesuConfiguration.class);
+    metricCategoryRegistry = context.getBesuService(MetricCategoryRegistry.class);
+    rpcEndpointRegistry = context.getBesuService(RpcEndpointRegistry.class);
 
     // needs to be registered early to be available to other plugins on start()
     lineaChainSecurityPolicyService = new LineaChainSecurityPolicy();
-    serviceManager.addService(ChainSecurityPolicy.class, lineaChainSecurityPolicyService);
+    context.registerService(ChainSecurityPolicy.class, lineaChainSecurityPolicyService);
   }
 
   @Override
-  public void start() {
-    super.start();
+  public void start(final StartContext context) {
+    super.start(context);
 
     if (sharedStartTasksDone.compareAndSet(false, true)) {
-      performSharedStartTasksOnce(serviceManager);
+      performSharedStartTasksOnce(context);
+    }
+
+    if (usesInProcessRpc() && !inProcessRpcService.isEnabled()) {
+      throw new IllegalStateException(
+          getClass().getName()
+              + " calls Besu's in-process RPC, which is disabled: start Besu with"
+              + " --Xin-process-rpc-enabled=true and --Xin-process-rpc-apis including ETH and"
+              + " MINER");
     }
   }
 
-  private void performSharedStartTasksOnce(final ServiceManager serviceManager) {
+  /**
+   * Whether this plugin calls Besu's in-process RPC. A plugin that does returns true, and its
+   * start() then fails with a message naming the flags when in-process RPC is disabled, instead of
+   * failing at the first call.
+   *
+   * @return true if the plugin calls {@link InProcessRpcService#call}
+   */
+  protected boolean usesInProcessRpc() {
+    return false;
+  }
+
+  private void performSharedStartTasksOnce(final StartContext context) {
+    blockchainService = context.getBesuService(BlockchainService.class);
 
     blockchainService
         .getChainId()
@@ -276,26 +268,10 @@ public abstract class AbstractLineaSharedPrivateOptionsPlugin
               throw new IllegalArgumentException("Chain id required");
             });
 
-    metricsSystem =
-        serviceManager
-            .getService(MetricsSystem.class)
-            .orElseThrow(
-                () ->
-                    new RuntimeException("Failed to obtain MetricSystem from the ServiceManager."));
-
-    besuEvents =
-        serviceManager
-            .getService(BesuEvents.class)
-            .orElseThrow(
-                () -> new RuntimeException("Failed to obtain BesuEvents from the ServiceManager."));
-
-    worldStateService =
-        serviceManager
-            .getService(WorldStateService.class)
-            .orElseThrow(
-                () ->
-                    new RuntimeException(
-                        "Failed to obtain WorldStateService from the ServiceManager."));
+    metricsSystem = context.getBesuService(MetricsSystem.class);
+    besuEvents = context.getBesuService(BesuEvents.class);
+    worldStateService = context.getBesuService(WorldStateService.class);
+    inProcessRpcService = context.getBesuService(InProcessRpcService.class);
 
     bundlePoolService =
         new LineaLimitedBundlePool(

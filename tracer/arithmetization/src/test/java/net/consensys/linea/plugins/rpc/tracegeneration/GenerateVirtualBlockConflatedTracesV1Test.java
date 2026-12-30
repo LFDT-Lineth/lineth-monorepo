@@ -37,7 +37,6 @@ import org.hyperledger.besu.datatypes.Address;
 import org.hyperledger.besu.datatypes.Wei;
 import org.hyperledger.besu.ethereum.core.Transaction;
 import org.hyperledger.besu.ethereum.rlp.BytesValueRLPOutput;
-import org.hyperledger.besu.plugin.ServiceManager;
 import org.hyperledger.besu.plugin.services.BlockSimulationService;
 import org.hyperledger.besu.plugin.services.BlockchainService;
 import org.hyperledger.besu.plugin.services.exception.PluginRpcEndpointException;
@@ -65,13 +64,8 @@ class GenerateVirtualBlockConflatedTracesV1Test {
 
   @BeforeEach
   void setUp() {
-    ServiceManager serviceManager = mock(ServiceManager.class);
     BlockSimulationService blockSimulationService = mock(BlockSimulationService.class);
     blockchainService = mock(BlockchainService.class);
-    when(serviceManager.getService(BlockSimulationService.class))
-        .thenReturn(Optional.of(blockSimulationService));
-    when(serviceManager.getService(BlockchainService.class))
-        .thenReturn(Optional.of(blockchainService));
     rpcRequest = mock(PluginRpcRequest.class);
 
     TracesEndpointConfiguration endpointConfiguration =
@@ -89,7 +83,8 @@ class GenerateVirtualBlockConflatedTracesV1Test {
 
     rpcMethod =
         new GenerateVirtualBlockConflatedTracesV1(
-            requestLimiter, endpointConfiguration, bridgeConfiguration, serviceManager);
+                requestLimiter, endpointConfiguration, bridgeConfiguration)
+            .init(blockchainService, blockSimulationService);
   }
 
   @Test

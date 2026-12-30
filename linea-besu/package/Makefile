@@ -8,6 +8,8 @@ TRACER_PLUGIN_VERSION ?= linea-$(shell git rev-parse --short=7 HEAD)
 SEQUENCER_PLUGIN_VERSION ?= linea-$(shell git rev-parse --short=7 HEAD)
 LOCAL_SEQUENCER_DIST_FOLDER ?= $(abspath ../plugins/linea-sequencer/sequencer/build/install/sequencer)
 LOCAL_TRACER_DIST_FOLDER ?= $(abspath ../../tracer/plugins/build/install/linea-tracer)
+# TEMPORARY: besu-shomei-plugin built from source, see the shomei section of ../besu/build.gradle
+LOCAL_SHOMEI_DIST_FOLDER ?= $(abspath ../besu/build/install/besu-shomei-plugin)
 LOCAL_BESU_DIST_FOLDER ?= $(abspath ../../tmp/besu-eth/build/distributions)
 BESU_VERSION ?= $(shell sed -n 's/^besuVersion=//p' ../besu/.besu-resolved)
 LOCAL_BESU_ZIP_PATH ?= $(LOCAL_BESU_DIST_FOLDER)/besu-$(BESU_VERSION).tar.gz
@@ -28,13 +30,16 @@ build-tracer-and-sequencer:
 	echo "Clean and build distribution for tracer" ; \
 	./gradlew tracer:plugins:clean && ./gradlew tracer:plugins:installDist -PreleaseVersion=$(TRACER_PLUGIN_VERSION) ; \
 	echo "Clean and build distribution for sequencer" ; \
-	./gradlew linea-besu:plugins:linea-sequencer:sequencer:clean && ./gradlew linea-besu:plugins:linea-sequencer:sequencer:installDist -PreleaseVersion=$(SEQUENCER_PLUGIN_VERSION)
+	./gradlew linea-besu:plugins:linea-sequencer:sequencer:clean && ./gradlew linea-besu:plugins:linea-sequencer:sequencer:installDist -PreleaseVersion=$(SEQUENCER_PLUGIN_VERSION) ; \
+	echo "TEMPORARY: build besu-shomei-plugin from the commit pinned in gradle/libs.versions.toml" ; \
+	./gradlew :linea-besu:besu:installShomeiPlugin
 
 assemble:
 	BESU_VERSION=$(BESU_VERSION) \
 	LOCAL_BESU_ZIP_PATH=$(LOCAL_BESU_ZIP_PATH) \
 	LOCAL_SEQUENCER_DIST_FOLDER=$(LOCAL_SEQUENCER_DIST_FOLDER) \
 	LOCAL_TRACER_DIST_FOLDER=$(LOCAL_TRACER_DIST_FOLDER) \
+	LOCAL_SHOMEI_DIST_FOLDER=$(LOCAL_SHOMEI_DIST_FOLDER) \
 	./scripts/assemble-packages.sh
 
 # When PLATFORM is unset, buildx used to pick the host platform implicitly.

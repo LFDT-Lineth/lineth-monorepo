@@ -17,15 +17,17 @@ package net.consensys.linea.plugins.rpc.batchlinecount;
 
 import com.google.auto.service.AutoService;
 import net.consensys.linea.plugins.AbstractLineaSharedOptionsPlugin;
-import net.consensys.linea.plugins.BesuServiceProvider;
 import net.consensys.linea.plugins.rpc.RequestLimiter;
 import net.consensys.linea.plugins.rpc.RequestLimiterDispatcher;
 import net.consensys.linea.plugins.rpc.RpcCliOptions;
 import net.consensys.linea.plugins.rpc.RpcConfiguration;
 import net.consensys.linea.plugins.rpc.linecounts.GenerateLineCountsV2;
 import org.hyperledger.besu.plugin.BesuPlugin;
-import org.hyperledger.besu.plugin.ServiceManager;
-import org.hyperledger.besu.plugin.services.RpcEndpointService;
+import org.hyperledger.besu.plugin.RegistrationContext;
+import org.hyperledger.besu.plugin.StartContext;
+import org.hyperledger.besu.plugin.services.BlockchainService;
+import org.hyperledger.besu.plugin.services.RpcEndpointRegistry;
+import org.hyperledger.besu.plugin.services.TraceService;
 
 /**
  * Sets up an RPC endpoint for generating trace counters.
@@ -36,24 +38,16 @@ import org.hyperledger.besu.plugin.services.RpcEndpointService;
  */
 @AutoService(BesuPlugin.class)
 public class ConflatedLineCountsEndpointServicePlugin extends AbstractLineaSharedOptionsPlugin {
-  private ServiceManager besuContext;
-  private RpcEndpointService rpcEndpointService;
+  private ConflatedCountTracesV2 method;
 
   /**
-   * Register the RPC service.
+   * Register the RPC service. The option values are bound when registration runs.
    *
-   * @param context the BesuContext to be used.
+   * @param context the registration-phase context
    */
   @Override
-  public void register(final ServiceManager context) {
+  public void register(final RegistrationContext context) {
     super.register(context);
-    besuContext = context;
-    rpcEndpointService = BesuServiceProvider.getRpcEndpointService(context);
-  }
-
-  @Override
-  public void beforeExternalServices() {
-    super.beforeExternalServices();
 
     final RpcConfiguration rpcConfiguration =
         (RpcConfiguration) getConfigurationByKey(RpcCliOptions.CONFIG_KEY).optionsConfig();
@@ -65,25 +59,34 @@ public class ConflatedLineCountsEndpointServicePlugin extends AbstractLineaShare
         RequestLimiterDispatcher.getLimiter(
             RequestLimiterDispatcher.SINGLE_INSTANCE_REQUEST_LIMITER_KEY);
 
-    final ConflatedCountTracesV2 method =
+    method =
         new ConflatedCountTracesV2(
-            reqLimiter, besuContext, l1L2BridgeSharedConfiguration(), tracerSharedConfiguration());
-    createAndRegister(method, rpcEndpointService);
+            reqLimiter, l1L2BridgeSharedConfiguration(), tracerSharedConfiguration());
+    createAndRegister(method, context.getBesuService(RpcEndpointRegistry.class));
   }
 
   /**
    * Create and register the RPC service.
    *
    * @param method the RollupGenerateCountersV0 method to be used.
-   * @param rpcEndpointService the RpcEndpointService to be registered.
+   * @param rpcEndpointRegistry the registry to register the endpoint with.
    */
   private void createAndRegister(
-      final ConflatedCountTracesV2 method, final RpcEndpointService rpcEndpointService) {
-    rpcEndpointService.registerRPCEndpoint(
+      final ConflatedCountTracesV2 method, final RpcEndpointRegistry rpcEndpointRegistry) {
+    rpcEndpointRegistry.registerRPCEndpoint(
         method.getNamespace(), method.getName(), method::execute);
   }
 
-  /** Start the RPC service. This method loads the OpCodes. */
+  /**
+   * Provides the RPC method with the Besu services it uses, which exist only from this phase.
+   *
+   * @param context the start-phase context
+   */
   @Override
-  public void start() {}
+  public void start(final StartContext context) {
+    super.start(context);
+    method.init(
+        context.getBesuService(TraceService.class),
+        context.getBesuService(BlockchainService.class));
+  }
 }

@@ -23,9 +23,7 @@ import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
-import net.consensys.linea.plugins.BesuServiceProvider;
 import net.consensys.linea.plugins.config.LineaL1L2BridgeSharedConfiguration;
 import net.consensys.linea.plugins.rpc.RequestLimiter;
 import net.consensys.linea.plugins.rpc.Validator;
@@ -34,7 +32,6 @@ import net.consensys.linea.zktracer.Fork;
 import net.consensys.linea.zktracer.ZkTracer;
 import net.consensys.linea.zktracer.json.JsonConverter;
 import net.consensys.linea.zktracer.types.PublicInputs;
-import org.hyperledger.besu.plugin.ServiceManager;
 import org.hyperledger.besu.plugin.services.BlockchainService;
 import org.hyperledger.besu.plugin.services.TraceService;
 import org.hyperledger.besu.plugin.services.rpc.PluginRpcRequest;
@@ -53,16 +50,14 @@ public class GenerateConflatedTracesV2 {
   private final int traceFileVersion;
   private final RequestLimiter requestLimiter;
   private final TraceWriter traceWriter;
-  private final ServiceManager besuContext;
-  private TraceService traceService;
   private final LineaL1L2BridgeSharedConfiguration l1L2BridgeSharedConfiguration;
+  private TraceService traceService;
+  private BlockchainService blockchainService;
 
   public GenerateConflatedTracesV2(
-      final ServiceManager besuContext,
       final RequestLimiter requestLimiter,
       final TracesEndpointConfiguration endpointConfiguration,
       final LineaL1L2BridgeSharedConfiguration lineaL1L2BridgeSharedConfiguration) {
-    this.besuContext = besuContext;
     this.requestLimiter = requestLimiter;
     this.traceWriter =
         new TraceWriter(
@@ -77,6 +72,21 @@ public class GenerateConflatedTracesV2 {
         "trace file compression {}",
         endpointConfiguration.traceCompression() ? "enabled." : "disabled.");
     log.info("trace file format is v{}.", this.traceFileVersion);
+  }
+
+  /**
+   * Provides the Besu services this method uses. Called from the plugin's start phase, since the
+   * services exist only from there; the endpoint itself is registered earlier.
+   *
+   * @param traceService the trace service
+   * @param blockchainService the blockchain service
+   * @return this method object
+   */
+  public GenerateConflatedTracesV2 init(
+      final TraceService traceService, final BlockchainService blockchainService) {
+    this.traceService = traceService;
+    this.blockchainService = blockchainService;
+    return this;
   }
 
   public String getNamespace() {
@@ -100,9 +110,6 @@ public class GenerateConflatedTracesV2 {
   private TraceFile generateTraceFile(PluginRpcRequest request) {
     final Stopwatch sw = Stopwatch.createStarted();
 
-    this.traceService =
-        Optional.ofNullable(traceService).orElse(BesuServiceProvider.getTraceService(besuContext));
-
     final Object[] rawParams = request.getParams();
 
     Validator.validatePluginRpcRequestParams(rawParams);
@@ -123,8 +130,6 @@ public class GenerateConflatedTracesV2 {
     if (cachedTraceFileAvailable(path)) {
       log.info("[TRACING] cached trace for {}-{} detected as {}", fromBlock, toBlock, path);
     } else {
-      final BlockchainService blockchainService =
-          BesuServiceProvider.getBesuService(besuContext, BlockchainService.class);
       final Fork fork = getForkFromBesuBlockchainService(blockchainService, fromBlock, toBlock);
       final BigInteger chainId =
           blockchainService

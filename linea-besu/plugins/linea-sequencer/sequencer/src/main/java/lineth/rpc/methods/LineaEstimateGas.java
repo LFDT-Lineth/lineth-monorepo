@@ -53,7 +53,7 @@ import org.hyperledger.besu.evm.tracing.OperationTracer;
 import org.hyperledger.besu.plugin.data.ProcessableBlockHeader;
 import org.hyperledger.besu.plugin.services.BesuConfiguration;
 import org.hyperledger.besu.plugin.services.BlockchainService;
-import org.hyperledger.besu.plugin.services.RpcEndpointService;
+import org.hyperledger.besu.plugin.services.InProcessRpcService;
 import org.hyperledger.besu.plugin.services.TransactionSimulationService;
 import org.hyperledger.besu.plugin.services.WorldStateService;
 import org.hyperledger.besu.plugin.services.exception.PluginRpcEndpointException;
@@ -83,9 +83,9 @@ public class LineaEstimateGas {
 
   private final JsonRpcParameter parameterParser = new JsonRpcParameter();
   private final BesuConfiguration besuConfiguration;
-  private final TransactionSimulationService transactionSimulationService;
-  private final BlockchainService blockchainService;
-  private final RpcEndpointService rpcEndpointService;
+  private TransactionSimulationService transactionSimulationService;
+  private BlockchainService blockchainService;
+  private InProcessRpcService inProcessRpcService;
   private WorldStateService worldStateService;
   private LineaRpcConfiguration rpcConfiguration;
   private LineaTransactionPoolValidatorConfiguration txValidatorConf;
@@ -94,18 +94,29 @@ public class LineaEstimateGas {
   private LineaTracerFactory tracerFactory;
   private ModuleLineCountValidator moduleLineCountValidator;
 
-  public LineaEstimateGas(
-      final BesuConfiguration besuConfiguration,
-      final TransactionSimulationService transactionSimulationService,
-      final BlockchainService blockchainService,
-      final RpcEndpointService rpcEndpointService) {
+  public LineaEstimateGas(final BesuConfiguration besuConfiguration) {
     this.besuConfiguration = besuConfiguration;
-    this.transactionSimulationService = transactionSimulationService;
-    this.blockchainService = blockchainService;
-    this.rpcEndpointService = rpcEndpointService;
   }
 
+  /**
+   * Provides what this method needs from the plugin's start phase. The Besu services exist only
+   * from there, while the endpoint itself is registered earlier.
+   *
+   * @param transactionSimulationService the transaction simulation service
+   * @param blockchainService the blockchain service
+   * @param inProcessRpcService the in-process RPC service
+   * @param rpcConfiguration the RPC configuration
+   * @param transactionValidatorConfiguration the pool validator configuration
+   * @param profitabilityConf the profitability configuration
+   * @param l1L2BridgeConfiguration the L1 L2 bridge configuration
+   * @param tracerConfiguration the tracer configuration
+   * @param worldStateService the world state service
+   * @param transactionProfitabilityCalculator the profitability calculator
+   */
   public void init(
+      final TransactionSimulationService transactionSimulationService,
+      final BlockchainService blockchainService,
+      final InProcessRpcService inProcessRpcService,
       final LineaRpcConfiguration rpcConfiguration,
       final LineaTransactionPoolValidatorConfiguration transactionValidatorConfiguration,
       final LineaProfitabilityConfiguration profitabilityConf,
@@ -113,6 +124,9 @@ public class LineaEstimateGas {
       final LineaTracerConfiguration tracerConfiguration,
       final WorldStateService worldStateService,
       final TransactionProfitabilityCalculator transactionProfitabilityCalculator) {
+    this.transactionSimulationService = transactionSimulationService;
+    this.blockchainService = blockchainService;
+    this.inProcessRpcService = inProcessRpcService;
     this.rpcConfiguration = rpcConfiguration;
     this.txValidatorConf = transactionValidatorConfiguration;
     this.profitabilityConf = profitabilityConf;
@@ -216,7 +230,7 @@ public class LineaEstimateGas {
             ? new Object[] {estimateGasCallParameter, "pending", maybeStateOverrides.get()}
             : new Object[] {estimateGasCallParameter, "pending"};
 
-    final var resp = rpcEndpointService.call("eth_estimateGas", params);
+    final var resp = inProcessRpcService.call("eth_estimateGas", params);
     if (!resp.getType().equals(RpcResponseType.SUCCESS)) {
       var errorResponse = (JsonRpcError) resp.getResult();
       throw new PluginRpcEndpointException(
@@ -435,7 +449,7 @@ public class LineaEstimateGas {
         .map(
             sender -> {
               final var resp =
-                  rpcEndpointService.call(
+                  inProcessRpcService.call(
                       "eth_getTransactionCount",
                       new Object[] {sender.getBytes().toHexString(), "latest"});
 

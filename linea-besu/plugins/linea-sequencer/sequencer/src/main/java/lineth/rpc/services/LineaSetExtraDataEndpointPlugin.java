@@ -15,7 +15,8 @@ import lineth.extradata.LineaExtraDataHandler;
 import lineth.rpc.methods.LineaSetExtraData;
 import lombok.extern.slf4j.Slf4j;
 import org.hyperledger.besu.plugin.BesuPlugin;
-import org.hyperledger.besu.plugin.ServiceManager;
+import org.hyperledger.besu.plugin.RegistrationContext;
+import org.hyperledger.besu.plugin.StartContext;
 
 /** Registers RPC endpoints. This class provides RPC endpoints under the 'linea' namespace. */
 @AutoService(BesuPlugin.class)
@@ -26,28 +27,27 @@ public class LineaSetExtraDataEndpointPlugin extends AbstractLineaRequiredPlugin
   /**
    * Register the RPC service.
    *
-   * @param serviceManager the ServiceManager to be used.
+   * @param context the registration-phase context
    */
   @Override
-  public void doRegister(final ServiceManager serviceManager) {
+  public void doRegister(final RegistrationContext context) {
+    lineaSetExtraDataMethod = new LineaSetExtraData();
 
-    lineaSetExtraDataMethod = new LineaSetExtraData(rpcEndpointService);
-
-    rpcEndpointService.registerRPCEndpoint(
+    rpcEndpointRegistry.registerRPCEndpoint(
         lineaSetExtraDataMethod.getNamespace(),
         lineaSetExtraDataMethod.getName(),
         lineaSetExtraDataMethod::execute);
   }
 
   @Override
-  public void beforeExternalServices() {
-    super.beforeExternalServices();
-    lineaSetExtraDataMethod.init(
-        new LineaExtraDataHandler(rpcEndpointService, profitabilityConfiguration()));
+  protected boolean usesInProcessRpc() {
+    return true;
   }
 
   @Override
-  public void doStart() {
-    // no-op
+  public void doStart(final StartContext context) {
+    lineaSetExtraDataMethod.init(
+        inProcessRpcService,
+        new LineaExtraDataHandler(inProcessRpcService, profitabilityConfiguration()));
   }
 }
