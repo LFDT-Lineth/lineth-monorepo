@@ -83,6 +83,8 @@ const config: Config = {
     sequencerEndpoint: SEQUENCER_ENDPOINT,
     transactionExclusionEndpoint: TRANSACTION_EXCLUSION_ENDPOINT,
     opcodeTesterAddress: "0xa50a51c09a5c451C52BB714527E1974b686D8e77",
+    // Deployed from the same account as opcodeTester, right after it (nonce 2): see deployOpcodeTestingFramework.ts.
+    opcodeOsakaTesterAddress: "0x9a3DBCa554e9f6b9257aAa24010DA8377C57c17e",
   },
 };
 

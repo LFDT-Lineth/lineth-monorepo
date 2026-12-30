@@ -21,6 +21,7 @@ const INCLUDE_FILES: string[] = [
   "SparseMerkleProof",
   "LineaSequencerUptimeFeed",
   "OpcodeTester",
+  "OpcodeOsakaTester",
   "Poseidon2",
   "TestEIP7702Delegation",
   "ForcedTransactionGateway",

@@ -43,6 +43,7 @@ export const BaseL2ConfigSchema = BaseConfigSchema.extend({
   l2SparseMerkleProofAddress: addressSchema,
   l2LineaSequencerUptimeFeedAddress: addressSchema,
   opcodeTesterAddress: addressSchema,
+  opcodeOsakaTesterAddress: addressSchema,
   shomeiEndpoint: urlSchema.optional(),
   shomeiFrontendEndpoint: urlSchema.optional(),
   sequencerEndpoint: urlSchema.optional(),

@@ -66,6 +66,7 @@ const config: Config = {
     ),
     dummyContractAddress: "0x",
     opcodeTesterAddress: "0x",
+    opcodeOsakaTesterAddress: "0x",
   },
 };
 

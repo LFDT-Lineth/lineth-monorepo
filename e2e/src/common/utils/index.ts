@@ -39,3 +39,7 @@ export type {
   SendTransactionWithRetryOptions,
   TransactionResult,
 } from "./retry";
+
+// EVM trace coverage
+export { collectTraceCoverage, findMissingCoverage, OSAKA_OPCODES, OSAKA_PRECOMPILES } from "./evm-trace-coverage";
+export type { MissingCoverage, TraceCoverage, TraceStructLog } from "./evm-trace-coverage";

@@ -1,3 +1,4 @@
+import { debugTraceCall, type DebugTraceCallParameters, type DebugTraceCallRpc } from "./debug-trace-call";
 import { lineaCancelBundle, type LineaCancelBundleParameters, type LineaCancelBundleRpc } from "./linea-cancel-bundle";
 import { lineaGetProof, type LineaGetProofParameters, type LineaGetProofRpc } from "./linea-get-proof";
 import {
@@ -42,6 +43,7 @@ export function createBesuNodeExtension() {
   return (client: Client) => ({
     lineaSendBundle: (args: LineaSendBundleParameters) =>
       lineaSendBundle(client as RpcClient<LineaSendBundleRpc>, args),
+    debugTraceCall: (args: DebugTraceCallParameters) => debugTraceCall(client as RpcClient<DebugTraceCallRpc>, args),
   });
 }
 
