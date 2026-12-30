@@ -21,34 +21,50 @@ pub const Error = error{
 pub const Joined = struct {
     bytes: []u8,
     len: usize,
-    kinds: []Kind,
     lens: []usize,
     count: usize,
+    first_kind: Kind,
+    previous_kind: Kind,
+    /// The first blob that is followed by a blob and holds less than a full payload.
+    partial_blob: ?usize,
 
     /// Room for `chunk_count` chunks that contribute at most `capacity` bytes in all.
     pub fn init(allocator: Allocator, capacity: usize, chunk_count: usize) Allocator.Error!Joined {
         const bytes = try allocator.alloc(u8, capacity);
         errdefer allocator.free(bytes);
-        const kinds = try allocator.alloc(Kind, chunk_count);
-        errdefer allocator.free(kinds);
         const lens = try allocator.alloc(usize, chunk_count);
-        return .{ .bytes = bytes, .len = 0, .kinds = kinds, .lens = lens, .count = 0 };
+        return .{
+            .bytes = bytes,
+            .len = 0,
+            .lens = lens,
+            .count = 0,
+            .first_kind = undefined,
+            .previous_kind = undefined,
+            .partial_blob = null,
+        };
     }
 
+    /// Frees in reverse order of allocation, which a bump allocator reclaims.
     pub fn deinit(self: Joined, allocator: Allocator) void {
-        allocator.free(self.bytes);
-        allocator.free(self.kinds);
         allocator.free(self.lens);
+        allocator.free(self.bytes);
     }
 
     /// Appends what the next chunk contributes.
     pub fn append(self: *Joined, kind: Kind, contribution: []const u8) void {
-        std.debug.assert(self.count < self.kinds.len);
+        std.debug.assert(self.count < self.lens.len);
         std.debug.assert(contribution.len <= self.bytes.len - self.len);
+        if (self.count == 0) {
+            self.first_kind = kind;
+        } else if (self.partial_blob == null and self.previous_kind == .blob and kind == .blob and
+            self.lens[self.count - 1] != blob_payload.payload_capacity)
+        {
+            self.partial_blob = self.count - 1;
+        }
         @memcpy(self.bytes[self.len..][0..contribution.len], contribution);
         self.len += contribution.len;
-        self.kinds[self.count] = kind;
         self.lens[self.count] = contribution.len;
+        self.previous_kind = kind;
         self.count += 1;
     }
 
@@ -60,18 +76,15 @@ pub const Joined = struct {
     /// Requires at least one chunk.
     pub fn range(self: *const Joined, parent_tail: u64, rejected_chunk: ?*usize) Error!Range {
         std.debug.assert(self.count > 0);
-        const kinds = self.kinds[0..self.count];
-        const lens = self.lens[0..self.count];
-        for (kinds[0 .. kinds.len - 1], kinds[1..], lens[0 .. lens.len - 1], 0..) |kind, following, len, index| {
-            if (kind == .blob and following == .blob and len != blob_payload.payload_capacity) {
-                if (rejected_chunk) |rejected| rejected.* = index;
-                return error.PartialBlobBeforeBlob;
-            }
+        if (self.partial_blob) |index| {
+            if (rejected_chunk) |rejected| rejected.* = index;
+            return error.PartialBlobBeforeBlob;
         }
 
+        const lens = self.lens[0..self.count];
         const stream = self.bytes[0..self.len];
         if (parent_tail == 0) return .{ .bytes = stream, .parent_tail = 0, .lens = lens };
-        if (kinds[0] == .calldata or parent_tail >= lens[0]) return error.InvalidParentCarryOverTail;
+        if (self.first_kind == .calldata or parent_tail >= lens[0]) return error.InvalidParentCarryOverTail;
         const tail: usize = @intCast(parent_tail);
         return .{ .bytes = stream[lens[0] - tail ..], .parent_tail = tail, .lens = lens };
     }

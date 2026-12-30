@@ -16,7 +16,7 @@ class ZigDaStreamTest {
 
   @BeforeEach
   fun requireInputs() {
-    MainnetWindow.assumeAvailable()
+    MainnetWindow.requireAvailable()
   }
 
   private fun compress(conflation: List<ByteArray>): ByteArray =
