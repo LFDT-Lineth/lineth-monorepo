@@ -15,6 +15,7 @@
 
 package net.consensys.linea.zktracer.module.limits.precompiles;
 
+import static graphql.com.google.common.base.Preconditions.checkArgument;
 import static java.lang.Integer.MAX_VALUE;
 import static net.consensys.linea.zktracer.module.ModuleName.PRECOMPILE_BLAKE_ROUNDS;
 import static net.consensys.linea.zktracer.module.blake2fmodexpdata.BlakeModexpDataOperation.BLAKE2f_R_SIZE;
@@ -44,7 +45,7 @@ public final class BlakeRounds extends CountingOnlyModule {
   }
 
   public void addPrecompileLimit(final Bytes r) {
-    Preconditions.checkArgument(r.size() == BLAKE2f_R_SIZE, "r is 4 bytes long");
+    checkArgument(r.size() == BLAKE2f_R_SIZE, "r is 4 bytes long");
     final BigInteger rBI = r.toUnsignedBigInteger();
     // check if r is greater or equal to Integer.MAX_VALUE
     if (rBI.compareTo(INTEGER_MAX_VALUE_BI) >= 0) {
